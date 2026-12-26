@@ -94,35 +94,23 @@ func (w workplace) readFile(path string, limit int) ([]byte, error) {
 }
 
 // attachedTo tells an agent which files came with a message and, for one of a
-// project, where keepFiles has written them down for its agents.
+// project, where they are once keepFiles has put them there.
 func (e *Engine) attachedTo(projectID string, files []store.Attachment) string {
 	text := ""
 	for _, file := range files {
 		name := file.Name
 		if projectID != "" {
-			name = e.keptFile(projectID, file)
+			name = e.cfg.Store.AttachmentPath(projectID, file)
 		}
 		text += " [attached: " + name + "]"
 	}
 	return text
 }
 
-func (e *Engine) keptFile(projectID string, file store.Attachment) string {
-	dir, _ := e.contextDir(projectID)
-	return filepath.Join(dir, "files", file.ID, file.Name)
-}
-
+// keepFiles puts the files where attachedTo says they are.
 func (e *Engine) keepFiles(ctx context.Context, projectID string, files []store.Attachment) {
 	for _, file := range files {
-		path := e.keptFile(projectID, file)
-		if _, err := os.Stat(path); err == nil {
-			continue
-		}
-		_, data, err := e.cfg.Store.AttachmentContent(ctx, file.ID)
-		if err == nil {
-			err = errors.Join(os.MkdirAll(filepath.Dir(path), 0o700), writeStateFile(path, data))
-		}
-		if err != nil {
+		if err := e.cfg.Store.MoveAttachment(ctx, projectID, file); err != nil {
 			slog.Warn("Agents can't open a file from the chat", "file", file.Name, "error", err)
 		}
 	}

@@ -62,7 +62,7 @@ func operatorChangesFixture(t *testing.T, decide func(map[string]string) operato
 	plan, target := initialPlan()
 	state := &projectState{ProjectID: p.ID, ChannelID: c.ID, Repository: repo,
 		Plan: plan, Roadmap: []milestone{target}, Members: []memberState{mainMember(repo, repo.InitialTip)}, Allowance: 20}
-	e := newEngine(Config{Skills: noSkills(t), Store: db, Workspaces: git, ContextDir: root})
+	e := newEngine(Config{Skills: noSkills(t), Store: db, Workspaces: git})
 	lead := withChangesLead(t, e, decide)
 	if err := e.save(ctx, state); err != nil {
 		t.Fatal(err)

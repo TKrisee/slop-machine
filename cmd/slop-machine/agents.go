@@ -38,11 +38,8 @@ type mcpBinding struct {
 func openAgentRuns(ctx context.Context, providers *providerRuntime, platformRuntime *platform.Runtime, library *skills.Library, binding mcpBinding) (*agentRuns, error) {
 	dataDirectory, database := providers.data, providers.database
 	projects := filepath.Join(dataDirectory, "projects")
-	contextDirectory := filepath.Join(dataDirectory, "context")
-	for _, directory := range []string{projects, contextDirectory} {
-		if err := os.MkdirAll(directory, 0700); err != nil {
-			return nil, err
-		}
+	if err := os.MkdirAll(projects, 0700); err != nil {
+		return nil, err
 	}
 	// The TMPDIRs of checks and agent turns that a crash left go now.
 	temp, err := checkscratch.Owner(dataDirectory)
@@ -92,7 +89,7 @@ func openAgentRuns(ctx context.Context, providers *providerRuntime, platformRunt
 	engine, err := project.New(project.Config{
 		MCPProxy: binding.proxy, MCPProxyURL: binding.url, PullRequests: binding.pulls, ProgramsWriting: platform.ProgramsWriting,
 		Store: database, Runner: router, Checks: executor, Workspaces: workspaces,
-		ProjectsDir: projects, ContextDir: contextDirectory, Schemas: schemas.Files, Prompts: prompts.Files,
+		ProjectsDir: projects, Schemas: schemas.Files, Prompts: prompts.Files,
 		WorkerLimit: snapshot.Settings.WorkerLimit, CostPolicy: providers.costPolicy, CostUsage: providers.usageView,
 		WorkActivity: platformRuntime.WorkActivity, Skills: library, Programs: programs,
 		AdmitWork: func(path string) error {

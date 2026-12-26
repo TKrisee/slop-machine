@@ -3,8 +3,12 @@ package store
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
+	"errors"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -70,16 +74,63 @@ RETURNING id,name,mime,size,kind`, messageID, position, id, channel).
 	return a, recordError(err)
 }
 
+// ProjectDir is the folder for what the app writes down for a project's agents.
+func (s *Store) ProjectDir(projectID string) string {
+	digest := sha256.Sum256([]byte(projectID))
+	return filepath.Join(s.ContextDir, "project-"+hex.EncodeToString(digest[:]))
+}
+
+// AttachmentPath is where a file from a project's chat is once its agents have it.
+func (s *Store) AttachmentPath(projectID string, a Attachment) string {
+	return filepath.Join(s.ProjectDir(projectID), "files", a.ID, a.Name)
+}
+
+// AttachmentContent reads a file from the database, or from where
+// MoveAttachment put it.
 func (s *Store) AttachmentContent(ctx context.Context, id string) (Attachment, []byte, error) {
 	var a Attachment
 	var data []byte
+	var project string
 	err := s.db.QueryRowContext(ctx, `
-SELECT a.id,a.name,a.mime,a.size,a.kind,a.data
-FROM attachments a LEFT JOIN messages m ON m.id=a.message_id
+SELECT a.id,a.name,a.mime,a.size,a.kind,a.data,coalesce(c.project_id,'')
+FROM attachments a JOIN channels c ON c.id=a.channel_id LEFT JOIN messages m ON m.id=a.message_id
 WHERE a.id=? AND (m.id IS NULL OR NOT m.deleted)`, id).
-		Scan(&a.ID, &a.Name, &a.MIME, &a.Size, &a.Kind, &data)
+		Scan(&a.ID, &a.Name, &a.MIME, &a.Size, &a.Kind, &data, &project)
 	a.URL = "/api/attachments/" + a.ID
+	if err == nil && len(data) < a.Size {
+		data, err = os.ReadFile(s.AttachmentPath(project, a))
+	}
 	return a, data, recordError(err)
+}
+
+// MoveAttachment moves a file's content out of the database to
+// AttachmentPath, for the project's agents to open, so that it is stored once.
+func (s *Store) MoveAttachment(ctx context.Context, projectID string, a Attachment) error {
+	s.filesMu.Lock()
+	defer s.filesMu.Unlock()
+	var data []byte
+	err := s.db.QueryRowContext(ctx, "SELECT data FROM attachments WHERE id=?", a.ID).Scan(&data)
+	if err != nil || len(data) < a.Size {
+		return recordError(err) // or it has moved
+	}
+	path := s.AttachmentPath(projectID, a)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	// No agent finds half a file there, as when the disk is full.
+	half := path + ".half"
+	file, err := os.OpenFile(half, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = file.Write(data)
+	if err = errors.Join(err, file.Sync(), file.Close()); err != nil {
+		return errors.Join(err, os.Remove(half))
+	}
+	if err = os.Rename(half, path); err == nil {
+		_, err = s.db.ExecContext(ctx, "UPDATE attachments SET data=x'' WHERE id=?", a.ID)
+	}
+	return err
 }
 
 func (s *Store) ListAttachments(ctx context.Context, projectID string, images bool, offset, limit int) (AttachmentPage, error) {

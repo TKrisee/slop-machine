@@ -34,23 +34,23 @@ type CheckExecutor interface {
 }
 
 type Config struct {
-	PullRequests            githubpr.Service
-	ProgramsWriting         func(ctx context.Context, folders []string) []string // names the programs that have files there open
-	MCPProxy                *mcpproxy.Proxy
-	MCPProxyURL             string
-	Store                   *store.Store
-	Runner                  runner.Runner
-	Checks                  CheckExecutor
-	Workspaces              *workspace.Manager
-	ProjectsDir, ContextDir string
-	Schemas, Prompts        fs.FS
-	WorkerLimit             int
-	Skills                  *skills.Library
-	Programs                Programs
-	WorkActivity            func(bool)
-	AdmitWork               func(path string) error
-	CostPolicy              func(context.Context, string) (costprofile.Policy, error)
-	CostUsage               func(context.Context) []store.ProviderUsage
+	PullRequests     githubpr.Service
+	ProgramsWriting  func(ctx context.Context, folders []string) []string // names the programs that have files there open
+	MCPProxy         *mcpproxy.Proxy
+	MCPProxyURL      string
+	Store            *store.Store
+	Runner           runner.Runner
+	Checks           CheckExecutor
+	Workspaces       *workspace.Manager
+	ProjectsDir      string
+	Schemas, Prompts fs.FS
+	WorkerLimit      int
+	Skills           *skills.Library
+	Programs         Programs
+	WorkActivity     func(bool)
+	AdmitWork        func(path string) error
+	CostPolicy       func(context.Context, string) (costprofile.Policy, error)
+	CostUsage        func(context.Context) []store.ProviderUsage
 }
 
 type Engine struct {

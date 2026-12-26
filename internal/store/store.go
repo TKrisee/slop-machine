@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -139,6 +140,8 @@ PRAGMA user_version = 28;
 `
 
 type Store struct {
+	ContextDir           string // what the app writes down for agents, beside the database
+	filesMu              sync.Mutex
 	vault                *credential.Vault
 	mcpMu                sync.Mutex
 	activity             liveActivity
@@ -172,8 +175,9 @@ func Open(path string, vault *credential.Vault) (*Store, error) {
 	// The local app has one database owner. Serialize its short transactions so
 	// concurrent callers cannot interleave a snapshot and a write.
 	db.SetMaxOpenConns(1)
-	st := &Store{db: db, vault: vault, changes: make(chan struct{}), projectAccessChanges: make(chan struct{}, 1)}
-	if err := st.create(context.Background(), absolute); err != nil {
+	st := &Store{ContextDir: filepath.Join(filepath.Dir(absolute), "context"), db: db, vault: vault, changes: make(chan struct{}), projectAccessChanges: make(chan struct{}, 1)}
+	err = errors.Join(os.MkdirAll(st.ContextDir, 0o700), st.create(context.Background(), absolute))
+	if err != nil {
 		db.Close()
 		return nil, fmt.Errorf("open store: %w", err)
 	}
@@ -256,6 +260,7 @@ func (s *Store) create(ctx context.Context, path string) error {
 	switch version {
 	case schemaVersion:
 		_, err := s.db.ExecContext(ctx, rulesTable)
+		s.shrink(ctx)
 		return err
 	case 0:
 		return s.write(ctx, func(tx *sql.Tx) error {
@@ -264,6 +269,19 @@ func (s *Store) create(ctx context.Context, path string) error {
 		})
 	}
 	return fmt.Errorf("%s is a version %d database; this Slop Machine opens only version %d: move the file away to start fresh", path, version, schemaVersion)
+}
+
+// shrink gives back the room in the database file when most of it is empty,
+// as after a project with many files was removed.
+func (s *Store) shrink(ctx context.Context) {
+	var empty bool
+	err := s.db.QueryRowContext(ctx, "SELECT freelist_count*2 > page_count FROM pragma_freelist_count, pragma_page_count").Scan(&empty)
+	if err == nil && empty {
+		_, err = s.db.ExecContext(ctx, "VACUUM")
+	}
+	if err != nil {
+		slog.Warn("Could not make the database smaller", "error", err)
+	}
 }
 
 type querier interface {

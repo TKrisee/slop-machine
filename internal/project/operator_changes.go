@@ -104,7 +104,7 @@ func (e *Engine) judgeOperatorChanges(ctx context.Context, s *projectState) (boo
 // is in neither list is churn.
 func (e *Engine) judgeChanges(ctx context.Context, s *projectState, changes []workspace.OperatorChange, omitted int, situation string) (operatorChangesTurn, error) {
 	var out operatorChangesTurn
-	dir := filepath.Join(e.cfg.ContextDir, "project-"+safeID(s.ProjectID), "operator-changes")
+	dir := filepath.Join(e.cfg.Store.ProjectDir(s.ProjectID), "operator-changes")
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return out, err
 	}

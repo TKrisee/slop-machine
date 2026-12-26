@@ -546,7 +546,7 @@ func TestAWaitingWorkerGetsTheAnswer(t *testing.T) {
 	f.waitFor("the other worker", func() bool { return len(f.workers) == 1 && f.workers["p-tests"] != "" })
 	f.send("Teal, like my logo.", "")
 	f.waitFor("the worker that waited", func() bool { return len(f.workers) == 2 })
-	context, err := os.ReadFile(filepath.Join(f.cfg.ContextDir, "project-"+safeID(f.state.ProjectID), "context.json"))
+	context, err := os.ReadFile(filepath.Join(f.cfg.Store.ProjectDir(f.state.ProjectID), "context.json"))
 	if err != nil || !strings.Contains(string(context), "Teal, like my logo.") || !strings.Contains(string(context), "The buttons are teal.") {
 		t.Fatalf("the answer isn't there: %v\n%s", err, context)
 	}
@@ -1185,7 +1185,7 @@ func TestAPartWaitsForTheAnswerToItsWorker(t *testing.T) {
 		}
 		f.signal()
 		f.waitFor("the worker to go on", func() bool { return f.workers["p-main"] != "" })
-		context, err := os.ReadFile(filepath.Join(f.cfg.ContextDir, "project-"+safeID(f.state.ProjectID), "context.json"))
+		context, err := os.ReadFile(filepath.Join(f.cfg.Store.ProjectDir(f.state.ProjectID), "context.json"))
 		if err != nil || !strings.Contains(string(context), map[bool]string{false: "Looks good", true: "The door is fine."}[typed]) {
 			t.Fatalf("the answer isn't there: %v", err)
 		}
@@ -1607,7 +1607,7 @@ func TestTheLeadCollectsWhatTheCustomerApproved(t *testing.T) {
 	if err := send("/elsewhere/door.png"); err == nil {
 		t.Fatal("a file that isn't in the chat was collected")
 	}
-	if err := send(f.keptFile(project, asked.Attachments[0])); err != nil {
+	if err := send(f.cfg.Store.AttachmentPath(project, asked.Attachments[0])); err != nil {
 		t.Fatal(err)
 	}
 	messages, err := db.FilterMessages(ctx, f.state.ChannelID, "", false, 0, 1)

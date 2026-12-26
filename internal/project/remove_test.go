@@ -137,7 +137,7 @@ func importedRemoval(t *testing.T) (*Engine, *projectState, func(...string) stri
 	state := &projectState{ProjectID: project.ID, ChannelID: channel.ID, Repository: repo,
 		Plan: plan, Roadmap: []milestone{goal}, Members: []memberState{mainMember(repo, repo.InitialTip)},
 		Completed: map[string]partReceipt{}, Attempts: map[string]workspace.Worktree{}}
-	e := &Engine{cfg: Config{Store: db, Workspaces: ws, ContextDir: root}}
+	e := &Engine{cfg: Config{Store: db, Workspaces: ws}}
 	if err := e.save(ctx, state); err != nil {
 		t.Fatal(err)
 	}

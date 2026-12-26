@@ -300,7 +300,7 @@ func correctionPrompt(schema, original string, cause error) string {
 
 // contextDir holds what the app writes down for a project's agents.
 func (e *Engine) contextDir(projectID string) (string, error) {
-	dir := filepath.Join(e.cfg.ContextDir, "project-"+safeID(projectID))
+	dir := e.cfg.Store.ProjectDir(projectID)
 	return dir, os.MkdirAll(dir, 0o700)
 }
 

@@ -129,7 +129,7 @@ func attachFolder(t *testing.T, root, folder string, plan plan, goal milestone, 
 	state := &projectState{ProjectID: project.ID, ChannelID: channel.ID, Repository: repo,
 		Plan: plan, Roadmap: []milestone{goal}, Members: []memberState{mainMember(repo, repo.InitialTip)}, Allowance: 10,
 		Completed: map[string]partReceipt{}, Attempts: map[string]workspace.Worktree{}}
-	engine := newEngine(Config{Skills: noSkills(t), Store: db, Workspaces: ws, ContextDir: root, WorkerLimit: 1, Checks: shellChecks{},
+	engine := newEngine(Config{Skills: noSkills(t), Store: db, Workspaces: ws, WorkerLimit: 1, Checks: shellChecks{},
 		Runner: &runner.Router{Providers: map[string]runner.Runner{"codex": provider}}})
 	t.Cleanup(engine.closeLeads)
 	if err := engine.save(ctx, state); err != nil {

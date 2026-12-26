@@ -70,7 +70,7 @@ func checkedDelivery(t *testing.T) (*Engine, *projectState, string) {
 			Check: &checks.Result{Passed: true, TreeID: candidate.Candidate, Command: "go test ./..."},
 		},
 	}
-	engine := newEngine(Config{Skills: noSkills(t), Store: db, Workspaces: git, ContextDir: root, Checks: shellChecks{}})
+	engine := newEngine(Config{Skills: noSkills(t), Store: db, Workspaces: git, Checks: shellChecks{}})
 	if err := engine.save(ctx, first); err != nil {
 		t.Fatal(err)
 	}

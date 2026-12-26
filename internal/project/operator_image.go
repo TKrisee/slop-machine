@@ -41,7 +41,7 @@ type drawing struct {
 // folder of its own, which goes afterwards. An error's text is for the customer or the agent that asked.
 func (e *Engine) draw(ctx context.Context, projectID, prompt string, references []pictureReference) (drawing, error) {
 	var made drawing
-	dir, err := os.MkdirTemp(e.cfg.ContextDir, "image-worker-")
+	dir, err := os.MkdirTemp(e.cfg.Store.ContextDir, "image-worker-")
 	if err != nil {
 		return made, errors.New("Could not create an image workspace. Check available disk space and try again.")
 	}

@@ -51,7 +51,7 @@ func (e *Engine) intake(ctx context.Context, message store.Message, states map[s
 		catalog = append(catalog, state.ProjectID+" "+names[state.ProjectID]+": "+strings.Join(folders, ", "))
 	}
 	slices.Sort(catalog)
-	dir, err := os.MkdirTemp(e.cfg.ContextDir, "intake-turn-")
+	dir, err := os.MkdirTemp(e.cfg.Store.ContextDir, "intake-turn-")
 	if err != nil {
 		return err
 	}
@@ -261,10 +261,20 @@ func (e *Engine) openProject(ctx context.Context, message store.Message, out int
 			return json.Marshal(state)
 		},
 	})
-	if err == nil {
-		e.keepFiles(ctx, project.ID, files)
+	if err != nil {
+		return err
 	}
-	return err
+	// The request stays in the Shop with its files, and the project has its own.
+	for _, file := range files {
+		_, data, err := e.cfg.Store.AttachmentContent(ctx, file.ID)
+		if path := e.cfg.Store.AttachmentPath(project.ID, file); err == nil {
+			err = errors.Join(os.MkdirAll(filepath.Dir(path), 0o700), writeStateFile(path, data))
+		}
+		if err != nil {
+			slog.Warn("Agents can't open a file of the request", "file", file.Name, "error", err)
+		}
+	}
+	return nil
 }
 
 var slugPattern = regexp.MustCompile(`[^a-z0-9]+`)
