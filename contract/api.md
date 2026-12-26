@@ -12,7 +12,7 @@ Slop Machine serves the UI and this API on IPv4 loopback. The handlers are in `i
 
 ## Session
 
-The launch link carries a one-time token in the `#t=` fragment. The app opens it in the browser, or prints it at start with `--no-browser`; a second start never receives it. The client sends it as `Authorization: Bearer <token>` to `POST /api/session` and removes the fragment. A token is single-use and valid for 2 minutes. The response is `{ok:true}` and sets the HttpOnly, SameSite=Strict cookie `agentchat_session` with `Path=/api`. A browser session lasts 24 hours. Every route below needs it, except `/api/session`, `/api/mcp/proxy` and `/api/mcp/oauth/callback`.
+The launch link carries a one-time token in the `#t=` fragment. The app opens it in the browser, or prints it at start with `--no-browser`; a second start never receives it. The client sends it as `Authorization: Bearer <token>` to `POST /api/session` and removes the fragment. A token is single-use and valid for 2 minutes. The response is `{ok:true}` and sets the HttpOnly, SameSite=Strict cookie `agentchat_session` with `Path=/api`. A browser session ends after 30 days without use: every request and an open event stream keep it going. The browser may drop the cookie when it quits. Every route below needs it, except `/api/session`, `/api/mcp/proxy` and `/api/mcp/oauth/callback`.
 
 ## Snapshot and events
 

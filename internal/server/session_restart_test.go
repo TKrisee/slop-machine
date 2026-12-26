@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"crypto/sha256"
 	"net/http"
 	"net/http/httptest"
@@ -61,4 +62,46 @@ func TestBrowserSessionSurvivesRestartWithoutReusingBootstrap(t *testing.T) {
 		t.Fatal(err)
 	}
 	do(server, "GET", "/api/snapshot", "", expired, 401)
+}
+
+// A sign-in ends after a time without use, never under a page that is open.
+func TestUseKeepsTheBrowserSignedIn(t *testing.T) {
+	for name, use := range map[string]func(*Server, *http.Request){
+		"a request": func(server *Server, r *http.Request) { server.ServeHTTP(httptest.NewRecorder(), r) },
+		"an open page": func(server *Server, r *http.Request) {
+			ctx, leave := context.WithCancel(r.Context())
+			heartbeat, left := make(chan time.Time), make(chan struct{})
+			go func() {
+				defer close(left)
+				server.streamEvents(httptest.NewRecorder(), r.WithContext(ctx), heartbeat)
+			}()
+			heartbeat <- time.Now()
+			heartbeat <- time.Now() // the first one is dealt with
+			leave()
+			<-left
+		},
+	} {
+		database, err := store.Open(filepath.Join(t.TempDir(), "use.sqlite"), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer database.Close()
+		cookie := &http.Cookie{Name: sessionCookie, Value: name}
+		verifier := sha256.Sum256([]byte(cookie.Value))
+		if err := database.SaveBrowserSession(t.Context(), verifier, time.Now().Add(time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequest("GET", "http://127.0.0.1:47800/api/snapshot", nil)
+		req.AddCookie(cookie)
+		use(newHandler(t, database, "127.0.0.1:47800"), req)
+		for other := range byte(16) { // newer sign-ins, unused since
+			if err := database.SaveBrowserSession(t.Context(), [32]byte{other}, time.Now().Add(sessionIdle-2*time.Hour)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		later := time.Now().Add(sessionIdle - time.Hour)
+		if valid, err := database.UseBrowserSession(t.Context(), verifier, later, later); err != nil || !valid {
+			t.Errorf("signed out after %s: %v", name, err)
+		}
+	}
 }

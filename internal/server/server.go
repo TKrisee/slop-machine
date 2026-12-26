@@ -28,6 +28,8 @@ import (
 const (
 	sessionCookie = "agentchat_session"
 	bootstrapTTL  = 2 * time.Minute
+	// sessionIdle is how long a browser stays signed in without any use.
+	sessionIdle = 30 * 24 * time.Hour
 )
 
 // Config is what the server serves. Every field is set before serving.
@@ -218,7 +220,7 @@ func (s *Server) routes() *http.ServeMux {
 	for pattern, handle := range handlers {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 			if !s.authenticated(r) {
-				writeError(w, http.StatusUnauthorized, "Open Slop Machine from its launch URL")
+				writeError(w, http.StatusUnauthorized, "You are signed out. Open Slop Machine again to sign in.")
 				return
 			}
 			handle(w, r)
@@ -301,7 +303,7 @@ func (s *Server) startSession(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusInternalServerError, "Could not start the browser session")
 			return
 		}
-		if err := s.Store.SaveBrowserSession(r.Context(), sha256.Sum256([]byte(value)), time.Now().Add(24*time.Hour)); err != nil {
+		if err := s.Store.SaveBrowserSession(r.Context(), sha256.Sum256([]byte(value)), time.Now().Add(sessionIdle)); err != nil {
 			s.Logger.Error("could not save browser session", "error", err)
 			writeError(w, http.StatusInternalServerError, "Could not start the browser session")
 			return
@@ -313,13 +315,18 @@ func (s *Server) startSession(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
+// authenticated also counts as use of the session, which keeps it signed in.
 func (s *Server) authenticated(r *http.Request) bool {
 	cookie, err := r.Cookie(sessionCookie)
 	if err != nil {
 		return false
 	}
-	valid, err := s.Store.BrowserSessionMatches(r.Context(), sha256.Sum256([]byte(cookie.Value)), time.Now())
-	return err == nil && valid
+	now := time.Now()
+	valid, err := s.Store.UseBrowserSession(r.Context(), sha256.Sum256([]byte(cookie.Value)), now, now.Add(sessionIdle))
+	if err != nil && r.Context().Err() == nil {
+		s.Logger.Error("could not check or renew the browser session", "error", err)
+	}
+	return valid
 }
 
 func (s *Server) snapshot(w http.ResponseWriter, r *http.Request) {
@@ -562,6 +569,7 @@ func (s *Server) streamEvents(w http.ResponseWriter, r *http.Request, heartbeat 
 		case <-changed:
 		case <-activityChanged:
 		case <-heartbeat:
+			s.authenticated(r) // an open page is in use
 			if !writeUsage() || !writeFrame("event: keepalive\ndata: {}\n\n") {
 				return
 			}

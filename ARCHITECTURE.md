@@ -514,7 +514,7 @@ The app never handles provider logins. Each CLI uses its own sign-in.
 
 ### Sessions
 
-`Server.LaunchURL` mints a one-time token (valid for 2 minutes) in the `#t=` fragment. `POST /api/session` exchanges it for an HttpOnly, SameSite=Strict cookie, stored hashed (`browser_session`) and valid for 24 hours. The running app never hands a link to another program: a second start gets back only whether the browser opened. It must first write `.open-request` in the data folder, which a command behind the write fence can't do. Such a command could otherwise ask for a link and read it from the browser's arguments.
+`Server.LaunchURL` mints a one-time token (valid for 2 minutes) in the `#t=` fragment. `POST /api/session` exchanges it for an HttpOnly, SameSite=Strict cookie, stored hashed (`browser_session`). Every request and every heartbeat of an open page's event stream moves its end on, so it ends after 30 days without use (`sessionIdle`). The cookie has no end date of its own, so a browser may drop it when it quits. An end date would always put it on disk, where an agent's command could read it. The running app never hands a link to another program: a second start gets back only whether the browser opened. It must first write `.open-request` in the data folder, which a command behind the write fence can't do. Such a command could otherwise ask for a link and read it from the browser's arguments.
 
 Every route checks the host and the session, and every write checks `Origin`. Routes are registered in `server.routes`. The rules for each route are in `contract/api.md`.
 
