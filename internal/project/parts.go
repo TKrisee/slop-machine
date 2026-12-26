@@ -414,7 +414,7 @@ func (e *Engine) finishPart(ctx context.Context, s *projectState, item partRecei
 		}
 		break
 	}
-	if !s.Plan.isSink(item.ID) {
+	if !slices.ContainsFunc(s.checkedAgain(s.Plan), func(part partSpec) bool { return part.ID == item.ID }) {
 		e.dropCopy(ctx, s, item.Attempt)
 	}
 	e.signal() // messages for the worker are the Lead's from now on

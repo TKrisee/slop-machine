@@ -76,8 +76,14 @@ func (p plan) sinks() []partSpec {
 	})
 }
 
-func (p plan) isSink(id string) bool {
-	return slices.ContainsFunc(p.sinks(), func(part partSpec) bool { return part.ID == id })
+// checkedAgain are the parts of p whose checks catchUp may run once more
+// before the delivery, in their own copies. Parts that go online as they
+// finish have none.
+func (s *projectState) checkedAgain(p plan) []partSpec {
+	if s.online() {
+		return nil
+	}
+	return p.sinks()
 }
 
 func (s *projectState) setAnchor(id, base string) { s.setStart(id, base, "") }
@@ -197,7 +203,7 @@ func (e *Engine) catchUp(ctx context.Context, s *projectState) error {
 	if len(caughtUp) == 0 && len(others) == 0 {
 		return nil
 	}
-	sinks := s.Plan.sinks()
+	sinks := s.checkedAgain(s.Plan)
 	var check *checks.Result
 	for _, part := range sinks {
 		if err := e.admitWork(s.Repository.Folder); err != nil {

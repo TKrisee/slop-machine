@@ -267,6 +267,38 @@ func TestEachFinishedPartIsMergedAtOnce(t *testing.T) {
 	}
 }
 
+// A finished part's check never runs again once it is online, so its copy goes
+// while the others still build, also one no other part builds on.
+func TestTheCopyOfAPartThatIsOnlineGoes(t *testing.T) {
+	t.Parallel()
+	p := newOnlineProject(t, onGitHub, "p-one", "p-two")
+	p.state.Plan.Parts[1].Dependencies = nil
+	p.engine.cfg.WorkerLimit, p.engine.slots = 2, make(chan struct{}, 2)
+	p.during = func(part string) {
+		if part != "p-two" {
+			return
+		}
+		p.waitOnline(t, "p-one.txt")
+		p.state.mu.Lock()
+		folder := p.state.Completed["p-one"].Attempt.Path
+		p.state.mu.Unlock()
+		if slices.Contains(p.state.liveCopies(), folder) {
+			t.Error("a start of the app would keep the copy")
+		}
+		for end := time.Now().Add(20 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+			if _, err := os.Stat(folder); folder != "" && errors.Is(err, os.ErrNotExist) {
+				return
+			}
+			if time.Now().After(end) {
+				t.Errorf("the copy of the finished part stays: %q", folder)
+				return
+			}
+		}
+	}
+	p.run(t)
+	expectDelivered(t, p.folder, "p-one.txt", "p-two.txt")
+}
+
 // What others put online comes into the work, an agent brings a clash
 // together, and the Lead hears of it.
 func TestWhatOthersPutOnlineComesIn(t *testing.T) {

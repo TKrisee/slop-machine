@@ -77,8 +77,7 @@ func (s *projectState) liveCopies() []string {
 		add(tree)
 	}
 	if !s.Done {
-		// Their checks may have to run again right before the delivery.
-		for _, part := range s.Plan.sinks() {
+		for _, part := range s.checkedAgain(s.Plan) {
 			add(s.Completed[part.ID].Attempt)
 		}
 	}

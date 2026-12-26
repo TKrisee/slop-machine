@@ -207,8 +207,9 @@ func applyRevision(s *projectState, next plan) {
 			s.left = append(s.left, partReceipt{ID: id, Attempt: tree})
 		}
 	}
+	again := s.checkedAgain(next)
 	for id, receipt := range s.Completed {
-		if _, ok := kept[id]; !ok || !next.isSink(id) {
+		if _, ok := kept[id]; !ok || !slices.ContainsFunc(again, func(part partSpec) bool { return part.ID == id }) {
 			s.left = append(s.left, receipt)
 		}
 	}
