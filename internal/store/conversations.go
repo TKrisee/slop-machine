@@ -36,8 +36,9 @@ func (s *Store) ProjectChannel(ctx context.Context, id string) (channel string, 
 }
 
 // CreateProject saves a project with its chat. A messageID is the Shop
-// request it is for: that request is handled in the same write, so a restart
-// finds the project with its first state, or the request still waiting.
+// request it is for: that request is handled in the same write, unless it
+// opens more, so a restart finds the project with its first state, or the
+// request still waiting.
 func (s *Store) CreateProject(ctx context.Context, messageID string, input ProjectInput) (Project, Channel, error) {
 	name := strings.TrimSpace(input.Name)
 	if name == "" || !filepath.IsAbs(input.Folder) {
@@ -58,6 +59,8 @@ func (s *Store) CreateProject(ctx context.Context, messageID string, input Proje
 			if _, err := queryMessage(ctx, tx, "WHERE m.id=? AND m.channel_id=?", messageID, ShopID); err != nil {
 				return err
 			}
+		}
+		if messageID != "" && !input.More {
 			if marked, err := markInput(ctx, tx, messageID); err != nil {
 				return err
 			} else if !marked {

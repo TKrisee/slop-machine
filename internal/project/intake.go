@@ -1,6 +1,7 @@
 package project
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -17,8 +18,8 @@ import (
 	"github.com/TKrisee/slop-machine/internal/workspace"
 )
 
-// The Shop only finds out where a message goes: to a project that exists, to
-// a new one, or back to the customer as an answer or one question. What a new
+// The Shop only finds out where a message goes: to projects that exist, to
+// new ones, or back to the customer as an answer or one question. What a new
 // project is gets worked out in its own chat, on its start card.
 
 func (e *Engine) intake(ctx context.Context, message store.Message, states map[string]*projectState) error {
@@ -62,27 +63,42 @@ func (e *Engine) intake(ctx context.Context, message store.Message, states map[s
 	}
 	defer closeChannel(channel)
 	var out intake
-	var repos []workspace.Project
+	var repos [][]workspace.Project // of each destination
 	prompt := "Customer's request:\n" + input + e.attachedTo("", request.Attachments) + "\nManaged projects (ID name: folders):\n" + strings.Join(catalog, "\n")
-	if err := e.askValid(ctx, channel, nil, "Intake", prompt, &out, func() (err error) {
+	if err := e.askValid(ctx, channel, nil, "Intake", prompt, &out, func() error {
 		if err := validateIntake(out, known); err != nil {
 			return err
 		}
-		if out.Route == "image" && request.Skill != "" {
+		if out.Destinations[0].Route == "image" && request.Skill != "" {
 			return errors.New("use a normal project route for work targeting a skill")
 		}
-		repos, err = e.namedFolders(ctx, out, request.Text)
-		return err
+		// New projects come last, because the last one is saved together with
+		// the note that the message is handled.
+		slices.SortStableFunc(out.Destinations, func(a, b destination) int { return strings.Compare(a.Route, b.Route) })
+		repos = nil
+		taken := map[string]bool{}
+		for _, to := range out.Destinations {
+			named, err := e.namedFolders(ctx, to, request.Text)
+			if err != nil {
+				return err
+			}
+			for _, repo := range named {
+				if taken[repo.CommonDir] && repo.CommonDir != "" {
+					return fmt.Errorf("folder %q is in two projects, and a repository belongs to one", repo.Folder)
+				}
+				taken[repo.CommonDir] = true
+			}
+			repos = append(repos, named)
+		}
+		return nil
 	}); err != nil {
 		return e.inputError(ctx, message, err)
 	}
-	switch out.Route {
+	switch out := out.Destinations[0]; out.Route {
 	case "image":
 		return e.operatorImage(ctx, message, *out.Image)
 	case "answer":
 		return e.shopReply(ctx, message, *out.Reply)
-	case "existing":
-		return e.forwardIntake(ctx, message, byID[*out.ProjectID], *out.ForwardText, request.Attachments)
 	case "ask":
 		if _, err := e.cfg.Store.SaveQuestion(ctx, store.QuestionInput{
 			ChannelID: store.ShopID, ClientID: "ask:" + message.ID, ReplyTo: message.ID,
@@ -92,15 +108,33 @@ func (e *Engine) intake(ctx context.Context, message store.Message, states map[s
 		}
 		return e.cfg.Store.MarkProjectInput(ctx, message.ID)
 	}
-	for _, repo := range repos {
-		if previous := sameRepository(states, repo); previous != nil {
-			return e.forwardIntake(ctx, message, previous, request.Text, request.Attachments)
+	// One that can't be set up doesn't keep the others from their project.
+	var problems error
+	for i, to := range out.Destinations {
+		if len(out.Destinations) > 1 || to.Route == "existing" {
+			request.Text, request.Detail = *to.ForwardText, ""
+			if _, input, err = e.invocation(ctx, request); err != nil {
+				return e.inputError(ctx, message, err)
+			}
 		}
+		var state *projectState
+		if to.Route == "existing" {
+			state = byID[*to.ProjectID]
+		}
+		for _, repo := range repos[i] {
+			state = cmp.Or(state, sameRepository(states, repo))
+		}
+		if state != nil {
+			err = e.forwardIntake(ctx, message, i, state, request)
+		} else if err = e.openProject(ctx, message, to, i < len(out.Destinations)-1, input, request.Attachments, repos[i]); err != nil {
+			err = fmt.Errorf("%s: %w", *to.Name, err)
+		}
+		problems = errors.Join(problems, err)
 	}
-	if err := e.openProject(ctx, message, out, input, request.Attachments, repos); err != nil {
-		return e.inputError(ctx, message, err)
+	if problems != nil {
+		return e.inputError(ctx, message, problems)
 	}
-	return nil
+	return e.cfg.Store.MarkProjectInput(ctx, message.ID)
 }
 
 // shopRequest is the request a Shop message is about: the message itself or,
@@ -146,7 +180,7 @@ func questionOptions(choices []choice) []store.QuestionOption {
 // namedFolders checks the folders a new project works in, main folder first:
 // each is written in the customer's words, so no agent guesses one, and is a
 // Git repository or doesn't exist yet.
-func (e *Engine) namedFolders(ctx context.Context, out intake, written string) ([]workspace.Project, error) {
+func (e *Engine) namedFolders(ctx context.Context, out destination, written string) ([]workspace.Project, error) {
 	var repos []workspace.Project
 	for _, named := range out.Folders {
 		if out.Route != "new" || !strings.Contains(written, named) {
@@ -181,9 +215,11 @@ func sameRepository(states map[string]*projectState, repo workspace.Project) *pr
 	return nil
 }
 
-func (e *Engine) forwardIntake(ctx context.Context, message store.Message, state *projectState, text string, files []store.Attachment) error {
+// forwardIntake hands the request for the message's destination n to a project
+// that exists.
+func (e *Engine) forwardIntake(ctx context.Context, message store.Message, n int, state *projectState, request store.Message) error {
 	var ids []string
-	for _, file := range files {
+	for _, file := range request.Attachments {
 		_, data, err := e.cfg.Store.AttachmentContent(ctx, file.ID)
 		if err != nil {
 			return err
@@ -193,16 +229,15 @@ func (e *Engine) forwardIntake(ctx context.Context, message store.Message, state
 		}
 		ids = append(ids, file.ID)
 	}
-	if _, err := e.cfg.Store.Send(ctx, store.SendInput{ClientID: "shop-forward-" + safeID(message.ID), ChannelID: state.ChannelID, Text: text, Skill: message.Skill, AttachmentIDs: ids}); err != nil {
-		return err
-	}
-	return e.cfg.Store.MarkProjectInput(ctx, message.ID)
+	_, err := e.cfg.Store.Send(ctx, store.SendInput{ClientID: fmt.Sprintf("shop-forward-%s-%d", safeID(message.ID), n), ChannelID: state.ChannelID, Text: request.Text, Skill: request.Skill, AttachmentIDs: ids})
+	return err
 }
 
 // openProject makes the project and its chat at once, in a new folder or in
 // the folders the customer named. Its first state is saved with it, so the
-// Lead goes on from there also after a restart.
-func (e *Engine) openProject(ctx context.Context, message store.Message, out intake, request string, files []store.Attachment, repos []workspace.Project) error {
+// Lead goes on from there also after a restart. With more, the message opens
+// another project after this one.
+func (e *Engine) openProject(ctx context.Context, message store.Message, out destination, more bool, request string, files []store.Attachment, repos []workspace.Project) error {
 	setActor(ctx, "Shop", "is setting up the project")
 	if len(repos) == 0 || repos[0].CommonDir == "" {
 		folder := ""
@@ -248,7 +283,7 @@ func (e *Engine) openProject(ctx context.Context, message store.Message, out int
 		}
 	}
 	project, _, err := e.cfg.Store.CreateProject(ctx, message.ID, store.ProjectInput{
-		Name: *out.Name, Folder: repos[0].Folder, CommonDir: repos[0].CommonDir, Extra: extra,
+		Name: *out.Name, Folder: repos[0].Folder, CommonDir: repos[0].CommonDir, Extra: extra, More: more,
 		State: func(project store.Project, channel store.Channel) ([]byte, error) {
 			state := &projectState{
 				ProjectID: project.ID, ChannelID: channel.ID, Request: request + e.attachedTo(project.ID, files), Starting: true, Repository: repos[0],

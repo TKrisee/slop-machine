@@ -75,7 +75,7 @@ func (r *imageTestRunner) turn(ctx context.Context, opts runner.SessionOptions, 
 	request := &imageRequest{Prompt: "Draw a red tile."}
 	switch opts.Role {
 	case "intake":
-		response = intake{Route: "image", Image: request}
+		response = goesTo(destination{Route: "image", Image: request})
 	case "worker":
 		r.input, r.references = input, map[string][]byte{}
 		files, _ := filepath.Glob(filepath.Join(opts.CWD, "reference-*"))

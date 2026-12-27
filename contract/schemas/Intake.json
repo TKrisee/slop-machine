@@ -1,62 +1,73 @@
 {
   "type": "object",
   "additionalProperties": false,
-  "required": ["route", "project_id", "forward_text", "name", "folders", "question", "reply_md", "image"],
+  "required": ["destinations"],
   "properties": {
-    "route": {"enum": ["new", "existing", "ask", "answer", "image"]},
-    "project_id": {"type": ["string", "null"], "description": "existing: the managed project's ID"},
-    "forward_text": {
-      "type": ["string", "null"],
-      "description": "existing: the request for that project's lead, with its full scope"
-    },
-    "name": {"type": ["string", "null"], "description": "new: a short plain name for the project"},
-    "folders": {
+    "destinations": {
       "type": "array",
-      "description": "new: the folders the work happens in, main one first, each exactly as the customer wrote it. Empty when they named none: the app makes a new folder",
-      "items": {"type": "string"}
-    },
-    "question": {
-      "description": "ask: one question the customer can answer",
-      "anyOf": [
-        {
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["text", "options"],
-          "properties": {
-            "text": {"type": "string"},
-            "options": {
-              "type": "array",
-              "description": "The projects it could be. Empty when none fits",
-              "items": {
+      "description": "Where the message goes: one entry for each project it is about, usually one",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["route", "project_id", "forward_text", "name", "folders", "question", "reply_md", "image"],
+        "properties": {
+          "route": {"enum": ["new", "existing", "ask", "answer", "image"]},
+          "project_id": {"type": ["string", "null"], "description": "existing: the managed project's ID"},
+          "forward_text": {
+            "type": ["string", "null"],
+            "description": "existing, and new beside other entries: the request for that project's lead, with its full scope"
+          },
+          "name": {"type": ["string", "null"], "description": "new: a short plain name for the project"},
+          "folders": {
+            "type": "array",
+            "description": "new: the folders the work happens in, main one first, each exactly as the customer wrote it. Empty when they named none: the app makes a new folder",
+            "items": {"type": "string"}
+          },
+          "question": {
+            "description": "ask: one question the customer can answer",
+            "anyOf": [
+              {
                 "type": "object",
                 "additionalProperties": false,
-                "required": ["label", "detail"],
+                "required": ["text", "options"],
                 "properties": {
-                  "label": {"type": "string", "description": "The word or name for it, a few words"},
-                  "detail": {"type": "string", "description": "How to tell it apart, in one plain sentence"}
+                  "text": {"type": "string"},
+                  "options": {
+                    "type": "array",
+                    "description": "The projects it could be. Empty when none fits",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": ["label", "detail"],
+                      "properties": {
+                        "label": {"type": "string", "description": "The word or name for it, a few words"},
+                        "detail": {"type": "string", "description": "How to tell it apart, in one plain sentence"}
+                      }
+                    }
+                  }
                 }
-              }
-            }
+              },
+              {"type": "null"}
+            ]
+          },
+          "reply_md": {
+            "type": ["string", "null"],
+            "description": "answer: the reply to a request that needs no project or changes"
+          },
+          "image": {
+            "description": "image: the attachment-only image wanted in the chat",
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["prompt"],
+                "properties": {"prompt": {"type": "string"}}
+              },
+              {"type": "null"}
+            ]
           }
-        },
-        {"type": "null"}
-      ]
-    },
-    "reply_md": {
-      "type": ["string", "null"],
-      "description": "answer: the reply to a request that needs no project or changes"
-    },
-    "image": {
-      "description": "image: the attachment-only image wanted in the chat",
-      "anyOf": [
-        {
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["prompt"],
-          "properties": {"prompt": {"type": "string"}}
-        },
-        {"type": "null"}
-      ]
+        }
+      }
     }
   }
 }

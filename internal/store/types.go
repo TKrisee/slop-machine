@@ -179,6 +179,9 @@ type ProjectInput struct {
 	// its own, when a request names existing ones.
 	Extra     []ProjectFolder
 	CommonDir string
+	// More says that the request opens another project after this one, so it
+	// isn't handled yet.
+	More bool
 	// State is the engine's first state for the project, saved with it.
 	State func(Project, Channel) ([]byte, error)
 }

@@ -102,9 +102,13 @@ func validImageRequest(image *imageRequest) bool {
 	return image != nil && strings.TrimSpace(image.Prompt) != ""
 }
 
-// intake is where a Shop message goes. What a new project is and how it is
-// built is the Lead's start card.
+// intake is where a Shop message goes, one destination for each project it is
+// about. What a new project is and how it is built is the Lead's start card.
 type intake struct {
+	Destinations []destination `json:"destinations"`
+}
+
+type destination struct {
 	Route       string        `json:"route"`
 	ProjectID   *string       `json:"project_id"`
 	ForwardText *string       `json:"forward_text"`
@@ -197,8 +201,23 @@ type workerReport struct {
 
 var partID = regexp.MustCompile(`^p-[a-z0-9-]{2,40}$`)
 
-// validateIntake checks only what the engine needs to act on the route.
+// validateIntake checks only what the engine needs to act on the routes.
 func validateIntake(in intake, existing map[string]bool) error {
+	if len(in.Destinations) == 0 {
+		return errors.New("the message needs a destination")
+	}
+	for _, to := range in.Destinations {
+		if err := validateDestination(to, existing); err != nil {
+			return err
+		}
+		if len(in.Destinations) > 1 && (to.Route != "new" && to.Route != "existing" || absent(to.ForwardText)) {
+			return errors.New("several destinations are each new or existing, with the forward_text for that project")
+		}
+	}
+	return nil
+}
+
+func validateDestination(in destination, existing map[string]bool) error {
 	switch in.Route {
 	case "image":
 		if !validImageRequest(in.Image) {

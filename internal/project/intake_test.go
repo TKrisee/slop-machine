@@ -112,12 +112,15 @@ func onlyState(t *testing.T, e *Engine) *projectState {
 	return nil
 }
 
+func goesTo(destinations ...destination) intake { return intake{destinations} }
+
 func newProject(name string, folders ...string) intake {
-	return intake{Route: "new", Name: &name, Folders: folders}
+	return goesTo(destination{Route: "new", Name: &name, Folders: folders})
 }
 
 // When the Shop can't tell which project is meant, it asks. The answer, in
-// any words, is read together with the request, attachments included.
+// any words, is read together with the request, attachments included. The
+// skill that the request names goes along to the project.
 func TestShopAsksWhichProjectAndReadsTheAnswerWithTheRequest(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -135,10 +138,17 @@ func TestShopAsksWhichProjectAndReadsTheAnswerWithTheRequest(t *testing.T) {
 	}
 	forward := "Make the scene quieter."
 	agents.answers["intake"] = []any{
-		intake{Route: "ask", Question: &shopQuestion{Text: "Which one do you mean?", Options: []choice{{Label: "My Sample Game", Detail: "The game with the forest"}}}},
-		intake{Route: "existing", ProjectID: &project.ID, ForwardText: &forward},
+		goesTo(destination{Route: "ask", Question: &shopQuestion{Text: "Which one do you mean?", Options: []choice{{Label: "My Sample Game", Detail: "The game with the forest"}}}}),
+		goesTo(destination{Route: "existing", ProjectID: &project.ID, ForwardText: &forward}),
 	}
-	if err := e.intake(ctx, say(t, e, store.ShopID, "Make the scene quieter.", notes.ID), states); err != nil {
+	if err := e.cfg.Skills.Save("calm", "How to make a scene calm.", "Lower the volume first.", nil); err != nil {
+		t.Fatal(err)
+	}
+	request, err := db.Send(ctx, store.SendInput{ClientID: "request", ChannelID: store.ShopID, Skill: "calm", Text: "Make the scene quieter.", AttachmentIDs: []string{notes.ID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.intake(ctx, request, states); err != nil {
 		t.Fatal(err)
 	}
 	noPending(t, e)
@@ -155,8 +165,8 @@ func TestShopAsksWhichProjectAndReadsTheAnswerWithTheRequest(t *testing.T) {
 		}
 	}
 	messages, err := db.FilterMessages(ctx, channel.ID, "", false, 0, 10)
-	if err != nil || len(messages) != 1 || messages[0].Text != forward || len(messages[0].Attachments) != 1 || messages[0].Attachments[0].Name != notes.Name {
-		t.Fatalf("the project didn't get the request with its attachment: %+v %v", messages, err)
+	if err != nil || len(messages) != 1 || messages[0].Text != forward || messages[0].Skill != "calm" || len(messages[0].Attachments) != 1 || messages[0].Attachments[0].Name != notes.Name {
+		t.Fatalf("the project didn't get the request with its attachment and skill: %+v %v", messages, err)
 	}
 	if cards, err := db.OpenQuestions(ctx, store.ShopID); err != nil || len(cards) != 0 {
 		t.Fatalf("the answered question stayed open: %d %v", len(cards), err)
@@ -169,7 +179,7 @@ func TestShopAnswersAPlainQuestion(t *testing.T) {
 	ctx := t.Context()
 	e, agents, _ := shop(t)
 	reply := "Lower the music volume and soften the footsteps."
-	agents.answers["intake"] = []any{intake{Route: "answer", Reply: &reply}}
+	agents.answers["intake"] = []any{goesTo(destination{Route: "answer", Reply: &reply})}
 	if err := e.intake(ctx, say(t, e, store.ShopID, "What would a quieter scene need?"), nil); err != nil {
 		t.Fatal(err)
 	}
@@ -238,7 +248,7 @@ func TestShopWorksOnlyInFoldersTheCustomerNamed(t *testing.T) {
 	gittest.Repo(t, game, gittest.Files{"art/sky.txt": "blue"})
 	agents.answers["intake"] = []any{
 		newProject("Quieter scene", game),
-		intake{Route: "ask", Question: &shopQuestion{Text: "Which folder is the game in?"}},
+		goesTo(destination{Route: "ask", Question: &shopQuestion{Text: "Which folder is the game in?"}}),
 		newProject("Quieter scene", filepath.Join(game, "art")),
 	}
 	if err := e.intake(ctx, say(t, e, store.ShopID, "Make the scene quieter in my game"), nil); err != nil {
@@ -254,6 +264,81 @@ func TestShopWorksOnlyInFoldersTheCustomerNamed(t *testing.T) {
 		t.Fatalf("the project isn't in the chosen repository: %+v", state.Repository)
 	}
 	noPending(t, e)
+}
+
+// One message can be about several projects. Each gets only what is about it,
+// one that can't be set up doesn't stop the others, and none is dropped
+// without a word.
+func TestAMessageAboutSeveralProjectsReachesEachOne(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	e, agents, root := shop(t)
+	db := e.cfg.Store
+	agents.answers["intake"] = []any{newProject("Game")}
+	if err := e.intake(ctx, say(t, e, store.ShopID, "Build a game."), nil); err != nil {
+		t.Fatal(err)
+	}
+	game := onlyState(t, e)
+	folder := func(name string) string {
+		path := filepath.Join(root, name)
+		gittest.Repo(t, path, gittest.Files{"readme.txt": name})
+		return path
+	}
+	till, pallets, mail := folder("till"), folder("pallets"), folder("mail")
+	part := func(name, text string, folders ...string) destination {
+		return destination{Route: "new", Name: &name, ForwardText: &text, Folders: folders}
+	}
+	quieter := "Make the game quieter."
+	toGame := destination{Route: "existing", ProjectID: &game.ProjectID, ForwardText: &quieter}
+	broken := filepath.Join(root, "broken")
+	agents.answers["intake"] = []any{
+		goesTo(part("Checkout", "Set up "+till, till), part("Mail", "Set up "+till, till)),
+		goesTo(part("Checkout", "Set up "+till+" and "+pallets, till, pallets), part("Broken", "Set up "+broken, broken), part("Mail", "Set up "+mail, mail), toGame),
+	}
+	refusal := errors.New("the disk is full")
+	e.cfg.AdmitWork = func(path string) error {
+		if path == broken {
+			return refusal
+		}
+		return nil
+	}
+	request := say(t, e, store.ShopID, strings.Join([]string{"Set up", till, "with", pallets, "and", broken, "and", mail, "and make the game quieter."}, " "))
+	if err := e.intake(ctx, request, map[string]*projectState{game.ChannelID: game}); !errors.Is(err, refusal) {
+		t.Fatalf("wanted the refusal of one: %v", err)
+	}
+	if !strings.Contains(agents.inputs[2], "is in two projects") {
+		t.Fatalf("one folder in two projects wasn't refused: %s", agents.inputs[2])
+	}
+	if pending, err := db.PendingProjectInputs(ctx); err != nil || slices.ContainsFunc(pending, func(m store.Message) bool { return m.ChannelID == store.ShopID }) {
+		t.Fatalf("the Shop would read the message again: %+v %v", pending, err)
+	}
+	states, err := e.load(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, state := range states {
+		got[filepath.Base(state.Repository.Folder)] = state.Request
+	}
+	if len(got) != 3 || got["till"] != "Set up "+till+" and "+pallets || got["mail"] != "Set up "+mail {
+		t.Fatalf("wanted the game and two new projects, each with its own request: %q", got)
+	}
+	if messages, err := db.FilterMessages(ctx, game.ChannelID, "", false, 0, 10); err != nil || len(messages) != 1 || messages[0].Text != quieter {
+		t.Fatalf("the project that exists didn't get its part: %+v %v", messages, err)
+	}
+	messages, err := db.FilterMessages(ctx, store.ShopID, "", false, 0, 20)
+	if err != nil || !slices.ContainsFunc(messages, func(m store.Message) bool {
+		return m.Text == shopAttentionText && strings.Contains(m.Detail, "Broken: the disk is full")
+	}) {
+		t.Fatalf("the customer wasn't told which one failed: %+v %v", messages, err)
+	}
+	for _, name := range []string{"Checkout", "Mail"} {
+		if !slices.ContainsFunc(messages, func(m store.Message) bool {
+			return strings.HasPrefix(m.Text, "Opened the project "+name) && m.ProjectChannelID != ""
+		}) {
+			t.Fatalf("the Shop doesn't say that %s is there: %+v", name, messages)
+		}
+	}
 }
 
 func TestARequestThatCannotBeSetUpSaysSo(t *testing.T) {

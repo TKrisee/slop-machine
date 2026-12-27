@@ -99,7 +99,7 @@ One system carries every message (`chat.go`, `inbox.go` and `talk.go` in `intern
 
 ### 2. The Shop: where a message goes
 
-`Engine.intake` (`intake.go`) opens one Codex or Claude turn with the `Intake` schema (`contract/schemas/Intake.json`, prompt `prompts/intake.md`). It only finds out where the message goes:
+`Engine.intake` (`intake.go`) opens one Codex or Claude turn with the `Intake` schema (`contract/schemas/Intake.json`, prompt `prompts/intake.md`). It only finds out where the message goes, as a list of `destinations` with one entry for each project it is about, usually one:
 
 - `answer`: reply in the Shop;
 - `image`: make a picture, with the pictures attached to the message as references (`operatorImage`);
@@ -107,13 +107,15 @@ One system carries every message (`chat.go`, `inbox.go` and `talk.go` in `intern
 - `new`: open a project (`openProject`);
 - `ask`: ask which project or folder is meant. The question's card is its only record: an answer runs `intake` again with the request, the question and the answer (`shopRequest`).
 
+Only `new` and `existing` can be several, each with its own part of the message (`forward_text`), so a project's Lead reads only what is about it. One that can't be set up doesn't stop the others; the Shop then says which and why. The new ones come last, and only the last is saved with the mark that the message is handled (`ProjectInput.More`), so after a restart in between the Shop reads the message again.
+
 `namedFolders` accepts only folders written in the operator's own words, so no agent guesses one. Without any, `freeFolder` picks a free name in the projects folder.
 
 `openProject` then sets the project up:
 
 - **A new folder:** `workspace.Create` runs `git init` and makes an empty first commit.
 - **An existing repository:** `Attach` creates the project's private integration branch `refs/heads/slop-machine/<id>` at the checked-out tip. A project the app created uses `refs/heads/slop-machine/work`.
-- `store.CreateProject` saves the project, its channel and its first `projectState` in one write, which also marks the Shop message handled.
+- `store.CreateProject` saves the project, its channel and its first `projectState` in one write, which also marks the Shop message handled when it opens no more projects.
 
 ### The start card
 

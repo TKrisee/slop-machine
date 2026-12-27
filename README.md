@@ -82,6 +82,8 @@ Tell the Shop what you want in your own words. You don't need paths or special p
 - **A picture only.** It makes the image and posts it (see [Images](#images)).
 - **A question.** It answers in the Shop, and no project is made.
 
+One message can be about several projects, such as "set up a project for these three folders and another for those four". Each project gets only what is about it, and the files you attach go to all of them.
+
 Your folder doesn't need to be committed first. See [Your uncommitted files](#your-uncommitted-files).
 
 ## Starting a project
