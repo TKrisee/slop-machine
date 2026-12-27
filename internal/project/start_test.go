@@ -143,6 +143,73 @@ func TestAnUnclearRequestIsAskedAboutBeforeTheCard(t *testing.T) {
 	}
 }
 
+// A customer who wants nothing done for now isn't asked for anything. The
+// project rests until they write, and a wish then gives its card.
+func TestAProjectWithNothingToDoRestsUntilTheCustomerWrites(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	ready := leadTurn{Done: true, Replies: []reply{{Text: "The project is ready."}}}
+	ask := leadTurn{Questions: []question{{Text: "What should I do first?", Blocking: true}}}
+	for name, first := range map[string][]any{
+		"set up only":        {ready},
+		"said to a question": {ask, nil},
+		"said to a card":     {startTurn("A look around."), nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e, agents, s := waitingProject(t, first...)
+			handled(t, e.execute(ctx, s))
+			if len(first) > 1 {
+				agents.answers["lead"] = []any{ready}
+				if name == "said to a question" { // a reply alone would leave the project without one, and the app would ask again
+					answered := leadTurn{Answered: []string{openCard(t, e, s.ChannelID).ID}, Replies: ready.Replies}
+					rests := answered
+					rests.Done = true
+					agents.answers["lead"] = []any{answered, rests}
+				}
+				leadReads(t, e, s, "nothing right now")
+				s = loadState(t, e, s.ChannelID)
+			}
+			asked := len(agents.inputs)
+			handled(t, e.execute(ctx, s))
+			snapshot, err := e.cfg.Store.Snapshot(ctx)
+			project := snapshot.Projects[0]
+			if err != nil || project.Status != "done" || project.StatusText != "Ready" || !s.Starting || e.hasOpenQuestion(ctx, s) || len(agents.inputs) != asked {
+				t.Fatalf("the project doesn't rest: %q, %q, turns %d after %d, %v", project.Status, project.StatusText, len(agents.inputs), asked, err)
+			}
+			agents.answers["lead"] = []any{leadTurn{Replies: []reply{{Text: "One folder."}}}}
+			leadReads(t, e, s, "how many folders are there?")
+			if e.hasOpenQuestion(ctx, s) || !s.Done {
+				t.Fatal("a question to the Lead made it ask for work")
+			}
+			for _, command := range []string{"pause", "resume"} {
+				handled(t, e.handleControl(ctx, s, say(t, e, s.ChannelID, command), command))
+			}
+			if snapshot, err = e.cfg.Store.Snapshot(ctx); err != nil || snapshot.Projects[0].StatusText != "Ready" || chatSays(t, e.cfg.Store, s, "This project's roadmap is already delivered.") {
+				t.Fatalf("after Resume the project shows %q, %v", snapshot.Projects[0].StatusText, err)
+			}
+			extra := filepath.Join(filepath.Dir(s.Repository.Folder), "extra-"+s.ProjectID)
+			gittest.Repo(t, extra, gittest.Files{"bill.txt": "one\n"})
+			if _, err := e.cfg.Store.AddProjectFolder(ctx, s.ProjectID, extra, filepath.Join(extra, ".git"), s.Repository.CommonDir); err != nil {
+				t.Fatal(err)
+			}
+			card := startTurn("Customers book themselves.")
+			for i := range card.Plan.Parts {
+				card.Plan.Parts[i].Folder = extra
+			}
+			agents.answers["lead"] = []any{card}
+			leadReads(t, e, s, "let customers book")
+			if s = loadState(t, e, s.ChannelID); openCard(t, e, s.ChannelID).Card.Start == nil || s.Done || len(s.Members) != 2 {
+				t.Fatalf("a wish gave no start card for both folders: done=%v folders=%d", s.Done, len(s.Members))
+			}
+			handled(t, e.moveProject(ctx, s, filepath.Join(filepath.Dir(s.Repository.Folder), "elsewhere-"+s.ProjectID)))
+			if s = loadState(t, e, s.ChannelID); len(s.Members) != 2 || s.Members[1].Repository.Folder != extra {
+				t.Fatalf("another main folder lost the added one: %+v", s.Members)
+			}
+			noPending(t, e)
+		})
+	}
+}
+
 // The customer can put a new project somewhere else on its card. A folder
 // that is taken is refused and the project stays where it is.
 func TestTheStartCardMovesANewProject(t *testing.T) {

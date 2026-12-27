@@ -108,7 +108,11 @@ func (e *Engine) handleControl(ctx context.Context, s *projectState, message sto
 			return errors.Join(e.showQuestion(ctx, s), e.post(ctx, s, "Project resumed. The open question still waits for your answer."))
 		}
 		if s.Done {
-			return e.post(ctx, s, "This project's roadmap is already delivered.")
+			text := "This project's roadmap is already delivered."
+			if s.Starting {
+				text = "The project is ready. Write here when you want something."
+			}
+			return errors.Join(e.restStatus(ctx, s), e.post(ctx, s, text))
 		}
 		if err := e.progress(ctx, s, "running", "Resuming"); err != nil {
 			return err

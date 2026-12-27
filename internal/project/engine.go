@@ -100,8 +100,8 @@ type projectState struct {
 	LearningCorrections  []string
 	Delivery             *deliveryIntent
 	Turns, Allowance     int
-	Starting             bool `json:",omitempty"` // the customer hasn't pressed Start yet
-	Done                 bool
+	Starting             bool                          `json:",omitempty"` // the customer hasn't pressed Start yet
+	Done                 bool                          // nothing is left to do; before the start, the customer wants nothing yet
 	Control              string                        // "stop" or "pause", as the customer pressed
 	ControlSeq           int64                         // where in the chat they did
 	Repairs              int                           // failures of the milestone as a whole

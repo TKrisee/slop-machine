@@ -67,7 +67,7 @@ func (e *Engine) talk(ctx context.Context, at *seat) error {
 	if err := e.speak(ctx, s, out, key, at.heard); err != nil {
 		return err
 	}
-	if out.Plan == nil && !out.GoOn && change.begin == "" && len(out.Questions)+len(out.Assumptions)+len(out.Dropped) == 0 {
+	if out.Plan == nil && !out.GoOn && !out.Done && change.begin == "" && len(out.Questions)+len(out.Assumptions)+len(out.Dropped) == 0 {
 		if answered {
 			if err := e.restStatus(ctx, s); err != nil {
 				return err
@@ -107,6 +107,8 @@ func (e *Engine) restStatus(ctx context.Context, s *projectState) error {
 		return e.progress(ctx, s, "paused", "Stopped")
 	case s.Control == "pause":
 		return e.progress(ctx, s, "paused", "Paused")
+	case s.Done && s.Starting:
+		return e.progress(ctx, s, "done", "Ready")
 	case s.Done:
 		return e.progress(ctx, s, "done", "Delivered")
 	}

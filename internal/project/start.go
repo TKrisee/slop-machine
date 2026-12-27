@@ -20,7 +20,8 @@ import (
 // or says so in the chat. Until then the Lead answers every message, and one
 // that changes something gives a new card, which takes the old one's place. A
 // project that waits without an open card, after a restart for one, simply
-// gets its card written again.
+// gets its card written again, unless the customer has nothing to do for it
+// yet: then it rests until they write.
 
 const startOption = "start"
 
@@ -42,7 +43,7 @@ func (e *Engine) prepareStart(ctx context.Context, s *projectState) error {
 	s.Turns, s.Allowance = 0, 6
 	var out leadTurn
 	prompt := "Read the request in " + packet + ". " + s.startPrompt() +
-		"\nReturn the start card with the plan for the first milestone or, when you aren't confident what they mean, need something only they can set up or have nothing to do for them yet, one blocking question."
+		"\nReturn the start card with the plan for the first milestone or, when you aren't confident what they mean or need something only they can set up, one blocking question."
 	if err := e.askLead(ctx, lead, s, at, "Reading your request", prompt, &out, func() error { return e.validateStartTurn(ctx, s, out) }); err != nil {
 		return err
 	}
@@ -65,14 +66,28 @@ func (s *projectState) startPrompt() string {
 	} else {
 		prompt += "It is an imported project: read through its folders before you write its card, as deep as the request needs, without changing anything: " + strings.Join(s.folders(), ", ") + "."
 	}
-	return prompt + " The plan is revision 1 with based_on_revision null and empty changes lists."
+	return prompt + " The plan is revision 1 with based_on_revision null and empty changes lists. When they want nothing done for now, return done true and a reply instead of a card or a question."
 }
 
 // validateStartTurn checks a Lead's turn before the start.
 func (e *Engine) validateStartTurn(ctx context.Context, s *projectState, out leadTurn) error {
+	open, err := e.openQuestions(ctx, s)
+	if err != nil {
+		return err
+	}
+	// A start card that is named as answered starts the work.
+	waits := slices.ContainsFunc(open, func(card store.Message) bool {
+		return card.Card.Start != nil || !slices.Contains(out.Answered, card.ID)
+	})
 	switch {
-	case out.Review != nil || out.Done:
+	case out.Review != nil:
 		return errors.New("before the start, return only a start card, a question or replies")
+	case out.Done && (out.Start != nil || out.Plan != nil || len(out.Questions) != 0):
+		return errors.New("done before the start means that there is nothing to do for now, so return it without a card, a plan or a question")
+	case out.Done && !s.Done && len(out.Replies) == 0:
+		return errors.New("say in a reply that the project is ready")
+	case out.Done:
+		return nil
 	case out.Start == nil && out.Plan != nil:
 		return errors.New("before the start, a plan needs its start card: return both")
 	case out.Start != nil && len(out.Questions) != 0:
@@ -80,8 +95,8 @@ func (e *Engine) validateStartTurn(ctx context.Context, s *projectState, out lea
 	case out.Start != nil:
 		return validateStart(*out.Start, out.Plan)
 	case len(out.Questions) > 1 || len(out.Questions) == 1 && !out.Questions[0].Blocking ||
-		len(out.Questions) == 0 && !e.hasOpenQuestion(ctx, s):
-		return errors.New("return the start card, or one blocking question")
+		len(out.Questions) == 0 && !waits && !s.Done:
+		return errors.New("return the start card, one blocking question, or done when there is nothing to do for now")
 	}
 	return nil
 }
@@ -92,12 +107,28 @@ func (e *Engine) applyStart(ctx context.Context, s *projectState, out leadTurn, 
 	start := out.Start
 	if start == nil {
 		out.Plan = nil
-		return e.applyLead(ctx, s, out, source)
+		if out.Done || len(out.Questions) != 0 {
+			s.mu.Lock()
+			s.Done = out.Done
+			s.mu.Unlock()
+		}
+		err := e.applyLead(ctx, s, out, source)
+		if out.Done {
+			open, cause := e.openQuestions(ctx, s)
+			err = errors.Join(err, cause)
+			for _, card := range open {
+				err = errors.Join(err, e.cfg.Store.CloseQuestion(ctx, card.ID, "Nothing to do for now."))
+			}
+		}
+		return errors.Join(err, e.restStatus(ctx, s))
 	}
 	if start.Folder != nil {
 		if err := e.moveProject(ctx, s, *start.Folder); err != nil {
 			out.Replies = append(out.Replies, reply{Text: folderRefused})
 		}
+	}
+	if err := e.syncMembers(ctx, s); err != nil { // the plan may use a folder added since
+		return err
 	}
 	if err := e.speak(ctx, s, &out, source.key, source.messages); err != nil {
 		return err
@@ -106,6 +137,7 @@ func (e *Engine) applyStart(ctx context.Context, s *projectState, out leadTurn, 
 	s.Brief = start.Brief + "\n\nThe start card said: " + start.Understood + "\nAssumed: " + start.Assuming
 	s.Requirements, s.Roadmap, s.Assumptions = start.Requirements, start.Milestones, nil
 	s.setPlan(*out.Plan)
+	s.Done = false
 	s.Turns, s.Allowance = 0, 3*len(s.Plan.Parts)+6
 	err := e.saveLocked(ctx, s, messageIDs(source.messages)...)
 	s.mu.Unlock()
@@ -133,7 +165,7 @@ func (e *Engine) applyStart(ctx context.Context, s *projectState, out leadTurn, 
 // customer told it in the chat to start.
 func (e *Engine) saidStart(ctx context.Context, s *projectState, out leadTurn, heard []store.Message) string {
 	cards, err := e.openQuestions(ctx, s)
-	if err != nil || !s.Starting || out.Start != nil || operatorMessage(heard).ID == "" {
+	if err != nil || !s.Starting || out.Start != nil || out.Done || operatorMessage(heard).ID == "" {
 		return ""
 	}
 	for _, card := range cards {
@@ -195,7 +227,7 @@ func (e *Engine) moveProject(ctx context.Context, s *projectState, folder string
 	if err != nil {
 		return err
 	}
-	s.Repository, s.Members = repo, []memberState{mainMember(repo, repo.InitialTip)}
+	s.Repository, s.Members = repo, append([]memberState{mainMember(repo, repo.InitialTip)}, s.Members[1:]...)
 	state, err := json.Marshal(s)
 	if err != nil {
 		return err

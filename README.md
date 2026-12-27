@@ -98,7 +98,7 @@ Every project starts with one card, and nothing is built before you say yes to i
 
 If something is wrong, write it in the project's chat. You get a new card, and the old one says it was replaced. The first plan is made with the card, so work begins as soon as you press **Start** or tell the lead to go ahead. After that, new requests in the project need no OK: the lead says what it understood and carries on.
 
-If you only want a project set up, there is no card: the lead says that it is ready and asks what to do first. Work that only tries something, such as whether a program starts, ends with the result and adds nothing to your project.
+If you only want a project set up, there is no card: the lead says that it is ready, and it waits as **Ready** until you write what you want. Work that only tries something, such as whether a program starts, ends with the result and adds nothing to your project.
 
 When your request could mean different things and the lead isn't sure, it asks first: two or three meanings, each with how to tell it apart. Pick one, or say it in your own words. What you press on a card shows on that card, not as a message of yours. During a project, only the work that depends on your answer waits.
 

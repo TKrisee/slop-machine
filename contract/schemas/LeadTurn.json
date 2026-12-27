@@ -603,7 +603,7 @@
     },
     "done": {
       "type": "boolean",
-      "description": "true only with review.verdict=accept on the last milestone"
+      "description": "true only with review.verdict=accept on the last milestone, or before the start when there is nothing to do for now"
     },
     "go_on": {
       "type": "boolean",

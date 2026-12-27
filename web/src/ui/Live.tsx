@@ -67,7 +67,7 @@ export function ShopLive({ s, go }: { s: Snapshot; go: (id: string) => void }) {
         const ps = s.parts.filter(x => x.projectId === p.id);
         const merged = ps.filter(x => x.status === 'merged').length;
         return <div class="part" style="cursor:pointer" onClick={() => go(`project:${p.id}`)}>
-          <div class="pt"><span class={`dot ${projectDot(p.status)}`}></span>{p.name}<span class={`pill ${p.status === 'done' ? 'ok' : p.status === 'running' ? 'acc' : 'men'}`}>{p.status === 'done' ? 'done' : p.status === 'running' ? `M${p.milestone?.index ?? ''}` : p.status}</span></div>
+          <div class="pt"><span class={`dot ${projectDot(p.status)}`}></span>{p.name}<span class={`pill ${p.status === 'done' ? 'ok' : p.status === 'running' ? 'acc' : 'men'}`}>{p.status === 'done' ? p.milestone ? 'done' : 'ready' : p.status === 'running' ? `M${p.milestone?.index ?? ''}` : p.status}</span></div>
           <div class="pm">{p.statusText}{ps.length ? `, ${merged} of ${ps.length} parts done` : ''}</div>
           {ps.length > 0 && <div class="bar"><i style={`width:${Math.round(merged / ps.length * 100)}%`}></i></div>}
         </div>;
