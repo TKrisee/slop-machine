@@ -13,7 +13,7 @@ import (
 )
 
 // showTrayIcon shows beside the clock that the app is running, which has no
-// window of its own. A click opens it, and the icon's menu can quit it. The
+// window of its own. A click opens it, and the icon's menu can stop it. The
 // returned function takes the icon away.
 func showTrayIcon(open func() error, quit func()) (remove func()) {
 	if !fullApp {
@@ -32,7 +32,7 @@ func showTrayIcon(open func() error, quit func()) (remove func()) {
 		systray.SetOnTapped(func() { go show() })
 		opens := systray.AddMenuItem("Open Slop Machine", "")
 		systray.AddSeparator()
-		quits := systray.AddMenuItem("Quit", "")
+		quits := systray.AddMenuItem("Stop Slop Machine", "")
 		go func() {
 			for {
 				select {

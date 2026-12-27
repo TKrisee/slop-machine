@@ -26,13 +26,13 @@ make build
 ./bin/slop-machine
 ```
 
-The app opens in your browser with a one-time sign-in link. Starting it a second time makes the copy that is already running open your browser with a new link. When you start another version, or the same one from another folder, the running one quits and the one you opened takes over. **Settings** > **App & storage** > **Quit Slop Machine** ends it.
+The app opens in your browser with a one-time sign-in link. Starting it a second time makes the copy that is already running open your browser with a new link. When you start another version, or the same one from another folder, the running one stops and the one you opened takes over. **Settings** > **App & storage** > **Stop Slop Machine** ends it.
 
 On a Mac, `make app` then packs that build as `bin/Slop Machine.app`. Move it to your Applications folder and open it like any other app. It runs in the background, without a window or an icon in the Dock, and writes what it has to say to `~/Library/Logs/Slop Machine.log`. `make app SIGN="Developer ID Application: …"` signs it with your own certificate.
 
 On Linux, `make tarball` packs that build as `bin/slop-machine-<version>-linux-<amd64 or arm64>.tar.gz` (see [On Linux](#on-linux)).
 
-On Windows, `make app` builds `bin/Slop Machine.exe`, one file that you can put anywhere and open with a double-click, and packs it as `bin/slop-machine-<version>-windows-amd64.zip`. Run it in Git Bash, with `gcc` and `make` from MinGW-w64 on the `PATH`. The app runs in the background, without a window. Its icon beside the clock shows that it is running: a click opens it in the browser, and a right-click offers **Quit** too. Windows puts new icons behind the small arrow there, from where you can drag them out. The app writes what it has to say to `%LOCALAPPDATA%\Slop Machine.log`, unless you send its output somewhere else. The program isn't signed, so Windows warns when you first open one you downloaded: choose **More info**, then **Run anyway**. Quit the app before you put a new version in its place.
+On Windows, `make app` builds `bin/Slop Machine.exe`, one file that you can put anywhere and open with a double-click, and packs it as `bin/slop-machine-<version>-windows-amd64.zip`. Run it in Git Bash, with `gcc` and `make` from MinGW-w64 on the `PATH`. The app runs in the background, without a window. Its icon beside the clock shows that it is running: a click opens it in the browser, and a right-click offers **Stop Slop Machine** too. Windows puts new icons behind the small arrow there, from where you can drag them out. The app writes what it has to say to `%LOCALAPPDATA%\Slop Machine.log`, unless you send its output somewhere else. The program isn't signed, so Windows warns when you first open one you downloaded: choose **More info**, then **Run anyway**. Quit the app before you put a new version in its place.
 
 `make build` takes its version from the exact Git tag when it matches `vMAJOR.MINOR.PATCH`. To set one, run `make build VERSION=v1.0.0`. Other builds show "development build" under **Settings** > **About**. `make test` runs all tests.
 

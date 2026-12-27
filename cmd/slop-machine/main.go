@@ -80,7 +80,7 @@ func runWithOptions(ctx context.Context, dataDirectory string, noBrowser, enable
 		}
 		if lock, err = takeOver(ctx, dataDirectory, build()); err != nil || lock == nil {
 			if err == nil && debugLogs {
-				fmt.Fprintln(os.Stderr, "Slop Machine was already running, so --debug changed nothing. Quit it first, or switch Debug logs on in Settings > App & storage.")
+				fmt.Fprintln(os.Stderr, "Slop Machine was already running, so --debug changed nothing. Stop it first, or switch Debug logs on in Settings > App & storage.")
 			}
 			return err
 		}

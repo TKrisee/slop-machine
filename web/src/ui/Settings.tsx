@@ -195,8 +195,8 @@ export function SettingsView({ s, engine, update, projectId, openProject, go }: 
             {st.debugFlag ? ' This run was started with --debug, so it writes them either way.' : ''}</p></div>
           <div class="btnrow"><button type="button" class="bt" onClick={() => { setProblem(''); engine.openDebugLogs().catch(e => setProblem(e instanceof Error ? e.message : 'Could not open the folder')); }}>Open the folder</button>
             <Switch on={st.debugLogs} label="Debug logs" set={v => void save({ debugLogs: v }, 'Debug logs')} /></div></div>
-        <div class="setting"><div><h2>Quit Slop Machine</h2><p>{quit ? 'Slop Machine has quit. You can close this page.' : 'Agents stop too. Their work goes on when you open the app again.'}</p></div>
-          <button type="button" class="bt" disabled={quit} onClick={() => void engine.quit().then(() => setQuit(true), () => setProblem('Could not quit'))}>Quit</button></div>
+        <div class="setting"><div><h2>Stop Slop Machine</h2><p>{quit ? 'Slop Machine has stopped. You can close this page.' : 'Agents stop too. Their work goes on when you open the app again.'}</p></div>
+          <button type="button" class="bt" disabled={quit} onClick={() => void engine.quit().then(() => setQuit(true), () => setProblem('Could not stop'))}>Stop</button></div>
       </section>
       <section class="sectionbox"><h2>Storage</h2>
         <div class="setting"><div><h2>App data</h2><p>Project context, uploads, skills, database</p></div><span class="pill">{st.storage.appDataGB.toFixed(1)} GB</span></div>
