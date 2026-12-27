@@ -464,11 +464,13 @@ func validateCheck(check checkSpec) error {
 }
 
 // validateReport checks that the status carries what the engine acts on.
-func validateReport(report workerReport) error {
+// untried refuses that nothing can be done.
+func validateReport(report workerReport, untried func() error) error {
 	switch {
-	case report.Status == "done" && report.Blocker == nil,
-		report.Status == "blocked" && report.Blocker != nil:
+	case report.Status == "done" && report.Blocker == nil:
 		return nil
+	case report.Status == "blocked" && report.Blocker != nil:
+		return untried()
 	}
 	return fmt.Errorf("worker status %q disagrees with blocker", report.Status)
 }

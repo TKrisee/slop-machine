@@ -121,7 +121,7 @@ func newChatFixture(t *testing.T, parts ...string) *chatFixture {
 					select {
 					case message := <-finish:
 						if strings.HasSuffix(message, "?") {
-							return jsonTurn(workerReport{Status: "blocked", Summary: "It waits.", Message: &message, Blocker: &blocker{Detail: message}})
+							return triedTurn(workerReport{Status: "blocked", Summary: "It waits.", Message: &message, Blocker: &blocker{Detail: message}})
 						}
 						if err := callRunCheck(ctx, opts); err != nil {
 							return nil, err

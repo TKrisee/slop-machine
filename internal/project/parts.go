@@ -250,7 +250,7 @@ func (e *Engine) runPart(ctx context.Context, s *projectState, part partSpec, be
 		return
 	}
 	var report workerReport
-	turnCtx := context.WithValue(ctx, seatKey{}, &seat{member: member, name: actor, channelID: s.ChannelID})
+	turnCtx, untried := bench.Untried(context.WithValue(ctx, seatKey{}, &seat{member: member, name: actor, channelID: s.ChannelID}))
 	briefed := false
 	// turn has the worker work until its check passes. Its message is for the
 	// customer, or for the member it answers.
@@ -283,7 +283,7 @@ func (e *Engine) runPart(ctx context.Context, s *projectState, part partSpec, be
 			check = fmt.Sprintf("call the project tool run_check with the command that proves on this computer what the planned check proves, which is `%s`,", part.Check.Command)
 		}
 		input += rules + "\nAfter your final edit, " + check + " and wait for its result. Do not separately run the planned check in a shell. Only report completion after the tool confirms success."
-		if err := e.askValid(turnCtx, channel, s, "WorkerReport", input, &report, func() error { return validateReport(report) }); err != nil {
+		if err := e.askValid(turnCtx, channel, s, "WorkerReport", input, &report, func() error { return validateReport(report, untried) }); err != nil {
 			return err
 		}
 		s.known(part.ID, func(f *partFacts) { f.lost = 0 })
@@ -442,7 +442,7 @@ func (e *Engine) resolveConflicts(ctx context.Context, s *projectState, channel 
 			if report.Status != "done" {
 				return errors.New("a successful conflict resolution is required")
 			}
-			return validateReport(report)
+			return validateReport(report, nil)
 		})
 	}
 	bench.Close(channel)

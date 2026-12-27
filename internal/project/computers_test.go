@@ -350,7 +350,7 @@ func sharedParts(t *testing.T, workers int, work func(ctx context.Context, w at)
 		}
 		return scriptedChannel(func(ctx context.Context, turn runner.TurnOptions) (*runner.Turn, error) {
 			if strings.HasPrefix(turn.Input, "Find out whether") {
-				return jsonTurn(pc.try(opts.CWD))
+				return triedTurn(pc.try(opts.CWD))
 			}
 			_, rest, _ := strings.Cut(turn.Input, "Your part is ")
 			id, _, _ := strings.Cut(rest, " ")
@@ -376,7 +376,7 @@ func answered(report *workerReport, err error) (*runner.Turn, error) {
 	if err != nil {
 		return nil, err
 	}
-	return jsonTurn(report)
+	return triedTurn(report)
 }
 
 func delivered(t *testing.T, p anyRemoteProject) *projectState {
@@ -1086,6 +1086,57 @@ func TestAProjectIsTriedOnAnotherComputer(t *testing.T) {
 				found, err := p.db.ProjectReadiness(ctx, p.state.ProjectID)
 				return err == nil && len(found) == 0
 			})
+		})
+	}
+}
+
+// A small model often says at once that something isn't there, or that it can't
+// work, without a look. Nobody can know that.
+func TestAnAnswerWithoutALookIsRefusedOnce(t *testing.T) {
+	t.Parallel()
+	missing := "The project isn't there."
+	blocked := func(why string) workerReport {
+		return workerReport{Status: "blocked", Summary: why, Blocker: &blocker{Detail: why}}
+	}
+	for _, c := range []struct {
+		role          string
+		first, second any
+	}{
+		{"ready", readyReport{Missing: &missing}, readyReport{Ready: true}},
+		{"worker", blocked("The tools aren't there."), blocked("The key isn't there.")},
+	} {
+		t.Run(c.role, func(t *testing.T) {
+			t.Parallel()
+			p := pausableParts(t, 1, nil, "p-one")
+			answers := 0
+			p.engine.cfg.Runner = &runner.Router{Providers: map[string]runner.Runner{"codex": scriptedRunner(func(ctx context.Context, opts runner.SessionOptions) (runner.Channel, error) {
+				if opts.Role == "lead" {
+					return p.fake.Open(ctx, opts)
+				}
+				return scriptedChannel(func(context.Context, runner.TurnOptions) (*runner.Turn, error) {
+					if answers++; answers == 1 {
+						return jsonTurn(c.first)
+					}
+					return triedTurn(c.second)
+				}), nil
+			})}}
+			withPC(t, p.engine, p.state)
+			if c.role == "ready" {
+				if err := p.db.AskAllAgain(t.Context(), "pc"); err != nil {
+					t.Fatal(err)
+				}
+				if err := p.engine.tryThere(t.Context(), p.engine.newTrials(t.Context(), p.state, nil, nil)[0]); err != nil {
+					t.Fatal(err)
+				}
+				if found, err := p.db.ProjectReadiness(t.Context(), p.state.ProjectID); err != nil || !found["pc"].Ready {
+					t.Errorf("%+v %v", found, err)
+				}
+			} else if err := p.engine.execute(t.Context(), p.state); err != nil {
+				t.Fatal(err)
+			}
+			if answers != 2 {
+				t.Errorf("%d answers", answers)
+			}
 		})
 	}
 }

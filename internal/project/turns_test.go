@@ -65,7 +65,7 @@ func failingWorkerRunner(worker *workerReport, outcome string, leadPrompts *[]st
 				*leadPrompts = append(*leadPrompts, turn.Input)
 				return jsonTurn(leadTurn{Questions: []question{{Text: "Should the worker try a smaller step?", Blocking: true}}})
 			case worker != nil:
-				return jsonTurn(worker)
+				return triedTurn(worker)
 			case outcome != "":
 				return scriptedTurn(runner.Event{Kind: runner.EventEnd, Outcome: outcome, Text: "no output"}), nil
 			}

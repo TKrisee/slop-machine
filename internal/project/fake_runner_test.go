@@ -63,6 +63,13 @@ func jsonTurn(answer any) (*runner.Turn, error) {
 	return finalTurn(data), nil
 }
 
+// triedTurn answers after a command.
+func triedTurn(answer any) (*runner.Turn, error) {
+	data, err := json.Marshal(answer)
+	return scriptedTurn(runner.Event{Kind: runner.EventActivity, ItemID: "look", Activity: &runner.Activity{Kind: "command", Active: true}},
+		runner.Event{Kind: runner.EventFinal, Data: data}, runner.Event{Kind: runner.EventEnd, Outcome: runner.OutcomeCompleted}), err
+}
+
 // policyFixtureRunner records every session and turn and answers each turn
 // with response, or with an empty Lead turn when response is empty.
 type policyFixtureRunner struct {

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"sync/atomic"
 	"time"
 
 	"github.com/TKrisee/slop-machine/internal/runner"
@@ -138,6 +139,22 @@ type stepsKey struct{}
 // step, said in a few words that follow a name, and returns what ends it.
 func WithSteps(ctx context.Context, show func(doing string) (done func())) context.Context {
 	return context.WithValue(ctx, stepsKey{}, show)
+}
+
+// Untried returns ctx for the turns of an agent, and what refuses an answer that
+// the agent gave without having done anything. It does so once. A small model
+// often says at once that it can't work, or that something isn't there.
+func Untried(ctx context.Context) (context.Context, func() error) {
+	var tried atomic.Bool
+	return WithSteps(ctx, func(doing string) func() {
+			tried.Store(true)
+			return Step(ctx, doing)
+		}), func() error {
+			if tried.Swap(true) {
+				return nil
+			}
+			return errors.New("you haven't tried anything yet, so you can't know this. Your shell and your tools do work: look at the folder with a command, do what you were asked, and answer with what you saw")
+		}
 }
 
 // Step shows a step until the returned function is called.

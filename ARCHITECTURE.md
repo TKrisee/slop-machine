@@ -458,7 +458,7 @@ A `Turn` streams activity, the final answer and exactly one end event, with an o
 
 The structured answers use the JSON schemas in `contract/schemas` (`Intake`, `LeadTurn`, `WorkerReport`, `OperatorChanges`, `Answer`, `Tester`, `Reviewer`, `Ready`), embedded by `embed.go` and loaded in `project.New`. Codex receives the schema as `outputSchema` and Claude as `--json-schema`.
 
-The engine validates the relationships between fields itself, and `askValid` sends the reason back when it rejects a result. To change a contract, change its schema, its Go type and its prompt in `prompts/` together (see `contract/schemas/README.md`).
+The engine validates the relationships between fields itself, and `askValid` sends the reason back when it rejects a result. Small models often say at once that they can't work, or that something isn't there. A worker's `blocked` and every `Ready` answer are refused once when the agent hasn't done anything yet (`bench.Untried`). To change a contract, change its schema, its Go type and its prompt in `prompts/` together (see `contract/schemas/README.md`).
 
 ### Cost profiles
 

@@ -108,11 +108,12 @@ func (e *Engine) tryThere(ctx context.Context, t trial) error {
 		if roots := place.Tree().SiblingFolders(); len(roots) != 0 {
 			input += " Its other folders, read-only: " + strings.Join(roots, ", ") + "."
 		}
+		ctx, untried := bench.Untried(ctx)
 		err := e.askValid(ctx, channel, nil, "Ready", input+"\n"+t.about, &report, func() error {
 			if report.Ready != absent(report.Missing) {
 				return errors.New("missing says what isn't there, and only when ready is false")
 			}
-			return nil
+			return untried()
 		})
 		return err == nil && report.Ready, err
 	})
