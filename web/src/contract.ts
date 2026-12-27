@@ -150,6 +150,10 @@ export interface Settings {
   switchWorkersOnLimit: boolean; /** Per provider: stop starting new turns when a window has less than this % left. */ reservePct: Record<Provider, number>;
   workerLimit: number; /** Each project's own worker limit, by id. Together never more than workerLimit; a project without one shares what is left. */ projectWorkers: Record<string, number>; notifications: 'mentions_deliveries' | 'off';
   startOnLogin: boolean; keepAwake: boolean;
+  /** Write down everything the app and its agents do, for finding a fault. Default off. */
+  debugLogs: boolean;
+  /** This run was started with --debug, so it writes the logs either way. */
+  debugFlag?: boolean;
   /** Look for newer releases on GitHub. The app only tells the operator; it never installs. Default on. */
   checkUpdates: boolean;
   /** "Upload finished work": each finished task goes online (and on GitHub into the main branch), unless a project says otherwise. Default off. */
@@ -181,7 +185,7 @@ export interface ProviderStatus {
   signInState: 'signed_in' | 'signed_out' | 'unknown';
   models?: { id: string; label: string; isDefault?: boolean; efforts?: string[] }[];
 }
-export type EditableSettings = Pick<Settings, 'switchWorkersOnLimit' | 'reservePct' | 'workerLimit' | 'projectWorkers' | 'notifications' | 'startOnLogin' | 'keepAwake' | 'projectsDir' | 'profile' | 'freeFloorGB' | 'port' | 'chatter' | 'checkUpdates' | 'allowPush'>;
+export type EditableSettings = Pick<Settings, 'switchWorkersOnLimit' | 'reservePct' | 'workerLimit' | 'projectWorkers' | 'notifications' | 'startOnLogin' | 'keepAwake' | 'debugLogs' | 'projectsDir' | 'profile' | 'freeFloorGB' | 'port' | 'chatter' | 'checkUpdates' | 'allowPush'>;
 /** In `projectWorkers`, 0 takes a project's own limit away. In `profiles`, an empty cheapModel or leadModel is automatic; an omitted field is kept. */
 export type SettingsPatch = Partial<Omit<EditableSettings, 'reservePct'>> & { reservePct?: Partial<Record<Provider, number>>; profiles?: Partial<Record<ProfileName, Partial<CostProfile>>> };
 export interface SearchHit {

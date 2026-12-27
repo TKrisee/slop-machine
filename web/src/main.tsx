@@ -4,9 +4,8 @@ import './styles/ui.css';
 import './styles/screens.css';
 import { App } from './ui/App';
 import { httpEngine } from './http-engine';
-import { reportPage } from './debug';
+import { reportErrors } from './debug';
 
-// Only make debug builds with this mode; everywhere else the line is gone.
-if (import.meta.env.MODE === 'debug') reportPage();
+reportErrors();
 
 render(<App engine={httpEngine()} />, document.getElementById('root')!);

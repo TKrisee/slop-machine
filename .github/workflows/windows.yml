@@ -54,7 +54,6 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: go vet ./...
-      - run: go test -count=1 -tags debug ./internal/debug ./internal/runner
       - run: npm --prefix web ci
       - run: npm --prefix web test
 

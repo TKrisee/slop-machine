@@ -48,7 +48,8 @@ The launch link carries a one-time token in the `#t=` fragment. The app opens it
 | `POST /api/react` | `messageId`, `emoji` (up to 64 bytes, no spaces), `on` | `{ok, message}` |
 | `POST /api/pin` | `messageId`, `on` | `{ok, message}` |
 | `POST /api/unread` | `messageId` | `{ok, channel}` |
-| `POST /api/debug` | any object | `{}`. Only in a debug build: the page's report for the log |
+| `POST /api/debug` | any object | `{}`. The page's report for the debug logs, dropped while they are off |
+| `POST /api/debug/open` | `{}` | `{ok}`. Opens the logs' folder on this computer, or `409` "There are no debug logs yet." |
 | `POST /api/read` | `channelId`, `seq` | `{ok, channel}` |
 | `POST /api/inbox` | `id` | `{ok, item}` |
 
@@ -98,7 +99,7 @@ The launch link carries a one-time token in the `#t=` fragment. The app opens it
 | `reservePct` | per provider `codex`, `claude`: 0–100 (5) |
 | `switchWorkersOnLimit` | boolean (true) |
 | `startOnLogin`, `keepAwake`, `checkUpdates` | boolean (true) |
-| `allowPush` | boolean (false) |
+| `allowPush`, `debugLogs` | boolean (false) |
 | `port` | 1024–65535 (47800), used from the next start |
 | `projectsDir` | folder (`~/Slop Machine Projects`) |
 | `freeFloorGB` | `null` (automatic), 10, 20 or 50 |

@@ -7,12 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
 
 	"github.com/TKrisee/slop-machine/internal/mcpproxy"
+	"github.com/TKrisee/slop-machine/internal/secret"
 	"github.com/TKrisee/slop-machine/internal/store"
 )
 
@@ -26,7 +26,7 @@ func workerID(partID string) string { return "worker:" + partID }
 
 // say posts a member's message, to everyone or to the member it names.
 func (e *Engine) say(ctx context.Context, post store.ChatPost) (store.Message, *store.Member, error) {
-	post.Text, post.Detail = hideSecrets(post.Text), hideSecrets(post.Detail)
+	post.Text, post.Detail = secret.Hide(post.Text), secret.Hide(post.Detail)
 	message, target, err := e.cfg.Store.Post(ctx, post)
 	e.alive(post.From)
 	if err == nil && target != nil {
@@ -266,27 +266,6 @@ func (e *Engine) chatLine(ctx context.Context, projectID string, message store.M
 		text += " [" + reaction.Emoji + " from " + cmp.Or(reaction.By, "the customer") + "]"
 	}
 	return fmt.Sprintf("#%d %s %s: %s", message.Seq, message.At.Local().Format(clock), from, text)
-}
-
-var (
-	secretValue = regexp.MustCompile(`(?s)-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)|\b(?:(?:gh[pousr]_|github_pat_|sk-|glpat-|xox[baprs]-)[A-Za-z0-9_-]{16,}|(?:AKIA|ASIA)[A-Z0-9]{16}|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,})`)
-	secretGiven = regexp.MustCompile(`(?i)((?:(?:api|access|private|secret|encryption)[ _-]?key|token|secret|password|passphrase|passcode|(?:access|verification|one-time|login|recovery) code)["']?\s*(?:[:=]|\bis\b|\bwas\b)\s*|\bBearer\s+)(\S*[0-9]\S*)`)
-	secretInURL = regexp.MustCompile(`(://[^/\s:@]*:)[^/\s@]+@`)
-)
-
-// hideSecrets replaces each password or key in a chat message. The rest of
-// the message stays as written.
-func hideSecrets(text string) string {
-	text = secretValue.ReplaceAllString(text, "[hidden]")
-	text = secretInURL.ReplaceAllString(text, "${1}[hidden]@")
-	return secretGiven.ReplaceAllStringFunc(text, func(match string) string {
-		parts := secretGiven.FindStringSubmatch(match)
-		value := strings.TrimRight(parts[2], `.,;:!?)"'`)
-		if len(value) < 6 {
-			return match
-		}
-		return parts[1] + "[hidden]" + strings.TrimPrefix(parts[2], value)
-	})
 }
 
 // leadChat is what every Lead turn sees of the chat: who takes part, its open

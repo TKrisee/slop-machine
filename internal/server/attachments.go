@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/TKrisee/slop-machine/internal/debug"
 	"github.com/TKrisee/slop-machine/internal/store"
 )
 
@@ -43,11 +44,19 @@ func (s *Server) openFolder(w http.ResponseWriter, r *http.Request) {
 		s.writeStoreError(w, err)
 		return
 	}
-	if _, err := os.Stat(message.Folder); err != nil {
-		writeError(w, http.StatusConflict, "This folder isn't there any more. It was moved or deleted.")
+	s.showFolder(w, r, message.Folder, "This folder isn't there any more. It was moved or deleted.")
+}
+
+func (s *Server) openDebugLogs(w http.ResponseWriter, r *http.Request) {
+	s.showFolder(w, r, debug.Folder(), "There are no debug logs yet.")
+}
+
+func (s *Server) showFolder(w http.ResponseWriter, r *http.Request, folder, missing string) {
+	if _, err := os.Stat(folder); err != nil {
+		writeError(w, http.StatusConflict, missing)
 		return
 	}
-	if err := s.OpenFolder(r.Context(), message.Folder); err != nil {
+	if err := s.OpenFolder(r.Context(), folder); err != nil {
 		s.Logger.Error("could not open a folder", "error", err)
 		writeError(w, http.StatusConflict, "Could not open the folder.")
 		return

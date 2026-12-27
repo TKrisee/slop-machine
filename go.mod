@@ -3,6 +3,7 @@ module github.com/TKrisee/slop-machine
 go 1.26.0
 
 require (
+	fyne.io/systray v1.12.2
 	github.com/emersion/go-autostart v0.0.0-20250403115856-34830d6457d2
 	github.com/landlock-lsm/go-landlock v0.11.2
 	github.com/mattn/go-sqlite3 v1.14.32

@@ -32,7 +32,7 @@ On a Mac, `make app` then packs that build as `bin/Slop Machine.app`. Move it to
 
 On Linux, `make tarball` packs that build as `bin/slop-machine-<version>-linux-<amd64 or arm64>.tar.gz` (see [On Linux](#on-linux)).
 
-On Windows, `make app` builds `bin/Slop Machine.exe`, one file that you can put anywhere and open with a double-click, and packs it as `bin/slop-machine-<version>-windows-amd64.zip`. Run it in Git Bash, with `gcc` and `make` from MinGW-w64 on the `PATH`. The app runs in the background, without a window, and writes what it has to say to `%LOCALAPPDATA%\Slop Machine.log`, unless you send its output somewhere else. The program isn't signed, so Windows warns when you first open one you downloaded: choose **More info**, then **Run anyway**. Quit the app before you put a new version in its place.
+On Windows, `make app` builds `bin/Slop Machine.exe`, one file that you can put anywhere and open with a double-click, and packs it as `bin/slop-machine-<version>-windows-amd64.zip`. Run it in Git Bash, with `gcc` and `make` from MinGW-w64 on the `PATH`. The app runs in the background, without a window. Its icon beside the clock shows that it is running: a click opens it in the browser, and a right-click offers **Quit** too. Windows puts new icons behind the small arrow there, from where you can drag them out. The app writes what it has to say to `%LOCALAPPDATA%\Slop Machine.log`, unless you send its output somewhere else. The program isn't signed, so Windows warns when you first open one you downloaded: choose **More info**, then **Run anyway**. Quit the app before you put a new version in its place.
 
 `make build` takes its version from the exact Git tag when it matches `vMAJOR.MINOR.PATCH`. To set one, run `make build VERSION=v1.0.0`. Other builds show "development build" under **Settings** > **About**. `make test` runs all tests.
 
@@ -42,7 +42,7 @@ Options:
 - `--enable-agent-runs=false` opens the chat without starting agents.
 - `--data-dir /absolute/path` keeps a separate profile.
 
-`make debug` builds the same app with a log of everything it does, for finding faults: see [Debugging](ARCHITECTURE.md#debugging). The normal build has none of that.
+- `--debug` writes the [debug logs](#updates-start-on-login-keep-awake-and-storage) in this run, from its first moment on, whatever the settings say. On macOS: `open -a "Slop Machine" --args --debug`. An app that is already running has to be quit first.
 
 `make build-service` builds a development binary without the browser app. Agents stay off in it unless you add `--enable-agent-runs`.
 
@@ -400,6 +400,7 @@ The models and their efforts are the ones your CLIs offer. The lead model **Auto
 - **Settings** > **About** shows the version, commit and CLI versions. With **Check for updates** on (default), the app checks GitHub for a new release a minute after starting and then twice a day, and offers a **Download** button with the release notes. **Check now** checks at once. It never installs anything: open the new version yourself. The one that runs then quits, and the work goes on in the new one.
 - **Start on login** (default on) adds the system's own login entry for the installed app: a launch agent on macOS, an autostart entry on Linux, a Run entry on Windows. The entry is renewed at each start and starts the app in the background, without opening the browser, with the `PATH` of its last start (on Windows, the one you have by then), so the provider CLIs are found. An app started with `--enable-agent-runs=false` also starts that way at login. A build or data folder in a temporary folder, such as a test run or a preview, is never registered.
 - **Keep the computer awake while working** (default on) keeps the computer from idle sleep while agents work, using the system's own tool: `caffeinate` on macOS, `systemd-inhibit` on Linux, the power request on Windows. Closing the lid still sleeps.
+- **Debug logs** (default off) write down everything the app and its agents do, for finding a fault: see [Debugging](ARCHITECTURE.md#debugging). The switch works at once. The files are in the `debug` folder of the app's data, which **Open the folder** shows, and each goes after three days. They hold your projects' content and your account's email address, so send them only to someone you trust. A long day of many agents can fill a gigabyte.
 - **Settings** > **App & storage** sets the port (default 47800, used from the next start; another free port is used when it's taken). It shows how much space app data uses and sets the free-space floor (automatic by default). When free space falls below the floor, new work waits and the Shop shows "Waiting for free disk space".
 
 ## Credentials

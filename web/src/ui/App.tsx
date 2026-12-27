@@ -12,6 +12,7 @@ import { SearchOverlay, Viewer, type ViewerItem, type ViewerList } from './Overl
 import { slug } from './format';
 import { plain } from './Markdown';
 import { messageActions } from './Message';
+import { reportPage } from '../debug';
 
 const PAGES = ['inbox', 'settings'];
 
@@ -98,6 +99,8 @@ export function App({ engine }: { engine: Engine }) {
   };
   useRead(channel);
   useRead(threadChannel);
+  const logging = !!(s?.settings.debugLogs || s?.settings.debugFlag);
+  useEffect(() => reportPage(logging), [logging]);
   // Notifications for @you (09: deliveries, questions, problems), only while the tab is hidden.
   useEffect(() => {
     if (!s || s.settings.notifications === 'off' || !('Notification' in window)) return;

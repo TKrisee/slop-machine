@@ -102,6 +102,7 @@ func New(cfg Config) *Server {
 func (s *Server) applyRuntime(ctx context.Context, settings *store.Settings) []store.ProviderUsage {
 	settings.ActivePort, settings.StartPort = s.ActivePort, s.StartPort
 	settings.AppVersion, settings.AppCommit = AppVersion()
+	settings.DebugFlag = debug.Flagged()
 	view := s.RuntimeView(ctx)
 	if view.Providers != nil {
 		settings.Providers = view.Providers
@@ -193,6 +194,8 @@ func (s *Server) routes() *http.ServeMux {
 		"POST /api/launch":                    s.launch,
 		"POST /api/launch/stop":               s.launch,
 		"POST /api/settings":                  s.settings,
+		"POST /api/debug":                     jsonRoute(s, pageReport),
+		"POST /api/debug/open":                s.openDebugLogs,
 		"GET /api/mcp/servers":                s.mcpServers,
 		"POST /api/mcp/servers":               s.saveMCPServers,
 		"POST /api/mcp/servers/signin":        s.mcpOAuthSignIn,
@@ -216,12 +219,6 @@ func (s *Server) routes() *http.ServeMux {
 		"POST /api/attachments":               s.uploadAttachment,
 		"GET /api/attachments/{id}":           s.attachment,
 	}
-	if debug.On { // what the page reports of itself
-		handlers["POST /api/debug"] = jsonRoute(s, func(_ context.Context, page map[string]any) (any, error) {
-			slog.Debug("page", "says", page)
-			return struct{}{}, nil
-		})
-	}
 	for pattern, handle := range handlers {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 			if !s.authenticated(r) {
@@ -232,6 +229,12 @@ func (s *Server) routes() *http.ServeMux {
 		})
 	}
 	return mux
+}
+
+// pageReport puts what the page says of itself in the debug logs.
+func pageReport(_ context.Context, page map[string]any) (any, error) {
+	slog.Debug("page", "says", page)
+	return struct{}{}, nil
 }
 
 func (s *Server) quit(w http.ResponseWriter, _ *http.Request) {

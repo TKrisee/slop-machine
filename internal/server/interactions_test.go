@@ -146,7 +146,19 @@ func TestProjectInteractionHTTP(t *testing.T) {
 	if saved, err := database.Settings(t.Context()); err != nil || saved.StartOnLogin {
 		t.Fatalf("the refused preference was not saved: %+v %v", saved.StartOnLogin, err)
 	}
-	handler.SettingsChanged = nil
+	if handler.SettingsChanged = nil; persisted.Settings.DebugLogs {
+		t.Fatal("the debug logs are on without anyone asking")
+	}
+	handler.SettingsChanged = func(_ context.Context, patch store.SettingsPatch, settings store.Settings) error {
+		if patch.DebugLogs == nil || !settings.DebugLogs {
+			t.Errorf("the app hears of %+v", patch)
+		}
+		handler.SettingsChanged = nil
+		return nil
+	}
+	if post("/api/settings", map[string]any{"debugLogs": true}, 200); handler.SettingsChanged != nil {
+		t.Fatal("the app never heard that the debug logs go on")
+	}
 	handler.RuntimeView = func(context.Context) store.RuntimeView {
 		return store.RuntimeView{Providers: []store.ProviderStatus{
 			{Provider: "codex", Installed: true, Models: []store.ProviderModel{{ID: "gpt-6.1-terra", Efforts: []string{"low", "medium"}}, {ID: "catalog-default", IsDefault: true, Efforts: []string{"low", "medium", "high"}}}},

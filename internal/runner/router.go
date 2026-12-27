@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"log/slog"
 	"time"
-
-	"github.com/TKrisee/slop-machine/internal/debug"
 )
 
 var (
@@ -116,7 +114,7 @@ func (c *routedChannel) Start(ctx context.Context, opts TurnOptions) (*Turn, err
 		}
 	}
 	turn, err := c.Channel.Start(ctx, opts)
-	if debug.On && err == nil {
+	if err == nil {
 		about := []any{"role", c.options.Role, "model", c.options.Provider + ":" + c.options.Model, "effort", c.options.Effort, "folder", c.options.CWD}
 		slog.Debug("turn started", about...)
 		go func() {

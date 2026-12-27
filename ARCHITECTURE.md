@@ -29,10 +29,10 @@ Slop Machine is one Go program, `cmd/slop-machine`, that runs on the operator's 
 
 ### Debugging
 
-`make debug` builds the app with the `debug` build tag, and then `internal/debug` writes to `debug/` in the data folder, for people and agents who look for a fault. In every other build that package is empty, the page's part is left out (`web/src/debug.ts`), and nothing is written.
+While **Debug logs** are on in Settings, or in a run started with `--debug`, `internal/debug` writes to `debug/` in the data folder, for people and agents who look for a fault. The switch works at once, also for agents already at work: each time the logs go on, new files begin. While they are off nothing is written, and the page (`web/src/debug.ts`) tells the app only its errors, which the app drops.
 
-- `<start>-app.log` is what the app did, one line each: requests, turns with their model and folder, what a running turn was told, commands and checks, `git`, `gh` and mise, each with how long it took. Lines with `msg=page` come from the browser: errors, how long loading took, when the page came back into view, when it stood still, and where the focus was when an emoji or a paste came in.
-- `<start>-<role>-<n>.jsonl` is the whole talk with one agent process: `about` it, `to` it (prompts, messages) and `from` it (tool calls, results, answers). All Codex sessions share one process and so one file, `<start>-codex-<n>.jsonl`. A line over 256 KB, mostly a picture, is cut. The operator's Codex settings and the token for the app's tools are left out.
+- `<start>-app.log` is what the app did, one line each: requests, turns with their model and folder, what a running turn was told, commands and checks, `git`, `gh` and mise, each with how long it took. Lines with `msg=page` come from the browser: errors, how long loading took, when the page came back into view and when it stood still, but never what is typed.
+- `<start>-<role>-<n>.jsonl` is the whole talk with one agent process: `about` it, `to` it (prompts, messages) `from` it (tool calls, results, answers) and `error`, what it writes to its error output. All Codex sessions share one process and so one file, `<start>-codex-<n>.jsonl`. A line over 256 KB, mostly a picture, is cut. The operator's Codex settings are left out, and what looks like a token is hidden, also in the app's own log. That can't catch every secret of a project.
 
 To read what a Claude worker did, for example:
 
@@ -52,7 +52,7 @@ The data folder is `<user config dir>/SlopMachine`, or the folder `--data-dir` n
 - `checks/`: the scratch folder of each check run;
 - `skills/`: the skill library, one folder per skill;
 - `tools/`: mise and the programs it installed;
-- `debug/`: the logs, only in a debug build.
+- `debug/`: the debug logs, once they have been on.
 
 Each run and each agent turn gets its own temporary folder, `/tmp/ac-<hash of data folder>-…` (`internal/checkscratch`).
 

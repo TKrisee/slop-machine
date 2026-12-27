@@ -11,6 +11,7 @@ import (
 
 	"github.com/TKrisee/slop-machine/internal/checks"
 	"github.com/TKrisee/slop-machine/internal/mcpproxy"
+	"github.com/TKrisee/slop-machine/internal/secret"
 	"github.com/TKrisee/slop-machine/internal/store"
 	"github.com/TKrisee/slop-machine/internal/workspace"
 )
@@ -78,7 +79,7 @@ func (c *workerCheckTool) runHostCommand(ctx context.Context, args json.RawMessa
 		}
 		doing := stepWords["command"]
 		if in.Doing != "" {
-			doing = ": " + hideSecrets(in.Doing)
+			doing = ": " + secret.Hide(in.Doing)
 		}
 		defer step(ctx, doing)()
 		return c.hostCommand(ctx, req)

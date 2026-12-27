@@ -55,6 +55,7 @@ type SettingsPatch struct {
 	Notifications        *string                    `json:"notifications"`
 	StartOnLogin         *bool                      `json:"startOnLogin"`
 	KeepAwake            *bool                      `json:"keepAwake"`
+	DebugLogs            *bool                      `json:"debugLogs"`
 	CheckUpdates         *bool                      `json:"checkUpdates"`
 }
 
@@ -122,6 +123,7 @@ func (s *Store) UpdateSettingsWithCatalog(ctx context.Context, patch SettingsPat
 		setPreference(&settings.Notifications, patch.Notifications)
 		setPreference(&settings.StartOnLogin, patch.StartOnLogin)
 		setPreference(&settings.KeepAwake, patch.KeepAwake)
+		setPreference(&settings.DebugLogs, patch.DebugLogs)
 		pushChanged := patch.AllowPush != nil && settings.AllowPush != *patch.AllowPush
 		setPreference(&settings.AllowPush, patch.AllowPush)
 		setPreference(&settings.CheckUpdates, patch.CheckUpdates)

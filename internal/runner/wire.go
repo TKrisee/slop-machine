@@ -37,7 +37,7 @@ type lineProcess struct {
 }
 
 // startLineProcess starts the CLI after configure (when given) has set its
-// folder, environment and error output. about says in a debug build whose
+// folder, environment and error output. about says in the debug logs whose
 // process it is.
 func startLineProcess(name string, about any, executable string, args []string, timeout time.Duration, configure func(*exec.Cmd)) (*lineProcess, error) {
 	ctx, stop := context.WithCancel(context.Background())
@@ -45,26 +45,33 @@ func startLineProcess(name string, about any, executable string, args []string, 
 	if configure != nil {
 		configure(cmd)
 	}
+	talk := debug.NewTranscript(name, about)
+	if cmd.Stderr == nil {
+		cmd.Stderr = talk.Errors()
+	} else {
+		cmd.Stderr = io.MultiWriter(cmd.Stderr, talk.Errors())
+	}
 	group := platform.NewGroup(cmd)
+	failed := func(err error) (*lineProcess, error) {
+		stop()
+		talk.Close(err)
+		return nil, err
+	}
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
-		stop()
-		return nil, err
+		return failed(err)
 	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
-		stop()
-		return nil, errors.Join(err, stdin.Close())
+		return failed(errors.Join(err, stdin.Close()))
 	}
 	// The reader ends on stop even when a child that left the group keeps stdout.
 	cmd.Cancel = func() error { return errors.Join(group.End(), stdout.Close()) }
 	cmd.WaitDelay = time.Second
 	if err := group.Start(); err != nil {
-		stop()
-		return nil, err
+		return failed(err)
 	}
-	return &lineProcess{cmd: cmd, stdin: stdin, stdout: stdout, stop: stop, dead: ctx.Done(), exited: make(chan struct{}), timeout: timeout,
-		talk: debug.NewTranscript(name, about)}, nil
+	return &lineProcess{cmd: cmd, stdin: stdin, stdout: stdout, stop: stop, dead: ctx.Done(), exited: make(chan struct{}), timeout: timeout, talk: talk}, nil
 }
 
 // serve reads stdout with read, then stops and reaps the process, runs ended

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/TKrisee/slop-machine/internal/mcpproxy"
+	"github.com/TKrisee/slop-machine/internal/secret"
 	"github.com/TKrisee/slop-machine/internal/store"
 )
 
@@ -96,7 +97,7 @@ func (e *Engine) skillTool(projectID string) mcpproxy.Internal {
 					path, data := file.File()
 					more[path] = data
 				}
-				if err := e.cfg.Skills.Save(in.Name, hideSecrets(in.Description), hideSecrets(in.Text), more); err != nil {
+				if err := e.cfg.Skills.Save(in.Name, secret.Hide(in.Description), secret.Hide(in.Text), more); err != nil {
 					return "", err
 				}
 			} else {

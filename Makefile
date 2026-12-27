@@ -1,4 +1,4 @@
-.PHONY: build debug app tarball build-service test frontend
+.PHONY: build app tarball build-service test frontend
 
 VERSION ?= $(shell git describe --tags --exact-match 2>/dev/null)
 export VERSION
@@ -10,17 +10,14 @@ export CGO_CFLAGS := -O2 -g -mmacosx-version-min=13.0
 export CGO_LDFLAGS := -O2 -g -mmacosx-version-min=13.0
 endif
 
-# debug is build with a log of what the app does, see ARCHITECTURE.md.
 build: TAGS := -tags frontend
-debug: TAGS := -tags frontend,debug
-debug: MODE := debug
-build debug: frontend
+build: frontend
 
 frontend:
-	npm --prefix web run build -- --mode $(or $(MODE),production)
+	npm --prefix web run build
 
 LDFLAGS := -s -w -X github.com/TKrisee/slop-machine/internal/server.Version=$$VERSION
-build debug build-service:
+build build-service:
 	go build $(TAGS) -trimpath -ldflags "$(LDFLAGS)" -o bin/slop-machine$(shell go env GOEXE) ./cmd/slop-machine
 
 ifeq ($(OS),Windows_NT)
@@ -51,5 +48,4 @@ tarball:
 
 test:
 	go test ./...
-	go test -tags debug ./internal/debug ./internal/runner
 	npm --prefix web test

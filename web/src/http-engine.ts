@@ -262,6 +262,9 @@ export function httpEngine() {
     async removeProjectFolder(projectId: string, folderId: string) {
       await post('/api/project/folders/remove', { projectId, folderId });
     },
+    async openDebugLogs() {
+      await post('/api/debug/open', {});
+    },
     async quit() {
       await post('/api/quit', {});
     },

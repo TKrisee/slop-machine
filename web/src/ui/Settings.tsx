@@ -224,6 +224,11 @@ export function SettingsView({ s, engine, update }: { s: Snapshot; engine: Engin
           <Switch on={st.startOnLogin} label="Start on login" set={v => void save({ startOnLogin: v }, 'Start on login')} /></div>
         <div class="setting"><div><h2>Keep the computer awake while working</h2><p>Only while agents work. Closing the lid still puts it to sleep.</p></div>
           <Switch on={st.keepAwake} label="Keep the computer awake" set={v => void save({ keepAwake: v }, 'Keep awake')} /></div>
+        <div class="setting"><div><h2>Debug logs</h2>
+          <p>For finding a fault. Everything the app and its agents do goes into files on this computer, and each file goes after three days. They hold your projects' content and your account's email address, so send them only to someone you trust.
+            {st.debugFlag ? ' This run was started with --debug, so it writes them either way.' : ''}</p></div>
+          <div class="btnrow"><button type="button" class="bt" onClick={() => { setProblem(''); engine.openDebugLogs().catch(e => setProblem(e instanceof Error ? e.message : 'Could not open the folder')); }}>Open the folder</button>
+            <Switch on={st.debugLogs} label="Debug logs" set={v => void save({ debugLogs: v }, 'Debug logs')} /></div></div>
         <div class="setting"><div><h2>Quit Slop Machine</h2><p>{quit ? 'Slop Machine has quit. You can close this page.' : 'Agents stop too. Their work goes on when you open the app again.'}</p></div>
           <button type="button" class="bt" disabled={quit} onClick={() => void engine.quit().then(() => setQuit(true), () => setProblem('Could not quit'))}>Quit</button></div>
       </section>

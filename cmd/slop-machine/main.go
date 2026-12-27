@@ -35,6 +35,8 @@ func main() {
 	enableAgentRuns := flag.Bool("enable-agent-runs", fullApp, "run agents on project requests in this app data directory")
 	loginLaunch := flag.Bool("login-launch", false, "resume saved projects without opening a browser at login")
 
+	debugLogs := flag.Bool("debug", false, "write the debug logs in this run, whatever the settings say")
+
 	flag.Parse()
 	if flag.NArg() != 0 {
 		flag.Usage()
@@ -42,13 +44,13 @@ func main() {
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
-	if err := runWithOptions(ctx, *dataDirectory, *noBrowser, *enableAgentRuns, *loginLaunch, credential.NewSystem()); err != nil {
+	if err := runWithOptions(ctx, *dataDirectory, *noBrowser, *enableAgentRuns, *loginLaunch, *debugLogs, credential.NewSystem()); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
 
-func runWithOptions(ctx context.Context, dataDirectory string, noBrowser, enableAgentRuns, loginLaunch bool, credentials credential.Backend) error {
+func runWithOptions(ctx context.Context, dataDirectory string, noBrowser, enableAgentRuns, loginLaunch, debugLogs bool, credentials credential.Backend) error {
 	ctx, quit := context.WithCancel(ctx)
 	defer quit()
 	if dataDirectory == "" {
@@ -77,14 +79,18 @@ func runWithOptions(ctx context.Context, dataDirectory string, noBrowser, enable
 			return nil
 		}
 		if lock, err = takeOver(ctx, dataDirectory, build()); err != nil || lock == nil {
+			if err == nil && debugLogs {
+				fmt.Fprintln(os.Stderr, "Slop Machine was already running, so --debug changed nothing. Quit it first, or switch Debug logs on in Settings > App & storage.")
+			}
 			return err
 		}
 	} else if err != nil {
 		return err
 	}
 	defer lock.Close()
-	if err := debug.Open(dataDirectory); err != nil {
-		return fmt.Errorf("open the debug log: %w", err)
+	version, _ := server.AppVersion()
+	if err := debug.Open(dataDirectory, version, debugLogs); err != nil {
+		return fmt.Errorf("open the debug logs: %w", err)
 	}
 	database, err := store.Open(filepath.Join(dataDirectory, "agentchat.sqlite3"), credential.New(credentials, dataDirectory))
 	if err != nil {
@@ -95,6 +101,9 @@ func runWithOptions(ctx context.Context, dataDirectory string, noBrowser, enable
 	prefs, err := database.Settings(ctx)
 	if err != nil {
 		return err
+	}
+	if err := debug.Turn(prefs.DebugLogs); err != nil {
+		slog.Warn("no debug logs", "error", err)
 	}
 	listener, err := listenPreview(prefs.Port)
 	if err != nil {
@@ -145,10 +154,14 @@ func runWithOptions(ctx context.Context, dataDirectory string, noBrowser, enable
 			if patch.KeepAwake != nil {
 				platformRuntime.KeepAwake(settings.KeepAwake)
 			}
-			if patch.StartOnLogin != nil {
-				return platformRuntime.SetLoginPreference(settings.StartOnLogin)
+			var logs, login error
+			if patch.DebugLogs != nil {
+				logs = debug.Turn(settings.DebugLogs)
 			}
-			return nil
+			if patch.StartOnLogin != nil {
+				login = platformRuntime.SetLoginPreference(settings.StartOnLogin)
+			}
+			return errors.Join(logs, login)
 		},
 	}
 	var agentDone chan error
@@ -192,21 +205,23 @@ func runWithOptions(ctx context.Context, dataDirectory string, noBrowser, enable
 	if err != nil {
 		return fmt.Errorf("listen for local relaunches: %w", err)
 	}
+	open := func() error {
+		url, err := handler.LaunchURL()
+		if err != nil {
+			return err
+		}
+		return openOnScreen(serviceContext, url)
+	}
 	launcherDone := make(chan struct{})
 	go func() {
 		defer close(launcherDone)
-		serveLauncher(serviceContext, localLauncher, dataDirectory, build(), func() error {
-			url, err := handler.LaunchURL()
-			if err != nil {
-				return err
-			}
-			return openOnScreen(serviceContext, url)
-		}, quit)
+		serveLauncher(serviceContext, localLauncher, dataDirectory, build(), open, quit)
 	}()
 	defer func() {
 		_ = localLauncher.Close()
 		<-launcherDone
 	}()
+	defer showTrayIcon(open, quit)()
 	httpServer := &http.Server{
 		Handler: debug.Requests(handler), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second,
 		IdleTimeout: 60 * time.Second,

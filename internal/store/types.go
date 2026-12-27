@@ -490,6 +490,8 @@ type Settings struct {
 	Notifications        string                 `json:"notifications"`
 	StartOnLogin         bool                   `json:"startOnLogin"`
 	KeepAwake            bool                   `json:"keepAwake"`
+	DebugLogs            bool                   `json:"debugLogs"`
+	DebugFlag            bool                   `json:"debugFlag,omitempty"` // this run was started with --debug, so it logs either way
 	CheckUpdates         bool                   `json:"checkUpdates"`
 	Providers            []ProviderStatus       `json:"providers"`
 	Storage              Storage                `json:"storage"`
