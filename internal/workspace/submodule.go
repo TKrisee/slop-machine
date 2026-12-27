@@ -27,9 +27,11 @@ type SubmoduleCheckout struct {
 // repos lists the project's attached submodules, then the project itself
 // (Path ""), each with the commit it was attached at: one loop for a Git
 // command that runs in every repository, submodules first since the project
-// records their commits.
+// records their commits. A computer that helps has only the submodules its part
+// gets.
 func repos(p Project) []Submodule {
-	return append(slices.Clone(p.Submodules), Submodule{Repository: p, Gitlink: p.InitialTip})
+	here := slices.DeleteFunc(slices.Clone(p.Submodules), func(sub Submodule) bool { return sub.Repository.Folder == "" })
+	return append(here, Submodule{Repository: p, Gitlink: p.InitialTip})
 }
 
 func (p Project) Equal(other Project) bool {

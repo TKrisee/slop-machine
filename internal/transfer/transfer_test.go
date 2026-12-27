@@ -350,6 +350,12 @@ func TestASubmoduleThePartDoesNotGetMovesOn(t *testing.T) {
 	s.folders[0].Submodules = nil
 	attempt, a, main := s.open("attempt-1", "")
 	tree := s.prepare(main, a)
+	// Its check may read Git's data, for which each has to be a folder.
+	for _, folder := range tree.GitData() {
+		if !filepath.IsAbs(folder) {
+			t.Errorf("Git's data in %q", folder)
+		}
+	}
 	s.commit(tree, gittest.Files{"a.txt": "mine\n"})
 	tip := s.combine(theirs, s.commitWith(s.main.Workspaces, theirs, gittest.Files{"lib/asset.txt": "theirs\n"}))
 	if err := attempt.Update(t.Context(), []string{tip}); err != nil {
