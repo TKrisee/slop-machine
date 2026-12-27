@@ -718,6 +718,38 @@ func TestAnotherChoiceTakesABlockedPartAlong(t *testing.T) {
 	start("")
 }
 
+// What a part said it lacks on the chosen computer was there after all when it
+// is finished there. The settings don't go on saying that it isn't.
+func TestAPartFinishedThereLackedNothing(t *testing.T) {
+	t.Parallel()
+	p := pausableParts(t, 1, nil, "p-one")
+	ctx, e, s, part := t.Context(), p.engine, p.state, p.state.Plan.Parts[0]
+	withPC(t, e, s)
+	if _, err := p.db.UpdateSettingsWithCatalog(ctx, store.SettingsPatch{ProjectComputers: map[string]string{s.ProjectID: "pc"}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	b, err := e.prepareWavePart(ctx, s, part)
+	if err != nil {
+		t.Fatal(err)
+	}
+	item := startedPart{result: partResult{part: part, tree: b.tree, workerName: "Ada", err: &accessNeed{access: "program", what: "a game engine"}}, on: "pc"}
+	if _, err := e.notThere(ctx, s, &item); err != nil {
+		t.Fatal(err)
+	}
+	says := func(want store.Readiness) {
+		t.Helper()
+		found, err := p.db.ProjectReadiness(ctx, s.ProjectID)
+		if got := found["pc"]; err != nil || got.Ready != want.Ready || got.Missing != want.Missing {
+			t.Fatalf("the project's settings say %+v, %v", got, err)
+		}
+	}
+	says(store.Readiness{Missing: "The work there needs a game engine."})
+	if err := e.finishPart(ctx, s, partReceipt{ID: part.ID, Attempt: b.tree}); err != nil {
+		t.Fatal(err)
+	}
+	says(store.Readiness{Ready: true})
+}
+
 // The allowance is an account's, and each computer has its own. So a part that
 // runs into the limit elsewhere goes to another computer. The project waits
 // once nobody else has an allowance or can do the part.

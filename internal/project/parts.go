@@ -471,17 +471,16 @@ func (e *Engine) finishPart(ctx context.Context, s *projectState, item partRecei
 	if err == nil {
 		err = at.Finish(ctx, item.Attempt)
 	}
+	if on := item.Attempt.On; err == nil && slices.Contains(s.known(item.ID).not, on) { // what it lacked there was there after all
+		err = e.cfg.Store.SaveReadiness(ctx, s.ProjectID, on, store.Readiness{Ready: true, At: time.Now()})
+	}
 	if err != nil && item.Attempt.On == "" { // elsewhere there is only a folder left, which goes below
 		return err
 	}
-	for _, part := range s.Plan.Parts {
-		if part.ID != item.ID {
-			continue
-		}
+	if part := s.Plan.part(item.ID); part.ID != "" {
 		if err := e.partProgress(ctx, s, part, "merged", item.Review, workspace.Worktree{}, item.Provider, item.Model); err != nil {
 			return err
 		}
-		break
 	}
 	if item.Attempt.On != "" || !slices.ContainsFunc(s.checkedAgain(s.Plan), func(part partSpec) bool { return part.ID == item.ID }) {
 		e.dropCopy(ctx, s, item.Attempt)
