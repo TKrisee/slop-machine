@@ -23,6 +23,9 @@ func (s *Server) projectFolders(w http.ResponseWriter, r *http.Request) {
 	var err error
 	if strings.HasSuffix(r.URL.Path, "/remove") {
 		project, err = s.Store.RemoveProjectFolder(r.Context(), input.ProjectID, input.FolderID)
+		if err == nil && s.FolderRemoved != nil {
+			s.FolderRemoved(context.WithoutCancel(r.Context()), project.ID)
+		}
 	} else {
 		project, err = s.addProjectFolder(r.Context(), input.ProjectID, strings.TrimSpace(input.Path))
 	}

@@ -59,6 +59,7 @@ type Config struct {
 	Reacted            func(ctx context.Context, on store.Message, emoji string)
 	RulesChanged       func(ctx context.Context, channelID, news string)
 	RemoveProject      func(context.Context, string) error
+	FolderRemoved      func(ctx context.Context, projectID string)
 	// UpdateFolder brings the finished work into the project's folder, and
 	// FolderBehind counts what isn't in there yet.
 	UpdateFolder func(ctx context.Context, projectID string, anyway bool, seen []string) (store.FolderUpdate, error)

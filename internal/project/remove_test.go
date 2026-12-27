@@ -137,7 +137,7 @@ func importedRemoval(t *testing.T) (*Engine, *projectState, func(...string) stri
 	state := &projectState{ProjectID: project.ID, ChannelID: channel.ID, Repository: repo,
 		Plan: plan, Roadmap: []milestone{goal}, Members: []memberState{mainMember(repo, repo.InitialTip)},
 		Completed: map[string]partReceipt{}, Attempts: map[string]workspace.Worktree{}}
-	e := &Engine{cfg: Config{Store: db, Workspaces: ws}}
+	e := newEngine(Config{Store: db, Workspaces: ws})
 	if err := e.save(ctx, state); err != nil {
 		t.Fatal(err)
 	}
@@ -261,6 +261,44 @@ func TestRemoveSavesTheImportBranchWhenAnotherBranchIsCheckedOut(t *testing.T) {
 	}
 	if git("branch", "--list", "dev") == "" {
 		t.Fatal("removal deleted the operator's own branch")
+	}
+}
+
+// A folder the customer took out of the project before isn't the project's to
+// put back.
+func TestRemoveLeavesAFolderThatWasTakenOutBefore(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	e, s, _ := importedRemoval(t)
+	if err := e.cfg.Store.SetProjectProgress(ctx, s.ProjectID, store.ProjectProgress{Status: "done", StatusText: "Delivered"}); err != nil {
+		t.Fatal(err)
+	}
+	s.Done = true // the folders of a finished project can change
+	if err := e.save(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	extra := filepath.Join(filepath.Dir(s.Repository.Folder), "billing")
+	gittest.Repo(t, extra, gittest.Files{"bill.txt": "one\n"})
+	added, err := e.cfg.Store.AddProjectFolder(ctx, s.ProjectID, extra, filepath.Join(extra, ".git"), s.Repository.CommonDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	handled(t, e.syncMembers(ctx, s))
+	before := loadState(t, e, s.ChannelID)
+	if _, err := e.cfg.Store.RemoveProjectFolder(ctx, s.ProjectID, added.Folders[1].ID); err != nil {
+		t.Fatal(err)
+	}
+	e.FolderRemoved(ctx, s.ProjectID)
+	handled(t, e.applyHanded(ctx, s))
+	if len(before.Members) != 2 || len(s.Members) != 1 {
+		t.Fatalf("the project had %d folders and has %d", len(before.Members), len(s.Members))
+	}
+	later := gittest.Commit(t, extra, gittest.Files{"bill.txt": "two\n"})
+	if err := removeNow(t, e, before); err != nil { // one that didn't hear of it
+		t.Fatal(err)
+	}
+	if head := gittest.Git(t, extra, "rev-parse", "HEAD"); head != later {
+		t.Fatalf("removing the project put the folder back to %s from %s", head, later)
 	}
 }
 

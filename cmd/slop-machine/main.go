@@ -165,6 +165,7 @@ func runWithOptions(ctx context.Context, dataDirectory string, noBrowser, enable
 			config.Reacted = agents.engine.Reacted
 			config.RulesChanged = agents.engine.RulesChanged
 			config.RemoveProject = agents.engine.RemoveProject
+			config.FolderRemoved = agents.engine.FolderRemoved
 			config.UpdateFolder = agents.engine.UpdateFolder
 			config.FolderBehind = agents.engine.FolderBehind
 			config.InspectFolder = func(inspectCtx context.Context, path string) (string, string, error) {

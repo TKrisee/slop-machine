@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"log/slog"
 	"path/filepath"
 	"slices"
 
@@ -57,6 +58,28 @@ func (s *projectState) validateMemberPlan(next *plan) error {
 		}
 	}
 	return nil
+}
+
+// FolderRemoved has the project let go of a folder at once that the customer
+// took out in its settings. One they added comes in with the next work.
+func (e *Engine) FolderRemoved(ctx context.Context, projectID string) {
+	s, err := e.stateOf(ctx, projectID)
+	if err != nil {
+		slog.Warn("The project keeps a removed folder until its next work", "project", projectID, "error", err)
+		return
+	}
+	e.hand(s.ChannelID, e.dropMembers)
+}
+
+func (e *Engine) dropMembers(ctx context.Context, s *projectState) error {
+	records, err := e.cfg.Store.ProjectFolders(ctx, s.ProjectID)
+	if err != nil {
+		return err
+	}
+	s.Members = append(s.Members[:1:1], slices.DeleteFunc(slices.Clone(s.Members[1:]), func(m memberState) bool {
+		return !slices.ContainsFunc(records, func(record store.ProjectFolder) bool { return record.ID == m.ID })
+	})...)
+	return e.save(ctx, s)
 }
 
 // syncMembers takes in the folders the operator added or removed since.

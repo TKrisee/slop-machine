@@ -43,6 +43,9 @@ func (e *Engine) remove(ctx context.Context, s *projectState) (stays string, err
 	if err != nil {
 		return "", err
 	}
+	if err := e.dropMembers(ctx, s); err != nil { // only its own folders are put back
+		return "", err
+	}
 	inside, err := e.projectWithin(ctx, s)
 	if err != nil {
 		return "", err
