@@ -241,15 +241,22 @@ func ask[Out any](ctx context.Context, peer *link.Peer, method string, in any, e
 }
 
 // must asks for what has to happen also when the work is being stopped. A
-// computer that takes too long for it is away.
-func must[Out any](peer *link.Peer, method string, in any) (Out, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+// computer that then takes too long for it is away.
+func must[Out any](ctx context.Context, peer *link.Peer, method string, in any) (Out, error) {
+	ctx, cancel := lasting(ctx)
 	defer cancel()
 	out, err := ask[Out](ctx, peer, method, in, nil)
 	if ctx.Err() != nil {
 		err = bench.ErrAway
 	}
 	return out, err
+}
+
+// lasting ends a minute after ctx does.
+func lasting(ctx context.Context) (context.Context, context.CancelFunc) {
+	longer, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	stop := context.AfterFunc(ctx, func() { time.AfterFunc(time.Minute, cancel) })
+	return longer, func() { stop(); cancel() }
 }
 
 // plain makes a text from another computer fit to be shown and saved.

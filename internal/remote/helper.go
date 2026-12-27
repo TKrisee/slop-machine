@@ -394,6 +394,7 @@ func (h *helper) removed(context.Context, *link.Peer, none) (none, error) {
 	h.gone = true
 	h.c.mu.Unlock()
 	h.c.update()
+	go h.c.removed(h) // which ends this conversation
 	return none{}, nil
 }
 

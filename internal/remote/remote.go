@@ -235,8 +235,14 @@ func (c *Computers) save(paired []link.Paired) error {
 func (c *Computers) Add(ctx context.Context) error {
 	c.changing.Lock()
 	defer c.changing.Unlock()
-	if c.mine != nil {
+	settings, err := c.store.Settings(ctx)
+	switch {
+	case err != nil:
+		return err
+	case settings.MainComputer != nil:
 		return store.ErrBelongs
+	case settings.Role == store.RoleHelper:
+		return store.ErrInvalid
 	}
 	main, err := c.listening(ctx)
 	if main == nil {
@@ -268,10 +274,7 @@ func (c *Computers) StopAdding() {
 func (c *Computers) Remove(ctx context.Context, id string) error {
 	c.changing.Lock()
 	defer c.changing.Unlock()
-	c.mu.Lock()
-	known := c.others[id] != nil
-	c.mu.Unlock()
-	if !known {
+	if main, _ := c.ends(); main == nil && len(c.paired) == 0 {
 		return store.ErrNotFound
 	}
 	main, err := c.listening(ctx)
@@ -365,6 +368,23 @@ func (c *Computers) Leave(ctx context.Context) error {
 	}
 	c.update()
 	return nil
+}
+
+// removed ends what a helper does and has here, as the main computer has
+// removed it. Its pages still say so, until the operator there has it leave.
+func (c *Computers) removed(h *helper) {
+	c.changing.Lock()
+	defer c.changing.Unlock()
+	if _, now := c.ends(); now != h || c.ctx.Err() != nil {
+		return // it has left, or the app ends
+	}
+	// The main computer cuts it off once it has the answer. Its agents end after
+	// that, so that nothing there takes them for having failed.
+	for end := time.Now().Add(3 * time.Second); h.client.State().Connected && time.Now().Before(end); {
+		time.Sleep(10 * time.Millisecond)
+	}
+	h.close()
+	h.clean(c.ctx, begin{})
 }
 
 // Trying shows that an agent finds out whether a computer can work on a

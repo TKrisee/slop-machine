@@ -20,6 +20,7 @@ import (
 // place is an attempt's folder with its agents, seen from the main computer.
 type place struct {
 	*attempt
+	work     context.Context // which the place is for
 	programs bool
 }
 
@@ -35,18 +36,14 @@ func (p *place) Open(ctx context.Context, seat bench.Seat) (runner.Channel, erro
 	// Skills are this computer's, so they go over like the other files.
 	library := p.c.cfg.Bench.Skills
 	picks, _ := library.Pick(seat.Skills)
-	texts := []string{seat.Chat}
-	for _, pick := range slices.Concat(picks, seat.Given) {
-		texts = append(texts, pick.Path)
-	}
-	texts, files, err := p.mirror.tellAll(texts...)
+	chat, paths, err := p.mirror.give(seat.Chat, picks)
 	if err != nil {
 		return nil, err
 	}
 	asked := open{attemptID: attemptID{p.name}, Session: p.number(), Role: seat.Role, Model: seat.Model, Effort: seat.Effort,
-		Avoid: seat.Avoid, Tries: seat.Tries, Image: seat.Image, Chat: told{texts[0], files}}
-	for i, pick := range slices.Concat(picks, seat.Given) {
-		asked.Skills = append(asked.Skills, skill{pick.Name, texts[i+1]})
+		Avoid: seat.Avoid, Tries: seat.Tries, Image: seat.Image, Chat: chat}
+	for i, pick := range picks {
+		asked.Skills = append(asked.Skills, skill{pick.Name, paths[i]})
 	}
 	for _, one := range seat.Tools {
 		asked.Tools = append(asked.Tools, tool{one.Name, one.Description, one.InputSchema, one.Timeout, one.Aside})
@@ -61,7 +58,7 @@ func (p *place) Open(ctx context.Context, seat bench.Seat) (runner.Channel, erro
 		p.forget(asked.Session)
 		if ctx.Err() != nil { // it may have opened all the same
 			go func() {
-				_, _ = must[none](p.talk(), "close", turnOf{attemptID: attemptID{p.name}, Session: asked.Session})
+				_, _ = must[none](ctx, p.talk(), "close", turnOf{attemptID: attemptID{p.name}, Session: asked.Session})
 			}()
 		}
 		return nil, err
@@ -157,13 +154,13 @@ func (p *place) Changes(ctx context.Context) (string, error) {
 	return plain(file.Path, 1000), err
 }
 
-func (p *place) PutBack(context.Context) error {
-	_, err := must[none](p.talk(), "putback", attemptID{p.name})
+func (p *place) PutBack(ctx context.Context) error {
+	_, err := must[none](ctx, p.talk(), "putback", attemptID{p.name})
 	return err
 }
 
 func (p *place) Finished() ([]string, error) {
-	files, err := must[[]string](p.talk(), "finished", attemptID{p.name})
+	files, err := must[[]string](p.work, p.talk(), "finished", attemptID{p.name})
 	return few(files, 5000, 1000), err
 }
 
@@ -183,11 +180,11 @@ func (s *channel) Choice() (provider, model, effort string) {
 	return s.on.Provider, s.on.Model, s.on.Effort
 }
 
-// Close has its own time, as here. A session of a computer that is away ends
+// Close has more time than ctx. A session of a computer that is away ends
 // there by itself.
-func (s *channel) Close(context.Context) error {
+func (s *channel) Close(ctx context.Context) error {
 	s.forget(s.session)
-	_, err := must[none](s.talk(), "close", turnOf{attemptID: attemptID{s.name}, Session: s.session})
+	_, err := must[none](ctx, s.talk(), "close", turnOf{attemptID: attemptID{s.name}, Session: s.session})
 	if errors.Is(err, bench.ErrAway) {
 		return nil
 	}

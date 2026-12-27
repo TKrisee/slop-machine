@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -245,7 +246,6 @@ func (o *office) pair(helper *computer) {
 	o.reachable()
 }
 
-// reachable waits until all of the other computers can take work.
 // kept is the last of the work in a folder there that is here, or "".
 func (o *office) kept(tree workspace.Worktree) string {
 	o.t.Helper()
@@ -256,6 +256,7 @@ func (o *office) kept(tree workspace.Worktree) string {
 	return commit
 }
 
+// reachable waits until all of the other computers can take work.
 func (o *office) reachable() []bench.Computer {
 	o.t.Helper()
 	var list []bench.Computer
@@ -408,9 +409,9 @@ func TestAPartOnAnotherComputer(t *testing.T) {
 		if _, err := bench.Reader(ctx)("a.txt", 1000); err == nil {
 			t.Error("the main computer can read a file that the agent didn't name")
 		}
-		return "Read " + filepath.Join(files, "answer.txt"), err
+		return "Read " + filepath.Join(files, "files/8/answer.txt"), err
 	}}
-	gittest.Write(t, files, "answer.txt", "an answer")
+	gittest.Write(t, files, "files/8/answer.txt", "an answer")
 	o.helper.agent = func(a *agent) (any, string) {
 		if a.role == "reviewer" {
 			a.write("tried.txt", "leftovers")
@@ -875,10 +876,16 @@ func TestBreaksAndRestarts(t *testing.T) {
 func TestTheOwnerRemovesAComputer(t *testing.T) {
 	t.Parallel()
 	o := newOffice(t)
+	o.helper.Close()
+	o.helper.cfg.Grace = time.Hour // nothing may wait for the end of that
+	eventually(t, "it is away", func() bool { return !o.main.List()[1].Reachable })
+	o.helper.start()
 	there, tree := o.part()
+	stopped := make(chan bool)
 	o.helper.agent = func(a *agent) (any, string) {
 		a.write("new.txt", "new")
 		<-a.stopped.Done()
+		close(stopped)
 		return nil, runner.OutcomeInterrupted
 	}
 	removed := make(chan error)
@@ -898,12 +905,24 @@ func TestTheOwnerRemovesAComputer(t *testing.T) {
 	if _, err := os.Stat(tree.GitDir); !os.IsNotExist(err) {
 		t.Errorf("the attempt is still here: %v", err)
 	}
-	eventually(t, "the other one knows", func() bool { return o.helper.View().Main.State == store.ComputerRemoved })
-	if err := o.helper.Leave(t.Context()); err != nil {
-		t.Fatal(err)
+	eventually(t, "the agent has stopped", func() bool {
+		select {
+		case <-stopped:
+			return true
+		default:
+			return false
+		}
+	})
+	eventually(t, "nothing of the project is there", func() bool {
+		_, err := os.Stat(tree.Path)
+		projects, _ := os.ReadDir(o.helper.helper.files.Root)
+		return os.IsNotExist(err) && len(projects) == 0
+	})
+	if view := o.helper.View(); view.Main == nil || view.Main.State != store.ComputerRemoved {
+		t.Errorf("%+v", view.Main)
 	}
-	if _, err := os.Stat(tree.Path); !os.IsNotExist(err) || o.helper.View().Main != nil {
-		t.Errorf("the folder is still there: %v", err)
+	if err := o.helper.Leave(t.Context()); err != nil || o.helper.View().Main != nil {
+		t.Errorf("%+v %v", o.helper.View().Main, err)
 	}
 	if err := there.Drop(t.Context(), o.project, tree); err != nil {
 		t.Error(err)
@@ -1003,12 +1022,93 @@ func TestTheAppStartsWhileTheSystemAsksForTheKey(t *testing.T) {
 	}
 }
 
+// stranger adds a computer that answers with these methods.
+func (o *office) stranger(methods map[string]link.Handler) (*link.Client, *link.Peer) {
+	o.t.Helper()
+	if err := o.main.Add(o.t.Context()); err != nil {
+		o.t.Fatal(err)
+	}
+	shown := o.main.View().Adding
+	conversation := make(chan *link.Peer, 1)
+	own, err := newComputer(o.t).link(o.t.Context(), methods, func(peer *link.Peer) { conversation <- peer })
+	if err != nil {
+		o.t.Fatal(err)
+	}
+	paired, err := link.Join(o.t.Context(), own, shown.Addresses[0], shown.Code)
+	if err != nil {
+		o.t.Fatal(err)
+	}
+	client := link.Connect(own, paired)
+	o.t.Cleanup(client.Close)
+	return client, <-conversation
+}
+
+func TestAComputerThatCantBegin(t *testing.T) {
+	t.Parallel()
+	o := newOffice(t)
+	tries := make(chan bool, 2)
+	o.stranger(map[string]link.Handler{"begin": func(ctx context.Context, _ *link.Peer, _ json.RawMessage, _ func(any) error) (any, error) {
+		tries <- true
+		if len(tries) == 1 {
+			return nil, errors.New("not now")
+		}
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}})
+	eventually(t, "it is asked again", func() bool { return len(tries) == 2 })
+	view := o.main.View().Computers
+	if len(view) != 3 || view[2].State != store.ComputerConnecting {
+		t.Fatalf("%+v", view)
+	}
+	// Its owner can remove it all the same.
+	if err := o.main.Remove(t.Context(), view[2].ID); err != nil || len(o.main.View().Computers) != 2 {
+		t.Errorf("%+v %v", o.main.View().Computers, err)
+	}
+	if err := o.main.Remove(t.Context(), view[2].ID); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("removed again: %v", err)
+	}
+}
+
+func TestAComputerThatIsToHelpHasNoOthers(t *testing.T) {
+	t.Parallel()
+	c, role := newComputer(t), store.RoleHelper
+	if _, err := c.store.UpdateSettingsWithCatalog(t.Context(), store.SettingsPatch{Role: &role}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Add(t.Context()); !errors.Is(err, store.ErrInvalid) || c.View().Adding != nil {
+		t.Errorf("%+v %v", c.View().Adding, err)
+	}
+	if err := c.Remove(t.Context(), "pc"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("remove: %v", err)
+	}
+	if main, _ := c.ends(); main != nil {
+		t.Error("it listens for others")
+	}
+}
+
+func TestWhatHasToHappenGetsAMinuteAfterAStop(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, stop := context.WithCancel(t.Context())
+		asking, over := lasting(ctx)
+		defer over()
+		time.Sleep(time.Hour)
+		stop()
+		time.Sleep(59 * time.Second)
+		if synctest.Wait(); asking.Err() != nil {
+			t.Error("the other computer had no time")
+		}
+		time.Sleep(time.Second)
+		if synctest.Wait(); asking.Err() == nil {
+			t.Error("a stop waits for ever")
+		}
+	})
+}
+
 // A computer that somebody else has taken over can say what it wants.
 func TestAHostileComputer(t *testing.T) {
 	t.Parallel()
 	o := newOffice(t)
 	_, others := o.part()
-	bad := newComputer(t)
 	nonsense := func(_ context.Context, _ *link.Peer, _ json.RawMessage, send func(any) error) (any, error) {
 		for _, event := range []string{`7`, `{"Event":{}}`, `{"Event":{"Kind":"activity"}}`, `{"Event":{"Kind":"activity","Activity":{"Kind":"<b>","Active":true}}}`,
 			`{"Event":{"Kind":"end","Outcome":"paid","Text":"\u001b[31mred"}}`, `{"Event":{"Kind":"end","Outcome":"completed"}}`, `{"Step":-1,"Doing":"\n\n"}`} {
@@ -1024,35 +1124,23 @@ func TestAHostileComputer(t *testing.T) {
 			return json.RawMessage(out), nil
 		}
 	}
-	conversation := make(chan *link.Peer, 1)
-	if err := o.main.Add(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	shown := o.main.View().Adding
-	own, err := bad.link(t.Context(), map[string]link.Handler{
+	client, peer := o.stranger(map[string]link.Handler{
 		"begin":  answers(`{"Out":{"System":"beos","Room":1e9,"Busy":{"processor":-5,"memory":900},"Servers":["a\u0000b"],"Providers":["1","2","3","4","5","6","7","8","9","10"]}}`),
 		"folder": answers(`{"Out":{"Path":"/there"}}`), "sit": answers(`{"Out":{"Notes":"/notes"}}`), "open": answers(`{"Out":{"Provider":"codex"}}`),
 		"turn": nonsense, "close": answers(`{}`), "drop": answers(`{}`), "doing": answers(`{}`), "checked": answers(`{"Out":{"Passed":true,"TreeID":"HEAD"}}`),
 		"finished": answers(`{"Out":["../../x"]}`),
-		"read": func(_ context.Context, _ *link.Peer, _ json.RawMessage, send func(any) error) (any, error) {
-			for range 3 {
-				_ = send(make([]byte, 1000))
+		"read": func(ctx context.Context, _ *link.Peer, in json.RawMessage, send func(any) error) (any, error) {
+			_ = send(make([]byte, 1000))
+			if strings.Contains(string(in), "endless") {
+				<-ctx.Done()
 			}
+			_ = send(make([]byte, 1000))
+			_ = send(make([]byte, 1000))
 			return reply{}, nil
 		},
-	}, func(peer *link.Peer) { conversation <- peer })
-	if err != nil {
-		t.Fatal(err)
-	}
-	paired, err := link.Join(t.Context(), own, shown.Addresses[0], shown.Code)
-	if err != nil {
-		t.Fatal(err)
-	}
-	client := link.Connect(own, paired)
-	defer client.Close()
-	peer := <-conversation
+	})
 	list := o.reachable()
-	i := slices.IndexFunc(list, func(c bench.Computer) bool { return c.ID == own.Identity.Fingerprint })
+	i := slices.IndexFunc(list, func(c bench.Computer) bool { return c.Bench != nil && c.ID != others.On })
 	if there := list[i]; there.System != "" || there.Room != 1 || there.Servers[0] != "ab" || len(there.Providers) != 8 {
 		t.Errorf("%+v", there)
 	}
@@ -1076,11 +1164,43 @@ func TestAHostileComputer(t *testing.T) {
 	if result, err := there.Checked(t.Context()); err == nil {
 		t.Errorf("work that never came: %+v", result)
 	}
+	// What it holds back of a file fills this computer's memory as well.
+	count := func(want int64) func() bool {
+		return func() bool { there.mu.Lock(); defer there.mu.Unlock(); return there.read == want }
+	}
+	if !count(0)() {
+		t.Error("a file that didn't come counts")
+	}
+	there.read = mostRead - 1500
+	reading, giveUp := context.WithCancel(t.Context())
+	defer giveUp()
+	go func() { _, _ = there.reader(reading, 0)("endless.bin", 5000) }()
+	eventually(t, "the first of it counts", count(mostRead-500))
+	if _, err := there.reader(t.Context(), 0)("one more.bin", 5000); err == nil || !strings.Contains(err.Error(), "too many files") {
+		t.Errorf("a file on top of what is on its way: %v", err)
+	}
+	giveUp()
+	eventually(t, "it doesn't count any more", count(mostRead-1500))
 
 	// It gets at nothing of another computer's, and at nothing that no text named.
 	mine, theirs := filepath.Base(tree.GitDir), filepath.Base(others.GitDir)
-	gittest.Write(t, o.main.bench.Store.ProjectDir(o.project), "secret.txt", "secret")
-	for _, path := range []string{"attempt/" + theirs + "/finished", "notes/" + theirs + "/context.json", "notes/" + mine + "/secret.txt", "notes/" + mine + "/../../store.sqlite3", "", "attempt", "attempt/" + mine + "/git/../../x"} {
+	files := o.main.bench.Store.ProjectDir(o.project)
+	gittest.Write(t, files, "secret.txt", "secret")
+	// Nor does it by saying a name itself: its words come back to it in what a
+	// tool says, and in texts for its next agent.
+	words, _ := json.Marshal([]string{filepath.Join(files, "secret.txt"), filepath.Join(o.main.bench.Skills.Root(), "drawing", "SKILL.md")})
+	echo := mcpproxy.Internal{Name: "echo", Handle: func(_ context.Context, args json.RawMessage) (string, error) { return string(args), nil }}
+	session, err := there.Open(t.Context(), bench.Seat{Role: "worker", Tools: []mcpproxy.Internal{echo}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if said, err := ask[told](t.Context(), peer, "tool", call{attemptID{mine}, session.(*channel).session, 1, "echo", words}, nil); err != nil || len(said.Files) != 0 {
+		t.Errorf("%+v %v", said, err)
+	}
+	if said, err := there.mirror.tell(string(words)); err != nil || len(said.Files) != 0 {
+		t.Errorf("%+v %v", said, err)
+	}
+	for _, path := range []string{"notes/" + mine + "/picked-skills/drawing/SKILL.md", "attempt/" + theirs + "/finished", "notes/" + theirs + "/context.json", "notes/" + mine + "/secret.txt", "notes/" + mine + "/../../store.sqlite3", "", "attempt", "attempt/" + mine + "/git/../../x"} {
 		request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "https://main/"+path, nil)
 		if err != nil {
 			t.Fatal(err)

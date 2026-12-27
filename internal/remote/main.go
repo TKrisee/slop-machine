@@ -49,7 +49,7 @@ type attempt struct {
 	numbers  int           // of sessions and turns
 	sessions map[int]*desk // that are open
 	mirror   *mirror
-	read     int64 // the size of the files that its agents gave the engine
+	read     int64 // the size of the files that its agents gave the engine, or are giving it
 	over     atomic.Bool
 }
 
@@ -63,21 +63,22 @@ type desk struct {
 	close context.CancelFunc
 }
 
-// begin greets a computer that has connected, which removes what is over.
+// begin is a conversation with a computer that has connected. Nobody works
+// there before the greeting went well.
 func (c *Computers) begin(peer *link.Peer) {
-	projects, err := c.store.ProjectStates(c.ctx)
-	attempts, liveErr := c.live()
-	if err := errors.Join(err, liveErr); err != nil {
-		slog.Error("could not begin with another computer", "error", err)
-		return
-	}
-	live := begin{Attempts: attempts, Projects: slices.Collect(maps.Keys(projects))}
-	said, err := ask[about](c.ctx, peer, "begin", live, nil)
-	if err != nil {
+	for pause := time.Second; ; pause = min(2*pause, time.Minute) {
+		said, err := c.greet(peer)
+		if err == nil {
+			c.note(peer, said, true)
+			break
+		}
 		slog.Warn("could not begin with another computer", "error", err)
-		return
+		select {
+		case <-time.After(pause):
+		case <-peer.Done():
+			return
+		}
 	}
-	c.note(peer, said, true)
 	<-peer.Done()
 	c.mu.Lock()
 	if there := c.others[peer.Fingerprint]; there != nil && there.peer == peer {
@@ -85,6 +86,16 @@ func (c *Computers) begin(peer *link.Peer) {
 	}
 	c.mu.Unlock()
 	c.update()
+}
+
+// greet has the other computer remove what is over.
+func (c *Computers) greet(peer *link.Peer) (about, error) {
+	projects, err := c.store.ProjectStates(c.ctx)
+	attempts, liveErr := c.live()
+	if err := errors.Join(err, liveErr); err != nil {
+		return about{}, err
+	}
+	return ask[about](c.ctx, peer, "begin", begin{Attempts: attempts, Projects: slices.Collect(maps.Keys(projects))}, nil)
 }
 
 // live names the attempts that aren't over: each has a folder here.
@@ -231,6 +242,16 @@ func (c *Computers) tool(ctx context.Context, from *link.Peer, asked call) (told
 // reader reads what an agent there named in a call of a tool, or in its answer
 // when call is 0.
 func (a *attempt) reader(ctx context.Context, call int) func(string, int) ([]byte, error) {
+	// Each piece counts as it comes, because it is in memory from then on.
+	count := func(size int) error {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		if a.read+int64(size) > mostRead {
+			return errors.New("this part has given the chat too many files")
+		}
+		a.read += int64(size)
+		return nil
+	}
 	return func(path string, limit int) ([]byte, error) {
 		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
@@ -244,19 +265,19 @@ func (a *attempt) reader(ctx context.Context, call int) func(string, int) ([]byt
 			if wrong == nil && len(data)+len(more) > limit {
 				wrong = errors.New("the file is larger than it was said to be")
 			}
+			if wrong == nil {
+				wrong = count(len(more))
+			}
 			if wrong != nil {
-				data = nil
 				cancel()
 				return
 			}
 			data = append(data, more...)
 		})
-		a.mu.Lock()
-		defer a.mu.Unlock()
-		if a.read += int64(len(data)); a.read > mostRead {
-			return nil, errors.New("this part has given the chat too many files")
+		if err = errors.Join(wrong, err); err != nil {
+			return nil, errors.Join(err, count(-len(data)))
 		}
-		return data, errors.Join(wrong, err)
+		return data, nil
 	}
 }
 
@@ -433,9 +454,8 @@ func (b *away) Sit(ctx context.Context, job bench.Job, tree workspace.Worktree) 
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	a.mirror = &mirror{there: plain(there.Notes, 1000), dirs: []mirrored{
-		{here: b.c.store.ProjectDir(job.Project)}, {here: b.c.cfg.Bench.Skills.Root(), name: "picked-skills", whole: true}}}
-	return &place{attempt: a}, nil
+	a.mirror = &mirror{here: b.c.store.ProjectDir(job.Project), there: plain(there.Notes, 1000)}
+	return &place{attempt: a, work: ctx}, nil
 }
 
 // HandOver puts what was packed into the project folder. It came with the check.

@@ -13,84 +13,92 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/TKrisee/slop-machine/internal/skills"
 )
 
 // mirror gives agents on another computer the files that texts for them name by
-// their paths on this one: the project's context packet, what came with chat
-// messages, and skills. A file goes over once something names it, and again when
-// it has changed. In the texts its path there takes the place of the one here.
+// their paths on this one: the project's context packet and what came with chat
+// messages. No other file goes over for being named, as a text can have that
+// computer's own words in it. Skills do for the session they were picked for.
+// A file goes over again when it has changed. In the texts its path there takes
+// the place of the one here.
 type mirror struct {
-	dirs  []mirrored
-	there string // the folder on the other computer, with / on every system, as JSON and the shell take it
+	here  string // the project's folder for its agents
+	there string // the one on the other computer, with / on every system, as JSON and the shell take it
 
 	mu    sync.Mutex
 	files map[string]mirroredFile // by name there, with /
 	paths *strings.Replacer       // from the paths here to those there
 }
 
-// mirrored is a folder here, and where its files are in the one there.
-type mirrored struct {
-	here, name string
-	whole      bool // a file goes with its folder in here, as a skill does
-}
-
 type mirroredFile struct{ path, stamp string }
+
+// named are what can be named of the project's folder: the context packet, and
+// the folder with the chat's files (store.AttachmentPath).
+var named = []string{"context.json", "files"}
 
 // largestText is how much of a file is searched for the paths of others.
 const largestText = 16 << 20
 
 // tell makes a text one for the other computer.
 func (m *mirror) tell(text string) (told, error) {
-	texts, files, err := m.tellAll(text)
-	return told{texts[0], files}, err
+	said, _, err := m.give(text, nil)
+	return said, err
 }
 
-func (m *mirror) tellAll(texts ...string) ([]string, []note, error) {
+// give does so with skills, and returns their paths there.
+func (m *mirror) give(text string, picks []skills.Skill) (said told, paths []string, err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	next := map[string]mirroredFile{}
 	for name, file := range m.files { // an agent may open one again that an earlier text named
 		if err := m.add(next, name, file.path); err != nil {
-			return texts, nil, err
+			return said, nil, err
 		}
 	}
-	for _, text := range texts {
-		if err := m.find(next, text); err != nil {
-			return texts, nil, err
+	for _, pick := range picks {
+		folder := filepath.Dir(pick.Path)
+		at := func(file string) string { return "picked-skills/" + nameThere(filepath.Dir(folder), file) }
+		if err := filepath.WalkDir(folder, func(file string, entry fs.DirEntry, err error) error {
+			if err != nil || !entry.Type().IsRegular() {
+				return err
+			}
+			return m.add(next, at(file), file)
+		}); err != nil {
+			return said, nil, err
 		}
+		paths = append(paths, path.Join(m.there, at(pick.Path)))
+	}
+	if err := m.find(next, text); err != nil {
+		return said, nil, err
 	}
 	m.files, m.paths = next, m.replacer(next)
-	var files []note
+	said.Text = m.paths.Replace(text)
 	for name, file := range next {
-		files = append(files, note{name, file.stamp})
+		said.Files = append(said.Files, note{name, file.stamp})
 	}
-	texts = slices.Clone(texts)
-	for i, text := range texts {
-		texts[i] = m.paths.Replace(text)
-	}
-	return texts, files, nil
+	return said, paths, nil
 }
 
 // find adds the files that a text names.
 func (m *mirror) find(files map[string]mirroredFile, text string) error {
-	for _, dir := range m.dirs {
-		for _, here := range slices.Compact([]string{dir.here, inJSON(dir.here)}) {
-			_, rest, found := strings.Cut(text, here)
-			for ; found; _, rest, found = strings.Cut(rest, here) {
-				if err := m.follow(files, dir, "", rest); err != nil {
-					return err
-				}
+	for _, here := range slices.Compact([]string{m.here, inJSON(m.here)}) {
+		_, rest, found := strings.Cut(text, here)
+		for ; found; _, rest, found = strings.Cut(rest, here) {
+			if err := m.follow(files, "", rest); err != nil {
+				return err
 			}
 		}
 	}
 	return nil
 }
 
-// follow adds the file in dir whose path a text goes on with after at. Names can
-// have spaces, so what is there decides where a name ends.
-func (m *mirror) follow(files map[string]mirroredFile, dir mirrored, at, rest string) error {
+// follow adds the file whose path a text goes on with after at. Names can have
+// spaces, so what is there decides where a name ends.
+func (m *mirror) follow(files map[string]mirroredFile, at, rest string) error {
 	rest = strings.TrimLeft(rest, `/\`)
-	entries, err := os.ReadDir(filepath.Join(dir.here, at))
+	entries, err := os.ReadDir(filepath.Join(m.here, at))
 	if err != nil {
 		return nil // nothing of ours after all
 	}
@@ -100,33 +108,25 @@ func (m *mirror) follow(files map[string]mirroredFile, dir mirrored, at, rest st
 			next = entry
 		}
 	}
-	if next == nil {
+	if next == nil || at == "" && !slices.Contains(named, next.Name()) {
 		return nil
 	}
 	at = filepath.Join(at, next.Name())
-	switch {
-	case dir.whole && next.IsDir():
-		return filepath.WalkDir(filepath.Join(dir.here, at), func(file string, entry fs.DirEntry, err error) error {
-			if err != nil || !entry.Type().IsRegular() {
-				return err
-			}
-			return m.add(files, dir.at(file), file)
-		})
-	case next.IsDir():
+	if next.IsDir() {
 		after, plain := strings.CutPrefix(rest, next.Name())
 		if !plain {
 			after = strings.TrimPrefix(rest, inJSON(next.Name()))
 		}
-		return m.follow(files, dir, at, after)
+		return m.follow(files, at, after)
 	}
-	file := filepath.Join(dir.here, at)
-	return m.add(files, dir.at(file), file)
+	file := filepath.Join(m.here, at)
+	return m.add(files, nameThere(m.here, file), file)
 }
 
-// at is the name there of a file in the folder: Windows doesn't allow every one
-// that a Mac does.
-func (d mirrored) at(file string) string {
-	name, _ := filepath.Rel(d.here, file)
+// nameThere is what a file in a folder is called there: Windows doesn't allow
+// every name that a Mac does.
+func nameThere(folder, file string) string {
+	name, _ := filepath.Rel(folder, file)
 	parts := strings.Split(filepath.ToSlash(name), "/")
 	for i, part := range parts {
 		part = strings.TrimRight(strings.Map(func(r rune) rune {
@@ -137,7 +137,7 @@ func (d mirrored) at(file string) string {
 		}, part), " .")
 		parts[i] = cmp.Or(part, "_")
 	}
-	return path.Join(d.name, strings.Join(parts, "/"))
+	return strings.Join(parts, "/")
 }
 
 // add adds a file as it is now, and those it names. One that has gone meanwhile
@@ -184,9 +184,7 @@ func (m *mirror) replacer(files map[string]mirroredFile) *strings.Replacer {
 	for _, name := range list {
 		pair(files[name].path, name)
 	}
-	for _, dir := range m.dirs {
-		pair(dir.here, dir.name)
-	}
+	pair(m.here, "")
 	return strings.NewReplacer(pairs...)
 }
 
