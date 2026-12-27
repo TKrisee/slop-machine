@@ -145,7 +145,7 @@ function FilesTab({ engine, projectId, onOpenFile, seq }: {
   </>;
 }
 
-/** Finished tasks go online at once. The project's own folder gets them with the milestone, or when this is pressed. After it, only what others changed online is left. */
+/** Finished tasks go online at once. The project's own folder gets them with the milestone, or when this is pressed. After it, only what else changed online is left. */
 function FolderBehind({ engine, project: p }: { engine: Engine; project: Project }) {
   const [busy, setBusy] = useState(false);
   const [files, setFiles] = useState<string[]>([]);
@@ -161,7 +161,7 @@ function FolderBehind({ engine, project: p }: { engine: Engine; project: Project
     setBusy(false);
   };
   return <div class="now-folder">
-    <p>{p.folderBehind} {p.status === 'done' ? 'online ' : ''}{p.folderBehind === 1 ? 'change' : 'changes'}{p.status === 'done' ? ' by others' : ''} {p.folderBehind === 1 ? 'isn’t' : 'aren’t'} in your project folder yet.{p.status !== 'done' && ' Finished tasks arrive with the milestone.'}</p>
+    <p>{p.folderBehind} {p.status === 'done' ? 'online ' : ''}{p.folderBehind === 1 ? 'change' : 'changes'} {p.folderBehind === 1 ? 'isn’t' : 'aren’t'} in your project folder yet.{p.status !== 'done' && ' Finished tasks arrive with the milestone.'}</p>
     {files.length > 0 && <><p>You changed these files yourself and didn’t save them in Git. They can be put aside for the update and put back after it.</p>
       <ul>{files.map(file => <li key={file}>{file}</li>)}</ul></>}
     {programs.length > 0 && <p>The project is open in {programs.join(', ')}. Save your work there first, because the update changes files under it.</p>}
