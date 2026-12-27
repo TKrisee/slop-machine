@@ -184,7 +184,7 @@ func TestProjectImagePartReachesCheckedDelivery(t *testing.T) {
 	}
 	state.Attempts = map[string]workspace.Worktree{part.ID: tree}
 	state.Completed = map[string]partReceipt{}
-	result := e.runPart(ctx, state, *part, tree, false, filepath.Join(e.cfg.Store.ContextDir, "packet"))
+	result := e.runPart(ctx, state, *part, beginning{tree: tree}, filepath.Join(e.cfg.Store.ContextDir, "packet"))
 	if result.err != nil || result.commit == "" || !result.check.Passed {
 		t.Fatalf("project image did not reach checked capture: %v", result.err)
 	}

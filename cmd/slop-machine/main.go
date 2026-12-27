@@ -20,6 +20,7 @@ import (
 	"github.com/TKrisee/slop-machine/internal/launch"
 	"github.com/TKrisee/slop-machine/internal/mcpproxy"
 	"github.com/TKrisee/slop-machine/internal/platform"
+	"github.com/TKrisee/slop-machine/internal/remote"
 	"github.com/TKrisee/slop-machine/internal/server"
 	"github.com/TKrisee/slop-machine/internal/skills"
 	"github.com/TKrisee/slop-machine/internal/store"
@@ -35,6 +36,7 @@ func main() {
 	enableAgentRuns := flag.Bool("enable-agent-runs", fullApp, "run agents on project requests in this app data directory")
 	loginLaunch := flag.Bool("login-launch", false, "resume saved projects without opening a browser at login")
 
+	computersAt := flag.String("computers-at", "", "address and port where other computers reach this one (default: port 47810 in the local network). With 127.0.0.1 only copies of the app on this computer can, for a test")
 	debugLogs := flag.Bool("debug", false, "write the debug logs in this run, whatever the settings say")
 
 	flag.Parse()
@@ -44,13 +46,13 @@ func main() {
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
-	if err := runWithOptions(ctx, *dataDirectory, *noBrowser, *enableAgentRuns, *loginLaunch, *debugLogs, credential.NewSystem()); err != nil {
+	if err := runWithOptions(ctx, *dataDirectory, *noBrowser, *enableAgentRuns, *loginLaunch, *debugLogs, *computersAt, credential.NewSystem()); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
 
-func runWithOptions(ctx context.Context, dataDirectory string, noBrowser, enableAgentRuns, loginLaunch, debugLogs bool, credentials credential.Backend) error {
+func runWithOptions(ctx context.Context, dataDirectory string, noBrowser, enableAgentRuns, loginLaunch, debugLogs bool, computersAt string, credentials credential.Backend) error {
 	ctx, quit := context.WithCancel(ctx)
 	defer quit()
 	if dataDirectory == "" {
@@ -88,11 +90,12 @@ func runWithOptions(ctx context.Context, dataDirectory string, noBrowser, enable
 		return err
 	}
 	defer lock.Close()
-	version, _ := server.AppVersion()
+	version, commit := server.AppVersion()
 	if err := debug.Open(dataDirectory, version, debugLogs); err != nil {
 		return fmt.Errorf("open the debug logs: %w", err)
 	}
-	database, err := store.Open(filepath.Join(dataDirectory, "agentchat.sqlite3"), credential.New(credentials, dataDirectory))
+	vault := credential.New(credentials, dataDirectory)
+	database, err := store.Open(filepath.Join(dataDirectory, "agentchat.sqlite3"), vault)
 	if err != nil {
 		return fmt.Errorf("open database: %w", err)
 	}
@@ -174,7 +177,11 @@ func runWithOptions(ctx context.Context, dataDirectory string, noBrowser, enable
 	var agentDone chan error
 	if enableAgentRuns {
 		binding := mcpBinding{proxy: proxy, url: "http://" + address + server.MCPProxyPath, pulls: oauth.GitHubPullRequests()}
-		agents, err := openAgentRuns(serviceContext, providers, platformRuntime, library, binding)
+		same := version // on every computer that works together
+		if !update.Stable(server.Version) {
+			same += " " + commit
+		}
+		agents, err := openAgentRuns(serviceContext, providers, platformRuntime, library, binding, remote.Config{Vault: vault, Version: same, Listen: computersAt})
 		if err != nil {
 			if serviceContext.Err() != nil {
 				return serviceContext.Err()
@@ -189,6 +196,7 @@ func runWithOptions(ctx context.Context, dataDirectory string, noBrowser, enable
 			config.UpdateFolder = agents.engine.UpdateFolder
 			config.FolderBehind = agents.engine.FolderBehind
 			config.Returned = agents.engine.LookOnline
+			config.Computers = agents.computers
 			config.InspectFolder = func(inspectCtx context.Context, path string) (string, string, error) {
 				repo, err := agents.workspaces.InspectExisting(inspectCtx, path)
 				return repo.Folder, repo.CommonDir, err
@@ -202,6 +210,7 @@ func runWithOptions(ctx context.Context, dataDirectory string, noBrowser, enable
 			defer func() {
 				cancelService()
 				<-done
+				agents.computers.Close()
 				<-runtimeDone
 				_ = agents.router.Close()
 			}()

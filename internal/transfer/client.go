@@ -59,15 +59,7 @@ func (c *Client) Prepare(ctx context.Context, main Peer, a Assignment) (workspac
 	if a.Folders[0].Begun == "" {
 		return tree, nil
 	}
-	// On another base the work would undo what the others did since.
-	if _, err := gitLine(ctx, tree.Project.Folder, "merge-base", "--is-ancestor", a.Folders[0].Commit, a.Folders[0].Begun); err != nil {
-		return tree, fmt.Errorf("the work begun doesn't build on the commit given with it: %w", err)
-	}
-	commits := map[string]string{tree.Project.CommonDir: a.Folders[0].Begun}
-	for _, sibling := range tree.Siblings {
-		commits[sibling.Project.CommonDir] = sibling.Base
-	}
-	return tree, c.Workspaces.Place(ctx, tree, commits)
+	return tree, c.Workspaces.Continue(ctx, tree, a.Folders[0].Begun)
 }
 
 // Fetch brings the assignment's commits into this computer's own repositories

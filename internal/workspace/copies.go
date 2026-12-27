@@ -143,7 +143,7 @@ func (m *Manager) Drop(ctx context.Context, projectID string, trees ...Worktree)
 func (m *Manager) dropSet(ctx context.Context, set string, trees []Worktree, projectID string) error {
 	if _, err := os.Lstat(filepath.Join(set, workFile)); err == nil {
 		for _, tree := range trees {
-			if err := m.archive(ctx, tree, "refs/agentchat/archives/"+projectID+"/"+filepath.Base(set)); err != nil {
+			if err := m.archive(ctx, tree, ArchiveRef(projectID, filepath.Base(set))); err != nil {
 				return fmt.Errorf("%s: %w", tree.Path, err)
 			}
 		}
@@ -160,6 +160,12 @@ func (m *Manager) dropSet(ctx context.Context, set string, trees []Worktree, pro
 		failure = errors.Join(failure, m.changeWorktrees(ctx, tree.Project.Folder, "remove", "--force", tree.Path))
 	}
 	return errors.Join(failure, checkscratch.RemoveAll(gone))
+}
+
+// ArchiveRef keeps the work of a folder that isn't combined. For one on another
+// computer that is what has come from there so far.
+func ArchiveRef(projectID, folder string) string {
+	return "refs/agentchat/archives/" + projectID + "/" + folder
 }
 
 // archive keeps a folder's work on ref in its repository: a commit of its
@@ -207,7 +213,7 @@ func (m *Manager) commitUnsaved(ctx context.Context, tree Worktree, head string)
 // module cache, shared by its workers and checks. It lives beside the
 // project's folders and goes with them.
 func (m *Manager) CacheFolder(projectID string) (string, error) {
-	name := "cache-" + projectID + unindexed
+	name := "cache-" + projectID + Unindexed
 	if projectID == "" || filepath.Base(name) != name {
 		return "", ErrUnsafe
 	}

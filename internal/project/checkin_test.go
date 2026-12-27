@@ -156,11 +156,11 @@ func TestTheLineShowsWhatACommandDoes(t *testing.T) {
 		t.Fatal(err)
 	}
 	part := f.state.Plan.Parts[0]
-	tree, err := f.preparePartAttempt(ctx, f.state, part)
+	tree, err := f.preparePartAttempt(ctx, f.state, part, f.computers()[0], earlier{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	place, err := f.bench.Sit(ctx, f.state.job(part), tree)
+	place, err := f.local.Sit(ctx, f.state.job(part), tree)
 	if err != nil {
 		t.Fatal(err)
 	}

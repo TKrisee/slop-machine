@@ -4,6 +4,7 @@ package costprofile
 
 import (
 	"cmp"
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -41,6 +42,26 @@ type Policy struct {
 	// one the operator chose, or every one that fits, in neutral order.
 	Leads, Small []string
 	offered      map[string][]string // each usable model's efforts
+}
+
+// Choice is a project's profile with the operator's changes to it.
+type Choice struct {
+	Name    string
+	Choices store.CostProfile
+}
+
+type choiceKey struct{}
+
+// WithChoice is the context for work on a project of another computer, whose
+// profile this one doesn't have in its settings.
+func WithChoice(ctx context.Context, choice Choice) context.Context {
+	return context.WithValue(ctx, choiceKey{}, choice)
+}
+
+// ChoiceOf is what WithChoice put into the context.
+func ChoiceOf(ctx context.Context) (choice Choice, ok bool) {
+	choice, ok = ctx.Value(choiceKey{}).(Choice)
+	return choice, ok
 }
 
 // New applies the profile called name, with the operator's choices, to what

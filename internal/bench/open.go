@@ -23,7 +23,7 @@ type turnScope struct {
 	AllowOutsideWorkerCommands bool
 	ProjectID, AvoidProvider   string
 	ReadRoots                  []string
-	Picks                      []skills.Skill // to read and follow in this turn
+	Picks, Given               []skills.Skill // to read and follow in this turn; Given aren't in the library here
 	PicksOnly                  bool           // without the role's skills and the library
 	ReplyOnly, Narrow          bool
 	KeepSession                bool // for the next worker in the folder
@@ -62,13 +62,13 @@ func (l *Local) addSkillContext(opts *runner.SessionOptions, role string, scope 
 			opts.DeveloperInstructions += "\n- " + skill.Name + ": " + skill.Path
 		}
 	}
-	paths("Skills picked for this work. Read each one before you start, and follow it within your permissions:", scope.Picks)
+	paths("Skills picked for this work. Read each one before you start, and follow it within your permissions:", slices.Concat(scope.Picks, scope.Given))
 	if scope.PicksOnly {
 		library.Used(scope.Picks)
 		return nil
 	}
 	own, _ := library.Pick(slices.DeleteFunc(slices.Clone(roleSkills[role]), func(name string) bool {
-		return slices.ContainsFunc(scope.Picks, func(picked skills.Skill) bool { return picked.Name == name })
+		return slices.ContainsFunc(slices.Concat(scope.Picks, scope.Given), func(picked skills.Skill) bool { return picked.Name == name })
 	}))
 	paths("Skills for your role. Open one when it applies:", own)
 	library.Used(slices.Concat(scope.Picks, own))
@@ -114,7 +114,7 @@ func (l *Local) open(ctx context.Context, cwd, role, effort, model string, writa
 	if opts.AllowWeb {
 		opts.DeveloperInstructions += "\nWeb access: on."
 	}
-	skillRole, trying := role, role == "tester" || role == "reviewer"
+	skillRole, trying := role, tries(role)
 	if role == "conflict" || trying {
 		opts.Role = "worker"
 		opts.DisableImages = true
@@ -163,10 +163,15 @@ func (l *Local) open(ctx context.Context, cwd, role, effort, model string, writa
 	return l.openSession(ctx, opts, mcpRole(role, writable, scope), scope)
 }
 
-// openTrying opens the Tester or the Reviewer on a model of the project's cost
-// profile. Whose work it tries is a model too, or "": a model of another
-// provider comes first then, and that model itself last. A small model works
-// only when no other of its provider can now.
+// tries reports whether an agent of the role only tries something out: the
+// Tester, the Reviewer, and the one that finds out whether a project can be
+// worked on here (ready). What they change is not kept.
+func tries(role string) bool { return role == "tester" || role == "reviewer" || role == "ready" }
+
+// openTrying opens one of them on a model of the project's cost profile. Whose
+// work it tries is a model too, or "": a model of another provider comes first
+// then, and that model itself last. A small model works only when no other of
+// its provider can now, but whether a project is ready is a small question.
 func (l *Local) openTrying(ctx context.Context, folder, role, whose string, scope turnScope) (runner.Channel, error) {
 	policy, err := l.Cost(ctx, scope.ProjectID)
 	if err != nil {
@@ -176,7 +181,12 @@ func (l *Local) openTrying(ctx context.Context, folder, role, whose string, scop
 		return l.open(ctx, folder, role, "", "", true, scope)
 	}
 	models := slices.DeleteFunc(costprofile.Neutral(scope.ProjectID, policy.Models), func(model string) bool { return slices.Contains(policy.Small, model) })
-	models = append(models, policy.Small...)
+	size := 1
+	if role == "ready" {
+		models, size = append(slices.Clone(policy.Small), models...), 0
+	} else {
+		models = append(models, policy.Small...)
+	}
 	provider, _ := SplitModel(whose)
 	closeness := func(model string) int {
 		switch other, _ := SplitModel(model); {
@@ -194,7 +204,7 @@ func (l *Local) openTrying(ctx context.Context, folder, role, whose string, scop
 		if len(efforts) == 0 {
 			continue
 		}
-		channel, openErr := l.open(ctx, folder, role, efforts[min(1, len(efforts)-1)], model, true, scope)
+		channel, openErr := l.open(ctx, folder, role, efforts[min(size, len(efforts)-1)], model, true, scope)
 		if openErr == nil {
 			return channel, nil
 		}

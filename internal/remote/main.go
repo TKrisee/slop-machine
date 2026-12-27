@@ -1,0 +1,500 @@
+package remote
+
+import (
+	"cmp"
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"log/slog"
+	"maps"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/TKrisee/slop-machine/internal/bench"
+	"github.com/TKrisee/slop-machine/internal/checkscratch"
+	"github.com/TKrisee/slop-machine/internal/costprofile"
+	"github.com/TKrisee/slop-machine/internal/link"
+	"github.com/TKrisee/slop-machine/internal/mcpproxy"
+	"github.com/TKrisee/slop-machine/internal/store"
+	"github.com/TKrisee/slop-machine/internal/transfer"
+	"github.com/TKrisee/slop-machine/internal/workspace"
+)
+
+// away is the bench on another computer, seen from the main one.
+type away struct {
+	c  *Computers
+	id string
+}
+
+// attempt is a part's folder on another computer.
+type attempt struct {
+	c                 *Computers
+	name, project, on string
+
+	taking sync.Mutex // for files, whose methods take one caller at a time, and may take long
+	files  *transfer.Attempt
+	commit string // of the work that has come here
+
+	mu       sync.Mutex
+	tree     workspace.Worktree
+	peer     *link.Peer    // the conversation in which its folder was made or taken up
+	numbers  int           // of sessions and turns
+	sessions map[int]*desk // that are open
+	mirror   *mirror
+	read     int64 // the size of the files that its agents gave the engine
+	over     atomic.Bool
+}
+
+// mostRead is how much those may be: they are for the chat.
+const mostRead = 2 << 30
+
+// desk is what a session has here: the engine's tools, whose calls end with it.
+type desk struct {
+	tools []mcpproxy.Internal
+	open  context.Context
+	close context.CancelFunc
+}
+
+// begin greets a computer that has connected, which removes what is over.
+func (c *Computers) begin(peer *link.Peer) {
+	projects, err := c.store.ProjectStates(c.ctx)
+	attempts, liveErr := c.live()
+	if err := errors.Join(err, liveErr); err != nil {
+		slog.Error("could not begin with another computer", "error", err)
+		return
+	}
+	live := begin{Attempts: attempts, Projects: slices.Collect(maps.Keys(projects))}
+	said, err := ask[about](c.ctx, peer, "begin", live, nil)
+	if err != nil {
+		slog.Warn("could not begin with another computer", "error", err)
+		return
+	}
+	c.note(peer, said, true)
+	<-peer.Done()
+	c.mu.Lock()
+	if there := c.others[peer.Fingerprint]; there != nil && there.peer == peer {
+		there.peer = nil
+	}
+	c.mu.Unlock()
+	c.update()
+}
+
+// live names the attempts that aren't over: each has a folder here.
+func (c *Computers) live() (names []string, err error) {
+	entries, err := os.ReadDir(c.files.Root)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	for _, entry := range entries {
+		names = append(names, entry.Name())
+	}
+	return names, err
+}
+
+// Clean ends the attempts from before a restart that no project works on any
+// more. live are the folders they do, here or for one on another computer.
+func (c *Computers) Clean(live []string) {
+	var names []string
+	for _, folder := range live {
+		names = append(names, filepath.Base(folder))
+	}
+	c.mu.Lock()
+	names = append(names, slices.Collect(maps.Keys(c.attempts))...)
+	c.mu.Unlock()
+	if err := c.files.Clean(names); err != nil {
+		slog.Warn("Slop Machine kept some of what came from other computers", "error", err)
+	}
+}
+
+func (c *Computers) hear(_ context.Context, from *link.Peer, said about) (none, error) {
+	c.note(from, said, false)
+	return none{}, nil
+}
+
+// note takes over what another computer says of itself.
+func (c *Computers) note(peer *link.Peer, said about, first bool) {
+	if !slices.Contains([]string{"darwin", "windows", "linux"}, said.System) {
+		said.System = ""
+	}
+	said.Servers, said.Providers = few(said.Servers, 100, 100), few(said.Providers, 8, 40)
+	slices.Sort(said.Servers)
+	said.Room = min(max(said.Room, 0), 1)
+	said.Busy = store.Busy{Processor: min(max(said.Busy.Processor, 0), 100), Memory: min(max(said.Busy.Memory, 0), 100)}
+	id := peer.Fingerprint
+	c.mu.Lock()
+	was := c.others[id]
+	if !first && (was == nil || was.peer != peer) {
+		c.mu.Unlock()
+		return // from a conversation that is over
+	}
+	first = was == nil || was.System == ""
+	if !first { // a computer keeps its system
+		said.System = was.System
+	}
+	now := &other{peer: peer, about: said, heard: true}
+	if was != nil && was.peer == peer {
+		now.told = was.told
+	}
+	c.others[id] = now
+	c.mu.Unlock()
+	// What an agent there found out may be wrong now.
+	if was != nil && was.heard && (was.Access != said.Access || !slices.Equal(was.Servers, said.Servers)) {
+		if err := c.store.AskAllAgain(c.ctx, id); err != nil {
+			slog.Warn("could not ask another computer again", "error", err)
+		}
+	}
+	if first && said.System != "" {
+		if err := c.store.SaveSystem(c.ctx, id, said.System); err != nil {
+			slog.Warn("could not save another computer's system", "error", err)
+		}
+	}
+	c.update()
+}
+
+// serve answers a helping computer's requests: for the files of its own
+// attempts, and for those that texts for its agents named.
+func (c *Computers) serve(w http.ResponseWriter, r *http.Request) {
+	parts := strings.SplitN(r.URL.Path, "/", 4) // "", what, the attempt, the rest
+	if len(parts) == 4 {
+		if a := c.given(link.From(r), parts[2]); a != nil {
+			a.mu.Lock()
+			files, mirror := a.files, a.mirror
+			a.mu.Unlock()
+			switch {
+			case parts[1] == "attempt":
+				http.StripPrefix("/attempt/"+parts[2], files).ServeHTTP(w, r)
+				return
+			case parts[1] == "notes" && mirror != nil && r.Method == http.MethodGet:
+				mirror.serve(w, r, parts[3])
+				return
+			}
+		}
+	}
+	http.NotFound(w, r)
+}
+
+// given is an attempt that the computer at the other end was given, or nil.
+func (c *Computers) given(from *link.Peer, name string) *attempt {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if a := c.attempts[name]; a != nil && from != nil && a.on == from.Fingerprint {
+		return a
+	}
+	return nil
+}
+
+// arrived takes the work that the other computer has sent.
+func (c *Computers) arrived(ctx context.Context, from *link.Peer, sent work) (none, error) {
+	a := c.given(from, sent.Attempt)
+	if a == nil {
+		return none{}, bench.ErrGone
+	}
+	return none{}, a.take(ctx, sent.Commit)
+}
+
+// tool runs one of the engine's tools for an agent on the other computer, which
+// can call those its open session has.
+func (c *Computers) tool(ctx context.Context, from *link.Peer, asked call) (told, error) {
+	a := c.given(from, asked.Attempt)
+	if a == nil {
+		return told{}, bench.ErrGone
+	}
+	a.mu.Lock()
+	at, mirror := a.sessions[asked.Session], a.mirror
+	a.mu.Unlock()
+	if at == nil {
+		return told{}, errors.New("the session is closed")
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	defer context.AfterFunc(at.open, cancel)()
+	for _, tool := range at.tools {
+		if tool.Name == asked.Name {
+			text, err := tool.Handle(bench.WithFiles(ctx, a.reader(ctx, asked.Call)), asked.Args)
+			if err != nil {
+				return told{}, err
+			}
+			return mirror.tell(text)
+		}
+	}
+	return told{}, errors.New("there is no such tool")
+}
+
+// reader reads what an agent there named in a call of a tool, or in its answer
+// when call is 0.
+func (a *attempt) reader(ctx context.Context, call int) func(string, int) ([]byte, error) {
+	return func(path string, limit int) ([]byte, error) {
+		ctx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		var data []byte
+		var wrong error
+		_, err := ask[none](ctx, a.talk(), "read", read{attemptID{a.name}, call, path, limit}, func(piece json.RawMessage) {
+			var more []byte
+			if wrong == nil {
+				wrong = json.Unmarshal(piece, &more)
+			}
+			if wrong == nil && len(data)+len(more) > limit {
+				wrong = errors.New("the file is larger than it was said to be")
+			}
+			if wrong != nil {
+				data = nil
+				cancel()
+				return
+			}
+			data = append(data, more...)
+		})
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		if a.read += int64(len(data)); a.read > mostRead {
+			return nil, errors.New("this part has given the chat too many files")
+		}
+		return data, errors.Join(wrong, err)
+	}
+}
+
+// take brings the work at commit, the last that was sent, into the project's
+// repository here. A ref keeps it there. Nothing counts of an attempt that is
+// over.
+func (a *attempt) take(ctx context.Context, commit string) error {
+	a.taking.Lock()
+	defer a.taking.Unlock()
+	if commit == "" || commit != a.commit {
+		tree, err := a.files.Take(ctx, commit)
+		if err != nil {
+			return err
+		}
+		a.commit = commit
+		a.mu.Lock()
+		a.tree.Base = tree.Base
+		a.mu.Unlock()
+	}
+	if a.over.Load() {
+		return bench.ErrGone
+	}
+	return nil
+}
+
+// close ends the attempt, which gets no requests any more by now. It doesn't
+// wait for taking: who holds that may wait for a request, which this ends.
+func (a *attempt) close(ctx context.Context, combined bool) error {
+	a.over.Store(true)
+	return a.files.Close(ctx, combined)
+}
+
+// talk is the conversation that the attempt belongs to.
+func (a *attempt) talk() *link.Peer {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.peer
+}
+
+func (a *attempt) number() int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.numbers++
+	return a.numbers
+}
+
+func (b *away) peer() *link.Peer {
+	b.c.mu.Lock()
+	defer b.c.mu.Unlock()
+	if there := b.c.others[b.id]; there != nil {
+		return there.peer
+	}
+	return nil
+}
+
+func (b *away) Folder(ctx context.Context, job bench.Job) (workspace.Worktree, error) {
+	peer := b.peer()
+	if peer == nil {
+		return workspace.Worktree{}, bench.ErrAway
+	}
+	name := job.Project + "." + rand.Text()[:12]
+	first := job.Folders[0]
+	tree := workspace.Worktree{On: b.id, GitDir: filepath.Join(b.c.files.Root, name), Base: first.Commit, Project: first.Project}
+	for _, path := range first.Submodules {
+		tree.Submodules = append(tree.Submodules, workspace.SubmoduleCheckout{Path: path, ReadOnly: !slices.Contains(job.Writable, path)})
+	}
+	for _, folder := range job.Folders[1:] {
+		sibling := workspace.Worktree{On: b.id, Base: folder.Commit, Project: folder.Project}
+		for _, path := range folder.Submodules {
+			sibling.Submodules = append(sibling.Submodules, workspace.SubmoduleCheckout{Path: path, ReadOnly: true})
+		}
+		tree.Siblings = append(tree.Siblings, sibling)
+	}
+	a, err := b.open(ctx, peer, tree, job.Commit)
+	if err != nil {
+		return workspace.Worktree{}, errors.Join(err, checkscratch.RemoveAll(tree.GitDir))
+	}
+	folder, err := ask[made](ctx, peer, "folder", folderAt{attemptID{name}, a.files.Assignment, job.Subject}, nil)
+	if err != nil {
+		return workspace.Worktree{}, errors.Join(err, b.end(ctx, tree, false))
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.tree.Path = plain(folder.Path, 1000)
+	return a.tree, nil
+}
+
+// open begins to serve an attempt. Everything that takes is in its tree, so
+// that it can be taken up again after a restart.
+func (b *away) open(ctx context.Context, peer *link.Peer, tree workspace.Worktree, begun string) (*attempt, error) {
+	name := filepath.Base(tree.GitDir)
+	project := strings.TrimSuffix(name, filepath.Ext(name))
+	of := transfer.Work{Project: project, Attempt: name, Begun: begun}
+	for i, folder := range append([]workspace.Worktree{tree}, tree.Siblings...) {
+		checkout := workspace.Checkout{Project: folder.Project, Commit: folder.Base}
+		for _, sub := range folder.Submodules {
+			checkout.Submodules = append(checkout.Submodules, sub.Path)
+			if i == 0 && !sub.ReadOnly {
+				of.Writable = append(of.Writable, sub.Path)
+			}
+		}
+		of.Folders = append(of.Folders, checkout)
+	}
+	files, err := b.c.files.Open(ctx, of)
+	if err != nil {
+		return nil, err
+	}
+	a := &attempt{c: b.c, name: name, on: b.id, project: project, peer: peer, files: files, tree: tree, sessions: map[int]*desk{}}
+	b.c.mu.Lock()
+	defer b.c.mu.Unlock()
+	b.c.attempts[name] = a
+	return a, nil
+}
+
+// attempt finds the attempt of a folder, also one from before a restart.
+func (b *away) attempt(ctx context.Context, tree workspace.Worktree) (*attempt, error) {
+	b.c.opening.Lock()
+	defer b.c.opening.Unlock()
+	b.c.mu.Lock()
+	a := b.c.attempts[filepath.Base(tree.GitDir)]
+	b.c.mu.Unlock()
+	if a != nil {
+		return a, nil
+	}
+	if _, err := os.Stat(tree.GitDir); errors.Is(err, fs.ErrNotExist) {
+		return nil, bench.ErrGone
+	} else if err != nil {
+		return nil, err
+	}
+	return b.open(ctx, nil, tree, "")
+}
+
+func (b *away) Resume(ctx context.Context, tree workspace.Worktree) error {
+	peer := b.peer()
+	if peer == nil {
+		return bench.ErrAway
+	}
+	a, err := b.attempt(ctx, tree)
+	if err != nil {
+		return err
+	}
+	if _, err := ask[none](ctx, peer, "resume", attemptID{a.name}, nil); err != nil {
+		if errors.Is(err, bench.ErrGone) {
+			err = errors.Join(err, b.end(ctx, tree, false))
+		}
+		return err
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.peer, a.sessions = peer, map[int]*desk{}
+	return nil
+}
+
+func (b *away) Sit(ctx context.Context, job bench.Job, tree workspace.Worktree) (bench.Place, error) {
+	a, err := b.attempt(ctx, tree)
+	if err != nil {
+		return nil, err
+	}
+	settings, err := b.c.store.Settings(ctx)
+	profile, profileErr := b.c.store.ProjectProfile(ctx, job.Project)
+	own, ownErr := b.c.store.ProjectWorkspace(ctx, job.Project)
+	if err := errors.Join(err, profileErr, ownErr); err != nil {
+		return nil, err
+	}
+	seeds := slices.Clone(job.Seeds)
+	for _, folder := range own.WarmFolders {
+		if job.Warm {
+			seeds = append(seeds, folder.Path)
+		}
+	}
+	there, err := ask[seated](ctx, a.talk(), "sit", sit{attemptID{a.name}, job.Part, job.Check, job.TimeLimit, costprofile.Choice{Name: profile, Choices: settings.Profiles[profile]}, seeds}, nil)
+	if err != nil {
+		return nil, err
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.mirror = &mirror{there: plain(there.Notes, 1000), dirs: []mirrored{
+		{here: b.c.store.ProjectDir(job.Project)}, {here: b.c.cfg.Bench.Skills.Root(), name: "picked-skills", whole: true}}}
+	return &place{attempt: a}, nil
+}
+
+// HandOver puts what was packed into the project folder. It came with the check.
+func (b *away) HandOver(ctx context.Context, tree workspace.Worktree, title string) (workspace.Handed, error) {
+	a, err := b.attempt(ctx, tree)
+	if err != nil {
+		return workspace.Handed{}, err
+	}
+	a.taking.Lock()
+	defer a.taking.Unlock() // the next Take would exchange the files
+	sent, err := a.files.Take(ctx, cmp.Or(a.commit, a.files.Last(ctx)))
+	if err != nil {
+		return workspace.Handed{}, err
+	}
+	return b.c.files.Workspaces.HandOver(ctx, sent, title)
+}
+
+// Finish waits for the other computer: the next work there begins with what
+// this one built, so that has to count before any starts.
+func (b *away) Finish(ctx context.Context, tree workspace.Worktree) error {
+	ctx = context.WithoutCancel(ctx)
+	if peer := b.peer(); peer != nil {
+		waiting, cancel := context.WithTimeout(ctx, 30*time.Second)
+		if _, err := ask[none](waiting, peer, "finish", attemptID{filepath.Base(tree.GitDir)}, nil); err != nil {
+			slog.Info("the next work on another computer begins without what this one built", "error", err)
+		}
+		cancel()
+	}
+	return b.end(ctx, tree, true)
+}
+
+func (b *away) Drop(ctx context.Context, _ string, tree workspace.Worktree) error {
+	return b.end(ctx, tree, false)
+}
+
+// end lets go of an attempt. What has come here of its work stays, unless it is
+// combined. The other computer removes the folder, or does so when it is back.
+func (b *away) end(ctx context.Context, tree workspace.Worktree, combined bool) error {
+	ctx = context.WithoutCancel(ctx)
+	b.c.opening.Lock() // so that nobody opens it again meanwhile
+	defer b.c.opening.Unlock()
+	name := filepath.Base(tree.GitDir)
+	b.c.mu.Lock()
+	a := b.c.attempts[name]
+	delete(b.c.attempts, name)
+	b.c.mu.Unlock()
+	var err error
+	if a != nil {
+		err = a.close(ctx, combined)
+	} else if _, gone := os.Stat(tree.GitDir); gone != nil {
+		return nil // it is over already
+	} else {
+		if combined {
+			err = b.c.files.Workspaces.Release(ctx, tree.Project, workspace.ArchiveRef(strings.TrimSuffix(name, filepath.Ext(name)), name))
+		}
+		err = errors.Join(err, checkscratch.RemoveAll(tree.GitDir))
+	}
+	if peer := b.peer(); peer != nil {
+		go func() { _, _ = ask[none](b.c.ctx, peer, "drop", attemptID{name}, nil) }()
+	}
+	return err
+}

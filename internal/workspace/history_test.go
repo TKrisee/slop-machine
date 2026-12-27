@@ -38,6 +38,18 @@ func TestHistoryShowsCommitsAndWhatDiffers(t *testing.T) {
 	if diff := history(first, "HEAD", "notes.txt"); !strings.Contains(diff, "+b") || strings.Contains(diff, "level.txt") {
 		t.Fatalf("want what differs in the file:\n%s", diff)
 	}
+	// What is no branch's or tag's stays out: a stash, or what another agent has begun.
+	gittest.Git(t, folder, "checkout", "--quiet", "--detach")
+	hidden := gittest.Commit(t, folder, gittest.Files{"level.txt": "three\n"})
+	gittest.Git(t, folder, "update-ref", ArchiveRef("project-x", "worktree-1"), hidden)
+	gittest.Git(t, folder, "checkout", "--quiet", "-")
+	if out, err := m.History(t.Context(), p, hidden, "", ""); err == nil {
+		t.Fatalf("another agent's unfinished work shows: %s", out)
+	}
+	gittest.Git(t, folder, "tag", "kept", hidden)
+	if shown := history("kept", "", ""); !strings.Contains(shown, "+three") {
+		t.Fatalf("want what the tag has:\n%s", shown)
+	}
 	if out, err := m.History(t.Context(), p, "--output="+filepath.Join(root, "made"), "", ""); err == nil {
 		t.Fatalf("an option was taken for a commit: %s", out)
 	}

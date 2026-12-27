@@ -179,7 +179,7 @@ func TestACheckThatEndedDuringAMessageIsToldNotRepeated(t *testing.T) {
 		runs++
 		return checks.Result{TreeID: req.TreeID, Command: req.Command, Stdout: "no candidate"}, nil
 	})
-	if _, err := p.runCheckTool(ctx); err != nil || runs != 1 { // its call returned early
+	if _, err := p.runCheckTool(ctx, p.job.Check); err != nil || runs != 1 { // its call returned early
 		t.Fatalf("%v, %d runs", err, runs)
 	}
 	for _, want := range []int{1, 2} {

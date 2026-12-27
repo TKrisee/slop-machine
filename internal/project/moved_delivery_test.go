@@ -32,7 +32,7 @@ func partFolders(t *testing.T, e *Engine, s *projectState) {
 	for _, part := range s.Plan.sinks() {
 		receipt := s.Completed[part.ID]
 		var err error
-		if receipt.Attempt, err = e.preparePartAttempt(t.Context(), s, part); err != nil {
+		if receipt.Attempt, err = e.preparePartAttempt(t.Context(), s, part, e.computers()[0], earlier{}); err != nil {
 			t.Fatal(err)
 		}
 		receipt.ID = part.ID

@@ -10,6 +10,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"net/http"
 	"net/url"
@@ -129,7 +130,10 @@ func (p *Proxy) Open(scope Scope) (*Session, error) {
 	s.downstream = mcp.NewServer(&mcp.Implementation{Name: "slop-machine", Version: "1"},
 		&mcp.ServerOptions{Capabilities: &mcp.ServerCapabilities{}, HasTools: true})
 	for _, tool := range scope.Internal {
-		s.downstream.AddTool(&mcp.Tool{Name: tool.Name, Description: tool.Description, InputSchema: tool.InputSchema}, s.internalHandler(tool))
+		if !s.add(&mcp.Tool{Name: tool.Name, Description: tool.Description, InputSchema: tool.InputSchema}, s.internalHandler(tool)) {
+			cancel()
+			return nil, fmt.Errorf("the tool %q has no proper input schema", tool.Name)
+		}
 	}
 	s.downstream.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
@@ -240,8 +244,8 @@ func (s *Session) drop(server string) {
 	}
 }
 
-// add registers one upstream tool. The SDK refuses a tool without an object
-// input schema; that tool is left out instead of taking the session down.
+// add registers a tool. The SDK refuses one without an object input schema with
+// a panic. An upstream's is left out instead of taking the session down.
 func (s *Session) add(tool *mcp.Tool, handler mcp.ToolHandler) (added bool) {
 	defer func() { _ = recover() }()
 	s.downstream.AddTool(tool, handler)

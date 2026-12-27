@@ -86,6 +86,20 @@ func (m *Manager) Place(ctx context.Context, tree Worktree, commits map[string]s
 	return m.Restore(ctx, tree)
 }
 
+// Continue puts into a new folder how far an earlier one came: a commit on the
+// same base, which stays the folder's, so that all of the work gets combined. On
+// another base the work would undo what the others did since.
+func (m *Manager) Continue(ctx context.Context, tree Worktree, commit string) error {
+	if !m.isAncestor(ctx, tree.Project.Folder, tree.Base, commit) {
+		return fmt.Errorf("%w: the work begun before doesn't build on the folder's commit", ErrUnsafe)
+	}
+	commits := map[string]string{tree.Project.CommonDir: commit}
+	for _, sibling := range tree.Siblings {
+		commits[sibling.Project.CommonDir] = sibling.Base
+	}
+	return m.Place(ctx, tree, commits)
+}
+
 // Update brings into a worker's folder what was combined since its work
 // began, with the work itself on top, and lists the files that differ. A
 // conflict with the work leaves the folder as it is.

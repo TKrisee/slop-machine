@@ -19,6 +19,7 @@ import (
 // MainConfig is what the main computer needs besides.
 type MainConfig struct {
 	Config
+	Host    string // the one address to listen at, or "" for all; two copies on one computer use 127.0.0.1
 	Port    int
 	Clients []Paired // as they were saved
 	// Save keeps the list whenever it changes. It must not call Main.
@@ -86,7 +87,7 @@ func (m *Main) settle() error {
 	case !needed:
 		return server.Close() // it says goodbye to everybody, which can take a while
 	}
-	listener, err := net.Listen("tcp4", fmt.Sprintf(":%d", port))
+	listener, err := net.Listen("tcp4", net.JoinHostPort(m.cfg.Host, fmt.Sprint(port)))
 	if err != nil {
 		return fmt.Errorf("listen for other computers: %w", err)
 	}
@@ -154,7 +155,7 @@ func (m *Main) talk(_ *http.Server, conn *tls.Conn, _ http.Handler) {
 	c.greeted++
 	turn := c.greeted
 	if asked.Version != m.cfg.Version {
-		c.seen, c.version = time.Now(), plain(asked.Version)
+		c.version = plain(asked.Version) // it isn't seen, as nobody can work there
 	}
 	m.mu.Unlock()
 	if asked.Version != m.cfg.Version {
@@ -349,6 +350,9 @@ func (m *Main) addresses() []string {
 	m.mu.Lock()
 	port := fmt.Sprint(m.port)
 	m.mu.Unlock()
+	if m.cfg.Host != "" {
+		return []string{net.JoinHostPort(m.cfg.Host, port)}
+	}
 	var found []string
 	// Asks the system which address it uses to go out. Nothing is sent.
 	if conn, err := net.Dial("udp4", "192.0.2.1:9"); err == nil {

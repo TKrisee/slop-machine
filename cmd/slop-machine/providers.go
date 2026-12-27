@@ -190,6 +190,16 @@ func (p *providerRuntime) catalog() []store.ProviderStatus {
 	return catalog
 }
 
+// signedIn names the providers that agents here can work with.
+func (p *providerRuntime) signedIn() (names []string) {
+	for _, status := range p.catalog() {
+		if status.Version != "" && status.SignInState != signInState(false) {
+			names = append(names, status.Provider)
+		}
+	}
+	return names
+}
+
 func (p *providerRuntime) usageView(ctx context.Context) []store.ProviderUsage {
 	usage := []store.ProviderUsage{}
 	settings, err := p.database.Settings(ctx)

@@ -1,0 +1,1188 @@
+package project
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/TKrisee/slop-machine/internal/bench"
+	"github.com/TKrisee/slop-machine/internal/checks"
+	"github.com/TKrisee/slop-machine/internal/gittest"
+	"github.com/TKrisee/slop-machine/internal/runner"
+	"github.com/TKrisee/slop-machine/internal/store"
+	"github.com/TKrisee/slop-machine/internal/workspace"
+)
+
+// elsewhere is a made-up computer: a local bench with a copy of the project
+// and folders of its own, which can get out of reach.
+type elsewhere struct {
+	*bench.Local
+	id      string
+	t       *testing.T
+	e       *Engine
+	project string
+	there   workspace.Project // its own repository
+	main    workspace.Project
+	*computerList
+
+	mu    sync.Mutex
+	off   chan struct{}                 // closes when it gets out of reach
+	mine  map[string]workspace.Worktree // its folders, by path
+	drops int
+	// beforeFiles runs once before the files for the customer are sent, and
+	// try finds out whether the project can be worked on in a folder there.
+	beforeFiles func()
+	try         func(folder string) readyReport
+}
+
+// computerList is the list of computers of a test.
+type computerList struct {
+	mu      sync.Mutex
+	list    []bench.Computer
+	changed chan struct{}
+}
+
+func (l *computerList) List() []bench.Computer {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return slices.Clone(l.list)
+}
+
+func (l *computerList) Changed() <-chan struct{} {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.changed
+}
+
+func (*computerList) Trying(string, string) func() { return func() {} }
+func (*computerList) Clean([]string)               {}
+
+func (pc *elsewhere) change(what func(pc *bench.Computer)) {
+	l := pc.computerList
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	what(&l.list[slices.IndexFunc(l.list, func(c bench.Computer) bool { return c.ID == pc.id })])
+	close(l.changed)
+	l.changed = make(chan struct{})
+}
+
+// withPC adds a computer that can do everything and has the most room.
+func withPC(t *testing.T, e *Engine, s *projectState) *elsewhere {
+	t.Helper()
+	list := &computerList{changed: make(chan struct{}), list: []bench.Computer{
+		{ID: store.MainComputer, Name: "Mac", System: runtime.GOOS, Reachable: true, Providers: []string{"codex"}, Disk: true}}}
+	e.cfg.Computers = list
+	return list.add(t, e, s, "pc", "Studio PC")
+}
+
+func (l *computerList) add(t *testing.T, e *Engine, s *projectState, id, name string) *elsewhere {
+	t.Helper()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	folder := filepath.Join(root, "project")
+	gittest.Git(t, root, "clone", "--quiet", "--shared", s.Repository.Folder, folder)
+	ws, err := workspace.New(filepath.Join(root, "worktrees"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := e.cfg.Config
+	cfg.Workspaces, cfg.KeepWarm = ws, true
+	pc := &elsewhere{Local: bench.New(&cfg), id: id, computerList: l, t: t, e: e, project: s.ProjectID, there: attachRepo(t, ws, folder), main: s.Repository,
+		off: make(chan struct{}), mine: map[string]workspace.Worktree{}}
+	l.mu.Lock()
+	l.list = append(l.list, bench.Computer{ID: id, Name: name, System: runtime.GOOS, Bench: pc, Reachable: true, Seen: time.Now(), Access: store.AccessLow, Providers: []string{"codex"}, Room: 1, Disk: true})
+	l.mu.Unlock()
+	if err := e.cfg.Store.SaveComputer(t.Context(), store.Computer{ID: id, Name: name, System: runtime.GOOS}); err != nil {
+		t.Fatal(err)
+	}
+	pc.found(true, "")
+	return pc
+}
+
+// found is what an agent there found out about the project.
+func (pc *elsewhere) found(ready bool, missing string) {
+	pc.t.Helper()
+	if err := pc.e.cfg.Store.SaveReadiness(pc.t.Context(), pc.project, pc.id, store.Readiness{Ready: ready, Missing: missing, At: time.Now()}); err != nil {
+		pc.t.Fatal(err)
+	}
+}
+
+// leave gets it out of reach, after it was last seen so long ago. What its
+// agents have done arrived before.
+func (pc *elsewhere) leave(ago time.Duration) {
+	pc.t.Helper()
+	pc.mu.Lock()
+	for _, tree := range pc.mine {
+		if err := pc.send(context.Background(), tree, ""); err != nil {
+			pc.t.Error(err)
+		}
+	}
+	close(pc.off)
+	pc.mu.Unlock()
+	if ago != 0 {
+		pc.e.activeMu.Lock()
+		pc.e.since = time.Now().Add(-ago)
+		pc.e.activeMu.Unlock()
+	}
+	pc.change(func(c *bench.Computer) { c.Reachable, c.Seen = false, time.Now().Add(-ago) })
+}
+
+func (pc *elsewhere) comeBack() {
+	pc.mu.Lock()
+	pc.off = make(chan struct{})
+	pc.mu.Unlock()
+	pc.change(func(c *bench.Computer) { c.Reachable, c.Seen = true, time.Now() })
+}
+
+// send brings a folder's work to the main computer.
+func (pc *elsewhere) send(ctx context.Context, tree workspace.Worktree, commit string) (err error) {
+	if commit == "" {
+		if commit, err = pc.ws().BeginCheck(ctx, tree, "unfinished"); err != nil {
+			return err
+		}
+	}
+	gittest.Git(pc.t, pc.there.Folder, "push", "--quiet", "--force", pc.main.Folder, commit+":"+workspace.ArchiveRef(pc.project, filepath.Base(filepath.Dir(tree.Path))))
+	return nil
+}
+
+func (pc *elsewhere) ws() *workspace.Manager {
+	m, err := workspace.New(filepath.Join(filepath.Dir(pc.there.Folder), "worktrees"))
+	if err != nil {
+		pc.t.Error(err)
+	}
+	return m
+}
+
+func (pc *elsewhere) away() (<-chan struct{}, error) {
+	pc.mu.Lock()
+	defer pc.mu.Unlock()
+	select {
+	case <-pc.off:
+		return pc.off, bench.ErrAway
+	default:
+		return pc.off, nil
+	}
+}
+
+func (pc *elsewhere) own(tree workspace.Worktree) (workspace.Worktree, error) {
+	if _, err := pc.away(); err != nil {
+		return tree, err
+	}
+	if tree.On != pc.id || !tree.Project.Equal(pc.main) {
+		pc.t.Errorf("a folder of another computer came here: %+v", tree)
+	}
+	pc.mu.Lock()
+	defer pc.mu.Unlock()
+	mine, ok := pc.mine[tree.Path]
+	if !ok {
+		return tree, bench.ErrGone
+	}
+	return mine, nil
+}
+
+func (pc *elsewhere) asSeen(tree workspace.Worktree) workspace.Worktree {
+	tree.On, tree.Project, tree.GitDir = pc.id, pc.main, "/not/a/path/here/"+filepath.Base(filepath.Dir(tree.Path))
+	return tree
+}
+
+func (pc *elsewhere) Folder(ctx context.Context, job bench.Job) (workspace.Worktree, error) {
+	if _, err := pc.away(); err != nil {
+		return workspace.Worktree{}, err
+	}
+	job.Folders = slices.Clone(job.Folders)
+	job.Folders[0].Project = pc.there
+	tree, err := pc.Local.Folder(ctx, job)
+	if err != nil {
+		return tree, err
+	}
+	pc.mu.Lock()
+	defer pc.mu.Unlock()
+	pc.mine[tree.Path] = tree
+	return pc.asSeen(tree), nil
+}
+
+func (pc *elsewhere) Resume(ctx context.Context, tree workspace.Worktree) error {
+	tree, err := pc.own(tree)
+	if err != nil {
+		return err
+	}
+	return pc.Local.Resume(ctx, tree)
+}
+
+func (pc *elsewhere) Sit(ctx context.Context, job bench.Job, tree workspace.Worktree) (bench.Place, error) {
+	tree, err := pc.own(tree)
+	if err != nil {
+		return nil, err
+	}
+	job.Seeds = append(slices.Clone(job.Seeds), "cache") // the project's warm folder
+	place, err := pc.Local.Sit(ctx, job, tree)
+	return placeThere{place, pc}, err
+}
+
+func (pc *elsewhere) HandOver(ctx context.Context, tree workspace.Worktree, title string) (workspace.Handed, error) {
+	pc.mu.Lock()
+	first := pc.beforeFiles
+	pc.beforeFiles = nil
+	pc.mu.Unlock()
+	if first != nil {
+		first()
+	}
+	tree, err := pc.own(tree)
+	if err != nil {
+		return workspace.Handed{}, err
+	}
+	return pc.Local.HandOver(ctx, tree, title)
+}
+
+func (pc *elsewhere) Finish(ctx context.Context, tree workspace.Worktree) error {
+	tree, err := pc.own(tree)
+	if err != nil {
+		return err
+	}
+	return pc.Local.Finish(ctx, tree)
+}
+
+func (pc *elsewhere) Drop(ctx context.Context, projectID string, tree workspace.Worktree) error {
+	mine, err := pc.own(tree)
+	if err != nil {
+		return err
+	}
+	pc.mu.Lock()
+	pc.drops++
+	delete(pc.mine, tree.Path)
+	pc.mu.Unlock()
+	return pc.Local.Drop(ctx, projectID, mine)
+}
+
+func (pc *elsewhere) folders() (kept, dropped int) {
+	pc.mu.Lock()
+	defer pc.mu.Unlock()
+	return len(pc.mine), pc.drops
+}
+
+type placeThere struct {
+	bench.Place
+	pc *elsewhere
+}
+
+func (p placeThere) Tree() workspace.Worktree { return p.pc.asSeen(p.Place.Tree()) }
+
+func (p placeThere) Checked(ctx context.Context) (checks.Result, error) {
+	result, err := p.Place.Checked(ctx)
+	if err == nil {
+		err = p.pc.send(ctx, p.Place.Tree(), result.TreeID)
+	}
+	if _, away := p.pc.away(); away != nil {
+		return checks.Result{}, away
+	}
+	return result, err
+}
+
+func (p placeThere) Open(ctx context.Context, seat bench.Seat) (runner.Channel, error) {
+	if _, err := p.pc.away(); err != nil {
+		return nil, err
+	}
+	channel, err := p.Place.Open(ctx, seat)
+	return channelThere{channel, p.pc}, err
+}
+
+type channelThere struct {
+	runner.Channel
+	pc *elsewhere
+}
+
+func (c channelThere) Choice() (provider, model, effort string) {
+	return runner.ChannelChoice(c.Channel)
+}
+
+// Start ends the turn when the computer gets out of reach.
+func (c channelThere) Start(ctx context.Context, options runner.TurnOptions) (*runner.Turn, error) {
+	off, err := c.pc.away()
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	type started struct {
+		turn *runner.Turn
+		err  error
+	}
+	over := make(chan started, 1)
+	go func() {
+		turn, err := c.Channel.Start(ctx, options)
+		over <- started{turn, err}
+	}()
+	select {
+	case s := <-over:
+		return s.turn, s.err
+	case <-off:
+		return nil, bench.ErrAway
+	}
+}
+
+// at is a worker of a test at work on a part.
+type at struct {
+	id, folder, input string
+	there             bool // on the other computer
+	opts              runner.SessionOptions
+}
+
+// sharedParts is a milestone of parts that the main computer and a PC work on.
+// Each writes its file, after work.
+func sharedParts(t *testing.T, workers int, work func(ctx context.Context, w at) (*workerReport, error), ids ...string) (anyRemoteProject, *elsewhere) {
+	t.Helper()
+	p := pausableParts(t, workers, nil, ids...)
+	var pc *elsewhere
+	p.engine.cfg.Runner = &runner.Router{Providers: map[string]runner.Runner{"codex": scriptedRunner(func(ctx context.Context, opts runner.SessionOptions) (runner.Channel, error) {
+		if opts.Role != "worker" {
+			return p.fake.Open(ctx, opts)
+		}
+		return scriptedChannel(func(ctx context.Context, turn runner.TurnOptions) (*runner.Turn, error) {
+			if strings.HasPrefix(turn.Input, "Find out whether") {
+				return jsonTurn(pc.try(opts.CWD))
+			}
+			_, rest, _ := strings.Cut(turn.Input, "Your part is ")
+			id, _, _ := strings.Cut(rest, " ")
+			report, err := work(ctx, at{id: id, folder: opts.CWD, input: turn.Input, opts: opts,
+				there: strings.HasPrefix(opts.CWD, filepath.Dir(pc.there.Folder))})
+			if report != nil || err != nil {
+				return answered(report, err)
+			}
+			if err := errors.Join(os.WriteFile(filepath.Join(opts.CWD, id+".txt"), []byte("done\n"), 0o600), callRunCheck(ctx, opts)); err != nil {
+				return nil, err
+			}
+			return jsonTurn(workerReport{Status: "done", Summary: "Wrote " + id})
+		}), nil
+	})}}
+	pc = withPC(t, p.engine, p.state)
+	return p, pc
+}
+
+func answered(report *workerReport, err error) (*runner.Turn, error) {
+	if err != nil {
+		return nil, err
+	}
+	return jsonTurn(report)
+}
+
+func delivered(t *testing.T, p anyRemoteProject) *projectState {
+	t.Helper()
+	waitFor(t, "the delivery", func() bool { return loadState(t, p.engine, p.state.ChannelID).Done })
+	s := loadState(t, p.engine, p.state.ChannelID)
+	if s.Failures != 0 || s.Repairs != 0 {
+		t.Fatalf("something counts as failed: %d failures, %d repairs", s.Failures, s.Repairs)
+	}
+	for _, part := range p.state.Plan.Parts {
+		if body, err := os.ReadFile(filepath.Join(p.folder, part.ID+".txt")); err != nil || string(body) != "done\n" {
+			t.Fatalf("the customer didn't get %s: %q, %v", part.ID, body, err)
+		}
+	}
+	return s
+}
+
+func workerOf(t *testing.T, p anyRemoteProject, id string) (part store.Part, member store.Member) {
+	t.Helper()
+	view, err := p.db.Snapshot(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, one := range view.Parts {
+		if one.ID == p.state.partID(id) {
+			part = one
+		}
+	}
+	for _, one := range view.Members {
+		if one.ID == workerID(p.state.partID(id)) {
+			member = one
+		}
+	}
+	return part, member
+}
+
+func TestWhoGetsWork(t *testing.T) {
+	t.Parallel()
+	now := time.Now()
+	started := now.Add(-time.Hour)
+	yes, no := store.Readiness{Ready: true}, store.Readiness{Missing: "PHP isn't there."}
+	// The Mac is busy, the PC and the box are free, and the box has other things.
+	fresh := func() []bench.Computer {
+		return []bench.Computer{
+			{ID: store.MainComputer, Name: "Mac", System: "darwin", Reachable: true, Providers: []string{"codex"}, Room: 0.2, Disk: true},
+			{ID: "pc", Name: "PC", System: "windows", Reachable: true, Seen: now, Providers: []string{"codex"}, Room: 0.9, Disk: true},
+			{ID: "box", Name: "Box", System: "linux", Reachable: true, Seen: now, Access: store.AccessHigh, Servers: []string{"docs"}, Providers: []string{"codex", "claude"}, Room: 0.85, Disk: true},
+		}
+	}
+	for _, c := range []struct {
+		name    string
+		demand  demand
+		change  func([]bench.Computer)
+		only    string
+		ready   map[string]store.Readiness
+		files   []string
+		given   map[string]int
+		want    string // the computer, "" for none
+		awaited string
+	}{
+		{name: "the most room", want: "pc"},
+		{name: "just given tasks count", given: map[string]int{"pc": 1}, want: "box"},
+		{name: "full computers still work", given: map[string]int{"pc": 9, "box": 9, "main": 5}, want: "main"},
+		{name: "the project's files, when about equal", files: []string{"box"}, want: "box"},
+		{name: "nobody has tried the project there", ready: map[string]store.Readiness{}, want: "main"},
+		{name: "not ready", ready: map[string]store.Readiness{"pc": no, "box": yes}, want: "box"},
+		{name: "a system", demand: demand{system: "linux"}, want: "box"},
+		{name: "a system nobody was asked about", demand: demand{system: "linux"}, ready: map[string]store.Readiness{}, want: "box"},
+		{name: "a system that lacks something", demand: demand{system: "linux"}, ready: map[string]store.Readiness{"box": no}},
+		{name: "a system that nobody has", demand: demand{system: "plan9"}},
+		{name: "a system whose computer is away", demand: demand{system: "linux"}, change: func(l []bench.Computer) { l[2].Reachable = false }, awaited: "box"},
+		{name: "a system whose computer is away for long", demand: demand{system: "linux"}, change: func(l []bench.Computer) { l[2].Reachable, l[2].Seen = false, now.Add(-time.Hour) }},
+		{name: "access", demand: demand{access: store.AccessHigh}, want: "box"},
+		{name: "Windows has the command tool", demand: demand{access: store.AccessMedium}, given: map[string]int{"box": 3}, want: "pc"},
+		{name: "access nobody allows gives the card", demand: demand{access: store.AccessFull}, want: "main"},
+		{name: "a connection", demand: demand{servers: []string{"docs"}}, want: "box"},
+		{name: "a provider", demand: demand{provider: "claude"}, want: "box"},
+		{name: "a provider without allowance", demand: demand{avoid: "codex"}, want: "box"},
+		{name: "a program the app installs", demand: demand{installs: true}, want: "main"},
+		{name: "it couldn't before", demand: demand{not: []string{"pc"}}, want: "box"},
+		{name: "away", change: func(l []bench.Computer) { l[1].Reachable = false }, want: "box"},
+		{name: "no disk space", change: func(l []bench.Computer) { l[1].Disk = false }, want: "box"},
+		{name: "no disk space on the main one", given: map[string]int{"pc": 9, "box": 9}, change: func(l []bench.Computer) { l[0].Disk = false }, want: "pc"},
+		{name: "no disk space anywhere", change: func(l []bench.Computer) { l[0].Disk, l[1].Disk, l[2].Disk = false, false, false }, want: "main"},
+		{name: "the operator's choice", only: "box", want: "box"},
+		{name: "the choice isn't asked", only: "box", ready: map[string]store.Readiness{"box": no}, demand: demand{installs: true}, want: "box"},
+		{name: "the main one chosen", only: "main", want: "main"},
+		{name: "the choice is away", only: "pc", change: func(l []bench.Computer) { l[1].Reachable = false }, awaited: "pc"},
+		{name: "the choice is away for long", only: "pc", change: func(l []bench.Computer) { l[1].Reachable, l[1].Seen = false, now.Add(-time.Hour) }, want: "main"},
+		{name: "the choice can't", only: "pc", demand: demand{servers: []string{"docs"}}},
+	} {
+		list := fresh()
+		if c.change != nil {
+			c.change(list)
+		}
+		if c.ready == nil {
+			c.ready = map[string]store.Readiness{"pc": yes, "box": yes}
+		}
+		got := choose(list, c.demand, allocation{only: c.only, ready: c.ready, files: c.files, given: c.given, since: started}, now)
+		if got.ID != c.want || got.awaited.ID != c.awaited || (c.awaited != "") != got.until.After(now) {
+			t.Errorf("%s: %q does it, waits for %q until %v, want %q and %q. Not: %q", c.name, got.ID, got.awaited.ID, got.until, c.want, c.awaited, got.why)
+		}
+	}
+	list := fresh()
+	list[1].Reachable, list[1].Seen = false, now.Add(-time.Hour)
+	if got := choose(list, demand{}, allocation{only: "pc", since: now.Add(-time.Minute)}, now); got.awaited.ID != "pc" {
+		t.Errorf("an app that has just started doesn't give a computer time to connect: %+v", got)
+	}
+}
+
+// Ten parts that start together don't all go to the computer that was free.
+func TestPartsThatStartTogetherSpreadOut(t *testing.T) {
+	t.Parallel()
+	p := pausableParts(t, 1, nil, "p-one")
+	pc := withPC(t, p.engine, p.state)
+	pc.change(func(c *bench.Computer) { pc.list[0].Room, c.Room = 0.6, 1 })
+	got := map[string]int{}
+	var mu sync.Mutex
+	var all sync.WaitGroup
+	for range 10 {
+		all.Go(func() {
+			c, err := p.engine.partComputer(t.Context(), p.state, p.state.Plan.Parts[0], true)
+			if err != nil {
+				t.Error(err)
+			}
+			mu.Lock()
+			got[c.ID]++
+			mu.Unlock()
+		})
+	}
+	if all.Wait(); got["pc"] != 6 || got["main"] != 4 {
+		t.Fatalf("they went to %v", got)
+	}
+}
+
+// A part waits for its computer without a worker's place, goes on there once
+// it is back, and nothing of it is a failure.
+func TestAPartWaitsForItsComputer(t *testing.T) {
+	t.Parallel()
+	began, goOn := make(chan string, 4), make(chan struct{})
+	var long atomic.Value // the part that begins first
+	p, pc := sharedParts(t, 1, func(ctx context.Context, w at) (*workerReport, error) {
+		first := long.CompareAndSwap(nil, w.id)
+		began <- w.id
+		switch {
+		case first:
+			<-ctx.Done()
+			return nil, ctx.Err()
+		case w.id != long.Load():
+			select {
+			case <-goOn:
+			case <-ctx.Done():
+			}
+		case !w.there || !strings.Contains(w.input, "worked on before"):
+			return nil, errors.New("it didn't go on where it was")
+		}
+		return nil, nil
+	}, "p-one", "p-two")
+	runEngine(t, p.engine)
+	id := next(t, began)
+	if _, worker := workerOf(t, p, id); worker.Computer != "Studio PC" {
+		t.Fatalf("At work doesn't say where it is: %+v", worker)
+	}
+	pc.leave(0)
+	if other := next(t, began); other == id {
+		t.Fatal("the other part didn't get the free place")
+	}
+	if part, _ := workerOf(t, p, id); part.Status != "queued" || part.Note != "Waits for Studio PC, which can’t be reached now" {
+		t.Fatalf("At work says %q, %q", part.Status, part.Note)
+	}
+	if n := p.engine.awaitedParts(t.Context(), loadState(t, p.engine, p.state.ChannelID)); n != 1 {
+		t.Fatalf("%d parts count as waiting for a computer, so the Lead is asked for other work", n)
+	}
+	close(goOn)
+	waitFor(t, "the other part", func() bool { return len(loadState(t, p.engine, p.state.ChannelID).Completed) == 1 })
+	pc.comeBack()
+	if s := delivered(t, p); s.Turns != 3 { // of the two workers and the Lead, without the one that was lost
+		t.Fatalf("%d turns count", s.Turns)
+	}
+	if part, _ := workerOf(t, p, id); part.Note != "" {
+		t.Fatalf("it still says %q", part.Note)
+	}
+	waitFor(t, "the folders there to go", func() bool { kept, _ := pc.folders(); return kept == 0 })
+}
+
+// After ten minutes, or once the computer was removed, another one goes on
+// from the last commit, and combining takes all of the work.
+func TestAnotherComputerTakesOver(t *testing.T) {
+	t.Parallel()
+	for name, leave := range map[string]func(*elsewhere){
+		"away for long": func(pc *elsewhere) { pc.leave(awayLimit + time.Minute) },
+		"removed": func(pc *elsewhere) {
+			pc.leave(0)
+			pc.computerList.mu.Lock()
+			pc.list = pc.list[:1]
+			pc.computerList.mu.Unlock()
+			if err := pc.e.cfg.Store.RemoveComputer(pc.t.Context(), "pc"); err != nil {
+				pc.t.Error(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			began, inputs := make(chan struct{}), make(chan string, 1)
+			p, pc := sharedParts(t, 2, func(ctx context.Context, w at) (*workerReport, error) {
+				switch {
+				case w.id != "p-long":
+				case w.there:
+					if err := os.WriteFile(filepath.Join(w.folder, "begun.txt"), []byte("half\n"), 0o600); err != nil {
+						return nil, err
+					}
+					close(began)
+					<-ctx.Done()
+					return nil, ctx.Err()
+				default:
+					inputs <- w.input
+				}
+				return nil, nil
+			}, "p-long", "p-after after p-long")
+			runEngine(t, p.engine)
+			next(t, began)
+			leave(pc)
+			if input := next(t, inputs); !strings.Contains(input, "worked on before") || !strings.Contains(input, "It was done on another computer") {
+				t.Fatalf("its worker doesn't know what is there: %s", input)
+			}
+			delivered(t, p)
+			if body, err := os.ReadFile(filepath.Join(p.folder, "begun.txt")); err != nil || string(body) != "half\n" {
+				t.Fatalf("what was done there is lost: %q, %v", body, err)
+			}
+			if _, worker := workerOf(t, p, "p-long"); worker.Computer != "" {
+				t.Fatalf("it still shows %q", worker.Computer)
+			}
+		})
+	}
+}
+
+// What was done goes along each time, also when a computer that took over sent
+// nothing itself, and when the Lead gives the part to another system.
+func TestUnfinishedWorkMovesAlong(t *testing.T) {
+	t.Parallel()
+	p := pausableParts(t, 1, nil, "p-one")
+	ctx, e, s, part := t.Context(), p.engine, p.state, &p.state.Plan.Parts[0]
+	moves := func(to *elsewhere, files ...string) string {
+		t.Helper()
+		begins, err := e.prepareWavePart(ctx, s, *part)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if on := begins.tree.On; to == nil && on != "" || to != nil && on != to.id {
+			t.Fatalf("it went to %q", on)
+		}
+		for _, name := range files {
+			if _, err := os.Stat(filepath.Join(begins.tree.Path, name)); err != nil || !begins.moved {
+				t.Fatalf("what was done isn't there: %v", err)
+			}
+		}
+		return begins.tree.Path
+	}
+	gittest.Write(t, moves(nil), "first.txt", "first\n")
+	pc := withPC(t, e, s)
+	pc.change(func(c *bench.Computer) { c.System = "plan9" })
+	next := s.Plan
+	next.Parts = slices.Clone(next.Parts)
+	next.Parts[0].System, next.Changes = "plan9", planChanges{Cancel: []string{"p-one"}}
+	applyRevision(s, next)
+	part = &s.Plan.Parts[0]
+	gittest.Write(t, moves(pc, "first.txt"), "second.txt", "second\n")
+	pc.leave(awayLimit + time.Minute)
+	box := pc.add(t, e, s, "box", "Box")
+	box.change(func(c *bench.Computer) { c.System = "plan9" })
+	moves(box, "first.txt", "second.txt")
+	clear(box.mine) // so nothing is sent
+	box.leave(awayLimit + time.Minute)
+	part.System = ""
+	moves(nil, "first.txt", "second.txt")
+}
+
+// A part whose folder is gone, and that only a computer out of reach can take,
+// waits for that one and doesn't start again and again.
+func TestAPartWithoutAFolderWaitsForAnotherComputer(t *testing.T) {
+	t.Parallel()
+	p := pausableParts(t, 1, nil, "p-one")
+	ctx, e, s := t.Context(), p.engine, p.state
+	s.Plan.Parts[0].System = "plan9"
+	part := s.Plan.Parts[0]
+	pc := withPC(t, e, s)
+	box := pc.add(t, e, s, "box", "Box")
+	pc.change(func(c *bench.Computer) { c.System = "plan9" })
+	if _, err := e.prepareWavePart(ctx, s, part); err != nil {
+		t.Fatal(err)
+	}
+	clear(pc.mine)
+	pc.change(func(c *bench.Computer) { c.Disk = false })
+	box.leave(0)
+	box.change(func(c *bench.Computer) { c.System = "plan9" })
+	if b, err := e.prepareWavePart(ctx, s, part); !errors.Is(err, bench.ErrAway) || b.on != "box" {
+		t.Fatalf("it doesn't wait for the other one: %q, %v", b.on, err)
+	}
+	if c, until, err := e.awaited(ctx, s, part); err != nil || until.IsZero() || c.ID != "box" {
+		t.Fatalf("it starts again at once: %q, %v, %v", c.ID, until, err)
+	}
+}
+
+// When the chosen computer can't do a part, the operator can choose another
+// one. As long as they don't, it is tried there again.
+func TestAnotherChoiceTakesABlockedPartAlong(t *testing.T) {
+	t.Parallel()
+	p := pausableParts(t, 1, nil, "p-one")
+	ctx, e, s, part := t.Context(), p.engine, p.state, p.state.Plan.Parts[0]
+	pc := withPC(t, e, s)
+	runsOn := func(id string) {
+		t.Helper()
+		if _, err := p.db.UpdateSettingsWithCatalog(ctx, store.SettingsPatch{ProjectComputers: map[string]string{s.ProjectID: id}}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	start := func(on string) beginning {
+		t.Helper()
+		b, err := e.prepareWavePart(ctx, s, part)
+		if err != nil || b.on != on {
+			t.Fatalf("it went to %q: %v", b.on, err)
+		}
+		return b
+	}
+	runsOn("pc")
+	b := start("pc")
+	item := startedPart{result: partResult{part: part, tree: b.tree, workerName: "Ada", err: &accessNeed{access: "program", what: "a game engine"}}, on: "pc"}
+	if moved, err := e.notThere(ctx, s, &item); err != nil || moved || !errors.Is(item.result.err, errBlocked) {
+		t.Fatalf("the Lead doesn't hear of it: %v, %v, %v", moved, err, item.result.err)
+	}
+	start("pc")
+	clear(pc.mine)
+	start("pc")
+	runsOn("main")
+	start("")
+}
+
+// What a part lacked elsewhere says nothing about the part the Lead makes of it.
+func TestARevisedPartForgetsWhatItLacked(t *testing.T) {
+	t.Parallel()
+	p := pausableParts(t, 1, nil, "p-one", "p-two")
+	s := p.state
+	s.couldnt = map[string][]string{"p-one": {"pc"}, "p-two": {"pc"}}
+	s.lacked = map[string][]accessRequest{"p-one": {{Access: "home_folder"}}, "p-two": {{Access: "home_folder"}}}
+	next := s.Plan
+	next.Changes = planChanges{Keep: []string{"p-two"}, Cancel: []string{"p-one"}}
+	applyRevision(s, next)
+	if len(s.couldnt) != 1 || len(s.lacked) != 1 || s.couldnt["p-two"] == nil || s.lacked["p-two"] == nil {
+		t.Fatalf("it knows %v and %v", s.couldnt, s.lacked)
+	}
+}
+
+// What a worker found missing counts more than what an agent finds out about
+// the project at the same time.
+func TestAWorkersAnswerStays(t *testing.T) {
+	t.Parallel()
+	p, pc := sharedParts(t, 1, nil, "p-one")
+	if err := p.db.AskAllAgain(t.Context(), "pc"); err != nil {
+		t.Fatal(err)
+	}
+	pc.try = func(string) readyReport {
+		pc.found(false, "PHP isn't there.")
+		return readyReport{Ready: true}
+	}
+	trials := p.engine.newTrials(t.Context(), p.state, nil, nil)
+	if len(trials) != 1 {
+		t.Fatalf("%d trials", len(trials))
+	}
+	if err := p.engine.tryThere(t.Context(), trials[0]); err != nil {
+		t.Fatal(err)
+	}
+	if found, err := p.db.ProjectReadiness(t.Context(), p.state.ProjectID); err != nil || found["pc"].Ready {
+		t.Fatalf("the worker's answer is gone: %+v, %v", found, err)
+	}
+}
+
+// A connection of the Lead's is asked for on the main computer, wherever the
+// part goes.
+func TestAPartElsewhereAsksForTheLeadsConnection(t *testing.T) {
+	t.Parallel()
+	p, _ := sharedParts(t, 1, func(context.Context, at) (*workerReport, error) {
+		return nil, errors.New("it began without the connection")
+	}, "p-one")
+	if _, err := p.db.SaveMCPServers(t.Context(), "", map[string]store.MCPEdit{"docs": {Command: "never-launch-this-command"}}); err != nil {
+		t.Fatal(err)
+	}
+	part := p.state.Plan.Parts[0]
+	part.Needs = []connectorNeed{{Server: "docs", Role: "lead"}}
+	item := p.engine.startPart(t.Context(), p.state, part, "")
+	var need *accessNeed
+	if !errors.As(item.result.err, &need) || need.role != "lead" || item.result.tree.On != "pc" || item.on != "" {
+		t.Fatalf("no card: on %q, %v, %v", item.result.tree.On, item.result.err, item.setup)
+	}
+}
+
+// A part whose check passed there isn't finished before its files for the
+// customer are here. Who takes over makes them again.
+func TestFilesThatDidNotArriveAreMadeAgain(t *testing.T) {
+	t.Parallel()
+	for name, lose := range map[string]func(*elsewhere){
+		"away":            func(pc *elsewhere) { pc.leave(awayLimit + time.Minute) },
+		"its folder gone": func(pc *elsewhere) { pc.mu.Lock(); clear(pc.mine); pc.mu.Unlock() },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			turns := make(chan bool, 4)
+			p, pc := sharedParts(t, 1, func(_ context.Context, w at) (*workerReport, error) {
+				turns <- w.there
+				gittest.Write(t, w.folder, "Finished/game.txt", "the game")
+				return nil, nil
+			}, "p-game")
+			pc.beforeFiles = func() { lose(pc) }
+			runEngine(t, p.engine)
+			s := delivered(t, p)
+			if first, second := next(t, turns), next(t, turns); !first || second != (name != "away") || len(turns) != 0 {
+				t.Fatalf("there %v, then %v, and %d more", first, second, len(turns))
+			}
+			if files := s.Completed["p-game"].Files; !slices.Equal(files, []string{"game.txt"}) {
+				t.Fatalf("the customer got %v", files)
+			}
+		})
+	}
+}
+
+// What a part turns out to lack elsewhere is kept for the project, and the
+// main computer asks with its card.
+func TestAPartThatLacksSomethingThereGoesToTheMainComputer(t *testing.T) {
+	t.Parallel()
+	for _, access := range []string{"home_folder", "program"} {
+		t.Run(access, func(t *testing.T) {
+			t.Parallel()
+			p, _ := sharedParts(t, 1, func(_ context.Context, w at) (*workerReport, error) {
+				if w.there {
+					return &workerReport{Status: "blocked", Summary: "No engine", Blocker: &blocker{Detail: "The engine isn't there", Access: access, What: "a game engine"}}, nil
+				}
+				return nil, nil
+			}, "p-game")
+			ctx := runEngine(t, p.engine)
+			if access == "home_folder" {
+				waitFor(t, "the card", func() bool {
+					wait := loadState(t, p.engine, p.state.ChannelID).Wait
+					return wait.asks() && wait.CardID != "" && wait.Payload.Question == "This project needs a game engine. Allow it?"
+				})
+				if _, err := p.db.UpdateProjectSettings(ctx, p.state.ProjectID, nil, nil, new(store.AccessHigh), nil); err != nil {
+					t.Fatal(err)
+				}
+			}
+			delivered(t, p)
+			if found, err := p.db.ProjectReadiness(ctx, p.state.ProjectID); err != nil || found["pc"].Ready || found["pc"].Missing != "The work there needs a game engine." {
+				t.Fatalf("the project's settings say %+v, %v", found, err)
+			}
+		})
+	}
+}
+
+// An agent there tries the project once. The main computer works until the
+// answer is there.
+func TestAProjectIsTriedOnAnotherComputer(t *testing.T) {
+	t.Parallel()
+	for _, answer := range []string{"", "PHP isn't there."} {
+		t.Run(answer, func(t *testing.T) {
+			t.Parallel()
+			asked, tell, first := make(chan string, 4), make(chan struct{}), make(chan struct{})
+			where := make(chan bool, 4)
+			p, pc := sharedParts(t, 1, func(ctx context.Context, w at) (*workerReport, error) {
+				where <- w.there
+				if w.id == "p-one" {
+					select {
+					case <-first:
+					case <-ctx.Done():
+					}
+				}
+				return nil, nil
+			}, "p-one", "p-two after p-one")
+			pc.try = func(folder string) readyReport {
+				asked <- folder
+				<-tell
+				if answer == "" {
+					return readyReport{Ready: true}
+				}
+				return readyReport{Missing: &answer}
+			}
+			if err := p.db.AskAllAgain(t.Context(), "pc"); err != nil {
+				t.Fatal(err)
+			}
+			ctx := runEngine(t, p.engine)
+			if there := next(t, where); there {
+				t.Fatal("the first part didn't stay on the main computer")
+			}
+			if folder := next(t, asked); !strings.HasPrefix(folder, filepath.Dir(pc.there.Folder)) {
+				t.Fatalf("the project was tried in %s", folder)
+			}
+			close(tell)
+			waitFor(t, "the answer", func() bool {
+				found, err := p.db.ProjectReadiness(ctx, p.state.ProjectID)
+				one, there := found["pc"]
+				return err == nil && there && one.Ready == (answer == "") && one.Missing == answer
+			})
+			close(first)
+			if there := next(t, where); there != (answer == "") {
+				t.Fatalf("the second part was there: %v", there)
+			}
+			delivered(t, p)
+			if len(asked) != 0 {
+				t.Fatal("it was tried again")
+			}
+			pc.change(func(c *bench.Computer) { c.Access = store.AccessHigh })
+			waitFor(t, "asking again", func() bool {
+				found, err := p.db.ProjectReadiness(ctx, p.state.ProjectID)
+				return err == nil && len(found) == 0
+			})
+		})
+	}
+}
+
+// The first import of a large project takes long. So the first part begins with
+// what the trial built, and each one with what the part before left.
+func TestWorkElsewhereBeginsWithWhatTheTrialBuilt(t *testing.T) {
+	t.Parallel()
+	cache := func(folder string) string { return filepath.Join(folder, "cache", "built") }
+	began, atWork, tried := make(chan string, 4), make(chan struct{}), make(chan struct{})
+	p, pc := sharedParts(t, 1, func(ctx context.Context, w at) (*workerReport, error) {
+		if !w.there {
+			close(atWork)
+			select {
+			case <-tried:
+			case <-ctx.Done():
+			}
+			return nil, nil
+		}
+		body, _ := os.ReadFile(cache(w.folder))
+		began <- string(body)
+		return nil, os.WriteFile(cache(w.folder), []byte(w.id), 0o600)
+	}, "p-one", "p-two after p-one", "p-three after p-two")
+	pc.try = func(folder string) readyReport {
+		<-atWork
+		gittest.Write(t, folder, "cache/.gitignore", "*\n")
+		gittest.Write(t, folder, "cache/built", "the trial")
+		return readyReport{Ready: true}
+	}
+	if err := p.db.AskAllAgain(t.Context(), "pc"); err != nil {
+		t.Fatal(err)
+	}
+	ctx := runEngine(t, p.engine)
+	waitFor(t, "the answer", func() bool {
+		found, err := p.db.ProjectReadiness(ctx, p.state.ProjectID)
+		return err == nil && found["pc"].Ready
+	})
+	close(tried)
+	delivered(t, p)
+	if two, three := next(t, began), next(t, began); two != "the trial" || three != "p-two" {
+		t.Fatalf("they began with %q and %q", two, three)
+	}
+}
+
+// With the operator's choice nothing is asked, and the work waits for that
+// computer or, after a while, is done on the main one.
+func TestAProjectThatRunsOnOneComputer(t *testing.T) {
+	t.Parallel()
+	where, first := make(chan bool, 4), make(chan struct{})
+	p, pc := sharedParts(t, 1, func(ctx context.Context, w at) (*workerReport, error) {
+		where <- w.there
+		if w.id == "p-one" {
+			select {
+			case <-first:
+			case <-ctx.Done():
+			}
+		}
+		return nil, nil
+	}, "p-one", "p-two after p-one")
+	pc.found(false, "PHP isn't there.")
+	if _, err := p.db.UpdateSettingsWithCatalog(t.Context(), store.SettingsPatch{ProjectComputers: map[string]string{p.state.ProjectID: "pc"}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	ctx := runEngine(t, p.engine)
+	if !next(t, where) {
+		t.Fatal("it didn't go to the chosen computer")
+	}
+	close(first)
+	if !next(t, where) {
+		t.Fatal("the next part didn't either")
+	}
+	delivered(t, p)
+	pc.leave(0)
+	if c, err := p.engine.partComputer(ctx, p.state, p.state.Plan.Parts[0], false); err != nil || c.awaited.ID != "pc" {
+		t.Fatalf("nothing waits for it: %+v, %v", c, err)
+	}
+}
+
+// The merged check runs on the main computer, in a folder of its own, also
+// when the part was built elsewhere. A part for another system has none.
+func TestTheMergedCheckRunsOnTheMainComputer(t *testing.T) {
+	t.Parallel()
+	for _, system := range []string{"", "plan9"} {
+		t.Run(system, func(t *testing.T) {
+			t.Parallel()
+			var p anyRemoteProject
+			var pc *elsewhere
+			p, pc = sharedParts(t, 1, func(_ context.Context, w at) (*workerReport, error) {
+				if !w.there {
+					return nil, errors.New("it runs on the main computer")
+				}
+				operatorCommit(t, p.folder, "meanwhile.txt")
+				return nil, nil
+			}, "p-one")
+			pc.change(func(c *bench.Computer) {
+				if system != "" {
+					c.System = system
+				}
+			})
+			p.state.Plan.Parts[0].System = system
+			ran := make(chan string, 4)
+			p.engine.cfg.Checks = seenChecks{shellChecks{}, ran}
+			if err := p.engine.save(t.Context(), p.state); err != nil {
+				t.Fatal(err)
+			}
+			ctx := runEngine(t, p.engine)
+			delivered(t, p)
+			messages, err := p.db.FilterMessages(ctx, p.state.ChannelID, "", false, 0, 50)
+			card := slices.IndexFunc(messages, func(m store.Message) bool { return m.Card != nil && m.Card.DeliveryCard != nil })
+			if err != nil || card < 0 || messages[card].Card.DeliveryCard.MergedCheckSkipped != (system != "") {
+				t.Fatalf("the delivery says %+v, %v", messages, err)
+			}
+			if (len(ran) == 0) != (system != "") {
+				t.Fatalf("%d checks ran here", len(ran))
+			}
+			if system == "" {
+				if folder := <-ran; strings.HasPrefix(folder, filepath.Dir(pc.there.Folder)) || folder == p.folder {
+					t.Fatalf("it ran in %s", folder)
+				}
+			}
+		})
+	}
+}
+
+// seenChecks notes where the checks of the main computer run.
+type seenChecks struct {
+	shellChecks
+	folders chan string
+}
+
+func (c seenChecks) Run(ctx context.Context, request checks.Request) (checks.Result, error) {
+	c.folders <- request.Worktree
+	return c.shellChecks.Run(ctx, request)
+}
+
+func press(t *testing.T, e *Engine, projectID, action string) {
+	t.Helper()
+	message, err := e.cfg.Store.QueueControl(t.Context(), projectID, action, action)
+	if err = errors.Join(err, e.Submit(t.Context(), message)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Stop ends the agent there too. Resume, and the next start of the app, go on
+// in the same folder.
+func TestAPartElsewhereGoesOnAfterAStopAndARestart(t *testing.T) {
+	t.Parallel()
+	began := make(chan string, 4)
+	turns := 0
+	p, pc := sharedParts(t, 1, func(ctx context.Context, w at) (*workerReport, error) {
+		turns++
+		if !w.there || strings.Contains(w.input, "worked on before") != (turns > 1) {
+			return nil, errors.New("it didn't go on where it was")
+		}
+		began <- w.folder
+		if turns < 3 {
+			<-ctx.Done()
+			return nil, ctx.Err()
+		}
+		return nil, nil
+	}, "p-long")
+	ctx, quit := context.WithCancel(t.Context())
+	stopped := make(chan error, 1)
+	go func() { stopped <- p.engine.Run(ctx) }()
+	folder := next(t, began)
+	press(t, p.engine, p.state.ProjectID, "stop")
+	waitFor(t, "the stop", func() bool { return loadState(t, p.engine, p.state.ChannelID).Control == "stop" })
+	press(t, p.engine, p.state.ProjectID, "resume")
+	if again := next(t, began); again != folder {
+		t.Fatalf("after Stop it went on in %s, not %s", again, folder)
+	}
+	quit()
+	<-stopped
+	p.engine = newEngine(p.engine.cfg)
+	pc.e = p.engine
+	t.Cleanup(p.engine.closeLeads)
+	runEngine(t, p.engine)
+	if again := next(t, began); again != folder {
+		t.Fatalf("after a restart it went on in %s, not %s", again, folder)
+	}
+	delivered(t, p)
+}
+
+// What the plan has no use for any more, or a removed project, leaves nothing
+// there. A computer that is away removes it later by itself.
+func TestFoldersElsewhereGoWithThePartAndTheProject(t *testing.T) {
+	t.Parallel()
+	for _, how := range []string{"plan", "remove", "remove while it is away"} {
+		t.Run(how, func(t *testing.T) {
+			t.Parallel()
+			began := make(chan struct{}, 2)
+			p, pc := sharedParts(t, 1, func(ctx context.Context, w at) (*workerReport, error) {
+				if w.id == "p-new" {
+					return nil, nil
+				}
+				began <- struct{}{}
+				<-ctx.Done()
+				return nil, ctx.Err()
+			}, "p-old")
+			runEngine(t, p.engine)
+			next(t, began)
+			want := 1
+			if how == "plan" {
+				p.engine.hand(p.state.ChannelID, func(ctx context.Context, s *projectState) error {
+					next := s.Plan
+					part := next.Parts[0]
+					part.ID, part.Check.Command = "p-new", "test -s p-new.txt"
+					next.Revision, next.Parts, next.Changes = 2, []partSpec{part}, planChanges{Cancel: []string{"p-old"}}
+					applyRevision(s, next)
+					return p.engine.projectPlan(ctx, s)
+				})
+				waitFor(t, "the new part", func() bool { return loadState(t, p.engine, p.state.ChannelID).Completed["p-new"].ID != "" })
+				want = 2
+			} else {
+				if how != "remove" {
+					pc.leave(0)
+					want = 0
+				}
+				if err := p.engine.RemoveProject(t.Context(), p.state.ProjectID); err != nil {
+					t.Fatal(err)
+				}
+				waitFor(t, "the removal", func() bool { return !projectKept(t, p.db, p.state.ProjectID) })
+			}
+			waitFor(t, "the folders there to go", func() bool { _, dropped := pc.folders(); return dropped == want })
+			if _, err := os.Stat(filepath.Join(p.folder, "p-old.txt")); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("the customer got a part nobody wanted: %v", err)
+			}
+		})
+	}
+}
+
+// The Tester goes where there is room. When that computer gets out of reach,
+// another one starts over, and what was noted there is forgotten.
+func TestTheTesterWorksOnAnotherComputer(t *testing.T) {
+	t.Parallel()
+	where := make(chan string, 2)
+	left := make(chan struct{})
+	first := true
+	e, s := importedProject(t, func(ctx context.Context, opts runner.SessionOptions) (testerReport, error) {
+		where <- opts.CWD
+		if first {
+			first = false
+			if err := noteFinding(ctx, opts, "Only seen there."); err != nil {
+				return testerReport{}, err
+			}
+			close(left)
+			<-ctx.Done()
+			return testerReport{}, ctx.Err()
+		}
+		return testerReport{Summary: "I tried the shop."}, noteFinding(ctx, opts, "The menu can't be opened on a phone.")
+	}, shopCard)
+	pc := withPC(t, e, s)
+	runEngine(t, e)
+	if folder := next(t, where); !strings.HasPrefix(folder, filepath.Dir(pc.there.Folder)) {
+		t.Fatalf("the Tester works in %s", folder)
+	}
+	<-left
+	if tester, err := e.cfg.Store.Member(t.Context(), s.ProjectID, testerID(s.ProjectID)); err != nil || tester.Computer != "Studio PC" {
+		t.Fatalf("At work doesn't say where it is: %+v, %v", tester, err)
+	}
+	pc.leave(0)
+	if folder := next(t, where); strings.HasPrefix(folder, filepath.Dir(pc.there.Folder)) {
+		t.Fatal("the Tester stayed on a computer that is away")
+	}
+	waitFor(t, "its message", func() bool { return len(testerMessages(t, e, s)) == 1 })
+	if said := testerMessages(t, e, s)[0].Text; !strings.Contains(said, "on a phone") || strings.Contains(said, "Only seen there") {
+		t.Fatalf("the Tester said %q", said)
+	}
+}
+
+// The Lead learns which computers there are, and plans only for those.
+func TestTheLeadKnowsTheComputers(t *testing.T) {
+	t.Parallel()
+	p := pausableParts(t, 1, nil, "p-one")
+	packet := func() string {
+		t.Helper()
+		file, err := p.engine.contextPacket(t.Context(), p.state)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	if strings.Contains(packet(), `"computers"`) {
+		t.Fatal("one computer is no list")
+	}
+	pc := withPC(t, p.engine, p.state)
+	pc.change(func(c *bench.Computer) { c.System, c.Servers = "plan9", []string{"docs"} })
+	if text := packet(); !strings.Contains(text, `"Studio PC"`) || !strings.Contains(text, `"docs"`) || !strings.Contains(text, `"Mac"`) {
+		t.Fatalf("the Lead reads %s", text)
+	}
+	next := p.state.Plan
+	next.Parts = slices.Clone(next.Parts)
+	for system, fits := range map[string]bool{"": true, "plan9": true, "beos": false} {
+		if next.Parts[0].System = system; (p.engine.validateSystems(&next) == nil) != fits {
+			t.Errorf("a part for %q", system)
+		}
+	}
+}

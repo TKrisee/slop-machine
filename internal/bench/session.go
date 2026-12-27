@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/TKrisee/slop-machine/internal/costprofile"
 	"github.com/TKrisee/slop-machine/internal/mcpproxy"
 	"github.com/TKrisee/slop-machine/internal/runner"
 	"github.com/TKrisee/slop-machine/internal/store"
@@ -35,18 +36,20 @@ type runningTurn struct {
 	ctx context.Context
 }
 
-// folderError is a folder that couldn't be readied for a turn. It isn't the turn's failure.
-type folderError struct{ error }
+// FolderError is a folder that couldn't be readied for a turn. It isn't the turn's failure.
+type FolderError struct{ Err error }
 
-// unconfirmed is why a turn ended that its provider didn't stop in time.
-const unconfirmed = "cancellation had no confirmed terminal event"
+func (e FolderError) Error() string { return e.Err.Error() }
+
+// Unconfirmed is why a turn ended that its provider didn't stop in time.
+const Unconfirmed = "cancellation had no confirmed terminal event"
 
 // Start runs a turn. Input that comes while it runs sets a long call of the
 // app's aside first, and the turn is over only once those calls have ended.
 func (s *session) Start(ctx context.Context, options runner.TurnOptions) (*runner.Turn, error) {
 	if s.place != nil {
 		if err := s.place.cfg.Workspaces.PointGit(s.place.tree); err != nil {
-			return nil, folderError{err}
+			return nil, FolderError{err}
 		}
 	}
 	end := s.commands.Open(ctx)
@@ -87,7 +90,7 @@ func (s *session) Start(ctx context.Context, options runner.TurnOptions) (*runne
 					last = event
 				}
 			case <-late:
-				last.Text = unconfirmed
+				last.Text = Unconfirmed
 			}
 			break
 		}
@@ -174,7 +177,7 @@ func (l *Local) openSession(ctx context.Context, opts runner.SessionOptions, rol
 }
 
 func (l *Local) openMCP(ctx context.Context, s *session, opts *runner.SessionOptions, role string, scope turnScope) error {
-	records, _, err := l.cfg.Store.MCPRuntimeCatalog(ctx, scope.ProjectID, role)
+	records, _, err := l.cfg.projects().MCPRuntimeCatalog(ctx, scope.ProjectID, role)
 	if err != nil {
 		return err
 	}
@@ -202,6 +205,9 @@ func (l *Local) openMCP(ctx context.Context, s *session, opts *runner.SessionOpt
 			if turn := s.turn.Load(); turn != nil {
 				at.home, at.temp = turn.Folders()
 				ctx = context.WithValue(ctx, stepsKey{}, turn.ctx.Value(stepsKey{}))
+				if choice, ok := costprofile.ChoiceOf(turn.ctx); ok {
+					ctx = costprofile.WithChoice(ctx, choice)
+				}
 			}
 			return handle(WithFiles(context.WithValue(ctx, workplaceKey{}, at), at.readFile), args)
 		}
@@ -215,7 +221,7 @@ func (l *Local) openMCP(ctx context.Context, s *session, opts *runner.SessionOpt
 	upstreams := make(map[string]mcpproxy.Upstream, len(records))
 	for name, record := range records {
 		upstreams[name] = mcpproxy.Upstream{ID: record.ID, URL: record.URL, Resolve: func(ctx context.Context) (mcpproxy.Upstream, error) {
-			resolved, err := l.cfg.Store.ResolveMCPRuntime(ctx, scope.ProjectID, role, record.ID, record.Revision)
+			resolved, err := l.cfg.projects().ResolveMCPRuntime(ctx, scope.ProjectID, role, record.ID, record.Revision)
 			return mcpproxy.Upstream{ID: resolved.ID, Command: resolved.Command, Args: resolved.Args, URL: resolved.URL,
 				Env: resolved.Env, Headers: resolved.Headers, RequireOAuth: record.OAuth}, err
 		}}
@@ -223,11 +229,11 @@ func (l *Local) openMCP(ctx context.Context, s *session, opts *runner.SessionOpt
 	s.mcp, err = l.cfg.MCPProxy.Open(mcpproxy.Scope{
 		CWD: scope.mcpDirectory, Servers: upstreams,
 		Allowed: func(ctx context.Context, server string) (bool, error) {
-			return l.cfg.Store.MCPAllowed(ctx, scope.ProjectID, role, records[server].ID, records[server].Revision)
+			return l.cfg.projects().MCPAllowed(ctx, scope.ProjectID, role, records[server].ID, records[server].Revision)
 		},
 		Internal: tools, Activity: func(server string) func() {
 			if turn := s.turn.Load(); turn != nil {
-				return step(turn.ctx, " is using "+server)
+				return Step(turn.ctx, " is using "+server)
 			}
 			return func() {}
 		},
@@ -250,10 +256,16 @@ func WithFiles(ctx context.Context, read func(path string, limit int) ([]byte, e
 	return context.WithValue(ctx, filesKey{}, read)
 }
 
+// Reader is what WithFiles put into the context of a tool's call.
+func Reader(ctx context.Context) func(path string, limit int) ([]byte, error) {
+	read, _ := ctx.Value(filesKey{}).(func(string, int) ([]byte, error))
+	return read
+}
+
 // Files adds what the agent that calls an app tool attaches to the files its
 // message has, all or none, within the attachment limits.
 func Files(ctx context.Context, paths []string, files ...store.WorkerAttachment) ([]store.WorkerAttachment, error) {
-	read, _ := ctx.Value(filesKey{}).(func(string, int) ([]byte, error))
+	read := Reader(ctx)
 	if len(files)+len(paths) > store.MaxAttachments {
 		return nil, fmt.Errorf("one message can have %d files, and this one has %d already", store.MaxAttachments, len(files))
 	}
@@ -266,7 +278,8 @@ func Files(ctx context.Context, paths []string, files ...store.WorkerAttachment)
 		if err != nil {
 			return nil, fmt.Errorf("%s can't be attached: %w", path, err)
 		}
-		file, err := store.NewWorkerAttachment(filepath.Base(path), data)
+		// The agent can be on Windows and the app not, or the other way round.
+		file, err := store.NewWorkerAttachment(path[strings.LastIndexAny(path, `/\`)+1:], data)
 		if err != nil {
 			return nil, fmt.Errorf("%s can't be attached: give it a plain name", path)
 		}
@@ -274,6 +287,11 @@ func Files(ctx context.Context, paths []string, files ...store.WorkerAttachment)
 		files = append(files, file)
 	}
 	return files, nil
+}
+
+// ReadIn reads files in a folder and nowhere else, for WithFiles.
+func ReadIn(folder string) func(path string, limit int) ([]byte, error) {
+	return workplace{folders: []string{folder}}.readFile
 }
 
 // readFile reads a regular file in a folder the agent works in. Hidden ones

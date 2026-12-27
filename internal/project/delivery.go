@@ -206,7 +206,7 @@ func (e *Engine) catchUp(ctx context.Context, s *projectState) error {
 		return nil
 	}
 	sinks := s.checkedAgain(s.Plan)
-	var check *checks.Result
+	var check *checks.Result // none also when it can't run again here: what the earlier one proved is over
 	for _, part := range sinks {
 		if err := e.admitWork(s.Repository.Folder); err != nil {
 			return err
@@ -214,6 +214,9 @@ func (e *Engine) catchUp(ctx context.Context, s *projectState) error {
 		result, err := e.checkAgain(ctx, s, part, commits)
 		if ctx.Err() != nil {
 			return ctx.Err() // a Stop, not a failing check
+		}
+		if errors.Is(err, errNoCheck) {
+			continue
 		}
 		if err == nil && !result.Passed {
 			err = checkFailure(result)
@@ -545,7 +548,7 @@ func (e *Engine) finishDelivery(ctx context.Context, s *projectState, programs [
 	if _, err := e.cfg.Store.SaveDelivery(ctx, store.DeliveryInput{
 		ProjectID: s.ProjectID, Commit: commit, Name: p.Milestone.Name, Title: p.Milestone.Title, Text: summary, Folders: folders,
 		Milestone: p.Milestone.Number, Total: len(s.Roadmap), TryIt: []string{p.Milestone.TryIt}, Done: done,
-		Check: check, ChangedFiles: files, Launch: review.Launch, MergedCheckSkipped: len(p.sinks()) > 1,
+		Check: check, ChangedFiles: files, Launch: review.Launch, MergedCheckSkipped: len(p.Parts) != 0 && intent.Check == nil,
 	}); err != nil {
 		return err
 	}

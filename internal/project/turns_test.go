@@ -354,7 +354,7 @@ func TestADenyWhileTheLeadIsBusyWaitsForIt(t *testing.T) {
 	if err := p.engine.settled(ctx, p.state, leadTurn{Replies: []reply{{To: []string{"Worker 1"}, Text: "Go on without it."}}}, waiting); err == nil {
 		t.Fatal("a reply settles it, although the plan still needs what was denied")
 	}
-	if ready, err := p.engine.nextParts(ctx, p.state, nil); err != nil || len(ready) != 0 || p.engine.parked(ctx, p.state) {
+	if ready, _, err := p.engine.nextParts(ctx, p.state, nil); err != nil || len(ready) != 0 || p.engine.parked(ctx, p.state) {
 		t.Fatalf("starts %v, parked %v: %v", ready, p.engine.parked(ctx, p.state), err)
 	}
 }

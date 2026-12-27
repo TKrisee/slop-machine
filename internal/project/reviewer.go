@@ -139,10 +139,10 @@ func (r *partReview) try(ctx context.Context, input string) (found finding, err 
 		return found, err
 	}
 	defer bench.Close(channel)
-	if err := r.reviewing(ctx, r.state.ProjectID, 1, channel); err != nil {
+	if err := r.reviewing(ctx, r.state.ProjectID, 1, channel, r.computerName(r.result.tree.On)); err != nil {
 		return found, err
 	}
-	defer r.reviewing(context.WithoutCancel(ctx), r.state.ProjectID, -1, nil)
+	defer r.reviewing(context.WithoutCancel(ctx), r.state.ProjectID, -1, nil, "")
 	check := r.result.check
 	input = strings.TrimSpace(r.about+rules+"\n"+input) + fmt.Sprintf("\nEverything the part changed: %s\nIts check %q passed. The end of its output:\n%s\n\nThe chat with %s so far:\n%s",
 		changes, check.Command, check.Stdout+check.Stderr, r.result.workerName, chat)
@@ -165,14 +165,15 @@ func (r *partReview) write(ctx context.Context, to string, found *finding) (stri
 }
 
 // reviewing shows the Reviewer at work while it looks at one or more parts,
-// with the model of the session it opened last.
-func (e *Engine) reviewing(ctx context.Context, projectID string, change int, channel runner.Channel) error {
+// with the model and the computer of the session it opened last.
+func (e *Engine) reviewing(ctx context.Context, projectID string, change int, channel runner.Channel, computer string) error {
 	member, err := e.cfg.Store.Member(ctx, projectID, reviewerID(projectID))
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return err
 	}
 	if channel != nil {
 		member.Provider, member.Model, member.Effort = bench.Choice(channel, "")
+		member.Computer = computer
 	}
 	e.activeMu.Lock()
 	e.reviews[projectID] += change

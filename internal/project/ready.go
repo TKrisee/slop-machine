@@ -1,0 +1,169 @@
+package project
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/TKrisee/slop-machine/internal/bench"
+	"github.com/TKrisee/slop-machine/internal/runner"
+	"github.com/TKrisee/slop-machine/internal/store"
+	"github.com/TKrisee/slop-machine/internal/workspace"
+)
+
+// Nobody says which project needs what. The first time a project has work, an
+// agent on each of the other computers finds out in a copy whether it can be
+// worked on there. Until it says yes, the main computer does the work. The
+// settings keep the answer, and what that computer can use or a part that
+// couldn't go on there changes it.
+
+const (
+	// readyLimit is long enough for the first import or build of a large
+	// project. The first part there then begins with it.
+	readyLimit = 75 * time.Minute
+	// limitedAgain is when an agent that had no allowance left is asked again.
+	limitedAgain = time.Hour
+	untriedThere = "An agent couldn't try it out there."
+)
+
+type readyReport struct {
+	Ready   bool    `json:"ready"`
+	Missing *string `json:"missing"`
+}
+
+// trial is that question for one computer.
+type trial struct {
+	on        bench.Computer
+	projectID string
+	members   []workspace.Project // the main folder first
+	about     string
+	key       string
+}
+
+func trialKey(computerID, channelID string) string {
+	if computerID == "" {
+		return "ready:"
+	}
+	return "ready:" + computerID + ":" + channelID
+}
+
+// newTrials are the ones a project needs now. busy has those that run: each
+// computer looks at one project after the other.
+func (e *Engine) newTrials(ctx context.Context, s *projectState, busy map[string]bool, wakeAt func(time.Time)) (trials []trial) {
+	if e.cfg.Computers == nil || s.Starting || s.Done || s.Control != "" || s.Plan.Revision == 0 {
+		return nil
+	}
+	settings, err := e.cfg.Store.Settings(ctx)
+	if err != nil || settings.ProjectComputers[s.ProjectID] != "" { // the operator has chosen
+		return nil
+	}
+	for _, c := range e.computers()[1:] {
+		key := trialKey(c.ID, s.ChannelID)
+		_, tried := settings.ProjectReadiness[s.ProjectID][c.ID]
+		e.activeMu.Lock()
+		later := e.askLater[key]
+		e.activeMu.Unlock()
+		working := false
+		for other := range busy {
+			working = working || busy[other] && strings.HasPrefix(other, trialKey(c.ID, ""))
+		}
+		if tried || working || !c.Reachable || !c.Disk {
+			continue
+		}
+		if time.Now().Before(later) {
+			wakeAt(later)
+			continue
+		}
+		run := trial{on: c, projectID: s.ProjectID, key: key,
+			about: "What the customer asked for, also to see which language they write:\n" + s.Request + "\n\nAbout the project:\n" + s.Brief + "\n\nWhat is being built now:"}
+		for _, part := range s.Plan.Parts {
+			run.about += fmt.Sprintf("\n- %s: %s Its check on the main computer: `%s`", part.Title, part.Goal, part.Check.Command)
+		}
+		for _, member := range s.Members {
+			run.members = append(run.members, member.Repository)
+		}
+		trials = append(trials, run)
+	}
+	return trials
+}
+
+// tryThere asks, and keeps the answer.
+func (e *Engine) tryThere(ctx context.Context, t trial) error {
+	var folders []workspace.Checkout
+	for _, project := range t.members {
+		tip, err := e.cfg.Workspaces.InternalTip(ctx, project)
+		if err != nil {
+			return err
+		}
+		folders = append(folders, wholeCopy(project, tip))
+	}
+	defer e.cfg.Computers.Trying(t.projectID, t.on.ID)()
+	var report readyReport
+	err := e.visit(ctx, t.on, t.projectID, folders, readyLimit, bench.Seat{Role: "ready"}, func(ctx context.Context, place bench.Place, channel runner.Channel) (bool, error) {
+		input := "Find out whether agents can work on the project in " + place.Tree().Path + " on this computer."
+		if roots := place.Tree().SiblingFolders(); len(roots) != 0 {
+			input += " Its other folders, read-only: " + strings.Join(roots, ", ") + "."
+		}
+		err := e.askValid(ctx, channel, nil, "Ready", input+"\n"+t.about, &report, func() error {
+			if report.Ready != absent(report.Missing) {
+				return errors.New("missing says what isn't there, and only when ready is false")
+			}
+			return nil
+		})
+		return err == nil && report.Ready, err
+	})
+	found := store.Readiness{Ready: report.Ready, At: time.Now()}
+	switch {
+	case ctx.Err() != nil:
+		return ctx.Err()
+	case errors.Is(err, bench.ErrAway):
+		return nil // once it is back
+	case len(limitedProviders(err)) != 0:
+		e.activeMu.Lock()
+		e.askLater[t.key] = time.Now().Add(limitedAgain)
+		e.activeMu.Unlock()
+		return nil
+	case err != nil:
+		slog.Warn("An agent couldn't find out whether a project can be worked on", "project", t.projectID, "computer", t.on.Name, "error", err)
+		found.Ready, found.Missing = false, untriedThere
+	case !report.Ready:
+		found.Missing = *report.Missing
+	}
+	if now, _ := e.computer(t.on.ID); able(now) != able(t.on) {
+		return nil // agents may use something else there by now, so one looks again
+	}
+	if known, err := e.cfg.Store.ProjectReadiness(ctx, t.projectID); err != nil || known[t.on.ID] != (store.Readiness{}) {
+		return err // a worker there has found something missing meanwhile
+	}
+	slog.Debug("a project was tried on a computer", "project", t.projectID, "computer", t.on.Name, "ready", found.Ready, "missing", found.Missing)
+	if err := e.cfg.Store.SaveReadiness(ctx, t.projectID, t.on.ID, found); !errors.Is(err, store.ErrInvalid) { // it may have been removed
+		return err
+	}
+	return nil
+}
+
+// able is what agents may use on a computer.
+func able(c bench.Computer) string {
+	return fmt.Sprint(c.Access, slices.Sorted(slices.Values(c.Servers)))
+}
+
+// noteComputers asks again on a computer where agents may use something else
+// than before. seen is what they could, by computer.
+func (e *Engine) noteComputers(ctx context.Context, seen map[string]string) {
+	for _, c := range e.computers()[1:] {
+		if !c.Reachable {
+			continue
+		}
+		now := able(c)
+		if before, known := seen[c.ID]; known && before != now {
+			if err := e.cfg.Store.AskAllAgain(ctx, c.ID); err != nil {
+				slog.Warn("Could not ask again what a computer can do", "computer", c.Name, "error", err)
+			}
+		}
+		seen[c.ID] = now
+	}
+}

@@ -299,6 +299,7 @@ func (a *Attempt) layOut(ctx context.Context, files []File) error {
 		return err
 	}
 	links := map[string]string{}
+	var given int64 // a file counts for each of its names, as each becomes one in the project folder
 	for _, file := range files {
 		at, err := under(finished, file.Name)
 		if err == nil {
@@ -315,6 +316,12 @@ func (a *Attempt) layOut(ctx context.Context, files []File) error {
 			}
 			links[at] = filepath.FromSlash(file.Link)
 		default:
+			if info, statErr := os.Stat(a.sent(file.Hash)); statErr == nil {
+				given += info.Size()
+			}
+			if given > a.main.Limit {
+				return errors.New("the finished files are larger than one part may make")
+			}
 			if err = os.Link(a.sent(file.Hash), at); err == nil && file.Program {
 				err = os.Chmod(at, 0o700)
 			}

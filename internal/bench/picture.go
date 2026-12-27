@@ -90,7 +90,7 @@ func (l *Local) pictureTool(projectID string) mcpproxy.Internal {
 					references = append(references, Picture{reference.Path, reference.Use, data})
 				}
 				start = func(ctx context.Context) (string, error) {
-					defer step(ctx, " is having a picture made")()
+					defer Step(ctx, " is having a picture made")()
 					ctx = WithSteps(ctx, nil) // the picture's turn isn't the one of the agent that asked for it
 					ctx, cancel := context.WithTimeoutCause(ctx, pictureLimit, errors.New("the picture took too long; ask for a simpler one"))
 					defer cancel()

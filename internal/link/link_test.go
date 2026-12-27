@@ -630,6 +630,13 @@ func TestAnotherVersionOnlyLearnsThat(t *testing.T) {
 	if c.Peer() != nil || m.Peer(helperCfg.Identity.Fingerprint) != nil {
 		t.Fatal("two versions talk")
 	}
+	// It tries again and again, which isn't being there for work.
+	seen, asked := m.Clients()[0].Seen, func() int { m.mu.Lock(); defer m.mu.Unlock(); return m.clients[0].greeted }
+	once := asked()
+	eventually(t, "it asks again", func() bool { return asked() > once })
+	if m.Clients()[0].Seen != seen {
+		t.Fatal("a computer with another version counts as seen")
+	}
 	if _, err := (&http.Client{Transport: c}).Get("http://main/"); !errors.Is(err, ErrLost) {
 		t.Fatal(err)
 	}

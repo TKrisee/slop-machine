@@ -31,13 +31,14 @@ type Config struct {
 	WorkActivity    func(bool)
 	AdmitWork       func(path string) error
 	CostUsage       func(context.Context) []store.ProviderUsage
+	Computers       bench.Computers // that share the work; nil is only this one
 }
 
 type Engine struct {
 	cfg       Config
 	schemas   map[string][]byte
 	local     *bench.Local // this computer
-	bench     bench.Bench  // where the parts are worked on
+	since     time.Time    // when the engine was made
 	wake      chan struct{}
 	places    places
 	leadMu    sync.Mutex
@@ -58,6 +59,8 @@ type Engine struct {
 	settling  time.Duration                   // how long GitHub gets to start a new commit's checks
 	publishAt map[string]time.Time            // when finished work that isn't online yet is tried again, by channel
 	behind    map[string]int                  // finished changes the customer's folder doesn't have, by project
+	tasks     []givenTask                     // what the computers were given lately
+	askLater  map[string]time.Time            // when an agent whose allowance was used up looks at a project again, by trialKey
 }
 
 type projectState struct {
@@ -87,6 +90,10 @@ type projectState struct {
 	Repairs              int                           // failures of the milestone as a whole
 	Failures             int                           // parts that failed since the last one finished
 	limited              map[string]*modelOutcomeError // a part's usage limit, for its next attempt only
+	couldnt              map[string][]string           // the computers that couldn't do a part
+	lacked               map[string][]accessRequest    // what the part needs, as it turned out there
+	gone                 map[string]string             // the path of a part's folder that isn't there any more
+	waitsFor             map[string]string             // the computer a part is shown to wait for
 	held                 []string                      // the parts that waited for an answer or the Lead when this was loaded
 	allHeld              bool                          // all of them did
 	left                 []partReceipt                 // whose folders the plan has no use for any more
@@ -215,7 +222,7 @@ type partReceipt struct {
 
 func New(cfg Config) (*Engine, error) {
 	engine := newEngine(cfg)
-	schemas := []string{"Intake", "LeadTurn", "WorkerReport", "OperatorChanges", "Answer", "Tester", "Reviewer"}
+	schemas := []string{"Intake", "LeadTurn", "WorkerReport", "OperatorChanges", "Answer", "Tester", "Reviewer", "Ready"}
 	for _, file := range schemas {
 		schema, err := fs.ReadFile(cfg.Schemas, file+".json")
 		if err != nil {
@@ -233,10 +240,9 @@ func newEngine(cfg Config) *Engine {
 		leads: map[string]runner.Channel{}, leadMCP: map[string]string{}, active: map[string]func(string){},
 		live: map[string]*liveTurn{}, given: map[string]bool{}, unheard: map[string]bool{}, patience: 20 * time.Second, seats: map[string]bool{},
 		handed: map[string][]stateChange{}, builds: map[string]chan struct{}{}, reviews: map[string]int{}, idle: map[string]idling{},
-		settling: 15 * time.Second, publishAt: map[string]time.Time{}, behind: map[string]int{},
+		settling: 15 * time.Second, publishAt: map[string]time.Time{}, behind: map[string]int{}, askLater: map[string]time.Time{}, since: time.Now(),
 	}
 	engine.local = bench.New(&engine.cfg.Config)
-	engine.bench = engine.local
 	return engine
 }
 
@@ -344,6 +350,8 @@ func (e *Engine) Run(stop context.Context) (runErr error) {
 	defer wakeTimer.Stop()
 	checkIns := time.NewTicker(time.Minute)
 	defer checkIns.Stop()
+	moved, able := e.computersChanged(), map[string]string{}
+	e.noteComputers(ctx, able)
 	for {
 		select {
 		case <-ctx.Done():
@@ -355,6 +363,15 @@ func (e *Engine) Run(stop context.Context) (runErr error) {
 			if err := errors.Join(e.offerWork(ctx, now), e.wakeEarly(ctx, resting)); err != nil {
 				return err
 			}
+		case <-moved:
+			moved = e.computersChanged()
+			e.noteComputers(ctx, able)
+			e.activeMu.Lock()
+			for channel := range e.builds { // a part may wait for one
+				e.wakeBuild(channel)
+			}
+			e.activeMu.Unlock()
+			e.signal()
 		case <-e.cfg.Store.ProjectAccessChanges():
 			if err := e.changePlaces(ctx, func(*places) {}); err != nil {
 				return err
@@ -439,6 +456,13 @@ func (e *Engine) Run(stop context.Context) (runErr error) {
 				testerEnds := (cmd == "stop" || cmd == "remove") && busy[testerKey(message.ChannelID)]
 				if testerEnds {
 					e.preempt(testerKey(message.ChannelID), "stop")
+				}
+				if cmd == "stop" { // Remove ends all of the project's jobs below
+					for key := range busy {
+						if strings.HasPrefix(key, trialKey("", "")) && strings.HasSuffix(key, ":"+message.ChannelID) {
+							e.preempt(key, "stop")
+						}
+					}
 				}
 				if busy[message.ChannelID] {
 					if slices.Contains([]string{"stop", "pause", "remove"}, cmd) && state != nil {
@@ -532,6 +556,13 @@ func (e *Engine) Run(stop context.Context) (runErr error) {
 					if run := e.newTest(ctx, state); run != nil {
 						start(testerKey(key), testerKey(key), true, func(jobCtx context.Context) error { return e.tryOut(jobCtx, run) })
 					}
+				}
+				for _, trial := range e.newTrials(ctx, state, busy, wakeAt) {
+					id := trialKey(trial.on.ID, key)
+					if failed[id] {
+						continue
+					}
+					start(id, id, true, func(jobCtx context.Context) error { return e.tryThere(jobCtx, trial) })
 				}
 				if busy[key] {
 					continue

@@ -66,6 +66,11 @@ func (e *Engine) remove(ctx context.Context, s *projectState) (stays string, err
 	text := "Removed " + names[s.ProjectID] + "."
 	// Slop Machine's own copies go first, their unsaved work saved on archive
 	// refs; then the folders go back.
+	for _, tree := range s.Attempts {
+		if tree.On != "" {
+			e.dropCopy(ctx, s, tree)
+		}
+	}
 	if err := e.cleanCopies(ctx, s, nil); err != nil {
 		text += "\nKept some of Slop Machine's copies of the project because Git could not save or remove them: " + learningTail(err.Error())
 	}

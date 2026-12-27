@@ -73,6 +73,9 @@ type Config struct {
 	// Changed says that what Clients or State returns is different now. It can
 	// come from several goroutines at once.
 	Changed func()
+	// Grace is how long a break may last before the calls end. Tests are in a
+	// hurry; 0 is what everybody else needs.
+	Grace time.Duration
 
 	tempo tempo
 }
@@ -93,6 +96,9 @@ var normal = tempo{beat: 10 * time.Second, silence: 25 * time.Second, grace: 150
 
 func (c Config) ready() Config {
 	c.tempo = cmp.Or(c.tempo, normal)
+	if c.Grace != 0 {
+		c.tempo.grace, c.tempo.pause, c.tempo.longest = c.Grace, c.Grace/100, c.Grace/20
+	}
 	if c.Began == nil {
 		c.Began = func(*Peer) {}
 	}

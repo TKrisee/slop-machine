@@ -3,6 +3,7 @@ package workspace
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"slices"
 )
 
@@ -17,14 +18,14 @@ func (m *Manager) History(ctx context.Context, p Project, commit, other, path st
 	if err != nil {
 		return "", err
 	}
-	from, err := m.resolve(ctx, p.Folder, cmp.Or(commit, tip))
+	from, err := m.published(ctx, p, tip, cmp.Or(commit, tip))
 	if err != nil {
 		return "", err
 	}
 	args := []string{"log", "--max-count=50", "--date=short", "--format=%h %ad %s", from}
 	switch {
 	case other != "":
-		to, err := m.resolve(ctx, p.Folder, other)
+		to, err := m.published(ctx, p, tip, other)
 		if err != nil {
 			return "", err
 		}
@@ -43,4 +44,19 @@ func (m *Manager) History(ctx context.Context, p Project, commit, other, path st
 	args = slices.Concat([]string{"--no-literal-pathspecs", "-c", "log.showSignature=false"}, args, paths)
 	out, err := execGit(ctx, p.Folder, gitRun{limit: shown}, args...)
 	return string(out), err
+}
+
+// published resolves a commit of the newest work's history, or of a branch's or
+// a tag's. What else the repository has, such as the operator's stash and the
+// unfinished work of other agents, isn't for the one that asks.
+func (m *Manager) published(ctx context.Context, p Project, tip, name string) (string, error) {
+	commit, err := m.resolve(ctx, p.Folder, name)
+	if err != nil || m.isAncestor(ctx, p.Folder, commit, tip) {
+		return commit, err
+	}
+	ref, err := m.line(ctx, p.Folder, "for-each-ref", "--count=1", "--contains", commit, "--format=%(refname)", "refs/heads", "refs/tags", "refs/remotes")
+	if err == nil && ref == "" {
+		err = fmt.Errorf("%s isn't in the project's history", name)
+	}
+	return commit, err
 }

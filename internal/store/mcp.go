@@ -462,8 +462,8 @@ func tickSetup(ctx context.Context, tx *sql.Tx, channelID, server string, done b
 	return nil
 }
 
-const mcpRoleScope = ` JOIN project_mcp pm ON pm.server_id=m.id
- WHERE pm.project_id=? AND CASE WHEN ?='lead' THEN pm.lead ELSE pm.worker END`
+const mcpRoleScope = ` LEFT JOIN project_mcp pm ON pm.server_id=m.id AND pm.project_id=?1
+ WHERE CASE WHEN ?1='` + AnyProject + `' THEN ?2='worker' WHEN ?2='lead' THEN pm.lead ELSE pm.worker END`
 
 // MCPServerForOAuth is the address and revision of a server OAuth can sign in
 // to: one reached over HTTP with no static headers. Another has no address.

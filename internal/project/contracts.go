@@ -73,6 +73,7 @@ type partSpec struct {
 	Effort         *string         `json:"effort"`
 	Narrow         bool            `json:"narrow"`
 	Image          bool            `json:"image,omitempty"`
+	System         string          `json:"system,omitempty"` // the GOOS of the only computers that can do it
 	waited         string          // for its worker: what it waited for and has now
 }
 

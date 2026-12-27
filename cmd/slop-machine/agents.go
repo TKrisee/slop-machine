@@ -15,6 +15,7 @@ import (
 	"github.com/TKrisee/slop-machine/internal/mcpproxy"
 	"github.com/TKrisee/slop-machine/internal/platform"
 	"github.com/TKrisee/slop-machine/internal/project"
+	"github.com/TKrisee/slop-machine/internal/remote"
 	"github.com/TKrisee/slop-machine/internal/runner"
 	"github.com/TKrisee/slop-machine/internal/skills"
 	"github.com/TKrisee/slop-machine/internal/tools"
@@ -26,6 +27,7 @@ type agentRuns struct {
 	engine     *project.Engine
 	router     *runner.Router
 	workspaces *workspace.Manager
+	computers  *remote.Computers
 }
 
 type mcpBinding struct {
@@ -35,8 +37,9 @@ type mcpBinding struct {
 }
 
 // openAgentRuns discovers the providers into the app's provider runtime and
-// starts the project engine on them.
-func openAgentRuns(ctx context.Context, providers *providerRuntime, platformRuntime *platform.Runtime, library *skills.Library, binding mcpBinding) (*agentRuns, error) {
+// starts the project engine on them. others is the connection to other
+// computers, as far as it doesn't depend on the agents.
+func openAgentRuns(ctx context.Context, providers *providerRuntime, platformRuntime *platform.Runtime, library *skills.Library, binding mcpBinding, others remote.Config) (*agentRuns, error) {
 	dataDirectory, database := providers.data, providers.database
 	projects := filepath.Join(dataDirectory, "projects")
 	if err := os.MkdirAll(projects, 0700); err != nil {
@@ -83,24 +86,31 @@ func openAgentRuns(ctx context.Context, providers *providerRuntime, platformRunt
 	if err != nil {
 		return nil, err
 	}
-	engine, err := project.New(project.Config{
-		Config: bench.Config{
-			MCPProxy: binding.proxy, MCPProxyURL: binding.url, Store: database, Runner: router, Checks: executor, Workspaces: workspaces,
-			Schemas: schemas.Files, Prompts: prompts.Files, Skills: library, CostPolicy: providers.costPolicy,
-		},
-		PullRequests: binding.pulls, ProgramsWriting: platform.ProgramsWriting, ProjectsDir: projects, CostUsage: providers.usageView,
-		WorkActivity: platformRuntime.WorkActivity, Programs: programs,
-		AdmitWork: func(path string) error {
-			settings, err := database.Settings(ctx)
-			if err != nil {
-				return err
-			}
-			return platformRuntime.AdmitWork(path, settings.FreeFloorGB)
-		},
-	})
+	admit := func(path string) error {
+		settings, err := database.Settings(ctx)
+		if err != nil {
+			return err
+		}
+		return platformRuntime.AdmitWork(path, settings.FreeFloorGB)
+	}
+	here := bench.Config{
+		MCPProxy: binding.proxy, MCPProxyURL: binding.url, Store: database, Runner: router, Checks: executor, Workspaces: workspaces,
+		Schemas: schemas.Files, Prompts: prompts.Files, Skills: library, CostPolicy: providers.costPolicy,
+	}
+	others.Data, others.Bench, others.Providers, others.Disk = dataDirectory, &here, providers.signedIn, admit
+	computers, err := remote.New(ctx, others)
 	if err != nil {
 		return nil, err
 	}
+	engine, err := project.New(project.Config{
+		Config: here, Computers: computers.Benches(),
+		PullRequests: binding.pulls, ProgramsWriting: platform.ProgramsWriting, ProjectsDir: projects, CostUsage: providers.usageView,
+		WorkActivity: platformRuntime.WorkActivity, Programs: programs, AdmitWork: admit,
+	})
+	if err != nil {
+		computers.Close()
+		return nil, err
+	}
 	keepProviders = true
-	return &agentRuns{engine: engine, router: router, workspaces: workspaces}, nil
+	return &agentRuns{engine: engine, router: router, workspaces: workspaces, computers: computers}, nil
 }

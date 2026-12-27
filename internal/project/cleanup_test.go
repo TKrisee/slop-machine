@@ -51,7 +51,7 @@ func TestWorkerAndCheckShareTheProjectCacheUntilTheLastCopyGoes(t *testing.T) {
 			return jsonTurn(workerReport{Status: "done", Summary: "installed"})
 		}), nil
 	})
-	if result := e.runPart(ctx, s, part, tree, false, filepath.Join(t.TempDir(), "packet.json")); result.err != nil {
+	if result := e.runPart(ctx, s, part, beginning{tree: tree}, filepath.Join(t.TempDir(), "packet.json")); result.err != nil {
 		t.Fatal(result.err)
 	}
 	if err := e.reconcileCleanup(ctx); err != nil {

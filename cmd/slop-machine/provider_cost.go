@@ -21,6 +21,9 @@ func (p *providerRuntime) costPolicy(ctx context.Context, projectID string) (cos
 }
 
 func (p *providerRuntime) seededPolicy(ctx context.Context, projectID, seed string) (costprofile.Policy, error) {
+	if came, ok := costprofile.ChoiceOf(ctx); ok {
+		return costprofile.New(came.Name, seed, came.Choices, p.catalog()), nil
+	}
 	settings, err := p.database.Settings(ctx)
 	if err != nil {
 		return costprofile.Policy{}, err

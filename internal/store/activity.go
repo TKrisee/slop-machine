@@ -1,8 +1,10 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 )
@@ -35,6 +37,7 @@ type ActivityHandle struct {
 	channels []string
 	base     Activity
 	steps    []*Activity // that run now, by their start
+	who, on  string      // see At
 }
 
 func (s *Store) BeginActivity(text string, channels ...string) *ActivityHandle {
@@ -75,11 +78,28 @@ func (h *ActivityHandle) Update(text string) {
 	h.change(func() { h.base = Activity{Text: excerpt(text, 179), Since: time.Now()} })
 }
 
-// Step shows a step of the work until the returned function is called. Of
-// several, the one that has run longest shows.
-func (h *ActivityHandle) Step(text string) (done func()) {
-	step := &Activity{Text: excerpt(text, 179), Since: time.Now()}
-	h.change(func() { h.steps = append(h.steps, step) })
+// By says whose work it is.
+func (h *ActivityHandle) By(who string) {
+	h.live.mu.Lock()
+	defer h.live.mu.Unlock()
+	h.who = who
+}
+
+// On says which computer it is on. Without it, or with "", that is this one.
+func (h *ActivityHandle) On(computer string) {
+	h.live.mu.Lock()
+	defer h.live.mu.Unlock()
+	h.on = computer
+}
+
+// Step shows what the one whose work it is does until the returned function is
+// called. Of several steps, the one that has run longest shows.
+func (h *ActivityHandle) Step(doing string) (done func()) {
+	step := &Activity{Since: time.Now()}
+	h.change(func() {
+		step.Text = excerpt(h.who+doing, 179)
+		h.steps = append(h.steps, step)
+	})
 	return func() {
 		h.change(func() {
 			h.steps = slices.DeleteFunc(h.steps, func(other *Activity) bool { return other == step })
@@ -167,6 +187,34 @@ func (a *liveActivity) view() (map[string]Activity, <-chan struct{}) {
 		a.changed = make(chan struct{})
 	}
 	return published, a.changed
+}
+
+// AtWork lists who works on the projects now, by computer.
+func (s *Store) AtWork(ctx context.Context) (map[string][]Work, error) {
+	names, at, seen := map[string]string{}, map[string][]Work{}, map[*ActivityHandle]bool{}
+	rows, err := queryAll(ctx, s.db, func(row scanner) (chat [2]string, err error) { return chat, row.Scan(&chat[0], &chat[1]) },
+		"SELECT c.id,p.name FROM channels c JOIN projects p ON p.id=c.project_id WHERE c.part_id IS NULL")
+	for _, chat := range rows {
+		names[chat[0]] = chat[1]
+	}
+	s.activity.mu.Lock()
+	defer s.activity.mu.Unlock()
+	for id, c := range s.activity.channels {
+		for h := range c.work {
+			if name := names[id]; name != "" && h.who != "" && !seen[h] {
+				seen[h] = true
+				line := h.line()
+				on := cmp.Or(h.on, MainComputer)
+				at[on] = append(at[on], Work{Project: name, Who: h.who, Doing: strings.TrimPrefix(strings.TrimPrefix(line.Text, h.who+" "), "is "), Since: line.Since})
+			}
+		}
+	}
+	for _, work := range at {
+		slices.SortFunc(work, func(a, b Work) int {
+			return cmp.Or(cmp.Compare(a.Project, b.Project), cmp.Compare(a.Who, b.Who), a.Since.Compare(b.Since))
+		})
+	}
+	return at, err
 }
 
 func (s *Store) VisibleActivity(ctx context.Context) (map[string]Activity, <-chan struct{}, error) {

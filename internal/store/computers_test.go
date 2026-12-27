@@ -65,12 +65,25 @@ func TestProjectOnAComputerGoesWithEither(t *testing.T) {
 	if err := s.SaveReadiness(ctx, first, "pc", Readiness{Ready: true, At: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
+	if err := s.AskAllAgain(ctx, "pc"); err != nil {
+		t.Fatal(err)
+	}
+	before, err := s.Snapshot(ctx)
+	for range 3 { // what a computer says again and again leaves nothing behind
+		err = errors.Join(err, s.AskAllAgain(ctx, "pc"))
+	}
+	if after, afterErr := s.Snapshot(ctx); err != nil || afterErr != nil || after.Seq != before.Seq {
+		t.Fatalf("%d events for nothing: %v", after.Seq-before.Seq, errors.Join(err, afterErr))
+	}
 	if err := s.RemoveComputer(ctx, "pc"); err != nil {
 		t.Fatal(err)
 	}
 	settings, err = s.Settings(ctx)
 	if err != nil || len(settings.Computers)+len(settings.ProjectComputers)+len(settings.ProjectReadiness[first]) != 0 {
 		t.Fatalf("after removing the computer: %+v, %v", settings, err)
+	}
+	if err := s.SaveSystem(ctx, "pc", "windows"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("a removed computer says which system it has: %v", err)
 	}
 }
 
@@ -81,17 +94,13 @@ func TestWorkerKeepsItsComputer(t *testing.T) {
 	if err := s.SaveProjectPlan(ctx, project.ID, ProjectPlan{Revision: 1, Milestone: 1, Parts: []Part{part}}); err != nil {
 		t.Fatal(err)
 	}
-	work := func() (Member, error) { return s.SetPartWorker(ctx, project.ID, part.ID, true, "", "", "") }
-	worker, err := work()
-	if err != nil {
-		t.Fatal(err)
-	}
-	worker.Computer = "Studio PC"
-	if err := s.UpdateMember(ctx, worker); err != nil {
-		t.Fatal(err)
-	}
-	if worker, err = work(); err != nil || worker.Computer != "Studio PC" {
-		t.Fatalf("in its next turn: %+v, %v", worker, err)
+	for _, step := range []struct{ provider, on, shown string }{
+		{"codex", "Studio PC", "Studio PC"}, {"", "", "Studio PC"}, {"codex", "", ""},
+	} { // a new session there, its next turn, then a session on the main computer
+		worker, err := s.SetPartWorker(ctx, project.ID, part.ID, true, step.provider, "", "", step.on)
+		if err != nil || worker.Computer != step.shown {
+			t.Fatalf("after %+v: %+v, %v", step, worker, err)
+		}
 	}
 }
 

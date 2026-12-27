@@ -136,7 +136,7 @@ func TestEveryPartHasItsNamedWorkerFromThePlan(t *testing.T) {
 	if first, second := members["worker:"+a.ID], members["worker:"+b.ID]; first.Name != "Worker 1" || first.State != "waiting" || first.Doing != "alpha" || second.Name != "Worker 2" {
 		t.Fatalf("workers of a new plan: %+v", members)
 	}
-	running, err := st.SetPartWorker(ctx, project.ID, b.ID, true, "codex", "fixture", "high")
+	running, err := st.SetPartWorker(ctx, project.ID, b.ID, true, "codex", "fixture", "high", "")
 	if err != nil || running.Name != "Worker 2" || running.State != "running" || running.Model != "fixture" {
 		t.Fatalf("running worker: %+v %v", running, err)
 	}
@@ -172,7 +172,7 @@ func TestWorkTimesAddUpOnlyWhatRan(t *testing.T) {
 	do(s.SaveProjectPlan(ctx, p.ID, plan))
 	run := func(running bool) {
 		t.Helper()
-		_, err := s.SetPartWorker(ctx, p.ID, part, running, "claude", "worker-model", "high")
+		_, err := s.SetPartWorker(ctx, p.ID, part, running, "claude", "worker-model", "high", "")
 		do(err)
 	}
 	// pass lets the clocks that run go on for some minutes.

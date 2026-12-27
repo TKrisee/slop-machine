@@ -242,7 +242,7 @@ func TestATurnThatDoesNotStopEndsUnconfirmed(t *testing.T) {
 	soon, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
 	defer cancel()
 	_ = turn.Interrupt(soon)
-	if event := <-turn.Events; event.Outcome != runner.OutcomeFailed || event.Text != unconfirmed {
+	if event := <-turn.Events; event.Outcome != runner.OutcomeFailed || event.Text != Unconfirmed {
 		t.Fatalf("ended with %+v", event)
 	}
 }
@@ -284,5 +284,9 @@ func TestAgentsAttachOnlyFilesOfTheirOwn(t *testing.T) {
 	}
 	if files, err := Files(ctx, []string{"./shots/after.png", "$TMPDIR/times.csv"}); err != nil || len(files) != 2 {
 		t.Fatalf("%d files, %v", len(files), err)
+	}
+	windows := WithFiles(t.Context(), func(string, int) ([]byte, error) { return []byte("a,b"), nil })
+	if files, err := Files(windows, []string{`C:\work\times.csv`}); err != nil || len(files) != 1 {
+		t.Fatalf("a file on another computer: %v", err)
 	}
 }

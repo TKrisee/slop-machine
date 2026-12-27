@@ -43,6 +43,7 @@ Options:
 - `--no-browser` prints the one-time link instead of opening a browser. If Slop Machine is already running, it only says so: for a new link, start it without `--no-browser`, or restart the running copy.
 - `--enable-agent-runs=false` opens the chat without starting agents.
 - `--data-dir /absolute/path` keeps a separate profile.
+- `--computers-at 127.0.0.1:47811` is for trying out [several computers](#several-computers) with two profiles on one: the main one then answers only there, and only to copies of the app on the same computer. The default is port 47810 in your local network.
 
 - `--debug` writes the [debug logs](#updates-start-on-login-keep-awake-and-storage) in this run, from its first moment on, whatever the settings say. On macOS: `open -a "Slop Machine" --args --debug`. An app that is already running has to be quit first.
 
@@ -312,7 +313,7 @@ Another computer only gets tasks of projects that can be worked on there. You do
 
 So the other computer needs the programs that your projects need, such as a game engine or a database. It has its own MCP servers and its own access level, and a task that needs more goes to another computer.
 
-**Settings** > **Computers** lists all of them with what they do now and how busy they are. In a project's **Now** tab, the computer stands behind the name of a worker that isn't on the main one. When a computer is switched off or can't be reached, another one takes over its tasks after ten minutes. While the main computer is off, the others wait for it. **Remove** ends its connection for good.
+**Settings** > **Computers** lists all of them with what they do now and how busy they are. In a project's **Now** tab, the computer stands behind the name of a worker that isn't on the main one. When a computer is switched off or can't be reached, another one takes over its tasks after ten minutes and goes on from where they were. While the main computer is off, the others wait for it. **Remove** ends its connection for good.
 
 ### The page on the other computer
 

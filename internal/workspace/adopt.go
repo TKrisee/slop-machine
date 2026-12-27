@@ -3,6 +3,7 @@ package workspace
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"slices"
 )
 
@@ -89,4 +90,34 @@ func (m *Manager) Release(ctx context.Context, p Project, ref string) error {
 		}
 	}
 	return nil
+}
+
+// KeepWork keeps a commit as the work in a folder that goes on somewhere else,
+// where the folder's own work would be kept.
+func (m *Manager) KeepWork(ctx context.Context, projectID string, tree Worktree, commit string) error {
+	_, err := m.line(ctx, tree.Project.Folder, "update-ref", m.workRef(projectID, tree), commit)
+	return err
+}
+
+// LastWork is the last commit kept there, for one on another computer the last
+// that has come from it, and the project's commit that it builds on, which is
+// older than the folder's when others' work was brought in since. Both are ""
+// when there is nothing to go on with.
+func (m *Manager) LastWork(ctx context.Context, projectID string, tree Worktree) (base, commit string, err error) {
+	if commit, err = m.line(ctx, tree.Project.Folder, "for-each-ref", "--format=%(objectname)", m.workRef(projectID, tree)); err != nil || commit == "" {
+		return "", "", err
+	}
+	if base, err = m.line(ctx, tree.Project.Folder, "merge-base", tree.Base, commit); err != nil || base == commit {
+		return "", "", err
+	}
+	return base, commit, nil
+}
+
+// workRef is named after the folder's set, and for one on another computer after
+// what comes from there (package transfer).
+func (m *Manager) workRef(projectID string, tree Worktree) string {
+	if tree.On != "" {
+		return ArchiveRef(projectID, filepath.Base(tree.GitDir))
+	}
+	return ArchiveRef(projectID, filepath.Base(m.set(tree.Path)))
 }

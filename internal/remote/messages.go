@@ -1,0 +1,276 @@
+package remote
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/TKrisee/slop-machine/internal/bench"
+	"github.com/TKrisee/slop-machine/internal/checks"
+	"github.com/TKrisee/slop-machine/internal/costprofile"
+	"github.com/TKrisee/slop-machine/internal/link"
+	"github.com/TKrisee/slop-machine/internal/runner"
+	"github.com/TKrisee/slop-machine/internal/store"
+	"github.com/TKrisee/slop-machine/internal/transfer"
+)
+
+// These are all the messages between the two computers. None of them names a
+// command, a program or a path for the other one to run. A message about a part
+// names its attempt, and counts only in the conversation in which the attempt's
+// folder was made or taken up.
+
+type attemptID struct{ Attempt string }
+
+func (a attemptID) id() string { return a.Attempt }
+
+// told is a text for an agent, with the files it names.
+type told struct {
+	Text  string
+	Files []note `json:",omitempty"`
+}
+
+// note is a file for agents, by its name in the project's folder of them there.
+// Its stamp says whether the other computer has it as it is now.
+type note struct{ Name, Stamp string }
+
+// What the main computer asks.
+type (
+	// begin comes first in a conversation. What it doesn't name is removed.
+	begin struct{ Attempts, Projects []string }
+	// folderAt makes an attempt's folder ("folder"), or brings it up to date
+	// ("update").
+	folderAt struct {
+		attemptID
+		Assignment transfer.Assignment
+		Subject    string // of the work's commit
+	}
+	sit struct {
+		attemptID
+		Part      string
+		Check     string // for the agent to read
+		TimeLimit time.Duration
+		Cost      costprofile.Choice
+		Seeds     []string // folders that Git ignores, to take from an earlier part there
+	}
+	open struct {
+		attemptID
+		Session                    int
+		Role, Model, Effort, Avoid string
+		Tries                      string
+		Image                      bool
+		Chat                       told
+		Skills                     []skill
+		Tools                      []tool
+	}
+	// skill is one that comes with the files of Chat.
+	skill struct{ Name, Path string }
+	// tool is one of the engine's. Calling it is a call to the main computer.
+	tool struct {
+		Name, Description string
+		InputSchema       map[string]any
+		Timeout           time.Duration
+		Aside             bool
+	}
+	// turnOf is about a turn of a session. Its number is used once.
+	turnOf struct {
+		attemptID
+		Session, Turn int
+		Input         told
+		Schema        []byte `json:",omitempty"`
+	}
+	// read asks for a file that an agent named in a call of a tool, or with Call
+	// 0 in its answer. Only what the agent works with is given out.
+	read struct {
+		attemptID
+		Call  int
+		Path  string
+		Limit int
+	}
+	takeUp struct {
+		attemptID
+		Last checks.Result
+	}
+	// doing is for the other computer's own pages. A later one has a higher
+	// number.
+	doing struct {
+		Number int
+		Work   []store.Work
+	}
+)
+
+// What comes back.
+type (
+	made   struct{ Path string }
+	seated struct{ Notes string } // the folder with the project's files for agents, with /
+	opened struct {
+		Provider, Model, Effort string
+		Programs                bool
+	}
+	// said is what comes from a turn while it runs: an event of the provider's,
+	// or a step of the app's that begins, or that ends when Doing is "". The
+	// first one is empty and says that the turn runs.
+	said struct {
+		Event *runner.Event `json:",omitempty"`
+		Step  int           `json:",omitempty"`
+		Doing string        `json:",omitempty"`
+	}
+	updated struct {
+		Files, Conflicts []string
+		Commit           string // with them, and sent already
+	}
+)
+
+// What the other computer says by itself.
+type (
+	// about is what it can do now.
+	about struct {
+		System    string
+		Access    store.Access
+		Servers   []string
+		Providers []string
+		Room      float64
+		Disk      bool
+		Busy      store.Busy
+	}
+	// work has arrived with the last push.
+	work struct {
+		attemptID
+		Commit string
+	}
+	call struct {
+		attemptID
+		Session, Call int
+		Name          string
+		Args          json.RawMessage
+	}
+)
+
+type none = struct{}
+
+// reply is an answer or an error, of which the connection itself passes on only
+// the text.
+type reply struct {
+	Out   any    `json:",omitempty"`
+	Fault *fault `json:",omitempty"`
+}
+
+// fault is an error on its way, with what the engine goes by in it.
+type fault struct {
+	Text  string
+	Is    []string           `json:",omitempty"`
+	Limit *runner.LimitError `json:",omitempty"`
+}
+
+var known = map[string]error{
+	"gone": bench.ErrGone, "servers": bench.ErrServersRun, "ended": runner.ErrTurnEnded, "unsent": runner.ErrTurnNotDispatched,
+	"unavailable": runner.ErrProviderUnavailable, "cancelled": context.Canceled, "late": context.DeadlineExceeded,
+}
+
+const badFolder = "folder" // a bench.FolderError
+
+func (f *fault) Error() string { return f.Text }
+
+func (f *fault) Unwrap() (is []error) {
+	for _, name := range f.Is {
+		if name == badFolder {
+			is = append(is, bench.FolderError{Err: errors.New(f.Text)})
+		} else if err := known[name]; err != nil {
+			is = append(is, err)
+		}
+	}
+	if f.Limit != nil {
+		is = append(is, f.Limit)
+	}
+	return is
+}
+
+func answer(out any, err error) (any, error) {
+	if err == nil {
+		return reply{Out: out}, nil
+	}
+	f := &fault{Text: err.Error()}
+	for name, one := range known {
+		if errors.Is(err, one) {
+			f.Is = append(f.Is, name)
+		}
+	}
+	if errors.As(err, new(bench.FolderError)) {
+		f.Is = append(f.Is, badFolder)
+	}
+	errors.As(err, &f.Limit)
+	return reply{Fault: f}, nil
+}
+
+// handler is a call whose input is an In.
+func handler[In, Out any](run func(ctx context.Context, from *link.Peer, in In) (Out, error)) link.Handler {
+	return func(ctx context.Context, from *link.Peer, data json.RawMessage, _ func(any) error) (any, error) {
+		var in In
+		if err := json.Unmarshal(data, &in); err != nil {
+			return nil, err
+		}
+		return answer(run(ctx, from, in))
+	}
+}
+
+// ask calls the other computer and reads its reply. When the conversation is
+// over the error is bench.ErrAway.
+func ask[Out any](ctx context.Context, peer *link.Peer, method string, in any, each func(json.RawMessage)) (out Out, err error) {
+	if peer == nil {
+		return out, bench.ErrAway
+	}
+	back := struct {
+		Out   *Out
+		Fault *fault
+	}{Out: &out}
+	switch err = peer.Call(ctx, method, in, &back, each); {
+	case errors.Is(err, link.ErrLost):
+		return out, bench.ErrAway
+	case errors.As(err, new(link.RemoteError)):
+		return out, errors.New(plain(err.Error(), 4000))
+	case err == nil && back.Fault != nil:
+		back.Fault.Text = plain(back.Fault.Text, 4000)
+		if limit := back.Fault.Limit; limit != nil {
+			limit.Provider, limit.Reason, limit.Also = plain(limit.Provider, 40), plain(limit.Reason, 200), few(limit.Also, 8, 40)
+		}
+		return out, back.Fault
+	}
+	return out, err
+}
+
+// must asks for what has to happen also when the work is being stopped. A
+// computer that takes too long for it is away.
+func must[Out any](peer *link.Peer, method string, in any) (Out, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	out, err := ask[Out](ctx, peer, method, in, nil)
+	if ctx.Err() != nil {
+		err = bench.ErrAway
+	}
+	return out, err
+}
+
+// plain makes a text from another computer fit to be shown and saved.
+func plain(text string, limit int) string {
+	text = strings.Map(func(r rune) rune {
+		if !unicode.IsPrint(r) && r != '\n' && r != '\t' {
+			return -1
+		}
+		return r
+	}, text[:min(len(text), 4*limit)])
+	if letters := []rune(text); len(letters) > limit {
+		text = string(letters[:limit])
+	}
+	return text
+}
+
+// few does so with a list, of which it leaves out what is too much.
+func few(texts []string, most, limit int) []string {
+	texts = texts[:min(len(texts), most)]
+	for i, text := range texts {
+		texts[i] = plain(text, limit)
+	}
+	return texts
+}

@@ -16,7 +16,7 @@ func chatRoomFixture(t *testing.T, s *Store) (Project, Channel, string) {
 	if err := s.SaveProjectPlan(ctx, p.ID, ProjectPlan{Revision: 1, Milestone: 1, Parts: []Part{part}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.SetPartWorker(ctx, p.ID, part.ID, true, "claude", "worker-model", "high"); err != nil {
+	if _, err := s.SetPartWorker(ctx, p.ID, part.ID, true, "claude", "worker-model", "high", ""); err != nil {
 		t.Fatal(err)
 	}
 	return p, room, "worker:" + part.ID

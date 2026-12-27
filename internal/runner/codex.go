@@ -77,6 +77,7 @@ type Event struct {
 	Outcome            string
 	GeneratedImages    []string
 	Activity           *Activity
+	Cause              error `json:"-"` // of the end of a turn that ran elsewhere
 }
 
 const (

@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"slices"
 	"time"
+
+	"github.com/TKrisee/slop-machine/internal/bench"
 )
 
 // runningPart is a part whose worker is at work, until its result is in.
@@ -64,9 +66,10 @@ func (e *Engine) runParts(ctx context.Context, s *projectState, packet string) e
 			e.dropCopy(ctx, s, old.Attempt)
 			return true
 		})
+		var awaited time.Time // until when a part waits for a computer that can't be reached
 		if failures == nil && ctx.Err() == nil {
 			var ready []partSpec
-			ready, failures = e.nextParts(ctx, s, running)
+			ready, awaited, failures = e.nextParts(ctx, s, running)
 			for _, part := range ready {
 				partCtx, stop := context.WithCancel(ctx)
 				running[part.ID] = &runningPart{stop: stop}
@@ -85,7 +88,7 @@ func (e *Engine) runParts(ctx context.Context, s *projectState, packet string) e
 				look = time.After(wait)
 			}
 		}
-		if len(running) == 0 && !publishing {
+		if len(running) == 0 && !publishing && (awaited.IsZero() || failures != nil) {
 			s.waitForDrops()
 			if err := errors.Join(ctx.Err(), failures); err != nil {
 				return err
@@ -97,7 +100,14 @@ func (e *Engine) runParts(ctx context.Context, s *projectState, packet string) e
 			}
 			return e.flushCleanup(ctx, s)
 		}
+		var over <-chan time.Time
+		var stop <-chan struct{}
+		if !awaited.IsZero() { // maybe nothing runs whose end would be noticed
+			over, stop = time.After(time.Until(awaited)), ctx.Done()
+		}
 		select {
+		case <-over:
+		case <-stop:
 		case <-changed:
 			failures = errors.Join(failures, e.applyHanded(ctx, s))
 			s.setPause(ctx)
@@ -126,49 +136,53 @@ func (e *Engine) runParts(ctx context.Context, s *projectState, packet string) e
 }
 
 // nextParts are the parts that can start now. One that waits for the operator
-// or the Lead can't.
-func (e *Engine) nextParts(ctx context.Context, s *projectState, running map[string]*runningPart) ([]partSpec, error) {
+// or the Lead can't, and one that waits for a computer can at the time returned.
+func (e *Engine) nextParts(ctx context.Context, s *projectState, running map[string]*runningPart) (ready []partSpec, awaited time.Time, err error) {
 	if err := e.offerPersonalSkills(ctx, s); err != nil || e.parked(ctx, s) {
-		return nil, err
+		return nil, awaited, err
 	}
 	select {
 	case <-pausing(ctx): // the press itself is applied next
-		return nil, nil
+		return nil, awaited, nil
 	default:
 	}
 	pending, err := e.cfg.Store.PendingProjectInputs(ctx)
 	if err != nil {
-		return nil, err
+		return nil, awaited, err
 	}
 	held, _ := e.heldParts(ctx, s)
 	held = append(held, s.stopped(pending)...)
-	ready := slices.DeleteFunc(readyParts(s.Plan, s.Completed), func(part partSpec) bool {
+	ready = slices.DeleteFunc(readyParts(s.Plan, s.Completed), func(part partSpec) bool {
 		return running[part.ID] != nil || slices.Contains(held, part.ID)
 	})
-	if len(ready) == 0 {
-		return nil, nil
+	for i, part := range ready { // what turned out on another computer
+		ready[i].AccessNeeds = slices.Concat(part.AccessNeeds, s.lacked[part.ID])
+	}
+	if ready, awaited, err = e.withoutAwaited(ctx, s, ready); err != nil || len(ready) == 0 {
+		return nil, awaited, err
 	}
 	if err := e.progress(ctx, s, "running", "Building milestone"); err != nil {
-		return nil, err
+		return nil, awaited, err
 	}
 	waits, err := e.waits(ctx, s)
 	if err != nil {
-		return nil, err
+		return nil, awaited, err
 	}
 	for i, part := range ready {
 		if ready[i], err = e.settlePartSkills(ctx, s, part); err != nil {
-			return ready[:i], err
+			return ready[:i], awaited, err
 		}
 		ready[i].waited = e.came(ctx, s, waits[part.ID])
 	}
 	_, err = e.contextPacket(ctx, s) // with the answers since the last one
-	return ready, err
+	return ready, awaited, err
 }
 
 // startedPart is a part's run, or the preparation of its folder that failed.
 type startedPart struct {
 	result partResult
 	setup  error
+	on     string // the ID of the computer it was on, "" for the main one
 }
 
 // startPart takes a worker's place, prepares the part's folder and runs its worker.
@@ -181,17 +195,29 @@ func (e *Engine) startPart(ctx context.Context, s *projectState, part partSpec, 
 	}
 	defer leave()
 	prep, clear := e.activity(ctx, "", "Preparing the part's workspace", s.ChannelID, "thread:"+s.partID(part.ID))
-	tree, resumed, err := e.prepareWavePart(prep, s, part)
+	begins, err := e.prepareWavePart(prep, s, part)
 	clear()
+	if errors.Is(err, errBlocked) { // for the Lead, like a worker's
+		return startedPart{result: partResult{part: part, err: err}}
+	}
 	// A part cancelled while its folder was prepared reports that instead.
 	if err != nil || ctx.Err() != nil {
-		return startedPart{result: partResult{part: part, tree: tree, err: ctx.Err()}, setup: err}
+		return startedPart{result: partResult{part: part, tree: begins.tree, err: ctx.Err()}, setup: err, on: begins.on}
 	}
-	return startedPart{result: e.runPart(ctx, s, part, tree, resumed, packet)}
+	if begins.on != "" { // the Lead's connections are the main computer's
+		needs := slices.DeleteFunc(slices.Clone(part.Needs), func(need connectorNeed) bool { return need.Role != "lead" })
+		if err := e.partAccess(ctx, s, partSpec{Needs: needs}); err != nil {
+			return startedPart{result: partResult{part: part, tree: begins.tree, err: err}}
+		}
+	}
+	return startedPart{result: e.runPart(ctx, s, part, begins, packet), on: begins.on}
 }
 
 // settlePart combines a finished part, or says why its work can't go on.
 func (e *Engine) settlePart(ctx context.Context, s *projectState, item startedPart, packet string) error {
+	if settled, err := e.notThere(ctx, s, &item); settled || err != nil {
+		return err
+	}
 	result := item.result
 	if item.setup != nil && result.err == nil {
 		return item.setup
@@ -226,6 +252,11 @@ func (e *Engine) settlePart(ctx context.Context, s *projectState, item startedPa
 		return e.partStopped(ctx, s, result)
 	}
 	err := e.combine(ctx, s, result, packet)
+	if result.tree.On != "" && (errors.Is(err, bench.ErrAway) || errors.Is(err, bench.ErrGone)) { // its files for the customer didn't all arrive
+		item.result.err = err
+		_, err = e.notThere(ctx, s, &item)
+		return err
+	}
 	if err == nil || errors.Is(err, errInputPending) || ctx.Err() != nil {
 		return err
 	}

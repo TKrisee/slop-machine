@@ -2,5 +2,5 @@ package schemas
 
 import "embed"
 
-//go:embed Intake.json LeadTurn.json WorkerReport.json Answer.json OperatorChanges.json Tester.json Reviewer.json
+//go:embed Intake.json LeadTurn.json WorkerReport.json Answer.json OperatorChanges.json Tester.json Reviewer.json Ready.json
 var Files embed.FS

@@ -381,11 +381,17 @@ func TestAPartWithoutAChange(t *testing.T) {
 	s := start(t)
 	attempt, a, main := s.open("attempt-1", "")
 	tree := s.prepare(main, a)
-	if err := s.client.Send(t.Context(), main, a, tree, tree.Base); err != nil {
-		t.Fatal(err)
+	// Nor is a change kept that it has undone since.
+	for _, commit := range []string{s.commit(tree, gittest.Files{"new.txt": "new"}), tree.Base} {
+		if err := s.client.Send(t.Context(), main, a, tree, commit); err != nil {
+			t.Fatal(err)
+		}
+		if taken, err := attempt.Take(t.Context(), commit); err != nil || taken.Base != tree.Base {
+			t.Fatalf("taken on %q: %v", taken.Base, err)
+		}
 	}
-	if taken, err := attempt.Take(t.Context(), tree.Base); err != nil || taken.Base != tree.Base {
-		t.Fatalf("taken on %q: %v", taken.Base, err)
+	if kept := gittest.Git(t, s.folders[0].Project.Folder, "for-each-ref", "refs/agentchat"); kept != "" {
+		t.Errorf("still kept: %s", kept)
 	}
 }
 
@@ -670,6 +676,23 @@ func TestTakenFilesStayAsTheyAre(t *testing.T) {
 		if got := read(t, take(again), "Finished", "a.txt"); got != "swapped" {
 			t.Errorf("after a restart the file is %q", got)
 		}
+	}
+}
+
+// A file is sent once, but the project folder gets it under each name.
+func TestAFileCountsForEachOfItsNames(t *testing.T) {
+	t.Parallel()
+	s := start(t)
+	_, a, main := s.open("attempt-1", "")
+	tree := s.prepare(main, a)
+	most := strings.Repeat("a", int(s.main.Limit)*2/3)
+	gittest.Write(t, tree.Path, "Finished/a.txt", most)
+	if err := s.client.SendFinished(t.Context(), main, tree); err != nil {
+		t.Fatal(err)
+	}
+	gittest.Write(t, tree.Path, "Finished/b.txt", most)
+	if err := s.client.SendFinished(t.Context(), main, tree); err == nil {
+		t.Fatal("more was taken than one part may make")
 	}
 }
 

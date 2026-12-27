@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/TKrisee/slop-machine/internal/bench"
 	"github.com/TKrisee/slop-machine/internal/checks"
@@ -73,50 +74,134 @@ func (s *projectState) reopen(p plan, id string) {
 	}
 }
 
-// prepareWavePart gives a part its folder, and reports whether it is the one
-// an earlier worker of the part left.
-func (e *Engine) prepareWavePart(ctx context.Context, s *projectState, part partSpec) (tree workspace.Worktree, resumed bool, err error) {
-	member, err := s.member(part.Folder)
-	if err != nil {
-		return workspace.Worktree{}, false, err
-	}
-	s.mu.Lock()
-	tree = s.Attempts[part.ID]
-	s.mu.Unlock()
-	// A part that moved to another folder starts again.
-	if tree.Path == "" || !tree.Project.Equal(member.Repository) || len(tree.Siblings) != len(s.Members)-1 {
-		old := tree
-		if tree, err = e.preparePartAttempt(ctx, s, part); err == nil {
-			e.dropCopy(ctx, s, old)
-		}
-		return tree, false, err
-	}
-	return tree, true, e.bench.Resume(ctx, tree)
+// beginning is what a part's worker finds when it begins.
+type beginning struct {
+	tree    workspace.Worktree
+	on      string // the ID of the computer it is on, or was to be, "" for the main one
+	resumed bool   // the work of an earlier worker of the part is in the folder
+	moved   bool   // that one worked on another computer, so only what Git keeps is there
 }
 
-// runPart runs the part's worker in its folder. resumed says that a worker
-// was there before, whose work is still in it.
-func (e *Engine) runPart(ctx context.Context, s *projectState, part partSpec, tree workspace.Worktree, resumed bool, packet string) (result partResult) {
+// prepareWavePart gives a part its folder: the one an earlier worker of the
+// part left, or a new one on the computer that is chosen for it. Where an
+// earlier one can't go on, the new one has the last commit that came from there.
+func (e *Engine) prepareWavePart(ctx context.Context, s *projectState, part partSpec) (b beginning, err error) {
+	member, err := s.member(part.Folder)
+	if err != nil {
+		return b, err
+	}
+	s.mu.Lock()
+	old := s.Attempts[part.ID]
+	s.mu.Unlock()
+	there, listed := e.computer(old.On)
+	stays, err := e.stays(ctx, s, part, old)
+	if err != nil {
+		return b, err
+	}
+	// A part that moved to another folder starts again.
+	same := old.Path != "" && old.Project.Equal(member.Repository) && len(old.Siblings) == len(s.Members)-1
+	if same && stays {
+		b = beginning{tree: old, on: old.On, resumed: true}
+		at, err := e.benchOf(old)
+		if err == nil {
+			err = at.Resume(ctx, old)
+		}
+		waits := listed && givenUp(there, e.since).After(time.Now())
+		switch {
+		case err == nil:
+			e.gave(cmp.Or(old.On, store.MainComputer))
+			return b, nil
+		case old.On == "", errors.Is(err, bench.ErrAway) && waits, !errors.Is(err, bench.ErrAway) && !errors.Is(err, bench.ErrGone):
+			return b, err
+		case errors.Is(err, bench.ErrGone):
+			s.mu.Lock()
+			if s.gone == nil {
+				s.gone = map[string]string{}
+			}
+			s.gone[part.ID] = old.Path
+			s.mu.Unlock()
+		}
+	}
+	var begun earlier
+	if same {
+		begun.tree = old
+		if old.On == "" { // the part needs another system now
+			commit, err := e.cfg.Workspaces.BeginCheck(ctx, old, part.subject())
+			if err == nil {
+				err = e.cfg.Workspaces.KeepWork(ctx, s.ProjectID, old, commit)
+			}
+			if err != nil {
+				return beginning{}, err
+			}
+		}
+		if begun.base, begun.commit, err = e.cfg.Workspaces.LastWork(ctx, s.ProjectID, old); err != nil {
+			return beginning{}, err
+		}
+	}
+	c, err := e.partComputer(ctx, s, part, true)
+	switch {
+	case err != nil:
+		return beginning{}, err
+	case !c.until.IsZero():
+		return beginning{on: c.awaited.ID}, bench.ErrAway
+	case c.ID == "":
+		return beginning{}, fmt.Errorf("%w: none of the customer's computers can do this part now. %s", errBlocked, strings.Join(c.why, "; "))
+	}
+	if same {
+		// With a word after it, a check that passed there doesn't count as
+		// finished, also after a restart: files that Git doesn't keep are not here.
+		text := "From here on " + c.Name + " works on this part, from "
+		if begun.commit == "" {
+			text += "the start."
+		} else {
+			text += "the last state that was saved."
+		}
+		if err := e.cfg.Store.SendPartMessage(ctx, store.PartMessageInput{ProjectID: s.ProjectID, PartID: s.partID(part.ID), ClientID: "moved:" + old.On + ":" + old.Path,
+			Text: text, Author: store.Author{Kind: "app", ID: "app", Name: "App"}}); err != nil {
+			return beginning{}, err
+		}
+	}
+	b = beginning{resumed: begun.commit != "", moved: begun.commit != ""}
+	if c.ID != store.MainComputer {
+		b.on = c.ID
+	}
+	if b.tree, err = e.preparePartAttempt(ctx, s, part, c.Computer, begun); err == nil {
+		e.dropCopy(ctx, s, old)
+	}
+	return b, err
+}
+
+// runPart runs the part's worker in its folder.
+func (e *Engine) runPart(ctx context.Context, s *projectState, part partSpec, begins beginning, packet string) (result partResult) {
+	tree, resumed := begins.tree, begins.resumed
 	result.part, result.tree = part, tree
-	if err := e.partAccess(ctx, s, part); err != nil {
+	at, err := e.benchOf(tree)
+	if err != nil {
 		result.err = err
 		return
 	}
-	if err := e.installPrograms(ctx, s, part); err != nil {
-		result.err = err
-		return
+	if tree.On == "" { // another computer was chosen because it has all of it
+		if err := e.partAccess(ctx, s, part); err != nil {
+			result.err = err
+			return
+		}
+		if err := e.installPrograms(ctx, s, part); err != nil {
+			result.err = err
+			return
+		}
 	}
 	partID := s.partID(part.ID)
 	member := workerID(partID)
 	ctx, clear := e.activity(ctx, "Worker", "Worker is setting up the part", s.ChannelID, "thread:"+partID)
 	defer clear()
+	setComputer(ctx, tree.On)
 	if err := validateCheck(part.Check); err != nil {
 		result.err = err
 		return
 	}
 	job := s.job(part)
 	job.Warm = tree.Project.CommonDir == s.Repository.CommonDir // they are folders of the primary one
-	place, err := e.bench.Sit(ctx, job, tree)
+	place, err := at.Sit(ctx, job, tree)
 	if err != nil {
 		result.err = err
 		return
@@ -145,7 +230,7 @@ func (e *Engine) runPart(ctx context.Context, s *projectState, part partSpec, tr
 		return
 	}
 	result.provider, result.model, effort = bench.Choice(channel, model)
-	worker, err := e.cfg.Store.SetPartWorker(ctx, s.ProjectID, partID, true, result.provider, result.model, effort)
+	worker, err := e.cfg.Store.SetPartWorker(ctx, s.ProjectID, partID, true, result.provider, result.model, effort, e.computerName(tree.On))
 	if err != nil {
 		bench.Close(channel)
 		result.err = err
@@ -161,7 +246,7 @@ func (e *Engine) runPart(ctx context.Context, s *projectState, part partSpec, tr
 	result.workerName = actor
 	author := store.Author{ID: member, Name: actor, Kind: "worker", Provider: result.provider, Model: result.model}
 	setActor(ctx, actor, "is setting up the part")
-	if resumed {
+	if resumed && !begins.moved {
 		if err := e.finishedBefore(ctx, s, &result, place); err != nil {
 			result.err = err
 			return
@@ -191,13 +276,20 @@ func (e *Engine) runPart(ctx context.Context, s *projectState, part partSpec, tr
 			if resumed {
 				brief += "\nThis part was worked on before, and that work is still in this folder. If you remember doing it, go on where you were: what ran then has ended, and your $TMPDIR is empty. If not, look at it first. Keep what fits the assignment. The customer knows that the work goes on, so don't write that you're back."
 			}
+			if begins.moved {
+				brief += "\nIt was done on another computer that can't go on. What Git doesn't keep isn't here: do again what this part needs of it, such as installed packages and files for the customer."
+			}
 			input, briefed = strings.TrimSpace(brief+part.waited+"\n"+input), true
 		}
 		rules, err := e.rulesText(ctx, s.ProjectID, false) // they may have changed since its last turn
 		if err != nil {
 			return err
 		}
-		input += rules + "\nAfter your final edit, call the project tool run_check with no arguments and wait for its result. Do not separately run the planned check in a shell. Only report completion after the tool confirms success."
+		check := "call the project tool run_check with no arguments"
+		if tree.On != "" { // no command of the main computer's runs there without an agent
+			check = fmt.Sprintf("call the project tool run_check with the command that proves on this computer what the planned check proves, which is `%s`,", part.Check.Command)
+		}
+		input += rules + "\nAfter your final edit, " + check + " and wait for its result. Do not separately run the planned check in a shell. Only report completion after the tool confirms success."
 		if err := e.askValid(turnCtx, channel, s, "WorkerReport", input, &report, func() error { return validateReport(report) }); err != nil {
 			return err
 		}
@@ -208,7 +300,8 @@ func (e *Engine) runPart(ctx context.Context, s *projectState, part partSpec, tr
 		if report.Status == "blocked" {
 			e.sayReport(ctx, s, member, "", report)
 			err := fmt.Errorf("%w: %s", errBlocked, report.Blocker.Detail)
-			if report.Blocker.Access != "" {
+			// On the main computer the Lead has the app install a missing program.
+			if report.Blocker.Access != "" && (report.Blocker.Access != "program" || tree.On != "") {
 				err = errors.Join(err, &accessNeed{access: report.Blocker.Access, what: report.Blocker.What})
 			}
 			return err
@@ -245,7 +338,7 @@ func (e *Engine) runPart(ctx context.Context, s *projectState, part partSpec, tr
 // written to the worker since. Only the Reviewer's look is missing.
 func (e *Engine) finishedBefore(ctx context.Context, s *projectState, r *partResult, place bench.Place) error {
 	report, check, err := e.cfg.Store.PartReport(ctx, s.ProjectID, s.partID(r.part.ID))
-	if err != nil || !check.Passed || check.Command != r.part.Check.Command {
+	if err != nil || !check.Passed || check.Command != r.part.Check.Command && r.tree.On == "" { // elsewhere the worker writes it
 		return err
 	}
 	last := checks.Result{TreeID: check.TreeID, Command: check.Command, Passed: true, ExitCode: check.ExitCode, Stdout: check.OutputTail}
@@ -312,7 +405,7 @@ func (e *Engine) combine(ctx context.Context, s *projectState, r partResult, pac
 			return openErr
 		}
 		provider, model, effort := bench.Choice(channel, "")
-		if _, presenceErr := e.cfg.Store.SetPartWorker(ctx, s.ProjectID, partID, true, provider, model, effort); presenceErr != nil {
+		if _, presenceErr := e.cfg.Store.SetPartWorker(ctx, s.ProjectID, partID, true, provider, model, effort, ""); presenceErr != nil {
 			bench.Close(channel)
 			return presenceErr
 		}
@@ -337,7 +430,11 @@ func (e *Engine) combine(ctx context.Context, s *projectState, r partResult, pac
 // giveFiles brings the files that a finished part gives the customer, such as
 // a packed game, into their project folder and tells them where they are.
 func (e *Engine) giveFiles(ctx context.Context, s *projectState, r partResult) ([]string, error) {
-	handed, err := e.bench.HandOver(ctx, r.tree, r.part.Title)
+	at, err := e.benchOf(r.tree)
+	if err != nil {
+		return nil, err
+	}
+	handed, err := at.HandOver(ctx, r.tree, r.part.Title)
 	if err != nil || handed.Folder == "" {
 		return nil, err
 	}
@@ -384,7 +481,11 @@ func (e *Engine) finishPart(ctx context.Context, s *projectState, item partRecei
 			return err
 		}
 	}
-	if err := e.bench.Finish(ctx, item.Attempt); err != nil {
+	at, err := e.benchOf(item.Attempt)
+	if err == nil {
+		err = at.Finish(ctx, item.Attempt)
+	}
+	if err != nil && item.Attempt.On == "" { // elsewhere there is only a folder left, which goes below
 		return err
 	}
 	for _, part := range s.Plan.Parts {
@@ -396,7 +497,7 @@ func (e *Engine) finishPart(ctx context.Context, s *projectState, item partRecei
 		}
 		break
 	}
-	if !slices.ContainsFunc(s.checkedAgain(s.Plan), func(part partSpec) bool { return part.ID == item.ID }) {
+	if item.Attempt.On != "" || !slices.ContainsFunc(s.checkedAgain(s.Plan), func(part partSpec) bool { return part.ID == item.ID }) {
 		e.dropCopy(ctx, s, item.Attempt)
 	}
 	e.signal() // messages for the worker are the Lead's from now on
@@ -405,15 +506,24 @@ func (e *Engine) finishPart(ctx context.Context, s *projectState, item partRecei
 
 // dropCopy removes a folder nothing uses any more. The other parts may still
 // build for hours, and a copy can be large. That also takes a while, so the
-// work doesn't wait for it; runParts does before it returns.
+// work doesn't wait for it; runParts does before it returns, but not for
+// another computer.
 func (e *Engine) dropCopy(ctx context.Context, s *projectState, tree workspace.Worktree) {
 	if tree.Path == "" {
 		return
 	}
-	s.dropping.RLock()
+	over := func() {}
+	if tree.On == "" {
+		s.dropping.RLock()
+		over = s.dropping.RUnlock
+	}
 	go func() {
-		defer s.dropping.RUnlock()
-		if err := e.bench.Drop(context.WithoutCancel(ctx), s.ProjectID, tree); err != nil {
+		defer over()
+		at, err := e.benchOf(tree)
+		if err == nil {
+			err = at.Drop(context.WithoutCancel(ctx), s.ProjectID, tree)
+		}
+		if err != nil && !errors.Is(err, bench.ErrAway) { // a computer that is away removes it by itself
 			slog.Warn("Slop Machine kept a copy it doesn't need for now", "folder", tree.Path, "error", err)
 		}
 	}()

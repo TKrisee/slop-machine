@@ -116,7 +116,7 @@ ON CONFLICT(project_id) DO UPDATE SET milestone=excluded.milestone,revision=excl
 			if err := writePart(ctx, tx, projectChannel.ID, part); err != nil {
 				return err
 			}
-			if err := writeWorkerPresence(ctx, tx, projectChannel.ID, part, running); err != nil {
+			if err := writeWorkerPresence(ctx, tx, projectChannel.ID, part, running, nil); err != nil {
 				return err
 			}
 			if err := ensurePartThread(ctx, tx, part); err != nil {
@@ -139,7 +139,7 @@ ON CONFLICT(project_id) DO UPDATE SET milestone=excluded.milestone,revision=excl
 			if err := writePart(ctx, tx, projectChannel.ID, old); err != nil {
 				return err
 			}
-			if err := writeWorkerPresence(ctx, tx, projectChannel.ID, old, false); err != nil {
+			if err := writeWorkerPresence(ctx, tx, projectChannel.ID, old, false, nil); err != nil {
 				return err
 			}
 		}
@@ -271,7 +271,7 @@ func (s *Store) UpdatePart(ctx context.Context, update Part) error {
 		if err := writePart(ctx, tx, projectChannel.ID, part); err != nil {
 			return err
 		}
-		return writeWorkerPresence(ctx, tx, projectChannel.ID, part, part.Status == "running")
+		return writeWorkerPresence(ctx, tx, projectChannel.ID, part, part.Status == "running", nil)
 	})
 }
 
@@ -287,11 +287,15 @@ WHERE project_id=? AND milestone=? AND json_extract(CAST(data AS TEXT),'$.waitsF
 }
 
 // writeWorkerPresence shows a part's worker: running, waiting for its first
-// or next turn, or offline once its part is finished or cancelled.
-func writeWorkerPresence(ctx context.Context, tx *sql.Tx, channelID string, part Part, running bool) error {
+// or next turn, or offline once its part is finished or cancelled. computer is
+// the name of the one it works on now, or nil when that hasn't changed.
+func writeWorkerPresence(ctx context.Context, tx *sql.Tx, channelID string, part Part, running bool, computer *string) error {
 	was, err := projectMember(ctx, tx, part.ProjectID, "worker:"+part.ID)
 	if err != nil && !errors.Is(err, ErrNotFound) {
 		return err
+	}
+	if computer != nil {
+		was.Computer = *computer
 	}
 	state, doing := "waiting", part.Title
 	switch {
@@ -394,21 +398,23 @@ func partChannels(ctx context.Context, q querier, projectID, partID string) (Cha
 	return projectChannel, thread, part, err
 }
 
-// SetPartWorker shows whether a part's worker runs, and with which model. It
-// returns the worker.
-func (s *Store) SetPartWorker(ctx context.Context, projectID, partID string, running bool, provider, model, effort string) (Member, error) {
+// SetPartWorker shows whether a part's worker runs, and for a new session with
+// which model and on which computer, "" for the main one. It returns the worker.
+func (s *Store) SetPartWorker(ctx context.Context, projectID, partID string, running bool, provider, model, effort, computer string) (Member, error) {
 	return writeValue(ctx, s, func(tx *sql.Tx) (Member, error) {
 		channel, _, part, err := partChannels(ctx, tx, projectID, partID)
 		if err != nil {
 			return Member{}, err
 		}
+		var on *string
 		if provider != "" {
+			on = &computer
 			part.Provider, part.Model, part.Effort = provider, model, effort
 			if err := writePart(ctx, tx, channel.ID, part); err != nil {
 				return Member{}, err
 			}
 		}
-		if err := writeWorkerPresence(ctx, tx, channel.ID, part, running); err != nil {
+		if err := writeWorkerPresence(ctx, tx, channel.ID, part, running, on); err != nil {
 			return Member{}, err
 		}
 		return projectMember(ctx, tx, projectID, "worker:"+partID)

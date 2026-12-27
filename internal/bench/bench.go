@@ -31,15 +31,21 @@ import (
 // the engine only keeps and gives back, a workspace.Project says which
 // repository is meant, and a context carries the end of the wait and WithSteps.
 type Bench interface {
-	// Folder makes the job's folder at the job's commits.
+	// Folder makes the job's folder at the job's commits. What it returns is
+	// also how the folder is found again, here or on another computer (On).
 	Folder(ctx context.Context, job Job) (workspace.Worktree, error)
-	// Resume readies a folder that an earlier worker left.
+	// Resume readies a folder that an earlier worker left, also one from before
+	// a restart. It is ErrGone when the folder isn't there any more: then a new
+	// one goes on from the last commit (Job.Commit).
 	Resume(ctx context.Context, tree workspace.Worktree) error
 	// Sit sets the folder up for the job's agents.
 	Sit(ctx context.Context, job Job, tree workspace.Worktree) (Place, error)
 	// HandOver brings what the work packed for the customer into the project folder.
 	HandOver(ctx context.Context, tree workspace.Worktree, title string) (workspace.Handed, error)
-	// Finish says the folder's work is combined, so nothing in it needs saving.
+	// Finish says that the work in the folder ended well: it is combined, or it
+	// found out that the project can be worked on there, which counts too. So
+	// nothing in it needs saving, and another computer than the main one keeps
+	// its warm folders (Job.Seeds) for the next work, until Drop at the latest.
 	Finish(ctx context.Context, tree workspace.Worktree) error
 	// Drop removes the folder, and saves work that isn't combined.
 	Drop(ctx context.Context, projectID string, tree workspace.Worktree) error
@@ -80,9 +86,10 @@ type Job struct {
 	Project   string               // its ID
 	Part      string               // its ID; "" for a run that leaves nothing behind
 	Folders   []workspace.Checkout // the one with the work, then the others beside it; for a new folder only
+	Commit    string               // how far an earlier folder came on the first one's commit, or ""; for a new folder only
 	Writable  []string             // the submodules the work may change
 	Warm      bool                 // the project's warm folders are for this folder
-	Seeds     []string             // more folders to copy from the project's
+	Seeds     []string             // more folders to copy from the project's; on another computer, from the work before
 	Subject   string               // of the work's commit
 	Check     string
 	TimeLimit time.Duration // of the check
@@ -95,6 +102,7 @@ type Seat struct {
 	Tries               string              // the model whose work a Reviewer tries: it gets another one if it can
 	Image               bool                // its work is pictures
 	Skills              []string            // to read and follow, besides its role's
+	Given               []skills.Skill      // more of those, which aren't in this computer's library
 	Chat                string              // how to write in the project chat
 	Tools               []mcpproxy.Internal // the engine's
 }
@@ -114,9 +122,22 @@ type Session struct {
 // ErrGone is a folder that is no longer there.
 var ErrGone = errors.New("the part's folder is gone")
 
+// ErrAway is a bench that can't be reached, for longer than a short break. It
+// is no failure of the work: what was begun is still there, and Resume takes it
+// up once the computer is back.
+var ErrAway = errors.New("the other computer is out of reach")
+
 type CheckExecutor interface {
 	Run(context.Context, checks.Request) (checks.Result, error)
 	RunWorkerCommand(context.Context, checks.Request) (checks.Result, error)
+}
+
+// Projects says what counts for a project's agents on this computer.
+type Projects interface {
+	ProjectWorkspace(ctx context.Context, projectID string) (store.ProjectWorkspace, error)
+	MCPRuntimeCatalog(ctx context.Context, projectID, role string) (map[string]store.MCPRuntimeDefinition, string, error)
+	MCPAllowed(ctx context.Context, projectID, role, id, revision string) (bool, error)
+	ResolveMCPRuntime(ctx context.Context, projectID, role, id, revision string) (store.MCPRuntimeServer, error)
 }
 
 type Config struct {
@@ -129,18 +150,35 @@ type Config struct {
 	Schemas, Prompts fs.FS
 	Skills           *skills.Library
 	CostPolicy       func(context.Context, string) (costprofile.Policy, error)
+	// Projects is nil for the projects of this computer's own, which the store has.
+	Projects Projects
+	// OwnChecks has the worker say its check's command. The job's was written
+	// for another computer and only tells what to prove: nothing runs it here.
+	OwnChecks bool
+	// KeepWarm has work begin with the warm folders of the work before. It is
+	// for a computer that helps another one, where nobody else fills them.
+	KeepWarm bool
+}
+
+func (c *Config) projects() Projects {
+	if c.Projects != nil {
+		return c.Projects
+	}
+	return c.Store
 }
 
 // Local is the bench of the computer the app runs on.
 type Local struct {
 	cfg   *Config
 	heavy chan struct{} // places for commands that may take long
+	warm  warm
 }
 
 var _ Bench = (*Local)(nil)
 
 func New(cfg *Config) *Local {
-	return &Local{cfg, make(chan struct{}, max(2, runtime.NumCPU()/2))}
+	return &Local{cfg: cfg, heavy: make(chan struct{}, max(2, runtime.NumCPU()/2)),
+		warm: warm{turns: map[string]chan struct{}{}, seeds: map[string][]string{}, finished: map[string][]left{}}}
 }
 
 func (l *Local) Folder(ctx context.Context, job Job) (workspace.Worktree, error) {
@@ -156,25 +194,44 @@ func (l *Local) Folder(ctx context.Context, job Job) (workspace.Worktree, error)
 	for i, child := range tree.Submodules {
 		tree.Submodules[i].ReadOnly = !slices.Contains(job.Writable, child.Path)
 	}
+	if err == nil && job.Commit != "" {
+		if err = l.cfg.Workspaces.Continue(ctx, tree, job.Commit); err != nil {
+			err = errors.Join(err, l.Drop(context.WithoutCancel(ctx), job.Project, tree))
+		}
+	}
 	return tree, err
 }
 
 func (l *Local) Resume(ctx context.Context, tree workspace.Worktree) error {
+	if _, err := os.Stat(tree.Path); errors.Is(err, fs.ErrNotExist) {
+		return ErrGone
+	}
 	return l.cfg.Workspaces.UndoCheck(ctx, tree)
 }
 
 func (l *Local) Sit(ctx context.Context, job Job, tree workspace.Worktree) (Place, error) {
-	config, err := l.cfg.Store.ProjectWorkspace(ctx, job.Project)
+	config, err := l.cfg.projects().ProjectWorkspace(ctx, job.Project)
 	if err != nil {
 		return nil, err
 	}
 	if !job.Warm {
 		config.WarmFolders = nil
 	}
-	if err := l.cfg.Workspaces.PrepareWarmInputs(ctx, tree, config.WarmFolders, job.Seeds...); err != nil {
+	if l.cfg.KeepWarm {
+		l.warm.atWork(tree, job.Seeds)
+	}
+	over, err := l.warmTurn(ctx, tree)
+	if err == nil {
+		err = l.cfg.Workspaces.PrepareWarmInputs(ctx, tree, config.WarmFolders, job.Seeds...)
+		over()
+	}
+	if err != nil {
 		return nil, fmt.Errorf("warm folder setup: %w", err)
 	}
 	request, err := l.checkRequest(job, tree)
+	if l.cfg.OwnChecks {
+		request.Command = ""
+	}
 	notes := l.cfg.Store.ProjectDir(job.Project)
 	if err := errors.Join(err, os.MkdirAll(notes, 0o700)); err != nil {
 		return nil, err
@@ -204,10 +261,17 @@ func (l *Local) HandOver(ctx context.Context, tree workspace.Worktree, title str
 }
 
 func (l *Local) Finish(_ context.Context, tree workspace.Worktree) error {
+	l.warm.ended(tree)
 	return l.cfg.Workspaces.Finish(tree)
 }
 
 func (l *Local) Drop(ctx context.Context, projectID string, tree workspace.Worktree) error {
+	l.warm.dropped(tree)
+	over, err := l.warmTurn(ctx, tree) // its folders may be on their way to the next work
+	if err != nil {
+		return err
+	}
+	over()
 	if _, err := os.Stat(tree.Path); err != nil {
 		return nil // it is gone already
 	}
@@ -225,7 +289,7 @@ func (l *Local) Open(ctx context.Context, s Session) (runner.Channel, error) {
 func (l *Local) Conflict(ctx context.Context, tree workspace.Worktree, s Session) (runner.Channel, error) {
 	scope := l.scope(s)
 	scope.GitData = tree.GitData()
-	settings, err := l.cfg.Store.ProjectWorkspace(ctx, s.Project)
+	settings, err := l.cfg.projects().ProjectWorkspace(ctx, s.Project)
 	if err == nil && runtime.GOOS == "windows" {
 		var request checks.Request
 		request, err = l.checkRequest(Job{Project: s.Project}, tree)
@@ -260,6 +324,7 @@ type place struct {
 	request checks.Request // how commands and the check run here
 	notes   string         // the project's folder of files for its agents
 	access  store.Access
+	first   bool          // the agent here finds out whether the project can be worked on
 	looked  string        // the commit someone tries out
 	last    checks.Result // of the check; its TreeID is the commit it ran on
 	packed  bool          // whether there were packed files after it, which Git doesn't see
@@ -272,19 +337,20 @@ func (p *place) Tree() workspace.Worktree { return p.tree }
 func (p *place) Programs() bool { return p.access.Programs() }
 
 func (p *place) Open(ctx context.Context, seat Seat) (runner.Channel, error) {
-	settings, err := p.cfg.Store.ProjectWorkspace(ctx, p.job.Project) // it may have changed since the last one
+	settings, err := p.cfg.projects().ProjectWorkspace(ctx, p.job.Project) // it may have changed since the last one
 	if err != nil {
 		return nil, err
 	}
 	p.access = settings.Access
 	picks, _ := p.cfg.Skills.Pick(seat.Skills)
-	scope := turnScope{ProjectID: p.job.Project, AvoidProvider: seat.Avoid, Image: seat.Image, Picks: picks, Chat: seat.Chat, ReadRoots: []string{p.notes},
+	scope := turnScope{ProjectID: p.job.Project, AvoidProvider: seat.Avoid, Image: seat.Image, Picks: picks, Given: seat.Given, Chat: seat.Chat, ReadRoots: []string{p.notes},
 		CompositeReadRoots: p.tree.SiblingFolders(), GitData: p.tree.GitData(), UseHomeFolder: p.access >= store.AccessHigh,
 		mcpDirectory: p.tree.Path, appTools: slices.Clone(seat.Tools)}
-	if seat.Role != "tester" {
+	if seat.Role != "tester" && seat.Role != "ready" {
 		scope.Cache = p.request.Cache
 	}
-	if seat.Role == "tester" || seat.Role == "reviewer" {
+	p.first = seat.Role == "ready"
+	if tries(seat.Role) {
 		p.letOutside(&scope)
 		return p.openTrying(ctx, p.tree.Path, seat.Role, seat.Tries, scope)
 	}
@@ -362,5 +428,5 @@ func (p *place) PutBack(ctx context.Context) error {
 func (p *place) Finished() ([]string, error) { return p.cfg.Workspaces.Finished(p.tree) }
 
 func (p *place) Files(ctx context.Context, paths []string) ([]store.WorkerAttachment, error) {
-	return Files(WithFiles(ctx, workplace{folders: []string{p.tree.Path}}.readFile), paths)
+	return Files(WithFiles(ctx, ReadIn(p.tree.Path)), paths)
 }

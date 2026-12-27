@@ -46,8 +46,8 @@ var noEnd = runner.Event{Kind: runner.EventEnd, Outcome: runner.OutcomeFailed, T
 // nil, gets the running turn and returns what to do once it is over.
 func Turn(ctx context.Context, channel runner.Channel, options runner.TurnOptions, out any, began func(*runner.Turn) func()) error {
 	turn, err := channel.Start(ctx, options)
-	if folder := (folderError{}); errors.As(err, &folder) {
-		return folder.error
+	if folder := (FolderError{}); errors.As(err, &folder) {
+		return folder.Err
 	}
 	if err != nil {
 		return &OutcomeError{Outcome: runner.OutcomeFailed, Detail: err.Error(), Cause: err}
@@ -84,9 +84,9 @@ func Turn(ctx context.Context, channel runner.Channel, options runner.TurnOption
 					*generated = append(*generated, event.GeneratedImages...)
 				}
 				provider, _, _ := Choice(channel, "")
-				outcome := &OutcomeError{Outcome: event.Outcome, Detail: event.Text, Provider: provider, Cause: ctx.Err()}
+				outcome := &OutcomeError{Outcome: event.Outcome, Detail: event.Text, Provider: provider, Cause: cmp.Or(ctx.Err(), event.Cause)}
 				if event.Outcome != runner.OutcomeCompleted {
-					if ctx.Err() != nil && event.Text != unconfirmed {
+					if ctx.Err() != nil && event.Text != Unconfirmed {
 						return ctx.Err()
 					}
 					if event.Outcome == runner.OutcomeFailed && event.Text == runner.ErrFinalSchema.Error() {
@@ -140,12 +140,17 @@ func WithSteps(ctx context.Context, show func(doing string) (done func())) conte
 	return context.WithValue(ctx, stepsKey{}, show)
 }
 
-// step shows a step until the returned function is called.
-func step(ctx context.Context, doing string) func() {
+// Step shows a step until the returned function is called.
+func Step(ctx context.Context, doing string) func() {
 	if show, _ := ctx.Value(stepsKey{}).(func(string) func()); show != nil && doing != "" {
 		return show(doing)
 	}
 	return func() {}
+}
+
+// Shown reports whether an event is one of the steps a turn can show.
+func Shown(event runner.Event) bool {
+	return event.Activity != nil && stepWords[event.Activity.Kind] != ""
 }
 
 var stepWords = map[string]string{
@@ -163,6 +168,6 @@ func showStep(ctx context.Context, steps map[string]func(), event runner.Event) 
 	}
 	delete(steps, id)
 	if event.Activity.Active {
-		steps[id] = step(ctx, stepWords[event.Activity.Kind])
+		steps[id] = Step(ctx, stepWords[event.Activity.Kind])
 	}
 }

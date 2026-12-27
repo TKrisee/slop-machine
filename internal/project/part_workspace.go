@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -12,15 +13,27 @@ import (
 	"github.com/TKrisee/slop-machine/internal/bench"
 	"github.com/TKrisee/slop-machine/internal/checks"
 	"github.com/TKrisee/slop-machine/internal/mcpproxy"
+	"github.com/TKrisee/slop-machine/internal/store"
 	"github.com/TKrisee/slop-machine/internal/workspace"
 )
 
-// preparePartAttempt gives a part its own folder and saves it.
-func (e *Engine) preparePartAttempt(ctx context.Context, s *projectState, part partSpec) (workspace.Worktree, error) {
-	tree, err := e.partFolder(ctx, s, part, e.bench)
+// earlier is the work on a part that came here from another computer, which
+// can't go on with it: that one's folder, the last commit, and the project's
+// commit it builds on.
+type earlier struct {
+	tree         workspace.Worktree
+	base, commit string
+}
+
+// preparePartAttempt gives a part its own folder on a computer and saves it.
+func (e *Engine) preparePartAttempt(ctx context.Context, s *projectState, part partSpec, on bench.Computer, begun earlier) (workspace.Worktree, error) {
+	tree, err := e.partFolder(ctx, s, part, on, begun)
 	if err == nil && ctx.Err() != nil { // the plan may have dropped the part meanwhile
 		e.dropCopy(ctx, s, tree)
 		err = ctx.Err()
+	}
+	if err == nil && begun.commit != "" { // for the next one, if nothing comes from this folder either
+		err = e.cfg.Workspaces.KeepWork(ctx, s.ProjectID, tree, begun.commit)
 	}
 	if err != nil {
 		return tree, err
@@ -33,16 +46,19 @@ func (e *Engine) preparePartAttempt(ctx context.Context, s *projectState, part p
 
 // partFolder makes a folder of the project a part changes, with the part's
 // submodules. In a multi-folder project the other folders come along beside
-// it, read-only, at their combined tips.
-func (e *Engine) partFolder(ctx context.Context, s *projectState, part partSpec, on bench.Bench) (workspace.Worktree, error) {
+// it, read-only, at their combined tips. Work that was begun before keeps the
+// commits it builds on, so that combining takes all of it.
+func (e *Engine) partFolder(ctx context.Context, s *projectState, part partSpec, on bench.Computer, begun earlier) (workspace.Worktree, error) {
 	member, err := s.member(part.Folder)
 	if err != nil {
 		return workspace.Worktree{}, err
 	}
-	if err := e.admitWork(member.Repository.Folder); err != nil {
-		s.waitForDrops() // they may free enough
+	if on.ID == store.MainComputer { // the others say themselves whether they have room
 		if err := e.admitWork(member.Repository.Folder); err != nil {
-			return workspace.Worktree{}, err
+			s.waitForDrops() // they may free enough
+			if err := e.admitWork(member.Repository.Folder); err != nil {
+				return workspace.Worktree{}, err
+			}
 		}
 	}
 	s.mu.Lock()
@@ -54,6 +70,16 @@ func (e *Engine) partFolder(ctx context.Context, s *projectState, part partSpec,
 		if err != nil {
 			return workspace.Worktree{}, err
 		}
+		if begun.commit != "" {
+			for _, sibling := range begun.tree.Siblings {
+				if sibling.Project.Equal(other.Repository) {
+					base = sibling.Base
+				}
+			}
+			if other.ID == member.ID {
+				base = begun.base
+			}
+		}
 		folder := workspace.Checkout{Project: other.Repository, Commit: base}
 		if other.ID == member.ID {
 			folder.Submodules = selectedSubmodules(part)
@@ -63,9 +89,12 @@ func (e *Engine) partFolder(ctx context.Context, s *projectState, part partSpec,
 		}
 	}
 	job := s.job(part)
-	job.Folders = folders
-	return on.Folder(ctx, job)
+	job.Folders, job.Commit = folders, begun.commit
+	return on.Bench.Folder(ctx, job)
 }
+
+// sameFolder reports whether two records are of one folder.
+func sameFolder(a, b workspace.Worktree) bool { return a.Path == b.Path && a.On == b.On }
 
 // job is what the part's bench knows about it.
 func (s *projectState) job(part partSpec) bench.Job {
@@ -93,7 +122,7 @@ func (e *Engine) updateTool(s *projectState, part partSpec, place bench.Place) m
 			tree := place.Tree()
 			s.mu.Lock()
 			defer s.mu.Unlock()
-			if s.Attempts[part.ID].Path != tree.Path {
+			if !sameFolder(s.Attempts[part.ID], tree) {
 				return "", errors.New("the plan has no use for this folder any more")
 			}
 			s.Attempts[part.ID] = tree
@@ -106,20 +135,39 @@ func (e *Engine) updateTool(s *projectState, part partSpec, place bench.Place) m
 	}
 }
 
+// errNoCheck is a check that can't run once more, as nothing on the main
+// computer can run it.
+var errNoCheck = errors.New("the check needs another computer")
+
 // checkAgain runs a finished part's check once more, in its own folder with
 // its build caches, moved to commits, which are by repository. A folder that
-// was cleaned up while another part built on this one is made anew.
+// was cleaned up while another part built on this one is made anew, and so is
+// one on another computer: this check runs without an agent, which only the
+// main computer does, and it is the plan's own command.
 func (e *Engine) checkAgain(ctx context.Context, s *projectState, part partSpec, commits map[string]string) (checks.Result, error) {
-	receipt := s.Completed[part.ID]
-	result, err := e.local.Again(ctx, s.job(part), receipt.Attempt, commits)
-	if !errors.Is(err, bench.ErrGone) {
-		return result, err
+	if part.System != "" && part.System != runtime.GOOS {
+		return checks.Result{}, errNoCheck
 	}
-	if receipt.Attempt, err = e.partFolder(ctx, s, part, e.local); err != nil {
+	receipt, job, here := s.Completed[part.ID], s.job(part), e.computers()[0]
+	if receipt.Attempt.On == "" {
+		result, err := e.local.Again(ctx, job, receipt.Attempt, commits)
+		if !errors.Is(err, bench.ErrGone) {
+			return result, err
+		}
+	}
+	tree, err := e.partFolder(ctx, s, part, here, earlier{})
+	if err != nil {
 		return checks.Result{}, err
 	}
+	if receipt.Attempt.On != "" { // it never had the project's prepared folders here
+		job.Warm = tree.Project.CommonDir == s.Repository.CommonDir
+		if _, err := e.local.Sit(ctx, job, tree); err != nil {
+			return checks.Result{}, err
+		}
+	}
+	receipt.Attempt = tree
 	s.mu.Lock()
 	s.Completed[part.ID] = receipt
 	s.mu.Unlock()
-	return e.local.Again(ctx, s.job(part), receipt.Attempt, commits)
+	return e.local.Again(ctx, job, receipt.Attempt, commits)
 }

@@ -32,7 +32,7 @@ func runningWorker(t *testing.T, e *Engine, state *projectState, provider, model
 		t.Fatal(err)
 	}
 	partID := store.ProjectPartID(state.ProjectID, state.Plan.Milestone.Number, state.Plan.Parts[0].ID)
-	worker, err := e.cfg.Store.SetPartWorker(t.Context(), state.ProjectID, partID, true, provider, model, "")
+	worker, err := e.cfg.Store.SetPartWorker(t.Context(), state.ProjectID, partID, true, provider, model, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1313,7 +1313,7 @@ func TestWhatAStoppedPartCanWaitFor(t *testing.T) {
 	if err := f.partStopped(ctx, s, partResult{part: s.Plan.Parts[0], err: errBlocked}); err != nil {
 		t.Fatal(err)
 	}
-	member, err := f.cfg.Store.SetPartWorker(ctx, s.ProjectID, s.partID(main), false, "codex", "gpt-main", "low")
+	member, err := f.cfg.Store.SetPartWorker(ctx, s.ProjectID, s.partID(main), false, "codex", "gpt-main", "low", "")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -207,7 +207,7 @@ func applyRevision(s *projectState, next plan) {
 		}
 	}
 	for id, tree := range s.Attempts {
-		if attempts[id].Path != tree.Path {
+		if !sameFolder(attempts[id], tree) {
 			s.left = append(s.left, partReceipt{ID: id, Attempt: tree})
 		}
 	}
@@ -215,6 +215,12 @@ func applyRevision(s *projectState, next plan) {
 	for id, receipt := range s.Completed {
 		if _, ok := kept[id]; !ok || !slices.ContainsFunc(again, func(part partSpec) bool { return part.ID == id }) {
 			s.left = append(s.left, receipt)
+		}
+	}
+	for _, part := range s.Plan.Parts {
+		if !slices.Contains(next.Changes.Keep, part.ID) { // the new one may need something else
+			delete(s.couldnt, part.ID)
+			delete(s.lacked, part.ID)
 		}
 	}
 	s.Completed = kept
@@ -294,6 +300,9 @@ func (e *Engine) askLead(ctx context.Context, channel runner.Channel, s *project
 					return err
 				}
 				if err := e.validatePrograms(ctx, out.Plan); err != nil {
+					return err
+				}
+				if err := e.validateSystems(out.Plan); err != nil {
 					return err
 				}
 				if out.Plan != nil && out.Plan.Workspace != nil {

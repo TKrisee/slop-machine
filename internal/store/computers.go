@@ -1,8 +1,10 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"slices"
 	"strings"
 	"time"
@@ -14,6 +16,9 @@ const (
 	RoleMain     = "main"
 	RoleHelper   = "helper" // belongs to a main computer, or is about to
 	MainComputer = "main"   // the main computer's ID, on itself
+	// AnyProject stands for every project of the main computer. On one that
+	// belongs to it, workers can use all the MCP servers it has.
+	AnyProject = "*"
 )
 
 // Computer is one of the others, as this one remembers it.
@@ -116,6 +121,19 @@ func (s *Store) SaveComputer(ctx context.Context, computer Computer) error {
 	})
 }
 
+// SaveSystem remembers which system a computer has. It never adds one, as the
+// computer says this itself, maybe while it is being removed.
+func (s *Store) SaveSystem(ctx context.Context, id, system string) error {
+	return s.changeComputers(ctx, func(settings *Settings) error {
+		i := settings.computer(id)
+		if i < 0 {
+			return ErrNotFound
+		}
+		settings.Computers[i].System = system
+		return nil
+	})
+}
+
 // RemoveComputer forgets it and what was found out there. The projects that
 // ran only there run wherever they can again.
 func (s *Store) RemoveComputer(ctx context.Context, id string) error {
@@ -210,11 +228,15 @@ func (s *Store) changeComputers(ctx context.Context, change func(*Settings) erro
 			}
 		}
 		settings, err := readSettings(ctx, tx)
+		before, _ := json.Marshal(settings)
 		if err == nil {
 			err = change(&settings)
 		}
 		if err != nil {
 			return err
+		}
+		if after, _ := json.Marshal(settings); bytes.Equal(before, after) {
+			return nil // another computer can say the same again and again
 		}
 		if err := writeSettings(ctx, tx, settings); err != nil {
 			return err

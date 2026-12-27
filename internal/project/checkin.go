@@ -82,8 +82,9 @@ func (e *Engine) offerWork(ctx context.Context, now time.Time) error {
 		if err := e.changePlaces(ctx, func(p *places) { free = p.limits.WorkerFree(s.ProjectID, p.taken) }); err != nil {
 			return err
 		}
+		awaited := e.awaitedParts(ctx, s)
 		e.activeMu.Lock()
-		busy, planning := e.reviews[s.ProjectID], e.seats[id]
+		busy, planning := e.reviews[s.ProjectID]+awaited, e.seats[id]
 		for member := range e.live {
 			if strings.HasPrefix(member, workerID(store.ProjectPartID(s.ProjectID, s.Plan.Milestone.Number, ""))) {
 				busy++

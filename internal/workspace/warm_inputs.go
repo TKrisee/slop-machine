@@ -2,19 +2,25 @@ package workspace
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 
+	"github.com/TKrisee/slop-machine/internal/checkscratch"
+	"github.com/TKrisee/slop-machine/internal/platform"
 	"github.com/TKrisee/slop-machine/internal/store"
 )
 
 // PrepareWarmInputs copies the operator's ignored warm folders, and any seed
 // folders the Lead picked, into a worker copy, the way `cp -R` would.
-// Folders already in the copy are left as they are.
+// Folders already in the copy are left as they are. So each comes there in one
+// step, and no half of one stays after a crash.
 func (m *Manager) PrepareWarmInputs(ctx context.Context, tree Worktree, folders []store.WarmFolder, seeds ...string) error {
 	for _, folder := range folders {
 		seeds = append(seeds, folder.Path)
@@ -28,11 +34,93 @@ func (m *Manager) PrepareWarmInputs(ctx context.Context, tree Worktree, folders 
 		if _, err := os.Stat(source); errors.Is(err, os.ErrNotExist) {
 			continue
 		}
-		if err := copyPath(ctx, source, tree.Path, path); err != nil {
+		// An agent could have left a link on the way there, to a folder of
+		// somebody else's.
+		if parent := filepath.ToSlash(filepath.Dir(path)); parent != "." {
+			if _, err := ownFolder(tree.Project.Folder, parent); err != nil {
+				return err
+			}
+		}
+		if err := m.copyWhole(ctx, source, tree, path); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// copyWhole copies a file or folder beside a worker copy first.
+func (m *Manager) copyWhole(ctx context.Context, source string, tree Worktree, path string) error {
+	set := m.set(tree.Path)
+	half := "half-" + rand.Text()
+	err := copyPath(ctx, source, set, half)
+	root, rootErr := os.OpenRoot(set)
+	if rootErr != nil {
+		return errors.Join(err, rootErr)
+	}
+	defer root.Close()
+	if err == nil {
+		var to string
+		if to, err = filepath.Rel(set, filepath.Join(tree.Path, path)); err == nil {
+			err = errors.Join(root.MkdirAll(filepath.Dir(to), 0o700), root.Rename(half, to))
+		}
+	}
+	if err != nil {
+		err = errors.Join(err, checkscratch.RemoveIn(root, half))
+	}
+	return err
+}
+
+// KeepWarm moves a warm folder out of a copy whose work is done into the
+// project's own folder, from where PrepareWarmInputs gives it to the next one.
+// It is there in one step. The folder it replaces goes with the copy. Nobody
+// may copy from there meanwhile.
+func (m *Manager) KeepWarm(tree Worktree, path string) error {
+	holds := func(sub Submodule) bool { return platform.Inside(strings.ToLower(path), strings.ToLower(sub.Path)) }
+	if !store.RepoPath(path) || slices.ContainsFunc(tree.Project.Submodules, holds) {
+		return fmt.Errorf("%w: %s isn't only a warm folder", ErrUnsafe, path)
+	}
+	if made, err := ownFolder(tree.Path, path); err != nil || !made {
+		return err
+	}
+	from, to := filepath.Join(tree.Path, path), filepath.Join(tree.Project.Folder, path)
+	old := filepath.Join(m.set(tree.Path), "old-"+rand.Text())
+	before, err := ownFolder(tree.Project.Folder, path)
+	switch {
+	case err != nil:
+		return err
+	case before:
+		err = os.Rename(to, old)
+	default:
+		err = os.MkdirAll(filepath.Dir(to), 0o700)
+	}
+	if err != nil {
+		return err
+	}
+	if err = os.Rename(from, to); err != nil && before {
+		err = errors.Join(err, os.Rename(old, to))
+	}
+	return err
+}
+
+// ownFolder reports whether there is a folder at path in root. An agent could
+// have made a link of it, or of one on the way, to move a folder of somebody
+// else's: that is an error.
+func ownFolder(root, path string) (bool, error) {
+	at := root
+	for _, name := range strings.Split(path, "/") {
+		at = filepath.Join(at, name)
+		info, err := os.Lstat(at)
+		if errors.Is(err, fs.ErrNotExist) {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		if !info.IsDir() {
+			return false, fmt.Errorf("%w: %s isn't a folder", ErrUnsafe, at)
+		}
+	}
+	return true, nil
 }
 
 // ValidateWarmFolders accepts folders Git ignores in the project.

@@ -28,8 +28,10 @@ import (
 	"github.com/TKrisee/slop-machine/internal/shell"
 )
 
-// MaxWorkerCommand is the longest a worker's command may run.
-const MaxWorkerCommand = 10 * time.Minute
+// MaxWorkerCommand is the longest a worker's command may run. Who works on a
+// project for the first time on a computer has MaxFirstCommand: a build or
+// import that has nothing to begin with can take most of an hour.
+const MaxWorkerCommand, MaxFirstCommand = 10 * time.Minute, time.Hour
 
 // outputLimit is how much of the end of each output stream a result keeps.
 const outputLimit = 256 << 10
@@ -126,8 +128,8 @@ func (e *Executor) Run(ctx context.Context, req Request) (Result, error) {
 // RunWorkerCommand runs a worker's shell command outside the sandbox in its
 // own copy, for a project that allows it.
 func (e *Executor) RunWorkerCommand(ctx context.Context, req Request) (Result, error) {
-	if !req.ChecksOutsideSandbox || req.TreeID != "" || req.Timeout > MaxWorkerCommand {
-		return Result{}, fmt.Errorf("a command outside the sandbox needs an approved worker and at most %v", MaxWorkerCommand)
+	if !req.ChecksOutsideSandbox || req.TreeID != "" || req.Timeout > MaxFirstCommand {
+		return Result{}, fmt.Errorf("a command outside the sandbox needs an approved worker and at most %v", MaxFirstCommand)
 	}
 	argv, err := shell.Argv(req.Command)
 	if err != nil {

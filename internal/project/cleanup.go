@@ -27,6 +27,9 @@ func (e *Engine) reconcileCleanup(ctx context.Context) error {
 		ids = append(ids, s.ProjectID)
 		live = append(live, s.liveCopies()...)
 	}
+	if e.cfg.Computers != nil {
+		e.cfg.Computers.Clean(live)
+	}
 	if err := e.cfg.Workspaces.CleanLeftovers(ctx, ids, live); err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -63,13 +66,16 @@ func (e *Engine) cleanCopies(ctx context.Context, s *projectState, live []string
 }
 
 // liveCopies are the paths of the folders the project still works in. One
-// path keeps the folders set up beside it too.
+// path keeps the folders set up beside it too. One on another computer has a
+// folder here that stands for it.
 func (s *projectState) liveCopies() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var live []string
 	add := func(tree workspace.Worktree) {
-		if tree.Path != "" {
+		if tree.On != "" {
+			live = append(live, tree.GitDir)
+		} else if tree.Path != "" {
 			live = append(live, tree.Path)
 		}
 	}

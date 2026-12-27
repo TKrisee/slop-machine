@@ -373,6 +373,14 @@ func TestStoredShortValuesDontHideTools(t *testing.T) {
 	}
 }
 
+func TestAToolWithoutASchemaIsRefused(t *testing.T) {
+	proxy := New(Config{})
+	defer proxy.Close()
+	if _, err := proxy.Open(Scope{Internal: []Internal{{Name: "look"}}}); err == nil {
+		t.Fatal("a session opened with it")
+	}
+}
+
 func TestMCPStdioFixture(t *testing.T) {
 	if os.Getenv("SLOP_MACHINE_MCP_FIXTURE") != "child" {
 		return

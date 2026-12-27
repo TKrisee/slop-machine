@@ -73,6 +73,7 @@ func (e *Engine) ask(ctx context.Context, channel runner.Channel, state *project
 		}
 	}
 	at, seated := ctx.Value(seatKey{}).(*seat)
+	charged := state != nil && !state.copied && !state.Done
 	err := bench.Turn(ctx, channel, runner.TurnOptions{Input: input, Schema: e.schemas[schema]}, out, func(turn *runner.Turn) func() {
 		stop := callTime(ctx, turn)
 		if !seated {
@@ -81,6 +82,12 @@ func (e *Engine) ask(ctx context.Context, channel runner.Channel, state *project
 		leave := e.listen(at, turn)
 		return func() { leave(); stop() }
 	})
+	if charged && errors.Is(err, bench.ErrAway) { // it has to be done again
+		state.mu.Lock()
+		state.Turns = max(0, state.Turns-1)
+		err = errors.Join(err, e.saveLocked(ctx, state))
+		state.mu.Unlock()
+	}
 	if report, ok := out.(*workerReport); ok && err == nil {
 		report.runID = runID
 	}
@@ -103,7 +110,8 @@ func (e *Engine) contextPacket(ctx context.Context, state *projectState) (string
 	answers, answersErr := e.answers(ctx, state)
 	times, timesErr := e.cfg.Store.WorkTimes(ctx, state.ProjectID)
 	settings, settingsErr := e.cfg.Store.Settings(ctx)
-	if err := errors.Join(tipErr, dirErr, answersErr, timesErr, settingsErr); err != nil {
+	computers, computersErr := e.computerViews(ctx, state.ProjectID, settings)
+	if err := errors.Join(tipErr, dirErr, answersErr, timesErr, settingsErr, computersErr); err != nil {
 		return "", err
 	}
 	type note struct{ ID, Text string }
@@ -119,10 +127,11 @@ func (e *Engine) contextPacket(ctx context.Context, state *projectState) (string
 		Plan                 plan
 		Answers              []string
 		Completed            map[string]partReceipt
-		WorkersAtOnce        int          `json:"workers_at_once"`
-		WarmFolderCandidates []string     `json:"warm_folder_candidates,omitempty"`
-		Members              []memberView `json:"members,omitempty"`
-	}{state.Request, state.Brief, tip, state.Requirements, state.Roadmap, notes, state.Plan, answers, state.Completed, settings.WorkersAtOnce(state.ProjectID), e.cfg.Workspaces.WarmDirectoryCandidates(ctx, state.Repository), state.memberViews()}, "", "  ")
+		WorkersAtOnce        int            `json:"workers_at_once"`
+		WarmFolderCandidates []string       `json:"warm_folder_candidates,omitempty"`
+		Members              []memberView   `json:"members,omitempty"`
+		Computers            []computerView `json:"computers,omitempty"` // that share the work; none is only this one
+	}{state.Request, state.Brief, tip, state.Requirements, state.Roadmap, notes, state.Plan, answers, state.Completed, settings.WorkersAtOnce(state.ProjectID), e.cfg.Workspaces.WarmDirectoryCandidates(ctx, state.Repository), state.memberViews(), computers}, "", "  ")
 	if err != nil {
 		return "", err
 	}

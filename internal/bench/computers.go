@@ -1,0 +1,31 @@
+package bench
+
+import (
+	"time"
+
+	"github.com/TKrisee/slop-machine/internal/store"
+)
+
+// Computer is one that can take work, as it is right now.
+type Computer struct {
+	ID, Name, System string // ID is store.MainComputer for this one; System is a GOOS
+	Bench            Bench
+	Reachable        bool
+	Seen             time.Time    // when it was last reached
+	Access           store.Access // what its owner allows there; the main computer goes by the project's own
+	Servers          []string     // names of the MCP servers its workers can use; the main computer goes by the project's own
+	Providers        []string     // signed in there
+	Room             float64      // the smaller of its free shares of processor time and memory, 0 to 1
+	Disk             bool         // it has enough free space for another copy
+}
+
+// Computers lists the computers that share the work, the main one first.
+type Computers interface {
+	List() []Computer
+	Changed() <-chan struct{} // closes when List gives something else than room
+	// Trying shows that an agent finds out whether a computer can do a
+	// project's work, until done is called.
+	Trying(projectID, computerID string) (done func())
+	// Clean forgets the work on other computers whose folder isn't among these.
+	Clean(live []string)
+}

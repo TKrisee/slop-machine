@@ -1,0 +1,537 @@
+// Package remote has several computers share the work. The main one keeps the
+// chat, the plan and the projects. For each of the others it has a bench
+// (package bench), whose folders and agents are over there: main.go has the
+// bench's end on the main computer, helper.go the one on the other, and
+// messages.go what they can say to each other.
+//
+// An attempt is one part's folder on another computer. Its name is all that is
+// needed to find it again after either app was started anew: the main computer
+// has it in the part's workspace.Worktree, and the other one keeps a record
+// beside the folder.
+package remote
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"maps"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"reflect"
+	"runtime"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/shirou/gopsutil/v4/cpu"
+	"github.com/shirou/gopsutil/v4/mem"
+
+	"github.com/TKrisee/slop-machine/internal/bench"
+	"github.com/TKrisee/slop-machine/internal/credential"
+	"github.com/TKrisee/slop-machine/internal/link"
+	"github.com/TKrisee/slop-machine/internal/store"
+	"github.com/TKrisee/slop-machine/internal/transfer"
+)
+
+type Config struct {
+	Vault   *credential.Vault // has this computer's key, once it needs one
+	Version string            // of the app: only computers with the same one work together
+	Data    string            // the app's folder
+	// Listen is where a main computer waits for the others: link.DefaultPort in
+	// the whole local network, unless it is a host and a port. With 127.0.0.1
+	// only copies of the app on this computer can join.
+	Listen    string
+	Bench     *bench.Config      // for the agents here, also when they work for another computer
+	Providers func() []string    // that are signed in here
+	Disk      func(string) error // refuses new work when the disk of a folder is too full
+	Grace     time.Duration      // link.Config's, for tests
+}
+
+// Computers is this computer's connection to the others, as their main one or
+// as one that helps.
+type Computers struct {
+	cfg   Config
+	store *store.Store
+	ctx   context.Context
+	stop  context.CancelFunc
+	files transfer.Main
+	// The computers that belonged to this one when the app started.
+	paired []link.Paired
+
+	changing sync.Mutex // the connection, one change at a time
+	opening  sync.Mutex // an attempt from before a restart, or ending one
+
+	mu       sync.Mutex
+	mine     *store.Computer // the one this belongs to, if any
+	main     *link.Main      // this computer's end while it is the main one, once it has or had others
+	helper   *helper         // its end while it belongs to another
+	others   map[string]*other
+	attempts map[string]*attempt
+	adding   *store.Invitation
+	busy     store.Busy
+	room     float64
+	disk     bool                    // there is enough space here
+	work     map[string][]store.Work // by computer
+	trying   map[string][]string     // the projects, by computer
+	view     store.ComputersView     // as the pages have it
+	list     []bench.Computer        // as the engine has it
+	viewed   chan struct{}
+	listed   chan struct{}
+}
+
+// other is a computer that helps this one.
+type other struct {
+	peer  *link.Peer // the conversation with it, nil while it can't take work
+	about            // what it said last
+	heard bool       // since this app runs
+	told  doing      // what its own pages show
+}
+
+// here reports whether it can take work: from the moment a call is lost it
+// can't.
+func (o *other) here() bool {
+	if o.peer == nil {
+		return false
+	}
+	select {
+	case <-o.peer.Done():
+		return false
+	default:
+		return true
+	}
+}
+
+// New connects this computer as it was when the app ran last.
+func New(ctx context.Context, cfg Config) (*Computers, error) {
+	c := &Computers{cfg: cfg, store: cfg.Bench.Store, room: 1, others: map[string]*other{}, attempts: map[string]*attempt{},
+		work: map[string][]store.Work{}, trying: map[string][]string{}, viewed: make(chan struct{}), listed: make(chan struct{}),
+		// 20 GB is more than a part should ever make, and less than would fill a disk.
+		files: transfer.Main{Root: filepath.Join(cfg.Data, "away"), Workspaces: cfg.Bench.Workspaces, Limit: 20 << 30}}
+	c.ctx, c.stop = context.WithCancel(ctx)
+	settings, err := c.store.Settings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	c.mine = settings.MainComputer
+	for _, computer := range settings.Computers {
+		c.paired = append(c.paired, link.Paired{Fingerprint: computer.ID, Name: computer.Name})
+		c.others[computer.ID] = &other{about: about{System: computer.System}}
+	}
+	// The app doesn't wait for this: after an update a Mac may ask the operator
+	// first whether it can still read its key.
+	c.changing.Lock()
+	go func() {
+		defer c.changing.Unlock()
+		var err error
+		switch {
+		case c.mine != nil:
+			err = c.connect(c.ctx, *c.mine)
+		case len(c.paired) != 0:
+			_, err = c.listening(c.ctx)
+		}
+		if err != nil { // work goes on here
+			slog.Error("could not connect this computer with the others", "error", err)
+		}
+	}()
+	c.measure()
+	c.update()
+	go c.watch()
+	return c, nil
+}
+
+// Close ends the connection. Agents that work here for another computer stop.
+func (c *Computers) Close() {
+	c.stop()
+	c.changing.Lock()
+	defer c.changing.Unlock()
+	main, helper := c.ends()
+	if main != nil {
+		_ = main.Close()
+	}
+	if helper != nil {
+		helper.close()
+	}
+}
+
+func (c *Computers) ends() (*link.Main, *helper) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.main, c.helper
+}
+
+func (c *Computers) link(ctx context.Context, methods map[string]link.Handler, began func(*link.Peer)) (link.Config, error) {
+	identity, err := link.LoadIdentity(ctx, c.cfg.Vault)
+	return link.Config{Identity: identity, Name: hostName(), Version: c.cfg.Version, Methods: methods, Began: began, Changed: c.update, Grace: c.cfg.Grace}, err
+}
+
+func hostName() string {
+	name, err := os.Hostname()
+	if name = strings.TrimSuffix(name, ".local"); err != nil || name == "" {
+		return "This computer"
+	}
+	return name
+}
+
+// listening is this one's end as a main computer, which begins here if it is
+// none yet. The caller holds changing.
+func (c *Computers) listening(ctx context.Context) (*link.Main, error) {
+	if main, _ := c.ends(); main != nil {
+		return main, nil
+	}
+	own, err := c.link(ctx, map[string]link.Handler{"about": handler(c.hear), "work": handler(c.arrived), "tool": handler(c.tool)}, c.begin)
+	if err != nil {
+		return nil, err
+	}
+	cfg := link.MainConfig{Config: own, Port: link.DefaultPort, Clients: c.paired, Save: c.save, Handler: http.HandlerFunc(c.serve)}
+	if c.cfg.Listen != "" {
+		host, port, err := net.SplitHostPort(c.cfg.Listen)
+		if err != nil {
+			return nil, err
+		}
+		cfg.Host = host
+		if cfg.Port, err = net.LookupPort("tcp", port); err != nil {
+			return nil, err
+		}
+	}
+	main, err := link.NewMain(cfg)
+	c.mu.Lock()
+	c.main = main // also when it can't listen now: adding a computer tries again
+	c.mu.Unlock()
+	return main, err
+}
+
+// save keeps the list of the other computers.
+func (c *Computers) save(paired []link.Paired) error {
+	settings, err := c.store.Settings(c.ctx)
+	if err != nil {
+		return err
+	}
+	for _, now := range paired {
+		computer := store.Computer{ID: now.Fingerprint}
+		if i := slices.IndexFunc(settings.Computers, func(c store.Computer) bool { return c.ID == now.Fingerprint }); i >= 0 {
+			computer = settings.Computers[i]
+		}
+		if name := plain(now.Name, 80); name != "" && name != computer.Name {
+			computer.Name = name
+			if err := c.store.SaveComputer(c.ctx, computer); err != nil {
+				return err
+			}
+			c.StopAdding() // its code is used
+		}
+	}
+	for _, computer := range settings.Computers {
+		if !slices.ContainsFunc(paired, func(now link.Paired) bool { return now.Fingerprint == computer.ID }) {
+			if err := c.store.RemoveComputer(c.ctx, computer.ID); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func (c *Computers) Add(ctx context.Context) error {
+	c.changing.Lock()
+	defer c.changing.Unlock()
+	if c.mine != nil {
+		return store.ErrBelongs
+	}
+	main, err := c.listening(ctx)
+	if main == nil {
+		return err
+	}
+	shown, err := main.Pair()
+	if err != nil {
+		return err
+	}
+	c.mu.Lock()
+	c.adding = &store.Invitation{Addresses: shown.Addresses, Code: shown.Code, Until: shown.Until}
+	c.mu.Unlock()
+	c.update()
+	return nil
+}
+
+func (c *Computers) StopAdding() {
+	c.mu.Lock()
+	main, was := c.main, c.adding
+	c.adding = nil
+	c.mu.Unlock()
+	if main != nil && was != nil {
+		go main.StopPairing() // save may call this, which must not call main
+		c.update()
+	}
+}
+
+// Remove stops serving the computer before anything of its attempts goes.
+func (c *Computers) Remove(ctx context.Context, id string) error {
+	c.changing.Lock()
+	defer c.changing.Unlock()
+	c.mu.Lock()
+	known := c.others[id] != nil
+	c.mu.Unlock()
+	if !known {
+		return store.ErrNotFound
+	}
+	main, err := c.listening(ctx)
+	if main == nil {
+		return err
+	}
+	if !slices.ContainsFunc(main.Clients(), func(client link.ClientState) bool { return client.Fingerprint == id }) {
+		return store.ErrNotFound
+	}
+	// Once the last one is removed nobody listens here any more, so it is told.
+	if peer := main.Peer(id); peer != nil {
+		telling, cancel := context.WithTimeout(ctx, 3*time.Second)
+		_, _ = ask[none](telling, peer, "removed", none{}, nil)
+		cancel()
+	}
+	c.opening.Lock()
+	defer c.opening.Unlock()
+	c.mu.Lock()
+	delete(c.others, id)
+	delete(c.work, id)
+	delete(c.trying, id)
+	var gone []*attempt
+	maps.DeleteFunc(c.attempts, func(_ string, a *attempt) bool {
+		if a.on == id {
+			gone = append(gone, a)
+		}
+		return a.on == id
+	})
+	c.mu.Unlock()
+	err = main.Remove(id)
+	for _, a := range gone {
+		err = errors.Join(err, a.close(context.WithoutCancel(c.ctx), false))
+	}
+	c.update()
+	return err
+}
+
+func (c *Computers) Join(ctx context.Context, address, code string) error {
+	c.changing.Lock()
+	defer c.changing.Unlock()
+	settings, err := c.store.Settings(ctx)
+	if err != nil {
+		return err
+	}
+	if settings.MainComputer != nil {
+		return store.ErrBelongs
+	}
+	if settings.Role != store.RoleHelper {
+		return store.ErrInvalid
+	}
+	own, err := c.link(ctx, nil, nil)
+	if err != nil {
+		return err
+	}
+	paired, err := link.Join(ctx, own, address, code)
+	switch {
+	case errors.Is(err, link.ErrCode):
+		return store.ErrWrongCode
+	case errors.Is(err, link.ErrPublic):
+		return store.ErrOtherNetwork
+	case errors.As(err, new(*link.VersionError)):
+		return store.ErrOtherVersion
+	case err != nil:
+		slog.Info("could not join the main computer", "error", err)
+		return store.ErrNobodyThere
+	}
+	main := store.Computer{ID: paired.Fingerprint, Name: plain(paired.Name, 80), Address: paired.Address}
+	if err := c.store.SetMainComputer(ctx, &main); err != nil {
+		return err
+	}
+	c.mu.Lock()
+	c.mine = &main
+	c.mu.Unlock()
+	defer c.update()
+	return c.connect(ctx, main)
+}
+
+func (c *Computers) Leave(ctx context.Context) error {
+	c.changing.Lock()
+	defer c.changing.Unlock()
+	if err := c.store.SetMainComputer(ctx, nil); err != nil {
+		return err
+	}
+	c.mu.Lock()
+	helper := c.helper
+	c.helper, c.mine = nil, nil
+	c.mu.Unlock()
+	if helper != nil {
+		helper.close()
+		helper.clean(context.WithoutCancel(ctx), begin{})
+	}
+	c.update()
+	return nil
+}
+
+// Trying shows that an agent finds out whether a computer can work on a
+// project, until done is called.
+func (c *Computers) Trying(project, computer string) (done func()) {
+	c.mu.Lock()
+	c.trying[computer] = append(slices.Clone(c.trying[computer]), project)
+	c.mu.Unlock()
+	c.update()
+	return func() {
+		c.mu.Lock()
+		if i := slices.Index(c.trying[computer], project); i >= 0 {
+			c.trying[computer] = slices.Delete(slices.Clone(c.trying[computer]), i, i+1)
+		}
+		c.mu.Unlock()
+		c.update()
+	}
+}
+
+func (c *Computers) View() store.ComputersView {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.view
+}
+
+func (c *Computers) List() []bench.Computer {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	_, list := c.now() // as Room and Seen are new without a change
+	return list
+}
+
+// Benches is the same for the engine, which wants to hear of other changes than
+// the pages.
+func (c *Computers) Benches() bench.Computers { return benches{c} }
+
+type benches struct{ *Computers }
+
+func (b benches) Changed() <-chan struct{} {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.listed
+}
+
+func (c *Computers) Changed() <-chan struct{} {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.viewed
+}
+
+// update tells whoever waits when something is different.
+func (c *Computers) update() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	view, list := c.now()
+	same := slices.Clone(list)
+	for i := range same {
+		same[i].Room, same[i].Seen, same[i].Bench = 0, time.Time{}, nil
+	}
+	if !reflect.DeepEqual(view, c.view) {
+		c.view = view
+		close(c.viewed)
+		c.viewed = make(chan struct{})
+	}
+	if !reflect.DeepEqual(same, c.list) {
+		c.list = same
+		close(c.listed)
+		c.listed = make(chan struct{})
+	}
+	for id, there := range c.others {
+		if there.peer != nil && !reflect.DeepEqual(there.told.Work, c.work[id]) {
+			there.told = doing{there.told.Number + 1, c.work[id]}
+			go func(peer *link.Peer, told doing) { _, _ = ask[none](c.ctx, peer, "doing", told, nil) }(there.peer, there.told)
+		}
+	}
+}
+
+// now is what is known of the computers. The caller holds mu.
+func (c *Computers) now() (store.ComputersView, []bench.Computer) {
+	busy := c.busy
+	here := store.ComputerNow{Computer: store.Computer{ID: store.MainComputer, Name: hostName(), System: runtime.GOOS},
+		State: store.ComputerConnected, Version: c.cfg.Version, Busy: &busy, Work: c.work[store.MainComputer], Trying: c.trying[store.MainComputer]}
+	view := store.ComputersView{Adding: c.adding}
+	if c.helper != nil {
+		here.Work = c.helper.shown.Work
+		view.Main = c.helper.main()
+	} else if c.mine != nil {
+		view.Main = &store.ComputerNow{Computer: *c.mine, State: store.ComputerConnecting, Version: c.cfg.Version}
+	}
+	view.Computers = append(view.Computers, here)
+	list := []bench.Computer{{ID: here.ID, Name: here.Name, System: here.System, Reachable: true, Seen: time.Now(), Providers: c.cfg.Providers(), Room: c.room, Disk: c.disk}}
+	var clients []link.ClientState
+	if c.main != nil {
+		clients = c.main.Clients()
+	} else {
+		for _, paired := range c.paired {
+			clients = append(clients, link.ClientState{Paired: paired})
+		}
+	}
+	for _, client := range clients {
+		id, there := client.Fingerprint, c.others[client.Fingerprint]
+		if there == nil {
+			there = &other{}
+		}
+		computer := store.ComputerNow{Computer: store.Computer{ID: id, Name: plain(client.Name, 80), System: there.System},
+			State: store.ComputerAway, Since: client.Seen, Version: c.cfg.Version, Work: c.work[id], Trying: c.trying[id]}
+		switch {
+		case client.Version != "":
+			computer.State, computer.Version = store.ComputerOutdated, plain(client.Version, 40)
+		case client.Connected && there.here():
+			busy := there.Busy
+			computer.State, computer.Since, computer.Busy = store.ComputerConnected, time.Time{}, &busy
+		case client.Connected:
+			computer.State, computer.Since = store.ComputerConnecting, time.Time{}
+		}
+		view.Computers = append(view.Computers, computer)
+		list = append(list, bench.Computer{ID: id, Name: computer.Name, System: there.System, Bench: &away{c, id},
+			Reachable: computer.State == store.ComputerConnected, Seen: client.Seen,
+			Access: there.Access, Servers: there.Servers, Providers: there.Providers, Room: there.Room, Disk: there.Disk})
+	}
+	return view, list
+}
+
+// measureEvery is how often a computer looks how much of it is free.
+const measureEvery = 5 * time.Second
+
+func (c *Computers) watch() {
+	ticker := time.NewTicker(measureEvery)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-c.ctx.Done():
+			return
+		case <-ticker.C:
+		}
+		main, helper := c.ends()
+		if main != nil && len(main.Clients()) != 0 || helper != nil {
+			c.measure()
+			c.update()
+		}
+		if helper != nil {
+			helper.tellAbout()
+		}
+		c.mu.Lock()
+		over := c.adding != nil && time.Now().After(c.adding.Until)
+		c.mu.Unlock()
+		if over {
+			c.StopAdding()
+		}
+	}
+}
+
+// measure looks how much this computer has to do, and who works on what.
+func (c *Computers) measure() {
+	used, err := cpu.Percent(0, false) // since the last time
+	memory, memoryErr := mem.VirtualMemory()
+	work, workErr := c.store.AtWork(c.ctx)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if workErr == nil {
+		c.work = work
+	}
+	c.disk = c.cfg.Disk(c.cfg.Data) == nil
+	if err != nil || memoryErr != nil || len(used) == 0 || memory.Total == 0 {
+		return
+	}
+	free := float64(memory.Available) / float64(memory.Total)
+	c.busy = store.Busy{Processor: int(used[0] + 0.5), Memory: int(100*(1-free) + 0.5)}
+	c.room = min(1-used[0]/100, free)
+}

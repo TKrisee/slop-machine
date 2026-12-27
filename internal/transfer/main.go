@@ -226,8 +226,11 @@ func (a *Attempt) Take(ctx context.Context, commit string) (workspace.Worktree, 
 			return tree, err
 		}
 	}
-	if err := os.MkdirAll(tree.Path, 0o700); err != nil || commit == tree.Base {
+	if err := os.MkdirAll(tree.Path, 0o700); err != nil {
 		return tree, err
+	}
+	if commit == tree.Base { // nothing is left of what it changed before
+		return tree, m.Release(ctx, own, a.ref())
 	}
 	if err := a.takeLarge(ctx, first, tree.Base, commit); err != nil {
 		return tree, err
@@ -313,7 +316,7 @@ func (r *repository) large(ctx context.Context, m *workspace.Manager, hash strin
 // ref keeps what Take brought in the operator's repositories, among the
 // unfinished work of copies here.
 func (a *Attempt) ref() string {
-	return "refs/agentchat/archives/" + a.work.Project + "/" + a.work.Attempt
+	return workspace.ArchiveRef(a.work.Project, a.work.Attempt)
 }
 
 // Close ends all requests and removes the attempt's folders. What Take brought

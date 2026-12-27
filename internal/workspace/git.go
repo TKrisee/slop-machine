@@ -53,7 +53,12 @@ type Project struct {
 
 type Worktree struct {
 	Path string
-	// GitDir is Git's data for the folder, in the operator's repository.
+	// On is the computer the folder is on, by its key's fingerprint, or "" for
+	// this one.
+	On string `json:",omitempty"`
+	// GitDir is Git's data for the folder, in the operator's repository. For a
+	// folder on another computer it is the app's own folder here for what comes
+	// from there (package transfer).
 	GitDir     string
 	Base       string
 	Project    Project

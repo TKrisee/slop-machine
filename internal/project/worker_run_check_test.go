@@ -55,7 +55,7 @@ func TestWorkerRunCheckEngineRequiresWorkerCall(t *testing.T) {
 			if err := e.projectPlan(ctx, state); err != nil {
 				t.Fatal(err)
 			}
-			attempt, err := e.preparePartAttempt(ctx, state, part)
+			attempt, err := e.preparePartAttempt(ctx, state, part, e.computers()[0], earlier{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -162,7 +162,7 @@ func TestWorkerRunCheckEngineRequiresWorkerCall(t *testing.T) {
 					return opts, nil
 				},
 			}
-			result := e.runPart(ctx, state, part, attempt, false, filepath.Join(t.TempDir(), "packet"))
+			result := e.runPart(ctx, state, part, beginning{tree: attempt}, filepath.Join(t.TempDir(), "packet"))
 			if turns != 1 {
 				t.Fatalf("worker used %d turns for the same proof", turns)
 			}
@@ -193,7 +193,7 @@ func TestAWorkerBuildsOnWhatTheOthersFinished(t *testing.T) {
 	if err := e.projectPlan(ctx, state); err != nil {
 		t.Fatal(err)
 	}
-	attempt, err := e.preparePartAttempt(ctx, state, part)
+	attempt, err := e.preparePartAttempt(ctx, state, part, e.computers()[0], earlier{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -210,7 +210,7 @@ func TestAWorkerBuildsOnWhatTheOthersFinished(t *testing.T) {
 			return jsonTurn(workerReport{Status: "done", Summary: "Done."})
 		}), nil
 	})}}
-	result := e.runPart(ctx, state, part, attempt, false, filepath.Join(t.TempDir(), "packet"))
+	result := e.runPart(ctx, state, part, beginning{tree: attempt}, filepath.Join(t.TempDir(), "packet"))
 	if result.err != nil {
 		t.Fatal(result.err)
 	}
@@ -219,7 +219,7 @@ func TestAWorkerBuildsOnWhatTheOthersFinished(t *testing.T) {
 		t.Fatalf("the part's work is %v, %v", own, err)
 	}
 	// A new plan starts the part in another folder while the worker fetches.
-	place, err := e.bench.Sit(ctx, state.job(part), state.Attempts[part.ID])
+	place, err := e.local.Sit(ctx, state.job(part), state.Attempts[part.ID])
 	if err != nil {
 		t.Fatal(err)
 	}
