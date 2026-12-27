@@ -39,7 +39,7 @@ func addOnline(t *testing.T, bare string, files gittest.Files) string {
 
 func publications(t *testing.T, m *Manager, p Project, tip string) []Publication {
 	t.Helper()
-	pubs, err := m.Publications(t.Context(), p, tip)
+	pubs, err := m.Publications(t.Context(), p, tip, "app/work")
 	if err != nil {
 		t.Fatal(err)
 	}

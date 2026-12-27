@@ -145,7 +145,7 @@ function FilesTab({ engine, projectId, onOpenFile, seq }: {
   </>;
 }
 
-/** Finished tasks go online at once. The project's own folder gets them with the milestone, or when this is pressed. */
+/** Finished tasks go online at once. The project's own folder gets them with the milestone, or when this is pressed. After it, only what others changed online is left. */
 function FolderBehind({ engine, project: p }: { engine: Engine; project: Project }) {
   const [busy, setBusy] = useState(false);
   const [files, setFiles] = useState<string[]>([]);
@@ -161,7 +161,7 @@ function FolderBehind({ engine, project: p }: { engine: Engine; project: Project
     setBusy(false);
   };
   return <div class="now-folder">
-    <p>{p.folderBehind === 1 ? '1 finished task isn’t' : `${p.folderBehind} finished tasks aren’t`} in your project folder yet. {p.folderBehind === 1 ? 'It arrives' : 'They arrive'} with the milestone.</p>
+    <p>{p.folderBehind} {p.status === 'done' ? 'online ' : ''}{p.folderBehind === 1 ? 'change' : 'changes'}{p.status === 'done' ? ' by others' : ''} {p.folderBehind === 1 ? 'isn’t' : 'aren’t'} in your project folder yet.{p.status !== 'done' && ' Finished tasks arrive with the milestone.'}</p>
     {files.length > 0 && <><p>You changed these files yourself and didn’t save them in Git. They can be put aside for the update and put back after it.</p>
       <ul>{files.map(file => <li key={file}>{file}</li>)}</ul></>}
     {programs.length > 0 && <p>The project is open in {programs.join(', ')}. Save your work there first, because the update changes files under it.</p>}
@@ -199,7 +199,8 @@ function Now({ s, project: p, engine, go, onOpenPart, onPlan }: {
     {asks.length > 0 && <div class="lbl"><span>Needs you</span><span>{asks.length}</span></div>}
     {asks.map(i => <button type="button" key={i.id} class="card men now-ask" onClick={() => { void engine.openInbox(i.id).catch(() => undefined); go(i.channelId, i.messageId); }}>
       <b>{i.title}</b><span>{plain(i.preview)}</span></button>)}
-    <div class="lbl"><span>At work</span><span title={`${limit.own ? 'In this project' : 'In all projects that share them'}. After a lower limit, those at work finish first.`}>{placesTaken(s, p.id)} of {limit.atOnce} workers</span></div>
+    <div class="lbl"><span>At work</span>{working.length > 0 && <span title={limit.own ? 'After a lower limit, those at work finish first.' : `The projects without a limit of their own share ${limit.atOnce} workers. ${placesTaken(s, p.id)} are at work now.`}>
+      {working.length}{limit.own ? ` of ${limit.own}` : ''} {(limit.own || working.length) === 1 ? 'worker' : 'workers'}</span>}</div>
     {others.length + working.length === 0 && <p class="pm">Nobody is at work right now.</p>}
     {others.map(m => {
       const doing = activity();

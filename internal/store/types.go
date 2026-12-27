@@ -393,6 +393,9 @@ type InboxItem struct {
 	Kind      string    `json:"kind"`
 	Title     string    `json:"title"`
 	Preview   string    `json:"preview"`
+	Seq       int64     `json:"seq"`
+	From      string    `json:"from"`             // who wrote it
+	Answer    string    `json:"answer,omitempty"` // what the operator answered
 	At        time.Time `json:"at"`
 	Unread    bool      `json:"unread"`
 	Resolved  bool      `json:"resolved"`

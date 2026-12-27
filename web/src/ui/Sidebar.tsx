@@ -7,7 +7,6 @@ import { projectDot } from './format';
 import { ProjectIcon } from './ProjectLook';
 
 export function Sidebar({ s, sel, go, onSearch, updateReady }: { s: Snapshot; sel: string; go: (channelId: string) => void; onSearch: () => void; updateReady?: boolean }) {
-  const inboxOpen = s.inbox.filter(i => !i.resolved).length;
   const inboxWaits = waitsForYou(s.inbox);
   const item = (id: string, ic: any, nm: string, st: any, unread: number, mentions: number) => (
     <div class={`item${sel === id ? ' sel' : ''}${unread && sel !== id ? ' unread' : ''}`} onClick={() => go(id)}>
@@ -22,7 +21,7 @@ export function Sidebar({ s, sel, go, onSearch, updateReady }: { s: Snapshot; se
       <button type="button" class="search" onClick={onSearch}><Icon name="search" /> Search everything <kbd>⌘K</kbd></button>
       <div class="nav">
         {item('shop', <div class="ic sy"><Icon name="sparkle" size={17} /></div>, 'Shop', 'New requests and follow-ups', 0, 0)}
-        {item('inbox', <div class="ic sy"><Icon name="at" size={17} /></div>, 'Inbox', inboxOpen ? `${inboxOpen} for you` : 'Nothing for you', inboxWaits, inboxWaits)}
+        {item('inbox', <div class="ic sy"><Icon name="at" size={17} /></div>, 'Inbox', inboxWaits ? `${inboxWaits} for you` : 'Nothing for you', inboxWaits, inboxWaits)}
         <div class="sec"><span>Projects</span><span>{s.projects.length}</span></div>
         {s.projects.map(p => {
           const ch = s.channels.find(c => c.projectId === p.id && c.kind === 'project');

@@ -32,9 +32,11 @@ type fakeGitHub struct {
 	checks githubpr.Checks // "" is none
 	looked int             // how often the checks were read
 	onOpen func()
-	open   map[string]githubpr.PullRequest
-	opened []githubpr.Request
-	merged []string // as in "app#1"
+	// unchecked is a commit that GitHub runs no checks for.
+	unchecked string
+	open      map[string]githubpr.PullRequest
+	opened    []githubpr.Request
+	merged    []string // as in "app#1"
 }
 
 func (g *fakeGitHub) Ensure(_ context.Context, r githubpr.Request) (githubpr.PullRequest, error) {
@@ -55,10 +57,13 @@ func (g *fakeGitHub) Ensure(_ context.Context, r githubpr.Request) (githubpr.Pul
 	return g.open[key], nil
 }
 
-func (g *fakeGitHub) Checks(context.Context, githubpr.Repository, string) (githubpr.Checks, error) {
+func (g *fakeGitHub) Checks(_ context.Context, _ githubpr.Repository, commit string) (githubpr.Checks, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.looked++
+	if commit == g.unchecked {
+		return githubpr.ChecksNone, g.unread
+	}
 	return g.checks, g.unread
 }
 
@@ -372,7 +377,7 @@ func TestWhatCannotBeMergedIsSaidOnceAndTriedAgain(t *testing.T) {
 			if err := <-done; err != nil {
 				t.Fatal(err)
 			}
-			if said := p.said(t, "2 finished tasks are merged into main online"); len(said) != 1 {
+			if said := p.said(t, "“Write p-one” and 1 more are merged into main online"); len(said) != 1 {
 				t.Fatalf("the merge wasn't said:\n%s", p.chat(t))
 			}
 		})
@@ -417,6 +422,37 @@ func TestAClashDuringTheChecksIsResolvedOnTop(t *testing.T) {
 	p.engine.publish(t.Context(), p.state, func(step func() error) error { return step() })
 	if got := gittest.Git(t, p.online, "show", "main:p-one.txt"); got != "both" || p.state.BranchMode.Left {
 		t.Fatalf("main holds %q online:\n%s", got, p.chat(t))
+	}
+}
+
+// Others add commits to the app's own branch too, such as a job on GitHub that
+// formats the code. They come in, and what goes into main has GitHub's checks
+// behind it, which don't run for the commit of such a job.
+func TestWhatIsAddedToTheAppsBranchComesIn(t *testing.T) {
+	t.Parallel()
+	for name, more := range map[string]gittest.Files{"nothing newer": nil, "newer work": {"newer.txt": "newer\n"}, "the same work": {"formatted.txt": "formatted\n"}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			p := newOnlineProject(t, onGitHub, "p-one")
+			p.github.checks = githubpr.ChecksPending
+			p.run(t)
+			clone := t.TempDir()
+			gittest.Git(t, clone, "clone", "--quiet", "--template=", "--branch="+gittest.Git(t, p.online, "for-each-ref", "--format=%(refname:short)", "refs/heads/slop-machine"), p.online, ".")
+			p.github.unchecked = gittest.Commit(t, clone, gittest.Files{"formatted.txt": "formatted\n"})
+			gittest.Git(t, clone, "push", "--quiet", "origin", "HEAD")
+			if more != nil {
+				integrateFiles(t, p.engine.cfg.Workspaces, p.state.Repository, more)
+			}
+			p.github.checks = githubpr.ChecksPassed
+			p.engine.publish(t.Context(), p.state, func(step func() error) error { return step() })
+			files := gittest.Git(t, p.online, "ls-tree", "--name-only", "main")
+			if !strings.Contains(files, "formatted.txt") || name == "newer work" && !strings.Contains(files, "newer.txt") || p.state.BranchMode.Left {
+				t.Fatalf("main holds %q online:\n%s", files, p.chat(t))
+			}
+			if len(p.github.merged) != 1 || gittest.Git(t, p.online, "rev-parse", "main^2") == p.github.unchecked {
+				t.Fatalf("merged %q without checks", p.github.merged)
+			}
+		})
 	}
 }
 
@@ -571,13 +607,13 @@ func TestTheCustomerUpdatesTheirFolder(t *testing.T) {
 		if got := update(false); len(got.Files) != 0 || len(got.Programs) != 1 || p.engine.FolderBehind(p.state.ProjectID) != 1 {
 			t.Errorf("an open program: %+v", got)
 		}
-		if got := update(true); !strings.HasPrefix(got.Note, "Your project folder has the finished tasks now. The project was open in Editor.") || p.engine.FolderBehind(p.state.ProjectID) != 0 {
+		if got := update(true); !strings.HasPrefix(got.Note, "Your project folder is up to date now. The project was open in Editor.") || p.engine.FolderBehind(p.state.ProjectID) != 0 {
 			t.Errorf("the update: %+v", got)
 		}
 		if got := update(false); got.Note != "Your folder already has everything that is finished." {
 			t.Errorf("a second update: %+v", got)
 		}
-		if said := p.said(t, "Your project folder has the finished tasks now."); len(said) != 1 || said[0].Detail != "New there:\n- Write p-one" {
+		if said := p.said(t, "Your project folder is up to date now."); len(said) != 1 || said[0].Detail != "New there:\n- Write p-one" {
 			t.Errorf("the chat says %+v", said)
 		}
 	}

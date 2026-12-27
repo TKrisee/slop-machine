@@ -89,7 +89,7 @@ func (e *Engine) UpdateFolder(ctx context.Context, projectID string, anyway bool
 			err = git.Deliver(ctx, member.Repository, delivery)
 		}
 	}
-	text := "Your project folder has the finished tasks now."
+	text := "Your project folder is up to date now."
 	for _, stash := range stashes {
 		clash, backErr := git.BringBack(ctx, stash)
 		err = errors.Join(err, backErr)
@@ -137,8 +137,8 @@ func (e *Engine) stateOf(ctx context.Context, projectID string) (*projectState, 
 	return nil, store.ErrNotFound
 }
 
-// FolderBehind is how many finished parts the customer's own folder doesn't
-// have yet, as far as they go online.
+// FolderBehind is how many finished parts and changes of others the customer's
+// own folder doesn't have yet, as far as they go online.
 func (e *Engine) FolderBehind(projectID string) int {
 	e.activeMu.Lock()
 	defer e.activeMu.Unlock()

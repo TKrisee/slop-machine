@@ -90,11 +90,13 @@ export function Composer({ engine, channelId, projectId, members, placeholder, r
   const sameName = (m: Member) => mentionable.filter(x => x.name === m.name).length > 1;
   // @mention / slash suggestions for the word being typed at the end.
   const word = /(^|\s)([@/][\w-]*)$/.exec(text)?.[2] ?? '';
+  const appCommands = [...BUILTIN].filter(([name]) => projectId && (onLocal || name !== 'model' && name !== 'open'));
+  const isCommand = (name: string) => appCommands.some(([command]) => command === name);
   const options = word.startsWith('@')
     ? mentionable.filter(m => m.name.toLowerCase().replace(/\s/g, '').startsWith(word.slice(1).toLowerCase()))
         .map(m => ({ key: m.id, label: `@${m.name}`, help: [m.kind === 'worker' && m.doing ? m.doing : sameName(m) ? m.model : '', m.state === 'offline' ? 'finished' : m.state].filter(Boolean).join(', '), member: m }))
     : word.startsWith('/') && (text.trim() === word || skillText === word)
-      ? [...(projectId ? [...BUILTIN] : []).filter(([name]) => `/${name}`.startsWith(word)).map(([name, help]) => ({ key: `/${name}`, label: `/${name}`, help, member: undefined as Member | undefined })),
+      ? [...appCommands.filter(([name]) => `/${name}`.startsWith(word)).map(([name, help]) => ({ key: `/${name}`, label: `/${name}`, help, member: undefined as Member | undefined })),
          ...skills.filter(s => s.menu && `/${s.name}`.startsWith(word.toLowerCase()) && !BUILTIN.has(s.name)).sort((a, b) => a.name.localeCompare(b.name))
            .map(s => ({ key: `skill:${s.name}`, label: `/${s.name}`, help: s.description ?? '', member: undefined as Member | undefined }))]
       : [];
@@ -129,9 +131,9 @@ export function Composer({ engine, channelId, projectId, members, placeholder, r
     const message = text.trim();
     const ready = files.filter(f => f.attachment).map(f => f.attachment!.id);
     if ((!message && ready.length === 0) || sending || uploading) return;
-    const builtin = projectId && message.startsWith('/') ? message.slice(1).toLowerCase() : '';
-    if (builtin === 'model' || builtin === 'open') { onLocal?.(builtin); setText(''); return; }
-    if (projectId && BUILTIN.has(builtin)) {
+    const builtin = message.startsWith('/') ? message.slice(1).toLowerCase() : '';
+    if (onLocal && isCommand(builtin) && (builtin === 'model' || builtin === 'open')) { onLocal(builtin); setText(''); return; }
+    if (projectId && isCommand(builtin)) {
       setSending(true);
       try { await engine.control(projectId, builtin as ControlAction); setText(''); setProblem(''); }
       catch (error) { setProblem(error instanceof Error ? error.message : 'Could not run the command'); }
@@ -140,7 +142,7 @@ export function Composer({ engine, channelId, projectId, members, placeholder, r
     }
     const invoked = skillCommand;
     const commandName = /^\/([a-z0-9][a-z0-9-]*)(?:\s|$)/i.exec(skillText)?.[1].toLowerCase();
-    if (commandName && !(projectId && BUILTIN.has(commandName)) && !invoked) {
+    if (commandName && !isCommand(commandName) && !invoked) {
       setProblem('Choose an active skill from the command menu');
       return;
     }

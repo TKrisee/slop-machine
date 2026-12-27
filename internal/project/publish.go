@@ -222,12 +222,13 @@ func (e *Engine) publishesAt(s *projectState) time.Time {
 // to wait before the next look when GitHub isn't done with them.
 func (e *Engine) publishFolder(ctx context.Context, s *projectState, member memberState, number int, turn inTurn) (time.Duration, error) {
 	git, repo, link := e.cfg.Workspaces, member.Repository, ""
+	branch := fmt.Sprintf("slop-machine/milestone-%d-%s", number, safeID(s.ProjectID)[:6])
 	for {
 		tip, err := git.InternalTip(ctx, repo)
 		if err != nil {
 			return 0, err
 		}
-		pubs, err := git.Publications(ctx, repo, tip)
+		pubs, err := git.Publications(ctx, repo, tip, branch)
 		if err != nil {
 			return 0, &notOnline{text: "The app couldn't look at the project online. It tries again by itself.", cause: err}
 		}
@@ -235,8 +236,10 @@ func (e *Engine) publishFolder(ctx context.Context, s *projectState, member memb
 		if err := e.sayNews(ctx, s, member, own, link); err != nil {
 			return 0, err
 		}
-		if tip, err = e.takeIn(ctx, s, member, own.Main, turn); err != nil {
-			return 0, err
+		for _, other := range own.Others {
+			if tip, err = e.takeIn(ctx, s, member, other, turn); err != nil {
+				return 0, err
+			}
 		}
 		if git.Contains(ctx, repo, own.Main, tip) {
 			return 0, nil
@@ -245,7 +248,7 @@ func (e *Engine) publishFolder(ctx context.Context, s *projectState, member memb
 			continue // with what others changed, or a part that finished meanwhile
 		}
 		var wait time.Duration
-		if link, wait, err = e.mergeOnline(ctx, s, pubs, number, turn); err != nil || link == "" {
+		if link, wait, err = e.mergeOnline(ctx, s, pubs, number, branch, turn); err != nil || link == "" {
 			return wait, err
 		}
 	}
@@ -254,14 +257,14 @@ func (e *Engine) publishFolder(ctx context.Context, s *projectState, member memb
 // takeIn brings what others put online into the project's private branch. From
 // here on the parts combined on it stay as they are, since they are online or
 // on their way there. It returns the branch's tip.
-func (e *Engine) takeIn(ctx context.Context, s *projectState, member memberState, main string, turn inTurn) (tip string, err error) {
+func (e *Engine) takeIn(ctx context.Context, s *projectState, member memberState, other string, turn inTurn) (tip string, err error) {
 	git, repo := e.cfg.Workspaces, member.Repository
 	err = turn(func() error {
 		before, err := git.InternalTip(ctx, repo)
 		if err != nil {
 			return err
 		}
-		if tip, err = e.join(ctx, s, repo, before, main, othersChanges); err != nil {
+		if tip, err = e.join(ctx, s, repo, before, other, othersChanges); err != nil {
 			if errors.Is(err, errInputPending) {
 				return err
 			}
@@ -289,8 +292,7 @@ func (e *Engine) takeIn(ctx context.Context, s *projectState, member memberState
 // mergeOnline brings the finished work into the upstream, submodules first.
 // link is that of the last pull request, "" while the work isn't merged; wait
 // is when to look again.
-func (e *Engine) mergeOnline(ctx context.Context, s *projectState, pubs []workspace.Publication, number int, turn inTurn) (link string, wait time.Duration, err error) {
-	branch := fmt.Sprintf("slop-machine/milestone-%d-%s", number, safeID(s.ProjectID)[:6])
+func (e *Engine) mergeOnline(ctx context.Context, s *projectState, pubs []workspace.Publication, number int, branch string, turn inTurn) (link string, wait time.Duration, err error) {
 	for _, pub := range pubs {
 		if pub.In {
 			continue
@@ -310,20 +312,16 @@ func (e *Engine) mergeOnline(ctx context.Context, s *projectState, pubs []worksp
 		}
 		// What was uploaded before is merged first, once its checks have passed:
 		// work on top of it would start them again each time.
-		before, err := e.cfg.Workspaces.Pushed(ctx, pub, branch)
-		if err != nil {
-			return "", 0, &notOnline{text: "The app couldn't see how the finished tasks stand online. It tries again by itself.", cause: err}
-		}
 		checks := githubpr.ChecksNone
-		if before != "" { // when they can't be read, the upload below says why
-			checks, _ = e.cfg.PullRequests.Checks(ctx, githubpr.Repository{Owner: pub.Owner, Name: pub.Repo}, before)
+		if pub.Pushed != "" { // when they can't be read, the upload below says why
+			checks, _ = e.cfg.PullRequests.Checks(ctx, githubpr.Repository{Owner: pub.Owner, Name: pub.Repo}, pub.Pushed)
 		}
 		switch checks {
 		case githubpr.ChecksPending:
 			return "", checksLook, nil
 		case githubpr.ChecksPassed:
 			first := pub
-			first.Commit = before
+			first.Commit = pub.Pushed
 			if link, wait, err := e.mergePull(ctx, s, first, branch, link, turn); err == nil || errors.Is(err, githubpr.ErrNotAllowed) {
 				return link, wait, err // the rest is compared again
 			}
@@ -464,8 +462,8 @@ func (e *Engine) sayNews(ctx context.Context, s *projectState, member memberStat
 		}
 		if len(ours) != 0 {
 			text := fmt.Sprintf("“%s” is merged into %s online", taskTitles(ours)[0], where)
-			if len(ours) > 1 {
-				text = fmt.Sprintf("%d finished tasks are merged into %s online", len(ours), where)
+			if len(ours) > 1 { // others may have added to the finished tasks
+				text = fmt.Sprintf("“%s” and %d more are merged into %s online", taskTitles(ours)[0], len(ours)-1, where)
 			}
 			if link != "" {
 				text += ", " + link
@@ -566,7 +564,7 @@ func (e *Engine) whereWorkIs(ctx context.Context, s *projectState) string {
 			}
 		}
 		if left, err := git.Missing(ctx, repo, tip, repo.TargetRef); err == nil && len(left) != 0 {
-			text += " The customer's own project folder" + at + " doesn't have these yet. It gets them when the milestone is delivered, or before that when the customer presses Update my folder in the project's sidebar:\n" + listed(left) + "\n"
+			text += " The customer's own project folder" + at + " doesn't have these yet. It gets finished parts when the milestone is delivered, and all of this when the customer presses Update my folder in the project's sidebar:\n" + listed(left) + "\n"
 		} else if err == nil {
 			text += " The customer's own project folder" + at + " has all finished parts."
 		}

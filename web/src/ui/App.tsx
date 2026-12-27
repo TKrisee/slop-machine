@@ -3,7 +3,8 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Channel, Engine, EngineEvent, Message as M, Snapshot } from '../contract';
 import { reduce } from '../store';
 import { Sidebar } from './Sidebar';
-import { Chat, InboxView, type Focus } from './Chat';
+import { Chat, type Focus } from './Chat';
+import { InboxView } from './Inbox';
 import { ShopLive, ProjectPanel } from './Live';
 import { PartInfo, PartThread } from './Thread';
 import { SettingsView } from './Settings';
@@ -164,7 +165,7 @@ export function App({ engine }: { engine: Engine }) {
   return (
     <div class={`app${page ? ' no-right' : ''}`}>
       <Sidebar s={s} sel={channelId} go={go} onSearch={() => setSearching(true)} updateReady={update.status?.state === 'available'} />
-      {channelId === 'inbox' ? <InboxView s={s} engine={engine} go={go} />
+      {channelId === 'inbox' ? <InboxView s={s} engine={engine} go={go} onChannel={goSlug} onOpenAttachment={openAttachment} onMarkUnread={markUnread} />
         : channelId === 'settings' ? <SettingsView s={s} engine={engine} update={update} />
         : part ? <PartThread key={part.id} channel={threadChannel} part={part} s={s} engine={engine} focus={focus} onChannel={goSlug} onClose={() => showPart(null)} actions={threadActions} />
         : <Chat key={channelId} s={s} engine={engine} channelId={channelId} onChannel={goSlug} onOpenChannel={go}

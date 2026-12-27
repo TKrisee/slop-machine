@@ -79,7 +79,7 @@ The launch link carries a one-time token in the `#t=` fragment. The app opens it
 | `POST /api/launch` | `projectId` | `{ok, url?, running}` |
 | `POST /api/launch/stop` | `projectId` | `{ok, running}` |
 
-- Omitted project fields are unchanged. Turning on a setting that an open access card asks for settles that card as allowed. `pushAllowed` is the effective, read-only result of `push` and the global `allowPush`. `folderBehind` counts the finished tasks that are not in the project's own folder yet.
+- Omitted project fields are unchanged. Turning on a setting that an open access card asks for settles that card as allowed. `pushAllowed` is the effective, read-only result of `push` and the global `allowPush`. `folderBehind` counts the finished tasks and the changes others made online that are not in the project's own folder yet.
 - Adding a folder needs the top folder of a Git repository (`400` "Choose the top folder of a Git repository."). A folder another project owns returns `409` "This folder already belongs to the project X. One repository, one project.". Folders change only while no milestone runs or is held (`409`).
 - Remove queues the removal and answers at once. The project goes when its work has stopped and its folders are back (`resync`), and a Shop message says what was done. When it can't (another project is inside the folder, or Git couldn't put a folder back, with Git's message, such as a merge in progress or an ignored file in the way), the project stays, its chat says why, and Remove can run again. Remove returns `409` "Stop the launched project before removing it." while a launch runs. `createdFolder` says whether Remove deletes the folder; otherwise the folder's state is saved on `backupBranch` and reset to how it was when added, with the files that weren't committed put back.
 - Launch uses the project's `launch`, recorded by the lead. Kind `open` opens a checked file. Kind `run` runs the lead's command in the project folder with `HOST` and `PORT` from its URL, and returns the URL once it answers (up to 2 minutes). A command without a URL has a window of its own: it starts, isn't tracked, and its `launch` has kind `open` with the `command`. The browser never sends a command or path. A project queued for removal returns `409`.
@@ -173,7 +173,7 @@ The full types are in `web/src/contract.ts`. The parts other code relies on:
 - `Part.status`: `queued`, `running`, `merged`, `cancelled`, `blocked`. In a multi-folder project `Part.folder` names the folder the part changes. `Part.provider`, `model` and `effort` are the planned ones until its worker starts, then the ones it runs on.
 - `Milestone`: `name` is a few words for lists, `title` says what it delivers.
 - `Member`: `provider`, `model` and `effort` are those of its latest session. `Member.state`: `idle`, `running`, `waiting` (a worker between turns or not started), `offline` (finished). `worked` on a worker's `Member` and on a `Milestone` is how many seconds it took in the runs that ended, and `since` when the one that goes on began. `Milestone.state`: `done`, `current`, `next`.
-- `InboxItem.kind`: `question`, `delivery`, `mention`.
+- `InboxItem.kind`: `question`, `delivery`, `mention`. `seq` is the message's own, `from` who wrote it, and `answer` what the operator answered, absent before that and when the app closed the question.
 - `ProviderUsage`: `windows` (`name`, `usedPct`, `resetsAt`), `reservePct`, `atReserve`, `fresh`, `observedAt`.
 - `SearchHit.kind`: a message kind, `file` or `commit`.
 - `Effort`: `low`, `medium`, `high`, `xhigh`.

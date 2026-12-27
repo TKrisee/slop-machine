@@ -2,6 +2,7 @@ import { Fragment } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { ControlAction, Engine, Member, Message as M, Snapshot } from '../contract';
 import { inOrder, newestSeq } from './older';
+import { useLaunch } from './useLaunch';
 import { useOlder } from './useOlder';
 import { usePlace } from './usePlace';
 import { MessageView, PinnedMessage, type MessageActions, hasRow, isWritten, messageActions, pressed, presses } from './Message';
@@ -11,8 +12,6 @@ import { milestoneOf } from './plan';
 import { Doing } from './Doing';
 import { FolderBrowser } from './FolderBrowser';
 import { ProjectSettings } from './Settings';
-import { time } from './format';
-import { plain } from './Markdown';
 import { Icon } from './icons';
 
 /** A message to show. Asking for the same one again is a new object. */
@@ -88,18 +87,7 @@ export function Chat({ s, engine, channelId, onChannel, onOpenChannel, onOpenPar
       onClick={() => void engine.control(project!.id, action).catch(fail)}>
       {at === action ? <><i class="spin"></i> {presses[action]}</> : <Icon name={icon} />}</button>;
   };
-  const launching = useRef(false);
-  const launch = () => {
-    if (!project || launching.current) return;
-    launching.current = true;
-    // The controller opens static files. For a run, reserve one browser tab
-    // during the user gesture and navigate it when the local server is ready.
-    const tab = project.launch?.kind === 'run' ? window.open('about:blank', '_blank') : null;
-    if (tab) tab.opener = null;
-    engine.launch(project.id).then(r => { if (tab) { if (r.url) tab.location.href = r.url; else tab.close(); } })
-      .catch(error => { tab?.close(); fail(error); })
-      .finally(() => { launching.current = false; });
-  };
+  const launch = useLaunch(engine, project, fail);
   const received = receivedAnswers(msgs);
   const actions: MessageActions = {
     ...messageActions(engine, onMarkUnread, onOpenAttachment, fail),
@@ -197,37 +185,6 @@ export function Chat({ s, engine, channelId, onChannel, onOpenChannel, onOpenPar
         placeholder={isShop ? 'Tell the Shop what you want built…' : `Message ${project?.name ?? ''}`}
         replyTo={replyTo} setReplyTo={setReplyTo} offerReplyTo={currentFolderQuestion} target={target} setTarget={setTarget}
         onLocal={cmd => cmd === 'open' ? launch() : setPanel(cmd)} focusKey={channelId} />
-    </main>
-  );
-}
-
-export function InboxView({ s, engine, go }: { s: Snapshot; engine: Engine; go: (channelId: string, messageId?: string) => void }) {
-  const open = s.inbox.filter(i => !i.resolved);
-  const needs = open.filter(i => i.kind === 'question');
-  const rest = open.filter(i => i.kind === 'delivery' || i.kind === 'mention');
-  const done = s.inbox.filter(i => i.resolved).slice(0, 20);
-  const projectName = (id?: string) => s.projects.find(p => p.id === id)?.name ?? 'Shop';
-  const row = (i: (typeof s.inbox)[number]) => (
-    <button type="button" key={i.id} class={`card inbox-row ${i.kind === 'question' ? 'men' : i.kind === 'delivery' ? 'ok' : ''}${i.unread ? ' unread' : ''}`}
-      onClick={() => { void engine.openInbox(i.id).catch(() => undefined); go(i.channelId, i.messageId); }}>
-      <div class="ct">{i.kind === 'question' ? '❓' : i.kind === 'delivery' ? '✓' : '@'} {i.title}
-        {i.unread && <span class="pill men" style="margin-left:auto">new</span>}</div>
-      <div class="inbox-meta">{projectName(i.projectId)}, {time(i.at)}</div>
-      <div>{plain(i.preview)}</div>
-    </button>);
-  return (
-    <main class="main">
-      <div class="head"><span class="t">@ Inbox</span><span class="sub">Everything addressed to you, newest first</span></div>
-      <div class="msgs inbox-list">
-        {open.length === 0 && <div class="sys">Nothing needs you right now. The agents carry on.</div>}
-        {needs.length > 0 && <div class="lbl"><span>Needs you</span><span>{needs.length}</span></div>}
-        {needs.map(row)}
-        {rest.length > 0 && <div class="lbl"><span>Mentions and deliveries</span><span>{rest.length}</span></div>}
-        {rest.map(row)}
-        {done.length > 0 && <div class="lbl"><span>Done</span></div>}
-        {done.map(row)}
-        <div class="spacer"></div>
-      </div>
     </main>
   );
 }

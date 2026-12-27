@@ -6,6 +6,9 @@ import (
 	"time"
 )
 
+// inboxExcerpt is long enough for most questions to be found by their words.
+const inboxExcerpt = 400
+
 func insertInbox(ctx context.Context, tx *sql.Tx, message Message, kind, title string) error {
 	channel, err := lookupChannel(ctx, tx, message.ChannelID)
 	if err != nil {
@@ -17,19 +20,22 @@ func insertInbox(ctx context.Context, tx *sql.Tx, message Message, kind, title s
 	}
 	item := InboxItem{
 		ID: message.ID, MessageID: message.ID, ChannelID: channel.ID, ProjectID: channel.ProjectID,
-		Kind: kind, Title: title, Preview: excerpt(message.Text, 160), At: message.At, Unread: message.Seq > channel.LastReadSeq,
+		Seq: message.Seq, From: message.Author.Name,
+		Kind: kind, Title: title, Preview: excerpt(message.Text, inboxExcerpt), At: message.At, Unread: message.Seq > channel.LastReadSeq,
 	}
 	return addEvent(ctx, tx, channel.ID, "inbox.updated", item)
 }
 
 func listInbox(ctx context.Context, q querier, channel string, after, before int64) ([]InboxItem, error) {
 	return queryAll(ctx, q, scanInboxItem, `
-SELECT i.message_id,m.channel_id,coalesce(c.project_id,''),i.kind,i.title,m.body,m.created_at,
+SELECT i.message_id,m.channel_id,coalesce(c.project_id,''),m.seq,m.author_name,i.kind,i.title,m.body,m.created_at,
+       CASE WHEN a.id IS NULL THEN '' ELSE json_extract(CAST(m.card AS TEXT),'$.answered') END,
        m.seq>coalesce(r.seq,0) AND NOT i.opened, i.resolved
 FROM inbox_items i
 JOIN messages m ON m.id=i.message_id
 JOIN channels c ON c.id=m.channel_id
 LEFT JOIN read_positions r ON r.channel_id=m.channel_id
+LEFT JOIN messages a ON a.id=json_extract(CAST(m.card AS TEXT),'$.answerMessageId') AND a.author_kind='operator'
 WHERE (?='' OR m.channel_id=?) AND m.seq>? AND (?=0 OR m.seq<=?)
 ORDER BY m.seq DESC`, channel, channel, after, before, before)
 }
@@ -37,12 +43,12 @@ ORDER BY m.seq DESC`, channel, channel, after, before, before)
 func scanInboxItem(row scanner) (InboxItem, error) {
 	var item InboxItem
 	var date string
-	if err := row.Scan(&item.MessageID, &item.ChannelID, &item.ProjectID, &item.Kind, &item.Title,
-		&item.Preview, &date, &item.Unread, &item.Resolved); err != nil {
+	if err := row.Scan(&item.MessageID, &item.ChannelID, &item.ProjectID, &item.Seq, &item.From, &item.Kind, &item.Title,
+		&item.Preview, &date, &item.Answer, &item.Unread, &item.Resolved); err != nil {
 		return item, err
 	}
 	item.ID = item.MessageID
-	item.Preview = excerpt(item.Preview, 160)
+	item.Preview, item.Answer = excerpt(item.Preview, inboxExcerpt), excerpt(item.Answer, inboxExcerpt)
 	var err error
 	item.At, err = time.Parse(time.RFC3339Nano, date)
 	return item, err

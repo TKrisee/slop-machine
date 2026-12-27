@@ -215,6 +215,22 @@ func TestAMessageCanAnswerTheLeadsQuestion(t *testing.T) {
 	if err != nil || len(answers) != 1 || answers[0].Answered != "Green, please" {
 		t.Fatalf("answers: %+v %v", answers, err)
 	}
+	// The app's own news can close one too. The Inbox doesn't call that the operator's answer.
+	asks, err := s.SaveQuestion(ctx, QuestionInput{ChannelID: room.ID, ClientID: "connection", Question: "Please turn on the connection.", Assumption: "None"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	news, err := s.SendAppMessage(ctx, AppMessageInput{ChannelID: room.ID, Text: "The connection works now."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AnswerQuestion(ctx, asks.ID, news.ID); err != nil {
+		t.Fatal(err)
+	}
+	inbox, err := listInbox(ctx, s.db, room.ID, 0, 0)
+	if err != nil || len(inbox) != 2 || !inbox[0].Resolved || inbox[0].Answer != "" || inbox[1].Answer != "Green, please" {
+		t.Fatalf("inbox: %+v %v", inbox, err)
+	}
 }
 
 // What an agent needs the operator's word on stays open until they give it, by
@@ -259,6 +275,9 @@ func TestAnAgentsQuestionStaysOpenUntilTheOperatorAnswersIt(t *testing.T) {
 			items, err := listInbox(ctx, s.db, room.ID, question.Seq-1, question.Seq)
 			if err != nil || len(items) != 1 || items[0].Kind != "question" || items[0].Title != "Question from Worker 1" {
 				t.Fatalf("inbox: %+v %v", items, err)
+			}
+			if from, answer := items[0].From, items[0].Answer; from != "Worker 1" || answer != "" && answer != name || (answer != "") != items[0].Resolved {
+				t.Fatalf("inbox: from %q, answered %q", from, answer)
 			}
 			return !items[0].Resolved
 		}

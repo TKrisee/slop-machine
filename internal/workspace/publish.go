@@ -28,6 +28,8 @@ type Publication struct {
 	Upstream     string   // the remote branch it goes into
 	Commit       string   // the finished work
 	Main         string   // where the upstream is now
+	Pushed       string   // the part of the work that is on the app's branch there, and not in the upstream yet
+	Others       []string // what others put online: the upstream, and what they added to the app's branch
 	New          []Commit // what the upstream doesn't have of the work
 	In           bool     // it has all of it
 	folder       string
@@ -88,11 +90,15 @@ func (m *Manager) fetchUpstream(ctx context.Context, p Project) (Publication, er
 	if err != nil {
 		return pub, err
 	}
-	if _, err := m.remote(ctx, p.Folder, "fetch", "--quiet", "--no-tags", "--no-recurse-submodules", "--no-auto-maintenance", "--refmap=", pub.Remote, "refs/heads/"+pub.Upstream); err != nil {
-		return pub, fmt.Errorf("%w: cannot read the branch %s on the remote. %s", ErrPending, pub.Upstream, gitAccessHint)
-	}
-	pub.Main, err = m.resolve(ctx, p.Folder, "FETCH_HEAD")
+	pub.Main, err = m.fetch(ctx, pub, pub.Upstream)
 	return pub, err
+}
+
+func (m *Manager) fetch(ctx context.Context, pub Publication, branch string) (string, error) {
+	if _, err := m.remote(ctx, pub.folder, "fetch", "--quiet", "--no-tags", "--no-recurse-submodules", "--no-auto-maintenance", "--refmap=", pub.Remote, "refs/heads/"+branch); err != nil {
+		return "", fmt.Errorf("%w: cannot read the branch %s on the remote. %s", ErrPending, branch, gitAccessHint)
+	}
+	return m.resolve(ctx, pub.folder, "FETCH_HEAD")
 }
 
 // seenRef holds where the upstream was when the app last told about it. It
@@ -138,11 +144,11 @@ func (m *Manager) fetchLinks(ctx context.Context, p Project, commit string) erro
 
 // Publications says for the project, and before it for each submodule whose
 // recorded commit its upstream doesn't record, how the work at tip compares
-// with the upstream now.
-func (m *Manager) Publications(ctx context.Context, p Project, tip string) ([]Publication, error) {
+// with the upstream and the app's own branch online now.
+func (m *Manager) Publications(ctx context.Context, p Project, tip, branch string) ([]Publication, error) {
 	own, err := m.Upstream(ctx, p)
 	if err == nil {
-		err = m.compare(ctx, p, &own, tip)
+		err = m.compare(ctx, p, &own, tip, branch)
 	}
 	if err != nil || own.In || len(p.Submodules) == 0 {
 		return []Publication{own}, err
@@ -162,7 +168,7 @@ func (m *Manager) Publications(ctx context.Context, p Project, tip string) ([]Pu
 		}
 		child, err := m.fetchUpstream(ctx, s.Repository)
 		if err == nil {
-			err = m.compare(ctx, s.Repository, &child, links[s.Path])
+			err = m.compare(ctx, s.Repository, &child, links[s.Path], branch)
 		}
 		if err != nil {
 			return nil, branchError(s.Path, err)
@@ -173,12 +179,42 @@ func (m *Manager) Publications(ctx context.Context, p Project, tip string) ([]Pu
 	return append(out, own), nil
 }
 
-func (m *Manager) compare(ctx context.Context, p Project, pub *Publication, work string) (err error) {
-	pub.Commit, pub.In = work, m.isAncestor(ctx, p.Folder, work, pub.Main)
-	if !pub.In {
-		pub.New, err = m.Missing(ctx, p, work, pub.Main)
+func (m *Manager) compare(ctx context.Context, p Project, pub *Publication, work, branch string) error {
+	has := func(tip, commit string) bool { return m.isAncestor(ctx, pub.folder, commit, tip) }
+	pub.Commit, pub.Others, pub.In = work, []string{pub.Main}, has(pub.Main, work)
+	if pub.In {
+		return nil
 	}
-	return err
+	var err error
+	if pub.New, err = m.Missing(ctx, p, work, pub.Main); err != nil {
+		return err
+	}
+	out, err := m.remote(ctx, pub.folder, "ls-remote", pub.Remote, "refs/heads/"+branch)
+	there, _, _ := strings.Cut(out, "\t")
+	if err != nil || there == "" || there == work || has(pub.Main, there) {
+		return err
+	}
+	if has(work, there) {
+		pub.Pushed = there
+		return nil
+	}
+	added, err := m.fetch(ctx, *pub, branch)
+	if err == nil {
+		err = m.fetchLinks(ctx, p, added)
+	}
+	if err != nil {
+		return err
+	}
+	// GitHub runs no checks for a commit that one of its jobs made. It does
+	// for a commit of the app's on top. That is also what lets the work go
+	// there when it has the same changes already.
+	if joined, err := m.Join(ctx, p, work, added); err == nil && (joined == work || joined == added) {
+		if added, err = m.mergeCommit(ctx, pub.folder, joined+"^{tree}", work, added); err != nil {
+			return err
+		}
+	}
+	pub.Others = append(pub.Others, added)
+	return nil
 }
 
 // Push moves the branch on the remote forward to the work, and reports
@@ -187,17 +223,6 @@ func (m *Manager) compare(ctx context.Context, p Project, pub *Publication, work
 func (m *Manager) Push(ctx context.Context, pub Publication, branch string) (bool, error) {
 	out, err := m.remote(ctx, pub.folder, "push", "--porcelain", "--no-follow-tags", "--recurse-submodules=no", pub.Remote, pub.Commit+":refs/heads/"+branch)
 	return !strings.Contains(out, "\n=\t"), branchError(pub.Path, err)
-}
-
-// Pushed is the part of the work that is on the branch on the remote already,
-// and not in the upstream yet. It is "" when all or nothing is.
-func (m *Manager) Pushed(ctx context.Context, pub Publication, branch string) (string, error) {
-	out, err := m.remote(ctx, pub.folder, "ls-remote", pub.Remote, "refs/heads/"+branch)
-	there, _, _ := strings.Cut(out, "\t")
-	if err != nil || there == "" || there == pub.Commit || !m.isAncestor(ctx, pub.folder, there, pub.Commit) || m.isAncestor(ctx, pub.folder, there, pub.Main) {
-		return "", branchError(pub.Path, err)
-	}
-	return there, nil
 }
 
 // Join brings what is on other, such as the upstream, into tip: nothing when
