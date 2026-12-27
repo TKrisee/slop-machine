@@ -60,7 +60,7 @@ html,body{width:100vw;height:100vh;overflow:hidden;background:var(--bg0);color:v
 .main{position:relative;display:flex;flex-direction:column;min-width:0;min-height:0;background:var(--bg2)}
 .head{height:56px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:12px;padding:0 20px;flex:none;background:var(--bg2)}
 .head .t{font-weight:650;color:var(--tx0);font-size:15px}
-.head .sub{color:var(--tx3);font-size:13px;white-space:nowrap}
+.head .sub{color:var(--tx3);font-size:13px;white-space:nowrap;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .head .tools{margin-left:auto;color:var(--tx2);font-size:13px}
 .pill{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 9px;border-radius:12px;background:var(--bg3);color:var(--tx1);font-size:12px;font-weight:550;white-space:nowrap}
 .pill.acc{background:var(--acc-bg);color:var(--acc)} .pill.men{background:var(--men-bg);color:var(--men)}

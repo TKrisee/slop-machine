@@ -23,6 +23,7 @@ export function App({ engine }: { engine: Engine }) {
   const [reload, setReload] = useState(0);
   // The MCP sign-in callback returns to /#settings.
   const [sel, setSel] = useState(() => location.hash === '#settings' ? 'settings' : new URLSearchParams(location.search).get('c') ?? 'shop');
+  const [settingsOf, setSettingsOf] = useState(() => new URLSearchParams(location.search).get('project') ?? ''); // the project whose settings page is open
   const [partID, setPartID] = useState<string | null>(() => new URLSearchParams(location.search).get("part"));
   const [focus, setFocus] = useState<Focus | undefined>();
   const [searching, setSearching] = useState(false);
@@ -118,6 +119,7 @@ export function App({ engine }: { engine: Engine }) {
 
   const go = (id: string, messageId?: string, threadOf?: string) => {
     unreadHold.current = undefined;
+    setSettingsOf('');
     const destination = s?.channels.find(c => c.id === id);
     if (destination?.kind === 'thread') {
       const owner = s?.channels.find(c => c.projectId === destination.projectId && c.kind === 'project');
@@ -128,6 +130,11 @@ export function App({ engine }: { engine: Engine }) {
     }
     history.replaceState(null, '', `?c=${encodeURIComponent(destination?.kind === 'thread' ? s!.channels.find(c => c.projectId === destination.projectId && c.kind === 'project')!.id : id)}`);
     setFocus(messageId ? { id: messageId } : undefined);
+  };
+  const openSettings = (projectId: string) => {
+    go('settings');
+    setSettingsOf(projectId);
+    if (projectId) history.replaceState(null, '', `?c=settings&project=${encodeURIComponent(projectId)}`);
   };
   const showPart = (id: string | null) => { setFocus(undefined); setPartID(id); };
   useEffect(() => { // message links: ?c=channel#m=<id>
@@ -169,11 +176,11 @@ export function App({ engine }: { engine: Engine }) {
     <div class={`app${page ? ' no-right' : ''}`}>
       <Sidebar s={s} sel={channelId} go={go} onSearch={() => setSearching(true)} updateReady={update.status?.state === 'available'} />
       {channelId === 'inbox' ? <InboxView s={s} engine={engine} go={go} onChannel={goSlug} onOpenAttachment={openAttachment} onMarkUnread={markUnread} />
-        : channelId === 'settings' ? <SettingsView s={s} engine={engine} update={update} />
+        : channelId === 'settings' ? <SettingsView s={s} engine={engine} update={update} projectId={settingsOf} openProject={openSettings} go={go} />
         : part ? <PartThread key={part.id} channel={threadChannel} part={part} s={s} engine={engine} focus={focus} onChannel={goSlug} onClose={() => showPart(null)} actions={threadActions} />
         : <Chat key={channelId} s={s} engine={engine} channelId={channelId} onChannel={goSlug} onOpenChannel={go}
             onOpenPart={showPart} onOpenAttachment={openAttachment} onMarkUnread={markUnread} onSearch={() => setSearching(true)}
-            focus={focus} />}
+            onSettings={openSettings} focus={focus} />}
       {channelId === 'shop' && <ShopLive s={s} go={go} />}
       {!page && part
         ? <PartInfo part={part} providers={s.settings.providers} />

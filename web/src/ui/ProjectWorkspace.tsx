@@ -9,6 +9,9 @@ const levels: Record<Access, { label: string; text: string }> = {
   full: { label: 'Full: everything, no protection', text: 'Nothing protects your files from the agents: a mistake can change or delete any of them.' },
 };
 
+/** A level in one word, such as "High". */
+export const levelName = (access: Access) => levels[access].label.split(':')[0];
+
 // Kept outside the component, so it runs once when the box opens, not at every render.
 const intoView = (el: HTMLElement | null) => el?.scrollIntoView({ block: 'nearest' });
 
@@ -36,26 +39,23 @@ export function ProjectWorkspace({ engine, project, pushDefault }: { engine: Eng
     });
   };
   const folders = project.warmFolders ?? [];
-  return <div class="project-ws">
-    <div class="ws-row"><b>Upload finished work</b>
-      <Select class="push-select" label="Upload finished work" value={project.push} onChange={v => setPush(v as ProjectPush)}
-        options={[{ value: 'inherit', label: `Default (${pushDefault ? 'allowed' : 'not allowed'})` }, { value: 'allowed', label: 'Allowed' }, { value: 'denied', label: 'Not allowed' }]} />
-      <p class="muted">{project.pushAllowed ? 'Each finished task goes online if the project is hosted, for example on GitHub. There the app also merges it into the main branch. Your own commits that the work was built on go with it.' : 'Finished work stays on this computer. When you allow it, each finished task goes online, with your own commits that it was built on.'}</p></div>
-    <div class="ws-row"><b>Access level</b>
-      <Select class="push-select" label="Access level" value={sure ? 'full' : access}
+  return <section class="sectionbox"><h2>What the agents may do</h2>
+    <div class="setting"><div><h2>Access level</h2>{!sure && <p>{levels[access].text}</p>}</div>
+      <Select class="wide-select" label="Access level" value={sure ? 'full' : access}
         onChange={v => { setNote(''); if (v === 'full') setSure(access !== 'full'); else if (v === access) setSure(false); else saveAccess(v as Access); }}
-        options={Object.entries(levels).map(([value, { label }]) => ({ value, label }))} />
-      {sure ? <div class="remove-confirm" role="alert" ref={intoView}>
-        <p><b>Turn on Full access?</b> The agents' programs then run with all your rights on this computer. Nothing stops a mistake from changing or deleting any of your files, also outside this project. Choose it only on a computer that holds nothing you would miss.</p>
-        <div class="answer-row"><button type="button" class="btn bad" onClick={() => saveAccess('full')}>Turn on Full access</button>
-          <button type="button" class="btn" onClick={() => setSure(false)}>Cancel</button></div>
-      </div> : <p class="muted">{levels[access].text}</p>}
-    </div>
-    <div class="ws-warm"><b>Worker copies start with</b>
-      <p class="muted">{folders.length ? 'Folders the lead copies for each worker.' : 'Nothing yet. The lead adds folders here when they save time.'}</p>
-      {folders.length > 0 && <ul class="warm-list">{folders.map(f => <li><code>{f.path}</code>
-        <span class="pill ok" title="A private copy for each worker">copied</span></li>)}</ul>}
-    </div>
+        options={Object.entries(levels).map(([value, { label }]) => ({ value, label }))} /></div>
+    {sure && <div class="remove-confirm" role="alert" ref={intoView}>
+      <p><b>Turn on Full access?</b> The agents' programs then run with all your rights on this computer. Nothing stops a mistake from changing or deleting any of your files, also outside this project. Choose it only on a computer that holds nothing you would miss.</p>
+      <div class="answer-row"><button type="button" class="btn bad" onClick={() => saveAccess('full')}>Turn on Full access</button>
+        <button type="button" class="btn" onClick={() => setSure(false)}>Cancel</button></div>
+    </div>}
+    <div class="setting"><div><h2>Upload finished work</h2>
+      <p>{project.pushAllowed ? 'Each finished task goes online if the project is hosted, for example on GitHub. There the app also merges it into the main branch. Your own commits that the work was built on go with it.' : 'Finished work stays on this computer. When you allow it, each finished task goes online, with your own commits that it was built on.'}</p></div>
+      <Select class="wide-select" label="Upload finished work" value={project.push} onChange={v => setPush(v as ProjectPush)}
+        options={[{ value: 'inherit', label: `Default (${pushDefault ? 'allowed' : 'not allowed'})` }, { value: 'allowed', label: 'Allowed' }, { value: 'denied', label: 'Not allowed' }]} /></div>
+    <div class="setting"><div><h2>Worker copies start with</h2>
+      <p>{folders.length ? 'Folders the lead copies for each worker.' : 'Nothing yet. The lead adds folders here when they save time.'}</p>
+      {folders.map(f => <p key={f.path}><code>{f.path}</code></p>)}</div></div>
     {note && <p class="muted pop-note" role="status">{note}</p>}
-  </div>;
+  </section>;
 }

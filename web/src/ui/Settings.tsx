@@ -1,6 +1,5 @@
-import { ProjectRemove } from './ProjectRemove';
 import { useEffect, useState } from 'preact/hooks';
-import type { CostProfile, Effort, ProfileName, Engine, LocalSkill, SkillFile, Project, Provider, ProviderStatus, Settings, SettingsPatch, SkillRow, Chatter, Snapshot } from '../contract';
+import type { CostProfile, Effort, ProfileName, Engine, LocalSkill, SkillFile, Provider, ProviderStatus, Settings, SettingsPatch, SkillRow, Chatter, Snapshot } from '../contract';
 import { bytes } from './format';
 import { Markdown } from './Markdown';
 import { Select } from './Select';
@@ -9,19 +8,11 @@ import { FolderBrowser } from './FolderBrowser';
 import { usageWindowNotes, withDay, windowName } from './when';
 import type { UpdateState } from './useUpdate';
 import { SETTINGS_TABS, TAB_KEY, initialSettingsTab, type SettingsTab } from './settings-tabs';
-import { McpSection, ProjectMcp } from './Mcp';
-import { ProjectWorkspace } from './ProjectWorkspace';
-import { ProjectFolders } from './ProjectFolders';
-import { ProjectLook } from './ProjectLook';
-import { ProjectWorkers } from './ProjectWorkers';
+import { McpSection } from './Mcp';
+import { ProjectList, ProjectPage } from './ProjectSettings';
 import { Switch } from './Switch';
-import { PROVIDERS, byProviderName, effortLabel, providerName } from './providers';
+import { PROFILES, PROVIDERS, byProviderName, effortLabel, providerName } from './providers';
 
-const PROFILES: { key: ProfileName; title: string; help: string }[] = [
-  { key: 'budget', title: 'Budget', help: 'Cheaper models only, at most medium effort.' },
-  { key: 'balanced', title: 'Balanced', help: 'The usual models, up to high effort.' },
-  { key: 'all_in', title: 'All-in', help: 'Any model, including the most capable, up to extra-high effort.' },
-];
 const EFFORTS: Effort[] = ['low', 'medium', 'high', 'xhigh'];
 /** Concrete models the providers offer, as `provider:model` with a readable label. */
 function allModels(providers: ProviderStatus[]) {
@@ -71,42 +62,19 @@ function ProfileSection({ st, save }: { st: Settings; save: (patch: SettingsPatc
   </section>;
 }
 
-/** The project's own settings: its cost profile and which MCP servers its lead and workers get. */
-export function ProjectSettings({ s, engine, project, onClose, onRemoved }: { s: Snapshot; engine: Engine; project: Project; onClose: () => void; onRemoved?: () => void }) {
-  const [state, setState] = useState('');
-  return <div>
-    <div class="pop-head"><b>Project settings</b><span class="muted">{project.name}</span><button type="button" class="x" aria-label="Close" onClick={onClose}>✕</button></div>
-    <div class="model-rows">
-      <ProjectLook key={`look-${project.id}`} engine={engine} project={project} channelId={s.channels.find(c => c.projectId === project.id && c.kind === 'project')!.id} />
-      <label class="model-row"><span>Cost profile</span><span class="role-pick">
-        <Select class="sel-model" label="Cost profile" value={project.profile ?? ''}
-          options={[{ value: '', label: `Default (${PROFILES.find(x => x.key === s.settings.profile)!.title})` }, ...PROFILES.map(x => ({ value: x.key, label: x.title }))]}
-          onChange={async raw => {
-            const v = raw as ProfileName | '';
-            try { await engine.updateProject(project.id, { profile: v || null }); setState('Saved. The next plan uses this profile.'); }
-            catch (error) { setState(error instanceof Error ? error.message : 'Could not save'); }
-          }} /></span></label>
-      <label class="model-row"><span>Worker limit</span><span class="role-pick">
-        <ProjectWorkers settings={s.settings} project={project} save={async projectWorkers => {
-          try { await engine.updateSettings({ projectWorkers }); setState('Saved. It holds for the next worker that starts.'); }
-          catch (error) { setState(error instanceof Error ? error.message : 'Could not save'); }
-        }} /></span></label></div>
-    <p class="muted pop-note">{state || `The profile decides which models the agents use. All projects together have ${s.settings.workerLimit} workers; those without their own limit share what the others leave.`}</p>
-    <ProjectMcp key={project.id} engine={engine} project={project} />
-    <ProjectFolders key={`folders-${project.id}`} engine={engine} project={project} />
-    <ProjectWorkspace key={`ws-${project.id}`} engine={engine} project={project} pushDefault={s.settings.allowPush} />
-    <ProjectRemove key={`remove-${project.id}`} engine={engine} project={project} onRemoved={onRemoved ?? onClose} />
-  </div>;
-}
-
-export function SettingsView({ s, engine, update }: { s: Snapshot; engine: Engine; update: UpdateState }) {
+export function SettingsView({ s, engine, update, projectId, openProject, go }: {
+  s: Snapshot; engine: Engine; update: UpdateState; go: (channelId: string) => void;
+  /** The project whose page is open, or '' for none. */
+  projectId: string; openProject: (projectId: string) => void;
+}) {
   const st = s.settings;
   const [saved, setSaved] = useState('');
   const [problem, setProblem] = useState('');
   const [browsing, setBrowsing] = useState(false);
   const [quit, setQuit] = useState(false);
-  const [tab, setTab] = useState<SettingsTab>(() => initialSettingsTab(location.hash, safeStorage()?.getItem(TAB_KEY) ?? null));
-  const choose = (next: SettingsTab) => { setTab(next); safeStorage()?.setItem(TAB_KEY, next); };
+  const [tab, setTab] = useState<SettingsTab>(() => initialSettingsTab(location.hash, safeStorage()?.getItem(TAB_KEY) ?? null, projectId));
+  const choose = (next: SettingsTab) => { setTab(next); safeStorage()?.setItem(TAB_KEY, next); if (projectId) openProject(''); };
+  const project = tab === 'projects' ? s.projects.find(p => p.id === projectId) : undefined;
   useEffect(() => { if (location.hash === '#settings') history.replaceState(null, '', '?c=settings'); }, []);
   const save = async (patch: SettingsPatch, what: string) => {
     setProblem('');
@@ -161,9 +129,6 @@ export function SettingsView({ s, engine, update }: { s: Snapshot; engine: Engin
         <div class="setting"><div><h2>Worker limit</h2><p>How many workers can work at once, in all projects together.{given > 0 && ` The projects’ own limits take ${given} of them.`}</p></div>
           <NumberField label="Worker limit" value={st.workerLimit} min={Math.max(1, given)} max={64} unit={n => n === 1 ? 'worker' : 'workers'}
             onChange={n => save({ workerLimit: n }, 'Worker limit')} /></div>
-        {s.projects.length > 0 && <div class="setting stack"><div><h2>Worker limit of each project</h2><p>Together never more than the limit above. Projects without their own share what is left.</p></div>
-          {s.projects.map(p => <div class="project-limit" key={p.id}><span>{p.name}</span>
-            <ProjectWorkers settings={st} project={p} save={projectWorkers => void save({ projectWorkers }, `Worker limit of ${p.name}`)} /></div>)}</div>}
         <div class="setting"><div><h2>Agent chatter</h2><p>How much the agents write on their own. They always answer you.</p></div>
           <Select class="wide-select" label="Agent chatter" value={st.chatter}
             options={[{ value: 'chatty', label: 'Tell me what they do' }, { value: 'brief', label: 'Only what matters' }]}
@@ -190,6 +155,7 @@ export function SettingsView({ s, engine, update }: { s: Snapshot; engine: Engin
           </form></div>
       </section>
     </>,
+    projects: project ? <ProjectPage key={project.id} s={s} engine={engine} project={project} back={() => choose('projects')} go={go} /> : <ProjectList s={s} open={openProject} />,
     models: <ProfileSection st={st} save={(patch, what) => void save(patch, what)} />,
     providers: <>
       <section class="sectionbox"><h2>Provider CLIs</h2>{[...st.providers].sort((a, b) => byProviderName(a.provider, b.provider)).map(provider)}
@@ -269,10 +235,10 @@ export function SettingsView({ s, engine, update }: { s: Snapshot; engine: Engin
     (e.currentTarget as HTMLElement).querySelector<HTMLElement>(`#set-tab-${target.id}`)?.focus();
   };
   return <main class="main">
-    <div class="head"><span class="t">Settings</span><span class="sub">{current.label}</span></div>
+    <div class="head"><span class="t">Settings</span><span class="sub">{project ? `${current.label}, ${project.name}` : current.label}</span></div>
     <div class="pane">
       <h1>Settings{saved && <span class="saved">✓ {saved} saved</span>}</h1>
-      <p>Defaults for this computer. Everything here can be changed at any time.</p>
+      <p>Everything here can be changed at any time.</p>
       {problem && <p class="send-error" role="alert">{problem}</p>}
       <div class="set-layout">
         <nav class="set-nav" aria-label="Settings sections">
@@ -283,7 +249,7 @@ export function SettingsView({ s, engine, update }: { s: Snapshot; engine: Engin
           </div>
         </nav>
         <div class="set-body" role="tabpanel" id="set-panel" aria-labelledby={`set-tab-${current.id}`}>
-          {current.hint && <p class="set-hint">{current.hint}</p>}
+          {current.hint && !project && <p class="set-hint">{current.hint}</p>}
           {panels[current.id]}
         </div>
       </div>

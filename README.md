@@ -127,7 +127,7 @@ Plan cards show the parts and their states. When this milestone's parts change, 
 
 ## Lead, workers and the chat
 
-The lead plans, reviews every milestone and answers you. It can look in the project's folders at any time, but not change them. Workers build one part each, each in its own copy of the project. Up to **Worker limit** workers (default 4) run at the same time across all projects. Each project can have a limit of its own, in Settings or in its project settings. Those limits together never exceed the one for all, and projects without their own share what is left. Their short commands start at once. Long ones, such as builds and full tests, take turns when the computer is busy, and the line under the chat says so.
+The lead plans, reviews every milestone and answers you. It can look in the project's folders at any time, but not change them. Workers build one part each, each in its own copy of the project. Up to **Worker limit** workers (default 4) run at the same time across all projects. Each project can have a limit of its own, in its [settings](#access-cards-and-project-settings). Those limits together never exceed the one for all, and projects without their own share what is left. Their short commands start at once. Long ones, such as builds and full tests, take turns when the computer is busy, and the line under the chat says so.
 
 The lead picks the model and effort for each part within the project's cost profile. The panel on the right shows them for every agent. Small edits, such as another text or colour, use the small-edit model at low effort. A part can also name up to three skills, an MCP server it needs, and ignored folders to copy into the worker's copy, such as build caches. Project settings show those folders under "Worker copies start with".
 
@@ -158,7 +158,7 @@ Type `/` in the message box. Without the slash, a word such as "stop" is an ordi
 - `/correct` asks the lead to prevent a recurring project mistake with a checked fix.
 - `/eta` asks the lead how long the milestone still takes. It counts in the time agents need, with all that work side by side, and goes by how long they really took for earlier milestones in all your projects. The lead also says it on the start card, when a milestone begins and when a new plan changes it.
 - `/approved` gets you the latest pictures and videos you approved as one download, ready to [pass on](#pictures-and-videos-to-pass-on). Add words to narrow it, such as `/approved only the videos`.
-- `/model` opens the project settings. `/open` opens the delivered app.
+- `/model` opens the project's settings. `/open` opens the delivered app.
 - Any active skill can be sent as `/skill-name` plus your text. Tag an agent to send it to that agent. Otherwise it goes to the lead. In the Shop it goes with your request. The menu lists the skills meant to be typed, such as `/ketchup`, `/sharpen` and `/tdd`.
 
 ### How much agents talk
@@ -268,10 +268,11 @@ When Git can't put a folder back, for example because a merge or rebase is in pr
 
 ## Access cards and project settings
 
-Project settings (**Settings** in the project header) hold:
+**Settings** > **Projects** lists your projects with their access level and worker limit. Click one for its own page. **Settings** in the project's header and `/model` open that page too, and **Open the chat** leads back. It holds:
 
 - **Name and icon**: how the project appears in the sidebar. The icon is an emoji, a picture of yours or the first letters of the name. The folder keeps its name.
 - **Cost profile**: follow Settings, or choose one for this project.
+- **Worker limit**: share what the other projects leave, or give this one its own.
 - **Folders**: add or remove the project's repositories.
 - **MCP servers**: switch each server on for the lead, the workers, or both.
 - **Access level**: what agents may use on your computer. Each level adds to the one before:

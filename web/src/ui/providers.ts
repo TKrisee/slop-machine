@@ -1,4 +1,4 @@
-import type { Effort, Provider, ProviderStatus } from '../contract';
+import type { Effort, ProfileName, Provider, ProviderStatus } from '../contract';
 
 // Providers are equals. Every list of providers or their models uses one
 // neutral order, alphabetical by display name, and one naming helper.
@@ -26,3 +26,10 @@ export const byProviderName = (a?: string, b?: string) => providerName(a).locale
 
 /** Every provider, in the neutral order. */
 export const PROVIDERS: Provider[] = (['codex', 'claude'] as Provider[]).sort(byProviderName);
+
+/** The cost profiles, cheapest first. */
+export const PROFILES: { key: ProfileName; title: string; help: string }[] = [
+  { key: 'budget', title: 'Budget', help: 'Cheaper models only, at most medium effort.' },
+  { key: 'balanced', title: 'Balanced', help: 'The usual models, up to high effort.' },
+  { key: 'all_in', title: 'All-in', help: 'Any model, including the most capable, up to extra-high effort.' },
+];

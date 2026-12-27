@@ -8,20 +8,22 @@ import { usePlace } from './usePlace';
 import { MessageView, PinnedMessage, type MessageActions, hasRow, isWritten, messageActions, pressed, presses } from './Message';
 import { searchKeys } from './format';
 import { answeredSince, receivedAnswers, together, unanswered } from './cards';
-import { Composer } from './Composer';
+import { Composer, type Unsent } from './Composer';
 import { milestoneOf } from './plan';
 import { Doing } from './Doing';
 import { FolderBrowser } from './FolderBrowser';
-import { ProjectSettings } from './Settings';
 import { Icon } from './icons';
 
 /** A message to show. Asking for the same one again is a new object. */
 export interface Focus { id: string }
 
-export function Chat({ s, engine, channelId, onChannel, onOpenChannel, onOpenPart, onOpenAttachment, onMarkUnread, onSearch, focus }: {
+// What is being written in each chat, for when the operator comes back from the settings or another chat.
+const unsent = new Map<string, Unsent | undefined>();
+
+export function Chat({ s, engine, channelId, onChannel, onOpenChannel, onOpenPart, onOpenAttachment, onMarkUnread, onSearch, onSettings, focus }: {
   s: Snapshot; engine: Engine; channelId: string;
   onChannel: (slug: string) => void; onOpenChannel: (id: string) => void; onOpenPart: (id: string) => void;
-  onOpenAttachment: (m: M, index: number) => void; onMarkUnread: (m: M) => Promise<void>; onSearch: () => void; focus?: Focus;
+  onOpenAttachment: (m: M, index: number) => void; onMarkUnread: (m: M) => Promise<void>; onSearch: () => void; onSettings: (projectId: string) => void; focus?: Focus;
 }) {
   const ch = s.channels.find(c => c.id === channelId);
   const project = ch?.projectId ? s.projects.find(p => p.id === ch.projectId) : undefined;
@@ -33,25 +35,26 @@ export function Chat({ s, engine, channelId, onChannel, onOpenChannel, onOpenPar
   // new folder; the Shop's question about which folder to work in picks an existing one.
   const [folderQuestion, setFolderQuestion] = useState<M | null>(null);
   const newFolder = folderQuestion?.card?.type === 'question' && Boolean(folderQuestion.card.start);
-  const [replyTo, setReplyTo] = useState<M | null>(null);
-  const [target, setTarget] = useState<Member | null>(null);
-  const [panel, setPanel] = useState<'' | 'pins' | 'model'>('');
+  const [kept] = useState(() => unsent.get(channelId));
+  const [replyTo, setReplyTo] = useState<M | null>(kept?.replyTo ?? null);
+  const [target, setTarget] = useState<Member | null>(members.find(m => m.id === kept?.target?.id) ?? null);
+  const [pinsOpen, setPinsOpen] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
-  // An open panel closes on a press outside it, or on Escape. The toolbar
-  // button that opens a panel toggles it itself, so presses there are left alone, and
-  // so are those in the viewer that a picture in the panel opened.
+  // The pins close on a press outside them, or on Escape. The toolbar button
+  // that opens them toggles them itself, so presses there are left alone, and
+  // so are those in the viewer that a picture among the pins opened.
   useEffect(() => {
-    if (!panel) return;
+    if (!pinsOpen) return;
     const outside = (e: PointerEvent) => {
       const target = e.target as Element | null;
       if (!target || panelRef.current?.contains(target) || target.closest('[data-panel-toggle],.viewer')) return;
-      setPanel('');
+      setPinsOpen(false);
     };
-    const escape = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented && !document.querySelector('.viewer')) setPanel(''); };
+    const escape = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented && !document.querySelector('.viewer')) setPinsOpen(false); };
     document.addEventListener('pointerdown', outside);
     document.addEventListener('keydown', escape);
     return () => { document.removeEventListener('pointerdown', outside); document.removeEventListener('keydown', escape); };
-  }, [panel]);
+  }, [pinsOpen]);
   const [pins, setPins] = useState<M[]>();
   const [problem, setProblem] = useState('');
   // The newest message when the operator scrolled up: a button leads back from there.
@@ -105,8 +108,8 @@ export function Chat({ s, engine, channelId, onChannel, onOpenChannel, onOpenPar
   const latestDelivery = [...msgs].reverse().find(m => m.card?.type === 'delivery')?.id;
   const olderActions: MessageActions = { ...actions, onLaunch: undefined };
   const openPins = async () => {
-    if (panel === 'pins') { setPanel(''); return; }
-    setPanel('pins');
+    if (pinsOpen) { setPinsOpen(false); return; }
+    setPinsOpen(true);
     setPins((await engine.history(channelId, { pinned: true, limit: 50 }).catch(() => msgs.filter(m => m.pinned))).reverse());
   };
   const pinActions = (m: M): MessageActions => ({ ...(m.id === latestDelivery ? actions : olderActions),
@@ -126,7 +129,7 @@ export function Chat({ s, engine, channelId, onChannel, onOpenChannel, onOpenPar
     <main class="main">
       {isShop
         ? <div class="head"><span class="t shop-title"><Icon name="sparkle" size={15} /> Shop</span><span class="sub">{s.agentRuns ? 'Type what you want. The Shop sets it up and starts work.' : s.agentProblem ? `Agent work paused: ${s.agentProblem}` : 'Messages are saved locally. Agents aren’t connected.'}</span>
-            <div class="tools"><button type="button" class="tb" aria-label="Pins" data-tip="Pins" aria-expanded={panel === 'pins'} data-panel-toggle onClick={openPins}><Icon name="pin" /></button><button type="button" class="tb" aria-label="Search" data-tip={`Search (${searchKeys})`} onClick={onSearch}><Icon name="search" /></button></div></div>
+            <div class="tools"><button type="button" class="tb" aria-label="Pins" data-tip="Pins" aria-expanded={pinsOpen} data-panel-toggle onClick={openPins}><Icon name="pin" /></button><button type="button" class="tb" aria-label="Search" data-tip={`Search (${searchKeys})`} onClick={onSearch}><Icon name="search" /></button></div></div>
         : <div class="head project-header"><span class="t" title={project?.name}>{project?.name}</span>{milestone && <span class="pill acc" title={milestone.title}>M{milestone.index} {milestone.name || milestone.title}</span>}
             <div class="tools">
               {project?.launch && (project.launch.running
@@ -136,19 +139,18 @@ export function Chat({ s, engine, channelId, onChannel, onOpenChannel, onOpenPar
               {project && (project.status === 'running' || project.status === 'waiting' || finishing) && <>{control('pause', 'pause', 'Pause', 'Everyone finishes what they are at, which can take a while. Nothing new starts.')}
                     {control('stop', 'stop', 'Stop', 'Stops everyone at once. Their files stay, but a test that was running starts over later.')}</>}
               {project && (project.status === 'paused' || project.status === 'blocked') && control('resume', 'play', 'Resume', 'Goes on with the work')}
-              <button type="button" class="tb" aria-label="Pins" data-tip="Pins" aria-expanded={panel === 'pins'} data-panel-toggle onClick={openPins}><Icon name="pin" /></button>
-              <button type="button" class="tb" aria-label="Settings" data-tip="Settings" aria-expanded={panel === 'model'} data-panel-toggle onClick={() => setPanel(panel === 'model' ? '' : 'model')}><Icon name="sliders" /></button>
+              <button type="button" class="tb" aria-label="Pins" data-tip="Pins" aria-expanded={pinsOpen} data-panel-toggle onClick={openPins}><Icon name="pin" /></button>
+              <button type="button" class="tb" aria-label="Settings" data-tip="Settings" disabled={!project} onClick={() => onSettings(project!.id)}><Icon name="sliders" /></button>
               <button type="button" class="tb" aria-label="Search" data-tip={`Search (${searchKeys})`} onClick={onSearch}><Icon name="search" /></button>
             </div></div>}
-      {panel === 'pins' && <div class="popover pins-pop" ref={panelRef}>
-        <div class="pop-head"><Icon name="pin" size={18} /><b>Pinned messages</b><button type="button" class="x" aria-label="Close" onClick={() => setPanel('')}>✕</button></div>
+      {pinsOpen && <div class="popover pins-pop" ref={panelRef}>
+        <div class="pop-head"><Icon name="pin" size={18} /><b>Pinned messages</b><button type="button" class="x" aria-label="Close" onClick={() => setPinsOpen(false)}>✕</button></div>
         <div class="pins">
         {pins?.length === 0 && <p class="muted">Nothing pinned yet. The app pins the card you started with and the plan. You can pin any message from its ⋯ menu.</p>}
         {pins?.map(p => <PinnedMessage key={p.id} m={live.find(m => m.id === p.id) ?? p} me={s.me.initials} actions={pinActions(p)} onChannel={onChannel} onOpenPart={openPart}
-          onJump={() => goTo(p.id).then(() => setPanel(''))} />)}
+          onJump={() => goTo(p.id).then(() => setPinsOpen(false))} />)}
         </div>
       </div>}
-      {panel === 'model' && project && <div class="popover" ref={panelRef}><ProjectSettings s={s} engine={engine} project={project} onClose={() => setPanel('')} /></div>}
       <div class="msgs" ref={list} {...on} onScroll={e => {
         look();
         if (e.currentTarget.scrollTop < 40) void loadOlder();
@@ -185,7 +187,8 @@ export function Chat({ s, engine, channelId, onChannel, onOpenChannel, onOpenPar
       <Composer engine={engine} channelId={channelId} projectId={project?.id} members={current}
         placeholder={isShop ? 'Tell the Shop what you want built…' : `Message ${project?.name ?? ''}`}
         replyTo={replyTo} setReplyTo={setReplyTo} offerReplyTo={currentFolderQuestion} target={target} setTarget={setTarget}
-        onLocal={cmd => cmd === 'open' ? launch() : setPanel(cmd)} focusKey={channelId} />
+        onLocal={cmd => cmd === 'open' ? launch() : onSettings(project!.id)} focusKey={channelId}
+        unsent={kept} keepUnsent={now => unsent.set(channelId, now)} />
     </main>
   );
 }

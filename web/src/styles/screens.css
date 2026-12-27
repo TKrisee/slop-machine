@@ -46,7 +46,6 @@ pre.check-output{max-height:220px;overflow:auto;white-space:pre-wrap;overflow-wr
 .sw.off::after{left:3px;right:auto;background:var(--tx2)}
 .muted{font-size:12px;color:var(--tx3)}
 .saved{font-size:12px;color:var(--ok);margin-left:8px}
-.role-pick{display:flex;gap:6px}
 .tbl{width:100%;border-collapse:collapse;font-size:13px;margin-top:8px}
 .tbl th{text-align:left;color:var(--tx3);font-weight:550;font-size:12px;padding:6px 8px;border-bottom:1px solid var(--line)}
 .tbl td{padding:6px 8px;border-bottom:1px solid var(--line);color:var(--tx1);vertical-align:top}
@@ -299,14 +298,10 @@ button.now-row:hover{background:var(--bg2)}
 .sys .sys-act .tb:hover{background:var(--bg3);color:var(--tx0)}
 .sys .sys-act .tb:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
 .sys .tm{flex:none;width:44px;margin-left:6px;padding-top:1px;text-align:right;font-size:12px;color:var(--tx3)}
-/* Project models popover: compact rows, label left, picker right */
 .pop-head{display:flex;align-items:baseline;gap:8px;margin-bottom:10px}
 .pop-head b{font-size:14px;color:var(--tx0)}
 .pop-head .muted{font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .pop-head .x{margin-left:auto}
-.model-rows{display:flex;flex-direction:column;gap:8px}
-.model-row{display:grid;grid-template-columns:110px minmax(0,1fr);align-items:center;gap:10px;font-size:13px;color:var(--tx1)}
-.model-row .role-pick{min-width:0}
 .pop-note{font-size:12px;margin:12px 0 0}
 /* Cost profile */
 .seg{display:inline-flex;background:var(--bg2);border:1px solid var(--line2);border-radius:8px;padding:3px;gap:2px;margin-top:6px}
@@ -340,7 +335,6 @@ button.now-row:hover{background:var(--bg2)}
 .setting.stack .field{flex:1;min-width:0}
 .folder-browser .x{background:transparent;border:0;cursor:pointer}
 .setting.stack form{width:100%}
-.project-limit{display:flex;justify-content:space-between;align-items:center;gap:24px;font-size:13px;color:var(--tx1)}
 /* Select (shadcn-style trigger + floating listbox) */
 .dd{display:inline-flex;align-items:center;justify-content:space-between;gap:8px;height:34px;min-width:0;padding:0 10px;
   background:rgba(255,255,255,.035);border:1px solid var(--line2);border-radius:6px;color:var(--tx0);font:inherit;font-size:13px;
@@ -358,9 +352,7 @@ button.now-row:hover{background:var(--bg2)}
 .sel-check{position:absolute;right:8px;display:flex;color:var(--tx1)}
 .dd.narrow-select{width:140px;flex:none}
 .dd.wide-select{width:250px;flex:none}
-.dd.push-select{width:196px;flex:none}
 .dd.sel-scope{width:180px;flex:none}
-.role-pick .dd.sel-model{flex:1}
 .profile-table .dd{height:30px;font-size:12.5px;max-width:170px}
 /* Emoji picker (fixed; never clipped by the chat list) */
 .emoji-picker{position:fixed;z-index:60;width:300px;background:var(--bg1);border:1px solid var(--line2);border-radius:10px;box-shadow:0 14px 40px rgba(0,0,0,.5);padding:8px;display:flex;flex-direction:column;gap:6px}
@@ -424,22 +416,10 @@ button.now-row:hover{background:var(--bg2)}
 .mcp-paste h2{margin:0}
 .mcp-json{width:100%;min-width:0;font:12px var(--mono);resize:vertical;box-sizing:border-box}
 .mcp-paste .btnrow{justify-content:flex-end}
-.project-mcp{border-top:1px solid var(--line);margin-top:8px;padding-top:8px}
-.mcp-head,.mcp-switches{display:grid;grid-template-columns:minmax(0,1fr) 64px 64px;align-items:center;gap:8px;padding:4px 14px;font-size:13px}
+.mcp-head,.mcp-switches{display:grid;grid-template-columns:minmax(0,1fr) 64px 64px;align-items:center;gap:8px;padding:4px 0;font-size:13px}
 .mcp-head span{font-size:11px;color:var(--tx3);text-transform:uppercase;letter-spacing:.5px;text-align:center}
 .mcp-switches span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mcp-switches .sw{justify-self:center}
-.project-ws{border-top:1px solid var(--line);margin-top:8px;padding-top:10px;display:flex;flex-direction:column;gap:12px}
-.project-ws p{font-size:12px;margin:2px 0 0}
-.ws-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:center}
-.ws-row p{grid-column:1/-1}
-.warm-list{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column;gap:4px}
-.warm-list li{display:flex;justify-content:space-between;align-items:center;font-size:12px}
-.project-folders{border-top:1px solid var(--line);margin-top:8px;padding-top:10px}
-.project-folders ul{list-style:none;margin:6px 0;padding:0;display:flex;flex-direction:column;gap:4px}
-.project-folders li{display:flex;gap:8px;align-items:center;justify-content:space-between;font-size:12px}
-.project-folders li>span:first-child{min-width:0}
-.project-folders li code{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .set-layout{display:grid;grid-template-columns:190px minmax(0,950px);gap:0 24px;align-items:start;margin-top:16px}
 .set-nav{position:sticky;top:0;display:flex;flex-direction:column;gap:2px}
 .set-nav [role=tablist]{display:flex;flex-direction:column;gap:2px}
@@ -453,7 +433,7 @@ button.now-row:hover{background:var(--bg2)}
 .set-hint{margin:0 0 12px !important;font-size:13px}
 .about-commit{font:12px var(--mono);color:var(--tx1);background:var(--bg0);border:1px solid var(--line);border-radius:6px;padding:3px 7px}
 .about-version{font-family:var(--mono)}
-@media (max-width:820px){.set-layout{grid-template-columns:1fr}.set-nav [role=tablist]{flex-direction:row;flex-wrap:wrap}.set-nav{position:static;flex-direction:row;flex-wrap:wrap;margin-bottom:12px}.set-nav button{width:auto}}
+@media (max-width:1000px){.set-layout{grid-template-columns:1fr}.set-nav [role=tablist]{flex-direction:row;flex-wrap:wrap}.set-nav{position:static;flex-direction:row;flex-wrap:wrap;margin-bottom:12px}.set-nav button{width:auto}}
 .gear-dot{position:absolute;top:5px;right:5px;width:8px;height:8px;border-radius:50%;background:var(--acc);box-shadow:0 0 0 2px var(--bg1)}
 .about-update{display:flex;align-items:center;gap:10px;flex:none}
 .about-notes{margin:10px 0 12px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg0);max-height:320px;overflow:auto;font-size:13px}
@@ -468,10 +448,26 @@ button.now-row:hover{background:var(--bg2)}
 .btn.bad{background:var(--bad-bg);border-color:var(--bad);color:var(--bad)}
 .btn.bad:hover:not(:disabled){background:var(--bad);border-color:var(--bad);color:#fff}
 .btn:disabled{opacity:.55;cursor:not-allowed}
-.project-remove{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
 .remove-confirm{margin-top:8px;padding:10px 12px;border:1px solid var(--bad);border-radius:var(--r-s);background:var(--bad-bg)}
 .remove-confirm p{margin:0}
-.ws-row .remove-confirm{grid-column:1/-1;margin-top:0}
+/* Settings > Projects: the list, and a project's page */
+.project-list{padding:5px 0}
+.project-row{display:grid;grid-template-columns:minmax(0,1fr) 110px 110px 16px;align-items:center;gap:12px;width:100%;padding:9px 16px;border:0;border-top:1px solid var(--line);background:transparent;color:var(--tx1);font:inherit;font-size:13px;text-align:left;cursor:pointer}
+.project-row.head-row{border-top:0;padding-block:6px;color:var(--tx3);font-size:12px;cursor:default}
+.project-row:not(.head-row):hover{background:var(--bg2)}
+.project-row:focus-visible{outline:2px solid var(--acc);outline-offset:-2px}
+.project-row .icon{color:var(--tx3);transform:rotate(-90deg)}
+.project-name{display:flex;align-items:center;gap:10px;min-width:0}
+.project-name b{color:var(--tx0);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.project-top{display:flex;justify-content:space-between;gap:8px;margin-bottom:12px}
+.project-top .bt{display:inline-flex;align-items:center;gap:6px}
+.sectionbox>.setting:first-child{border-top:0;padding-top:0}
+.sectionbox>p+.setting{margin-top:10px}
+.sectionbox>.remove-confirm{margin:2px 0 12px}
+.sectionbox>.remove-confirm:last-child{margin-bottom:0}
+.mcp-head h2{margin:0}
+.sectionbox h2,.sectionbox code{overflow-wrap:anywhere}
+.sectionbox>.setting>.look{width:250px;flex:none}
 .mcp-device{margin-top:10px;padding:10px 12px;border:1px solid var(--line2);border-radius:8px;background:var(--bg3)}
 .mcp-device p{margin:4px 0}
 .mcp-code-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}

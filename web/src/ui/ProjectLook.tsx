@@ -42,7 +42,7 @@ export function ProjectLook({ engine, project, channelId }: { engine: Engine; pr
     try { await save(); } catch (error) { setProblem(error instanceof Error ? error.message : 'Could not save'); }
   };
   const setIcon = (icon: string) => change(() => engine.changeLook(project.id, { icon }));
-  // A press outside closes the settings, and what was typed is saved then too.
+  // Leaving the page saves what was typed too.
   const rename = useRef(() => {});
   rename.current = () => {
     const next = typed.current.trim();
@@ -50,7 +50,7 @@ export function ProjectLook({ engine, project, channelId }: { engine: Engine; pr
     else if (next !== project.name) void change(() => engine.changeLook(project.id, { name: next }));
   };
   useEffect(() => () => rename.current(), []);
-  return <><div class="model-row"><span>Name and icon</span><span class="look">
+  return <><div class="setting"><div><h2>Name and icon</h2><p>How the project appears in the sidebar. Its folder keeps its name.</p></div><span class="look">
     <button type="button" title="Change the icon" aria-label="Change the icon" aria-haspopup="dialog" aria-expanded={Boolean(picker)}
       onMouseDown={e => { if (picker) e.stopPropagation(); }}
       onClick={e => setPicker(picker ? null : e.currentTarget.getBoundingClientRect())}><ProjectIcon project={project} /></button>

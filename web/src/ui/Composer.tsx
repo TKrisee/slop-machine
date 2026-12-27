@@ -7,6 +7,9 @@ import { draftId, type DraftId } from './draft';
 
 interface Pending { key: string; name: string; size: number; progress: number; attachment?: Attachment; error?: string }
 
+/** A message being written, with whom it is for and the files that are ready. */
+export interface Unsent { text: string; files: Pending[]; replyTo: M | null; target: Member | null; ping: boolean }
+
 function loadSkills(engine: Engine) {
   return engine.skills().then(skills => skills.filter(s => !s.archived).map(s => ({ name: s.name, description: s.description, menu: s.command })))
     .catch(() => []);
@@ -21,17 +24,19 @@ function reaches(m: Member) {
 // closed reply bar stays closed when the operator comes back to the chat.
 const offeredReplies = new Set<string>();
 
-export function Composer({ engine, channelId, projectId, members, placeholder, replyTo, setReplyTo, offerReplyTo, target, setTarget, onLocal, focusKey }: {
+export function Composer({ engine, channelId, projectId, members, placeholder, replyTo, setReplyTo, offerReplyTo, target, setTarget, onLocal, focusKey, unsent, keepUnsent }: {
   engine: Engine; channelId: string; projectId?: string; members: Member[]; placeholder: string;
   replyTo: M | null; setReplyTo: (m: M | null) => void;
   /** A current question a typed answer should go to. Offered once, only into an empty composer; closing the reply bar sends a new message instead. */
   offerReplyTo?: M;
   target: Member | null; setTarget: (m: Member | null) => void;
   onLocal?: (command: 'model' | 'open') => void; focusKey?: unknown;
+  /** What was being written here before, and where to keep it from now on. Nothing is kept while it is being sent. */
+  unsent?: Unsent; keepUnsent?: (unsent?: Unsent) => void;
 }) {
-  const [text, setText] = useState('');
-  const [ping, setPing] = useState(true);
-  const [files, setFiles] = useState<Pending[]>([]);
+  const [text, setText] = useState(unsent?.text ?? '');
+  const [ping, setPing] = useState(unsent?.ping ?? true);
+  const [files, setFiles] = useState<Pending[]>(unsent?.files ?? []);
   const [sending, setSending] = useState(false);
   const [problem, setProblem] = useState('');
   const [dropping, setDropping] = useState(false);
@@ -61,6 +66,8 @@ export function Composer({ engine, channelId, projectId, members, placeholder, r
   const skillText = addressed?.rest ?? trimmed;
   const skillCommand = parseSkillCommand(skillText, skills);
 
+  const keep = (written: string) => keepUnsent?.(sending ? undefined : { text: written, files: files.filter(f => f.attachment), replyTo, target, ping });
+  useLayoutEffect(() => keep(text), [text, files, replyTo, target, ping, sending]);
   useEffect(() => { input.current?.focus(); }, [focusKey, replyTo?.id, target?.id]);
   // A file dragged into the window can be dropped anywhere in it. The browser
   // calls a picture dragged from the chat itself a file too.
@@ -80,7 +87,7 @@ export function Composer({ engine, channelId, projectId, members, placeholder, r
     box.style.height = 'auto';
     box.style.height = `${Math.min(box.scrollHeight, 200)}px`;
   }, [text]);
-  useEffect(() => { if (replyTo) setPing(replyTo.author.kind !== 'app' && replyTo.author.kind !== 'operator'); }, [replyTo?.id]);
+  useEffect(() => { if (replyTo && replyTo.id !== unsent?.replyTo?.id) setPing(replyTo.author.kind !== 'app' && replyTo.author.kind !== 'operator'); }, [replyTo?.id]);
   useEffect(() => {
     if (!offerReplyTo || offeredReplies.has(offerReplyTo.id)) return;
     offeredReplies.add(offerReplyTo.id);
@@ -132,7 +139,7 @@ export function Composer({ engine, channelId, projectId, members, placeholder, r
     const ready = files.filter(f => f.attachment).map(f => f.attachment!.id);
     if ((!message && ready.length === 0) || sending || uploading) return;
     const builtin = message.startsWith('/') ? message.slice(1).toLowerCase() : '';
-    if (onLocal && isCommand(builtin) && (builtin === 'model' || builtin === 'open')) { onLocal(builtin); setText(''); return; }
+    if (onLocal && isCommand(builtin) && (builtin === 'model' || builtin === 'open')) { setText(''); keep(''); onLocal(builtin); return; }
     if (projectId && isCommand(builtin)) {
       setSending(true);
       try { await engine.control(projectId, builtin as ControlAction); setText(''); setProblem(''); }

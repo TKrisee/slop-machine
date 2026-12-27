@@ -5,6 +5,7 @@ import { Composer } from './Composer';
 import { Doing } from './Doing';
 import { MessageView, hasRow, isWritten, type MessageActions } from './Message';
 import { unanswered } from './cards';
+import { plain } from './Markdown';
 import { modelLine } from './providers';
 import type { Focus } from './Chat';
 import { newestSeq } from './older';
@@ -68,6 +69,7 @@ export function PartInfo({ part, providers }: { part: Part; providers: ProviderS
           return <li>{id ? <><b>{id}</b> {text}</> : r}</li>;
         })}</ul>
       </>}
+      {part.status === 'merged' && part.note && <><div class="lbl"><span>Result</span></div><p class="info-text">{plain(part.note)}</p></>}
       {part.checkCommand && <><div class="lbl"><span>Check</span></div><code class="info-code">{part.checkCommand}</code></>}
       {Boolean(part.skills?.length) && <><div class="lbl"><span>Skills</span></div><div class="info-chips">{part.skills!.map(k => <span class="pill">{k}</span>)}</div></>}
       {agent && <><div class="lbl"><span>Agent</span></div><p class="info-text">{agent}</p></>}

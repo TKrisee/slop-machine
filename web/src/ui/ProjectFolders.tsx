@@ -15,16 +15,15 @@ export function ProjectFolders({ engine, project }: { engine: Engine; project: P
     catch (error) { setNote(error instanceof Error ? error.message : 'Could not save'); }
     finally { setBusy(false); }
   };
-  return <div class="project-folders">
-    <b>Folders</b>
-    <p class="muted">The Git repositories this project works in.</p>
-    <ul>{project.folders.map((f, i) => <li key={f.id}><span><b>{f.name}</b> <code title={f.path}>{tildeHome(f.path)}</code></span>
+  return <section class="sectionbox"><h2>Folders</h2>
+    <p>The Git repositories this project works in. They can change while no milestone is running.</p>
+    {project.folders.map((f, i) => <div class="setting" key={f.id}><div><h2>{f.name}</h2><p><code title={f.path}>{tildeHome(f.path)}</code></p></div>
       {i === 0 ? <span class="muted">main</span>
         : <button type="button" class="ib bad" disabled={busy} title="Remove" aria-label={`Remove ${f.name}`}
-          onClick={() => void run(() => engine.removeProjectFolder(project.id, f.id), `Removed ${f.name}. Its commits stay in its repository.`)}><Icon name="trash" /></button>}</li>)}</ul>
-    <button type="button" class="btn" disabled={busy} onClick={() => setBrowsing(true)}>+ Add folder</button>
+          onClick={() => void run(() => engine.removeProjectFolder(project.id, f.id), `Removed ${f.name}. Its commits stay in its repository.`)}><Icon name="trash" /></button>}</div>)}
+    <button type="button" class="bt" disabled={busy} onClick={() => setBrowsing(true)}>+ Add folder</button>
     {browsing && <FolderBrowser engine={engine} start={project.folder.replace(/[\\/][^\\/]+$/, '')} onClose={() => setBrowsing(false)}
       onPick={path => { setBrowsing(false); void run(() => engine.addProjectFolder(project.id, path), 'Added. The next plan can use it.'); }} />}
     {note && <p class="muted pop-note" role="status">{note}</p>}
-  </div>;
+  </section>;
 }

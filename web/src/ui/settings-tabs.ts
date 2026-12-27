@@ -1,7 +1,8 @@
 /** The sections of the Settings page. */
-export type SettingsTab = 'general' | 'models' | 'providers' | 'mcp' | 'skills' | 'app' | 'about';
+export type SettingsTab = 'general' | 'projects' | 'models' | 'providers' | 'mcp' | 'skills' | 'app' | 'about';
 export const SETTINGS_TABS: { id: SettingsTab; label: string; hint?: string }[] = [
   { id: 'general', label: 'General', hint: 'How much work runs at once, how agents talk, and where new projects go.' },
+  { id: 'projects', label: 'Projects', hint: 'What the agents of each project may use, and how many work at once.' },
   { id: 'models', label: 'Models & cost' },
   { id: 'providers', label: 'Providers & limits', hint: 'The Codex and Claude CLIs on this computer, and what happens when one runs out.' },
   { id: 'mcp', label: 'MCP servers' },
@@ -10,8 +11,9 @@ export const SETTINGS_TABS: { id: SettingsTab; label: string; hint?: string }[] 
   { id: 'about', label: 'About', hint: 'Which build is running, and whether a newer release is out.' },
 ];
 export const TAB_KEY = 'slop-machine.settingsTab';
-/** The tab to open: MCP after an MCP sign-in returns to /#settings, otherwise the last one used. */
-export function initialSettingsTab(hash: string, remembered: string | null): SettingsTab {
+/** The tab to open: Projects for a project's page, MCP after an MCP sign-in returns to /#settings, otherwise the last one used. */
+export function initialSettingsTab(hash: string, remembered: string | null, projectId = ''): SettingsTab {
+  if (projectId) return 'projects';
   if (hash === '#settings') return 'mcp';
   return SETTINGS_TABS.some(t => t.id === remembered) ? remembered as SettingsTab : 'general';
 }

@@ -3,7 +3,7 @@ export const BUILTIN = new Map([
   ['stop', 'Stop running turns now (no model turn)'],
   ['pause', 'Let running turns finish and start nothing new'],
   ['resume', 'Continue the project'],
-  ['model', 'Change the models this project uses'],
+  ['model', 'Open the settings of this project'],
   ['open', 'Open or start the delivered app'],
 ]);
 

@@ -154,13 +154,13 @@ export function ProjectMcp({ engine, project }: { engine: Engine; project: Proje
     });
   };
   if (servers === null) return null;
-  return <div class="project-mcp">
-    <div class="mcp-head"><b>MCP servers</b>{servers.length > 0 && <><span>Lead</span><span>Workers</span></>}</div>
-    {servers.length === 0 && <p class="muted pop-note">None yet. Add them in Settings › MCP servers.</p>}
+  return <section class="sectionbox">
+    <div class="mcp-head"><h2>MCP servers</h2>{servers.length > 0 && <><span>Lead</span><span>Workers</span></>}</div>
+    {servers.length === 0 && <p>None yet. Add them in the MCP servers section first.</p>}
     {servers.map(s => <div class="mcp-switches"><span title={target(s)}>{s.name}</span>
       {(['lead', 'worker'] as const).map(role => { const value = Boolean(on[s.id]?.[role]);
         return <Switch on={value} label={`${s.name} for ${role === 'lead' ? 'the lead' : 'workers'}`} set={v => flip(s.id, role, v)} />; })}
     </div>)}
-    {note && <p class="muted pop-note">{note}</p>}
-  </div>;
+    {note && <p class="muted pop-note" role="status">{note}</p>}
+  </section>;
 }
