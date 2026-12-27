@@ -29,6 +29,7 @@ func Env(home, cache string) map[string]string {
 		env["XDG_CACHE_HOME"] = cache
 		env["GOCACHE"], env["GOMODCACHE"] = filepath.Join(cache, "go-build"), filepath.Join(cache, "go-mod")
 		env["npm_config_cache"], env["PIP_CACHE_DIR"] = filepath.Join(cache, "npm"), filepath.Join(cache, "pip")
+		env["PLAYWRIGHT_BROWSERS_PATH"] = filepath.Join(cache, "ms-playwright") // as on Linux, where it goes by XDG_CACHE_HOME
 	}
 	if runtime.GOOS == "windows" {
 		env["APPDATA"], env["LOCALAPPDATA"] = appData(home)

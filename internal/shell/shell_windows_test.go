@@ -2,7 +2,9 @@ package shell
 
 import (
 	"errors"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -27,6 +29,23 @@ func TestShOptions(t *testing.T) {
 		if out, err := cmd.Output(); err != nil || strings.TrimSpace(string(out)) != want {
 			t.Errorf("%s: %q %v", line, out, err)
 		}
+	}
+}
+
+// Git's installer puts only git itself in PATH.
+func TestGitsUnixToolsAreFound(t *testing.T) {
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	argv, err := Argv(`printf 'one\ntwo\nthree\n' | head -2 | tail -1 | sed s/w/W/ | grep -c tWo`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(argv[0], argv[1:]...)
+	cmd.Env = append(cmd.Environ(), "PATH="+filepath.Dir(git)+string(os.PathListSeparator)+filepath.Join(os.Getenv("SystemRoot"), "System32"))
+	if out, err := cmd.CombinedOutput(); err != nil || strings.TrimSpace(string(out)) != "1" {
+		t.Fatalf("%q %v", out, err)
 	}
 }
 

@@ -39,7 +39,7 @@ export function ProjectPage({ s, engine, project, back, go }: { s: Snapshot; eng
         <Select class="wide-select" label="Cost profile" value={project.profile ?? ''}
           options={[{ value: '', label: `Default (${PROFILES.find(x => x.key === s.settings.profile)!.title})` }, ...PROFILES.map(x => ({ value: x.key, label: x.title }))]}
           onChange={v => void save(engine.updateProject(project.id, { profile: v as ProfileName || null }), 'Saved. The next plan uses this profile.')} /></div>
-      <div class="setting"><div><h2>Worker limit</h2><p>All projects together have {s.settings.workerLimit} workers. Those without their own limit share what the others leave.</p></div>
+      <div class="setting"><div><h2>Worker limit</h2><p>All projects together have {s.settings.workerLimit} {s.settings.workerLimit === 1 ? 'worker' : 'workers'}. Those without their own limit share what the others leave.</p></div>
         <ProjectWorkers settings={s.settings} project={project}
           save={projectWorkers => void save(engine.updateSettings({ projectWorkers }), 'Saved. It holds for the next worker that starts.')} /></div>
       {note && <p class="muted pop-note" role="status">{note}</p>}

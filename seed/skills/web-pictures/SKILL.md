@@ -10,7 +10,7 @@ Look at every page you make or try, at phone and computer size, and show it in t
 1. Get it, in a folder of its own so that nothing of it lands in the project:
 
 ```sh
-mkdir -p "$TMPDIR/pictures" && cd "$TMPDIR/pictures" && export PLAYWRIGHT_BROWSERS_PATH="$PWD/browsers" npm_config_cache="$PWD/npm"
+mkdir -p "$TMPDIR/pictures" && cd "$TMPDIR/pictures"
 npm init -y && npm i playwright && npx playwright install --only-shell chromium
 ```
 
@@ -27,7 +27,7 @@ for (const [name, width, height] of [['phone', 390, 844], ['computer', 1280, 800
 }
 ```
 
-   Run it with `cd "$TMPDIR/pictures" && PLAYWRIGHT_BROWSERS_PATH="$PWD/browsers" node shot.mjs`. A new command has forgotten the folder and the variable, so say both each time.
+   Run it with `cd "$TMPDIR/pictures" && node shot.mjs`. A new command has forgotten the folder, so say it each time.
 3. Click and type like a visitor does (`page.click`, `page.fill`) and take the picture after it, not only of the first view.
 4. Look at the picture yourself before you attach it.
 

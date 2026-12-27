@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 
@@ -80,6 +81,7 @@ func run(args []string) error {
 		defer file.Close()
 		source, args = file, args[1:]
 	}
+	addGitTools()
 	program, err := syntax.NewParser().Parse(source, name)
 	if err != nil {
 		return err
@@ -91,6 +93,24 @@ func run(args []string) error {
 		return err
 	}
 	return runner.Run(context.Background(), program)
+}
+
+// addGitTools makes head, tail, grep, sed and the other Unix tools found that
+// come with Git for Windows, whose installer leaves them out of PATH. They are
+// last there: some have the name of a tool a build needs, such as link.
+func addGitTools() {
+	git, err := exec.LookPath("git")
+	if err != nil {
+		return
+	}
+	// git.exe is in cmd or bin, or one deeper, as in ucrt64/bin.
+	for _, root := range []string{filepath.Dir(filepath.Dir(git)), filepath.Dir(filepath.Dir(filepath.Dir(git)))} {
+		tools := filepath.Join(root, "usr", "bin")
+		if _, err := os.Stat(filepath.Join(tools, "tail.exe")); err == nil {
+			_ = os.Setenv("PATH", os.Getenv("PATH")+string(os.PathListSeparator)+tools)
+			return
+		}
+	}
 }
 
 // nested runs sh and bash with this shell too.

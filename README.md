@@ -320,7 +320,7 @@ This limits writing only:
 - On Linux, a command can still change the permissions, owner and dates of your files.
 - On Linux and Windows, two Unity projects that compile at the same time share one compiler. While a worker runs Unity, another worker's Unity or your own can fail with "access denied". Run it again when the first has finished.
 - On Windows, the limits don't cover the Codex agents that still have Codex's own sandboxed shell: those that only read, such as the lead, and the one that makes a picture in a folder of its own. In our test that sandbox let a command delete a file outside the copy. The agents that work in a copy of your project don't have that shell there.
-- On Windows, a command can also write in `AppData\LocalLow`, in the `AppDataLow` part of the registry and on FAT and exFAT drives. Unix tools that come with Git, such as `grep` and `sed`, can't start while a Git Bash window is open.
+- On Windows, a command can also write in `AppData\LocalLow`, in the `AppDataLow` part of the registry and on FAT and exFAT drives. The agents' commands use the Unix tools that come with Git for Windows, such as `grep` and `sed`. Those can't start while a Git Bash window is open.
 
 **Run project** has no such limit: it runs in your own folder, as if you typed the command. The button shows the command first.
 
