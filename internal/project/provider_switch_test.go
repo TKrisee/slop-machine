@@ -48,8 +48,7 @@ func limitedPart(t *testing.T, switchOn, otherAvailable bool) (e *Engine, state 
 			}
 			return opts, nil
 		}}
-	e.cfg.WorkerLimit = 1
-	e.slots = make(chan struct{}, 1)
+	limitWorkers(t, e, 1)
 	err = e.runParts(ctx, state, "fixture context")
 	return e, state, codexOpens, claudeOpens, err
 }

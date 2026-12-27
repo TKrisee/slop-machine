@@ -9,21 +9,9 @@ import (
 	"github.com/TKrisee/slop-machine/internal/runner"
 )
 
-// limitedProvider names the provider a failure says is out of allowance.
-func limitedProvider(cause error) (string, bool) {
-	var outcome *modelOutcomeError
-	var limit *runner.LimitError
-	switch {
-	case errors.As(cause, &outcome):
-		return outcome.Provider, outcome.Outcome == runner.OutcomeLimited
-	case errors.As(cause, &limit):
-		return limit.Provider, true
-	}
-	return "", false
-}
-
-// limitedProviders are all that could have taken the work. The first one that
-// is back ends the wait.
+// limitedProviders are those a failure says are out of allowance: the one that
+// had the work, then all others that could have taken it. The first one that is
+// back ends the wait.
 func limitedProviders(cause error) (providers []string) {
 	switch err := cause.(type) {
 	case *modelOutcomeError:

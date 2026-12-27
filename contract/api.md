@@ -93,7 +93,8 @@ The launch link carries a one-time token in the `#t=` fragment. The app opens it
 | --- | --- |
 | `chatter` | `chatty`, `brief` (`chatty`) |
 | `notifications` | `mentions_deliveries`, `off` |
-| `workerLimit` | 1–64 (4) |
+| `workerLimit` | 1–64 (4), for all projects together |
+| `projectWorkers` | per project ID: its own worker limit, 0 takes it away (none) |
 | `reservePct` | per provider `codex`, `claude`: 0–100 (5) |
 | `switchWorkersOnLimit` | boolean (true) |
 | `startOnLogin`, `keepAwake`, `checkUpdates` | boolean (true) |
@@ -105,6 +106,7 @@ The launch link carries a one-time token in the `#t=` fragment. The app opens it
 | `profiles` | per profile: `models`, `maxEffort`, `leadEffort`, `leadModel`, `cheapModel` |
 
 - Model IDs are `provider:model`. In `profiles`, an empty `leadModel` or `cheapModel` is automatic. A patch that removes the selected lead model from `models` returns `400` "Switch the Lead model before removing it from the profile.".
+- The limits in `projectWorkers` never add up to more than `workerLimit`. A patch after which they would, also one that lowers `workerLimit`, returns `400` "The projects' own worker limits can't add up to more than the limit for all projects.". Projects without one share what is left, and always get at least one place when one is free. A changed limit holds for the next worker that starts.
 - If `startOnLogin` is saved but the system refuses the login entry, the response is `503` "Preference saved. The system change could not be applied.".
 - `POST /api/returned` says that the operator is back at the page, so finished work that isn't online yet is tried again at once. It answers `{ok}`.
 - `POST /api/quit` answers `{ok}` and ends the app. The agents' work goes on at the next start.

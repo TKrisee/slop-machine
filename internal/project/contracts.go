@@ -98,10 +98,6 @@ type imageRequest struct {
 	Prompt string `json:"prompt"`
 }
 
-func validImageRequest(image *imageRequest) bool {
-	return image != nil && strings.TrimSpace(image.Prompt) != ""
-}
-
 // intake is where a Shop message goes, one destination for each project it is
 // about. What a new project is and how it is built is the Lead's start card.
 type intake struct {
@@ -220,7 +216,7 @@ func validateIntake(in intake, existing map[string]bool) error {
 func validateDestination(in destination, existing map[string]bool) error {
 	switch in.Route {
 	case "image":
-		if !validImageRequest(in.Image) {
+		if in.Image == nil || strings.TrimSpace(in.Image.Prompt) == "" {
 			return errors.New("an attachment-only image needs an image description")
 		}
 		return nil

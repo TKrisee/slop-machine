@@ -101,14 +101,11 @@ func (e *Engine) draw(ctx context.Context, projectID, prompt string, references 
 // operatorImage makes the picture a customer asks for in the Shop. It neither
 // creates a project nor enters the delivery pipeline.
 func (e *Engine) operatorImage(ctx context.Context, message store.Message, request imageRequest) error {
-	select {
-	case e.slots <- struct{}{}:
-		defer func() { <-e.slots }()
-	case <-pausing(ctx):
-		return errInputPending
-	case <-ctx.Done():
-		return ctx.Err()
+	leave, err := e.takePlace(ctx, "")
+	if err != nil {
+		return err
 	}
+	defer leave()
 	ctx, clear := e.activity(ctx, "Image worker", "Generating your image", message.ChannelID)
 	defer clear()
 	clientID := "image:" + message.ID

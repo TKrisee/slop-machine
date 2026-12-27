@@ -229,7 +229,11 @@ func (e *Engine) applyAnswer(ctx context.Context, s *projectState, message store
 		return err
 	}
 	if s.Wait.asks() && message.Action.SourceMessageID == s.Wait.CardID {
-		return e.answerPermissionQuestion(ctx, s, message, s.Wait)
+		resolved, err := e.cfg.Store.ResolveQuestion(ctx, s.Wait.CardID, message.ID) // takes only Allow or Deny
+		if err != nil {
+			return err
+		}
+		return e.settleAccess(ctx, s, resolved.Card.QuestionCard.PermissionGranted, message.ID)
 	}
 	card, err := e.cfg.Store.Message(ctx, message.Action.SourceMessageID)
 	if err == nil && s.Starting && card.Card.Start != nil && (card.Card.Answered == "" || card.Card.AnswerMessageID == message.ID) {

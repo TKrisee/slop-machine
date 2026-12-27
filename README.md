@@ -127,7 +127,7 @@ Plan cards show the parts and their states. When this milestone's parts change, 
 
 ## Lead, workers and the chat
 
-The lead plans, reviews every milestone and answers you. It can look in the project's folders at any time, but not change them. Workers build one part each, each in its own copy of the project. Up to **Worker limit** workers (default 4) run at the same time across all projects. Their short commands start at once. Long ones, such as builds and full tests, take turns when the computer is busy, and the line under the chat says so.
+The lead plans, reviews every milestone and answers you. It can look in the project's folders at any time, but not change them. Workers build one part each, each in its own copy of the project. Up to **Worker limit** workers (default 4) run at the same time across all projects. Each project can have a limit of its own, in Settings or in its project settings. Those limits together never exceed the one for all, and projects without their own share what is left. Their short commands start at once. Long ones, such as builds and full tests, take turns when the computer is busy, and the line under the chat says so.
 
 The lead picks the model and effort for each part within the project's cost profile. The panel on the right shows them for every agent. Small edits, such as another text or colour, use the small-edit model at low effort. A part can also name up to three skills, an MCP server it needs, and ignored folders to copy into the worker's copy, such as build caches. Project settings show those folders under "Worker copies start with".
 

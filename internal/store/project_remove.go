@@ -35,7 +35,7 @@ SELECT EXISTS (
 // put its folders back. The database deletes its chat, parts, milestones,
 // deliveries and settings with it. Clients load a new snapshot.
 func (s *Store) DeleteProject(ctx context.Context, projectID string) error {
-	return s.write(ctx, func(tx *sql.Tx) error {
+	err := s.write(ctx, func(tx *sql.Tx) error {
 		if _, _, err := lookupProjectChannel(ctx, tx, projectID); err != nil {
 			return err
 		}
@@ -52,6 +52,15 @@ func (s *Store) DeleteProject(ctx context.Context, projectID string) error {
 				return err
 			}
 		}
-		return nil
+		settings, err := readSettings(ctx, tx)
+		if err != nil || settings.ProjectWorkers[projectID] == 0 {
+			return err
+		}
+		delete(settings.ProjectWorkers, projectID)
+		return writeSettings(ctx, tx, settings)
 	})
+	if err == nil {
+		s.wakeForAccess() // the others share its places
+	}
+	return err
 }

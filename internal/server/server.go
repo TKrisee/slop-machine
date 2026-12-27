@@ -451,6 +451,8 @@ func (s *Server) writeStoreError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusBadRequest, "Switch the Lead model before removing it from the profile.")
 	case errors.Is(err, store.ErrMCPCredentialsLocked):
 		writeError(w, http.StatusServiceUnavailable, mcpCredentialsLocked)
+	case errors.Is(err, store.ErrWorkerLimits):
+		writeError(w, http.StatusBadRequest, "The projects' own worker limits can't add up to more than the limit for all projects.")
 	case errors.Is(err, store.ErrInvalid):
 		writeError(w, http.StatusBadRequest, "Request is not valid")
 	case errors.Is(err, store.ErrNotFound):

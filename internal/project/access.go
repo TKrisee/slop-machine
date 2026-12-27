@@ -233,16 +233,6 @@ func (e *Engine) showPermissionQuestion(ctx context.Context, s *projectState, wa
 	}
 }
 
-// answerPermissionQuestion applies the operator's button. The store takes
-// only Allow or Deny on an access card.
-func (e *Engine) answerPermissionQuestion(ctx context.Context, s *projectState, message store.Message, wait *operatorWait) error {
-	resolved, err := e.cfg.Store.ResolveQuestion(ctx, wait.CardID, message.ID)
-	if err != nil {
-		return err
-	}
-	return e.settleAccess(ctx, s, resolved.Card.QuestionCard.PermissionGranted, message.ID)
-}
-
 // reconcileManualAccessQuestions settles the card the operator answered by
 // turning the setting on in Project settings instead.
 func (e *Engine) reconcileManualAccessQuestions(ctx context.Context, s *projectState) error {

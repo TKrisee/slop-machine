@@ -8,14 +8,14 @@ import { FirstPicture } from './FirstPicture';
 import { fmt, projectDot } from './format';
 import { plain } from './Markdown';
 import { Mark } from './Message';
-import { milestoneOf, partGroups, partsAtWork, partsDone } from './plan';
+import { milestoneOf, partGroups, partsAtWork, partsDone, placesTaken, workerLimits } from './plan';
 import { byProviderName, modelLine, modelShort, providerName } from './providers';
 
 function Slots({ s }: { s: Snapshot }) {
   const used = partsAtWork(s).length;
   const cap = s.settings.workerLimit;
   return <>
-    <div class="lbl"><span>Worker slots (all projects)</span><span>{Math.min(used, cap)} / {cap}</span></div>
+    <div class="lbl"><span>Worker slots (all projects)</span><span>{used} / {cap}</span></div>
     <div class="slots">{Array.from({ length: cap }, (_, i) => <i class={i < used ? 'on' : ''}></i>)}</div>
   </>;
 }
@@ -178,6 +178,7 @@ function Now({ s, project: p, engine, go, onOpenPart, onPlan }: {
 }) {
   const atWork = partsAtWork(s);
   const working = atWork.filter(x => x.projectId === p.id);
+  const limit = workerLimits(s.settings, p.id);
   const { done, all, percent } = partsDone(s.parts.filter(x => x.projectId === p.id && x.milestone === p.milestone?.index));
   const milestone = milestoneOf(s, p);
   const asks = s.inbox.filter(i => i.projectId === p.id && i.kind === 'question' && !i.resolved);
@@ -198,7 +199,7 @@ function Now({ s, project: p, engine, go, onOpenPart, onPlan }: {
     {asks.length > 0 && <div class="lbl"><span>Needs you</span><span>{asks.length}</span></div>}
     {asks.map(i => <button type="button" key={i.id} class="card men now-ask" onClick={() => { void engine.openInbox(i.id).catch(() => undefined); go(i.channelId, i.messageId); }}>
       <b>{i.title}</b><span>{plain(i.preview)}</span></button>)}
-    <div class="lbl"><span>At work</span><span title="In all projects">{Math.min(atWork.length, s.settings.workerLimit)} of {s.settings.workerLimit} workers</span></div>
+    <div class="lbl"><span>At work</span><span title={`${limit.own ? 'In this project' : 'In all projects that share them'}. After a lower limit, those at work finish first.`}>{placesTaken(s, p.id)} of {limit.atOnce} workers</span></div>
     {others.length + working.length === 0 && <p class="pm">Nobody is at work right now.</p>}
     {others.map(m => {
       const doing = activity();

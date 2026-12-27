@@ -27,8 +27,7 @@ func TestPlanAccessNeedRunsIndependentPartsAndAsksOnce(t *testing.T) {
 	state.Completed = map[string]partReceipt{}
 	state.Attempts = make(map[string]workspace.Worktree)
 	state.Allowance = 12
-	e.cfg.WorkerLimit = 2
-	e.slots = make(chan struct{}, 2)
+	limitWorkers(t, e, 2)
 	opens := 0
 	e.cfg.Runner = &runner.Router{Providers: map[string]runner.Runner{"codex": connectorFixture(&opens)}}
 	db := e.cfg.Store
@@ -201,8 +200,7 @@ func TestManualGrantWakesParkedPlan(t *testing.T) {
 	s.Attempts = make(map[string]workspace.Worktree)
 	s.Completed = map[string]partReceipt{}
 	s.Allowance = 10
-	e.cfg.WorkerLimit = 1
-	e.slots = make(chan struct{}, 1)
+	limitWorkers(t, e, 1)
 	started := make(chan string, 1)
 	e.cfg.Runner = &runner.Router{Providers: map[string]runner.Runner{"codex": removalFixture(started)}}
 	if err := e.save(ctx, s); err != nil {
@@ -335,7 +333,7 @@ func TestAFailureBesideAnOpenCardWaitsForItsAnswer(t *testing.T) {
 	ctx := t.Context()
 	e, s, _ := checkedDelivery(t)
 	p, _ := initialPlan()
-	freshRun(e, s, p.Parts...)
+	freshRun(t, e, s, p.Parts...)
 	handled(t, e.projectPlan(ctx, s))
 	if asked, err := e.pauseForPermission(ctx, s, &accessNeed{access: "outside_sandbox", what: "your 3D program"}, "p-main"); err != nil || !asked {
 		t.Fatalf("no card: %v", err)
@@ -359,7 +357,7 @@ func TestANewPlanClosesTheCardItDoesNotNeed(t *testing.T) {
 	ctx := t.Context()
 	e, s, _ := checkedDelivery(t)
 	p, _ := initialPlan()
-	freshRun(e, s, p.Parts...)
+	freshRun(t, e, s, p.Parts...)
 	handled(t, e.projectPlan(ctx, s))
 	need := &accessNeed{access: "outside_sandbox", what: "your 3D program"}
 	s.Control = "pause" // the need is asked about then too

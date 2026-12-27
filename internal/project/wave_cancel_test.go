@@ -13,7 +13,7 @@ func TestWaveCancellationDrainsActivePreparation(t *testing.T) {
 	e, state, _ := checkedDelivery(t)
 	state.Delivery = nil
 	state.Attempts = map[string]workspace.Worktree{}
-	e.cfg.WorkerLimit, e.slots = 1, make(chan struct{}, 1)
+	limitWorkers(t, e, 1)
 	entered, release := make(chan struct{}), make(chan struct{})
 	e.cfg.AdmitWork = func(string) error {
 		close(entered)

@@ -13,6 +13,7 @@ import { McpSection, ProjectMcp } from './Mcp';
 import { ProjectWorkspace } from './ProjectWorkspace';
 import { ProjectFolders } from './ProjectFolders';
 import { ProjectLook } from './ProjectLook';
+import { ProjectWorkers } from './ProjectWorkers';
 import { Switch } from './Switch';
 import { PROVIDERS, byProviderName, effortLabel, providerName } from './providers';
 
@@ -84,8 +85,13 @@ export function ProjectSettings({ s, engine, project, onClose, onRemoved }: { s:
             const v = raw as ProfileName | '';
             try { await engine.updateProject(project.id, { profile: v || null }); setState('Saved. The next plan uses this profile.'); }
             catch (error) { setState(error instanceof Error ? error.message : 'Could not save'); }
-          }} /></span></label></div>
-    <p class="muted pop-note">{state || 'Decides which models the agents use.'}</p>
+          }} /></span></label>
+      <label class="model-row"><span>Worker limit</span><span class="role-pick">
+        <ProjectWorkers settings={s.settings} project={project} save={async projectWorkers => {
+          try { await engine.updateSettings({ projectWorkers }); setState('Saved. It holds for the next worker that starts.'); }
+          catch (error) { setState(error instanceof Error ? error.message : 'Could not save'); }
+        }} /></span></label></div>
+    <p class="muted pop-note">{state || `The profile decides which models the agents use. All projects together have ${s.settings.workerLimit} workers; those without their own limit share what the others leave.`}</p>
     <ProjectMcp key={project.id} engine={engine} project={project} />
     <ProjectFolders key={`folders-${project.id}`} engine={engine} project={project} />
     <ProjectWorkspace key={`ws-${project.id}`} engine={engine} project={project} pushDefault={s.settings.allowPush} />
@@ -114,6 +120,7 @@ export function SettingsView({ s, engine, update }: { s: Snapshot; engine: Engin
       return false;
     }
   };
+  const given = Object.values(st.projectWorkers).reduce((sum, n) => sum + n, 0);
   const usage = (p: Provider) => {
     const u = s.usage.find(x => x.provider === p);
     const status = st.providers.find(x => x.provider === p);
@@ -151,9 +158,12 @@ export function SettingsView({ s, engine, update }: { s: Snapshot; engine: Engin
   const panels: Record<SettingsTab, preact.JSX.Element> = {
     general: <>
       <section class="sectionbox"><h2>Work</h2>
-        <div class="setting"><div><h2>Worker limit</h2><p>How many workers can work at once, in all projects together. Changes at the next start.</p></div>
-          <NumberField label="Worker limit" value={st.workerLimit} min={1} max={64} unit={n => n === 1 ? 'worker' : 'workers'}
+        <div class="setting"><div><h2>Worker limit</h2><p>How many workers can work at once, in all projects together.{given > 0 && ` The projects’ own limits take ${given} of them.`}</p></div>
+          <NumberField label="Worker limit" value={st.workerLimit} min={Math.max(1, given)} max={64} unit={n => n === 1 ? 'worker' : 'workers'}
             onChange={n => save({ workerLimit: n }, 'Worker limit')} /></div>
+        {s.projects.length > 0 && <div class="setting stack"><div><h2>Worker limit of each project</h2><p>Together never more than the limit above. Projects without their own share what is left.</p></div>
+          {s.projects.map(p => <div class="project-limit" key={p.id}><span>{p.name}</span>
+            <ProjectWorkers settings={st} project={p} save={projectWorkers => void save({ projectWorkers }, `Worker limit of ${p.name}`)} /></div>)}</div>}
         <div class="setting"><div><h2>Agent chatter</h2><p>How much the agents write on their own. They always answer you.</p></div>
           <Select class="wide-select" label="Agent chatter" value={st.chatter}
             options={[{ value: 'chatty', label: 'Tell me what they do' }, { value: 'brief', label: 'Only what matters' }]}

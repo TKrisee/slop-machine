@@ -53,7 +53,7 @@ func (e *Engine) talk(ctx context.Context, at *seat) error {
 		return err
 	}
 	change, err := e.readChat(ctx, s, at)
-	if _, limited := limitedProvider(err); err != nil && !limited && ctx.Err() == nil {
+	if err != nil && len(limitedProviders(err)) == 0 && ctx.Err() == nil {
 		change, err = e.readChat(ctx, s, at) // once more, in a fresh session
 	}
 	if len(at.heard) == 0 {
@@ -133,11 +133,11 @@ func (e *Engine) unreadable(ctx context.Context, s *projectState, at *seat, caus
 	asked := operatorMessage(at.heard)
 	notice := store.AppMessageInput{ChannelID: s.ChannelID, Text: "The Lead couldn’t answer you just now. Please send your message again.",
 		Detail: learningTail(cause.Error()), MentionOperator: true}
-	if provider, limited := limitedProvider(cause); limited {
-		if until := e.providerWakeAt(ctx, provider); !until.IsZero() {
+	if limited := limitedProviders(cause); len(limited) != 0 {
+		if until := e.providerWakeAt(ctx, limited[0]); !until.IsZero() {
 			_, err := e.cfg.Store.SendAppMessage(ctx, store.AppMessageInput{ChannelID: s.ChannelID, ClientID: "lead-rests:" + until.UTC().Format(time.RFC3339),
 				Text: "The Lead has used up its allowance for now. It answers when that resets, " + localTime(until) + "."})
-			return errors.Join(err, &leadRests{at.channelID, limitedProviders(cause), until})
+			return errors.Join(err, &leadRests{at.channelID, limited, until})
 		}
 		notice.Text = "The Lead has used up its allowance. Please send your message again once it is back."
 	}

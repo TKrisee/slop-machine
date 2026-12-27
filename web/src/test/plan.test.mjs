@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
-import { milestoneOf, partGroups, partsAtWork, partsDone } from '../ui/plan.ts';
+import { milestoneOf, partGroups, partsAtWork, partsDone, placesTaken, workerLimits } from '../ui/plan.ts';
 
 const parts = ['merged', 'cancelled', 'running', 'merged', 'blocked', 'queued'].map((status, i) => ({ id: `p${i}`, status }));
 
@@ -25,4 +25,15 @@ it('takes the current milestone and their number from the plan of that project',
   const milestones = [{ projectId: 'a', index: 1 }, { projectId: 'b', index: 2, name: 'Mails' }, { projectId: 'b', index: 1 }];
   assert.deepEqual(milestoneOf({ milestones }, { id: 'b', milestone: { index: 2 } }), { ...milestones[1], total: 2 });
   assert.equal(milestoneOf({ milestones }, { id: 'b' }), undefined);
+});
+
+it('gives a project its own places, or those the others leave', () => {
+  const settings = { workerLimit: 10, projectWorkers: { a: 6 } };
+  assert.deepEqual(workerLimits(settings, 'a'), { own: 6, left: 4, shared: 10, atOnce: 6 });
+  assert.deepEqual(workerLimits(settings, 'b'), { own: 0, left: 4, shared: 4, atOnce: 4 });
+  assert.equal(workerLimits({ workerLimit: 6, projectWorkers: { a: 6 } }, 'b').atOnce, 1);
+  const parts = ['a', 'a', 'b', 'c'].map((projectId, i) => ({ id: `p${i}`, projectId, status: 'running' }));
+  const s = { settings, parts, members: parts.map(p => ({ id: `worker:${p.id}`, state: 'running' })) };
+  assert.deepEqual(['a', 'b', 'c'].map(id => placesTaken(s, id)), [2, 2, 2]);
+  assert.equal(placesTaken({ ...s, settings: { ...settings, projectWorkers: {} } }, 'b'), 4);
 });

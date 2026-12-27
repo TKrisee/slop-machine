@@ -24,12 +24,6 @@ type workerAttachment struct {
 // runner says a turn generated.
 type generatedImageKey struct{}
 
-func recordGeneratedImages(ctx context.Context, paths []string) {
-	if capture, ok := ctx.Value(generatedImageKey{}).(*[]string); ok {
-		*capture = append(*capture, paths...)
-	}
-}
-
 var errWorkerImage = errors.New("worker image is missing, unsafe or invalid")
 
 // filesArgument is how an agent attaches files with an app tool.

@@ -80,7 +80,7 @@ func newChatFixture(t *testing.T, parts ...string) *chatFixture {
 		f.finish[id] = make(chan string, 1)
 	}
 	f.answer = func(string) leadTurn { return leadTurn{Replies: []reply{{Text: "It goes well."}}} }
-	e.slots = make(chan struct{}, 4)
+	limitWorkers(t, e, 4)
 	e.cfg.Runner = &runner.Router{Providers: map[string]runner.Runner{"codex": scriptedRunner(func(_ context.Context, opts runner.SessionOptions) (runner.Channel, error) {
 		return scriptedChannel(func(ctx context.Context, turn runner.TurnOptions) (*runner.Turn, error) {
 			if opts.Role == "lead" {
@@ -884,7 +884,7 @@ func (f *chatFixture) workersDone(parts ...string) bool {
 func TestATagGoesToThatAgentAlone(t *testing.T) {
 	t.Parallel()
 	f := newChatFixture(t)
-	f.slots = make(chan struct{}, 1) // the second worker waits for the first
+	limitWorkers(t, f.Engine, 1) // the second worker waits for the first
 	runEngine(t, f.Engine)
 	f.waitFor("the first worker", func() bool { return len(f.workers) == 1 })
 	f.mu.Lock()

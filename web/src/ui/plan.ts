@@ -1,5 +1,5 @@
 // How the right panel sorts a project's parts.
-import type { Milestone, Part, Project, Snapshot } from '../contract';
+import type { Milestone, Part, Project, Settings, Snapshot } from '../contract';
 
 /** The milestone a project is at, and how many there are. */
 export function milestoneOf(s: Pick<Snapshot, 'milestones'>, project?: Project): (Milestone & { total: number }) | undefined {
@@ -12,6 +12,19 @@ export function milestoneOf(s: Pick<Snapshot, 'milestones'>, project?: Project):
 export function partsAtWork(s: Pick<Snapshot, 'members' | 'parts'>): Part[] {
   const running = new Set(s.members.filter(m => m.state === 'running').map(m => m.id));
   return s.parts.filter(p => running.has(`worker:${p.id}`));
+}
+
+/** How many workers a project can have at once, as in the engine's `WorkersAtOnce`: its `own` limit, or what those of the others leave to all without one. */
+export function workerLimits(st: Pick<Settings, 'workerLimit' | 'projectWorkers'>, projectId: string) {
+  const left = st.workerLimit - Object.values(st.projectWorkers).reduce((sum, n) => sum + n, 0);
+  const own = st.projectWorkers[projectId] ?? 0;
+  return { own, left, shared: Math.max(1, left + own), atOnce: own || Math.max(1, left) };
+}
+
+/** Who is at work on the places a project has: its own, or those it shares. */
+export function placesTaken(s: Pick<Snapshot, 'members' | 'parts' | 'settings'>, projectId: string): number {
+  const own = s.settings.projectWorkers;
+  return partsAtWork(s).filter(p => own[projectId] ? p.projectId === projectId : !own[p.projectId]).length;
 }
 
 /** What needs a look comes first, what is over last. */

@@ -325,6 +325,7 @@ button.now-row:hover{background:var(--bg2)}
 .setting.stack .field{flex:1;min-width:0}
 .folder-browser .x{background:transparent;border:0;cursor:pointer}
 .setting.stack form{width:100%}
+.project-limit{display:flex;justify-content:space-between;align-items:center;gap:24px;font-size:13px;color:var(--tx1)}
 /* Select (shadcn-style trigger + floating listbox) */
 .dd{display:inline-flex;align-items:center;justify-content:space-between;gap:8px;height:34px;min-width:0;padding:0 10px;
   background:rgba(255,255,255,.035);border:1px solid var(--line2);border-radius:6px;color:var(--tx0);font:inherit;font-size:13px;

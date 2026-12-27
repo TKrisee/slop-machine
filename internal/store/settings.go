@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -35,6 +36,10 @@ func validProfileName(name string) bool {
 	return slices.Contains(ProfileNames, name)
 }
 
+// ErrWorkerLimits is a change after which the projects' own worker limits would
+// add up to more than the limit for all of them.
+var ErrWorkerLimits = fmt.Errorf("%w: the projects' own worker limits add up to more than the limit for all", ErrInvalid)
+
 type SettingsPatch struct {
 	AllowPush            *bool                      `json:"allowPush"`
 	Chatter              *string                    `json:"chatter"`
@@ -46,6 +51,7 @@ type SettingsPatch struct {
 	SwitchWorkersOnLimit *bool                      `json:"switchWorkersOnLimit"`
 	ReservePct           map[string]int             `json:"reservePct"`
 	WorkerLimit          *int                       `json:"workerLimit"`
+	ProjectWorkers       map[string]int             `json:"projectWorkers"` // 0 takes a project's own limit away
 	Notifications        *string                    `json:"notifications"`
 	StartOnLogin         *bool                      `json:"startOnLogin"`
 	KeepAwake            *bool                      `json:"keepAwake"`
@@ -75,7 +81,7 @@ func setPreference[T any](dst *T, src *T) {
 // changes to the cost profiles against the provider catalog
 // (costprofile.Merge); a change without any may pass nil.
 func (s *Store) UpdateSettingsWithCatalog(ctx context.Context, patch SettingsPatch, costs func(*Settings) error) (Settings, error) {
-	return writeValue(ctx, s, func(tx *sql.Tx) (Settings, error) {
+	settings, err := writeValue(ctx, s, func(tx *sql.Tx) (Settings, error) {
 		settings, err := readSettings(ctx, tx)
 		if err != nil {
 			return Settings{}, err
@@ -103,6 +109,9 @@ func (s *Store) UpdateSettingsWithCatalog(ctx context.Context, patch SettingsPat
 			settings.ReservePct[provider] = reserve
 		}
 		setPreference(&settings.WorkerLimit, patch.WorkerLimit)
+		if err := setProjectWorkers(ctx, tx, &settings, patch.ProjectWorkers); err != nil {
+			return Settings{}, err
+		}
 		if patch.ProjectsDir != nil {
 			path, err := AbsoluteFolder(*patch.ProjectsDir)
 			if err != nil {
@@ -121,11 +130,7 @@ func (s *Store) UpdateSettingsWithCatalog(ctx context.Context, patch SettingsPat
 			(settings.Notifications != "mentions_deliveries" && settings.Notifications != "off") {
 			return Settings{}, ErrInvalid
 		}
-		data, err := json.Marshal(settings)
-		if err != nil {
-			return Settings{}, err
-		}
-		if _, err := tx.ExecContext(ctx, "INSERT OR REPLACE INTO operator_settings(id,data) VALUES(1,?)", data); err != nil {
+		if err := writeSettings(ctx, tx, settings); err != nil {
 			return Settings{}, err
 		}
 		if err := addEvent(ctx, tx, ShopID, "settings.updated", settings); err != nil {
@@ -138,6 +143,43 @@ func (s *Store) UpdateSettingsWithCatalog(ctx context.Context, patch SettingsPat
 		}
 		return settings, nil
 	})
+	if err == nil && (patch.WorkerLimit != nil || len(patch.ProjectWorkers) != 0) {
+		s.wakeForAccess()
+	}
+	return settings, err
+}
+
+func writeSettings(ctx context.Context, tx *sql.Tx, settings Settings) error {
+	data, err := json.Marshal(settings)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, "INSERT OR REPLACE INTO operator_settings(id,data) VALUES(1,?)", data)
+	return err
+}
+
+// setProjectWorkers changes the projects' own worker limits. Together they are
+// never more than the limit for all projects.
+func setProjectWorkers(ctx context.Context, tx *sql.Tx, settings *Settings, change map[string]int) error {
+	for id, own := range change {
+		if _, _, err := lookupProjectChannel(ctx, tx, id); err != nil {
+			return err
+		}
+		if settings.ProjectWorkers[id] = own; own == 0 {
+			delete(settings.ProjectWorkers, id)
+		}
+	}
+	all := 0
+	for _, own := range settings.ProjectWorkers {
+		if own < 0 {
+			return ErrInvalid
+		}
+		all += own
+	}
+	if all > settings.WorkerLimit {
+		return ErrWorkerLimits
+	}
+	return nil
 }
 
 // ProjectAccessChanges wakes the scheduler after a manual settings change or a

@@ -147,7 +147,8 @@ export interface CostProfile { models: string[]; maxEffort: Effort; leadEffort: 
 /** chatty: agents also post short progress messages; brief: only what matters. */
 export type Chatter = 'chatty' | 'brief';
 export interface Settings {
-  switchWorkersOnLimit: boolean; /** Per provider: stop starting new turns when a window has less than this % left. */ reservePct: Record<Provider, number>; workerLimit: number; notifications: 'mentions_deliveries' | 'off';
+  switchWorkersOnLimit: boolean; /** Per provider: stop starting new turns when a window has less than this % left. */ reservePct: Record<Provider, number>;
+  workerLimit: number; /** Each project's own worker limit, by id. Together never more than workerLimit; a project without one shares what is left. */ projectWorkers: Record<string, number>; notifications: 'mentions_deliveries' | 'off';
   startOnLogin: boolean; keepAwake: boolean;
   /** Look for newer releases on GitHub. The app only tells the operator; it never installs. Default on. */
   checkUpdates: boolean;
@@ -180,8 +181,8 @@ export interface ProviderStatus {
   signInState: 'signed_in' | 'signed_out' | 'unknown';
   models?: { id: string; label: string; isDefault?: boolean; efforts?: string[] }[];
 }
-export type EditableSettings = Pick<Settings, 'switchWorkersOnLimit' | 'reservePct' | 'workerLimit' | 'notifications' | 'startOnLogin' | 'keepAwake' | 'projectsDir' | 'profile' | 'freeFloorGB' | 'port' | 'chatter' | 'checkUpdates' | 'allowPush'>;
-/** In `profiles`, an empty cheapModel or leadModel is automatic; an omitted field is kept. */
+export type EditableSettings = Pick<Settings, 'switchWorkersOnLimit' | 'reservePct' | 'workerLimit' | 'projectWorkers' | 'notifications' | 'startOnLogin' | 'keepAwake' | 'projectsDir' | 'profile' | 'freeFloorGB' | 'port' | 'chatter' | 'checkUpdates' | 'allowPush'>;
+/** In `projectWorkers`, 0 takes a project's own limit away. In `profiles`, an empty cheapModel or leadModel is automatic; an omitted field is kept. */
 export type SettingsPatch = Partial<Omit<EditableSettings, 'reservePct'>> & { reservePct?: Partial<Record<Provider, number>>; profiles?: Partial<Record<ProfileName, Partial<CostProfile>>> };
 export interface SearchHit {
   messageId: string; channelId: string; projectId?: string; threadOf?: string; kind: MessageKind | 'file' | 'commit';

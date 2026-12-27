@@ -246,7 +246,9 @@ func (e *Engine) ask(ctx context.Context, channel runner.Channel, state *project
 			case runner.EventFinal:
 				final = event.Data
 			case runner.EventEnd:
-				recordGeneratedImages(ctx, event.GeneratedImages)
+				if generated, ok := ctx.Value(generatedImageKey{}).(*[]string); ok {
+					*generated = append(*generated, event.GeneratedImages...)
+				}
 				provider, _, _ := actualChoice(channel, "")
 				outcome := &modelOutcomeError{Outcome: event.Outcome, Detail: event.Text, Provider: provider}
 				if ctx.Err() != nil {
@@ -309,7 +311,8 @@ func (e *Engine) contextPacket(ctx context.Context, state *projectState) (string
 	dir, dirErr := e.contextDir(state.ProjectID)
 	answers, answersErr := e.answers(ctx, state)
 	times, timesErr := e.cfg.Store.WorkTimes(ctx, state.ProjectID)
-	if err := errors.Join(tipErr, dirErr, answersErr, timesErr); err != nil {
+	settings, settingsErr := e.cfg.Store.Settings(ctx)
+	if err := errors.Join(tipErr, dirErr, answersErr, timesErr, settingsErr); err != nil {
 		return "", err
 	}
 	type note struct{ ID, Text string }
@@ -328,7 +331,7 @@ func (e *Engine) contextPacket(ctx context.Context, state *projectState) (string
 		WorkersAtOnce        int          `json:"workers_at_once"`
 		WarmFolderCandidates []string     `json:"warm_folder_candidates,omitempty"`
 		Members              []memberView `json:"members,omitempty"`
-	}{state.Request, state.Brief, tip, state.Requirements, state.Roadmap, notes, state.Plan, answers, state.Completed, cap(e.slots), e.cfg.Workspaces.WarmDirectoryCandidates(ctx, state.Repository), state.memberViews()}, "", "  ")
+	}{state.Request, state.Brief, tip, state.Requirements, state.Roadmap, notes, state.Plan, answers, state.Completed, settings.WorkersAtOnce(state.ProjectID), e.cfg.Workspaces.WarmDirectoryCandidates(ctx, state.Repository), state.memberViews()}, "", "  ")
 	if err != nil {
 		return "", err
 	}

@@ -44,7 +44,6 @@ type Config struct {
 	Workspaces       *workspace.Manager
 	ProjectsDir      string
 	Schemas, Prompts fs.FS
-	WorkerLimit      int
 	Skills           *skills.Library
 	Programs         Programs
 	WorkActivity     func(bool)
@@ -58,7 +57,7 @@ type Engine struct {
 	schemas   map[string][]byte
 	prompts   map[string]string
 	wake      chan struct{}
-	slots     chan struct{}
+	places    places
 	heavy     chan struct{} // places for commands that may take long
 	leadMu    sync.Mutex
 	leads     map[string]runner.Channel
@@ -258,7 +257,7 @@ func New(cfg Config) (*Engine, error) {
 func newEngine(cfg Config) *Engine {
 	return &Engine{
 		cfg: cfg, schemas: map[string][]byte{}, prompts: map[string]string{},
-		wake: make(chan struct{}, 1), slots: make(chan struct{}, cfg.WorkerLimit), heavy: make(chan struct{}, max(2, runtime.NumCPU()/2)),
+		wake: make(chan struct{}, 1), places: places{taken: map[string]int{}}, heavy: make(chan struct{}, max(2, runtime.NumCPU()/2)),
 		leads: map[string]runner.Channel{}, leadMCP: map[string]string{}, active: map[string]func(string){},
 		live: map[string]*liveTurn{}, given: map[string]bool{}, unheard: map[string]bool{}, patience: 20 * time.Second, seats: map[string]bool{},
 		handed: map[string][]stateChange{}, builds: map[string]chan struct{}{}, reviews: map[string]int{}, idle: map[string]idling{},
@@ -382,6 +381,9 @@ func (e *Engine) Run(stop context.Context) (runErr error) {
 				return err
 			}
 		case <-e.cfg.Store.ProjectAccessChanges():
+			if err := e.changePlaces(ctx, func(*places) {}); err != nil {
+				return err
+			}
 			e.LookOnline()
 			e.activeMu.Lock()
 			building := slices.Collect(maps.Keys(e.builds))

@@ -342,7 +342,7 @@ func TestAQuestionHoldsOnlyTheWorkThatDependsOnIt(t *testing.T) {
 	ctx := t.Context()
 	e, s, _ := checkedDelivery(t)
 	p, _ := initialPlan()
-	freshRun(e, s, p.Parts...)
+	freshRun(t, e, s, p.Parts...)
 	handled(t, validateQuestions([]question{{Text: "Which colour?", Blocking: true, Parts: []string{"p-main"}}}, s.Plan))
 	if validateQuestions([]question{{Text: "Which colour?", Blocking: true, Parts: []string{"p-gone"}}}, s.Plan) == nil {
 		t.Fatal("a question may name a part that isn't in the plan")

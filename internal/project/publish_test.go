@@ -273,7 +273,7 @@ func TestTheCopyOfAPartThatIsOnlineGoes(t *testing.T) {
 	t.Parallel()
 	p := newOnlineProject(t, onGitHub, "p-one", "p-two")
 	p.state.Plan.Parts[1].Dependencies = nil
-	p.engine.cfg.WorkerLimit, p.engine.slots = 2, make(chan struct{}, 2)
+	limitWorkers(t, p.engine, 2)
 	p.during = func(part string) {
 		if part != "p-two" {
 			return

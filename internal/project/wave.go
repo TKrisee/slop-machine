@@ -19,8 +19,8 @@ type runningPart struct {
 // done or the work waits. A part that stops goes to the Lead and holds up only
 // what builds on it. A decision from the chat applies between two of these
 // steps: the parts a new plan drops stop, those it keeps run on, and its new
-// ones start at once. The worker slots bound how many run at the
-// same time across all projects. Beside that, finished parts go online.
+// ones start at once. The worker limits bound how many run at the same time
+// (places). Beside that, finished parts go online.
 func (e *Engine) runParts(ctx context.Context, s *projectState, packet string) error {
 	if err := e.syncIntegration(ctx, s); err != nil {
 		return err
@@ -171,16 +171,15 @@ type startedPart struct {
 	setup  error
 }
 
-// startPart takes a worker slot, prepares the part's folder and runs its worker.
+// startPart takes a worker's place, prepares the part's folder and runs its worker.
 func (e *Engine) startPart(ctx context.Context, s *projectState, part partSpec, packet string) startedPart {
-	select {
-	case e.slots <- struct{}{}:
-		defer func() { <-e.slots }()
-	case <-pausing(ctx):
-		return startedPart{result: partResult{part: part, err: errInputPending}}
-	case <-ctx.Done():
-		return startedPart{result: partResult{part: part, err: ctx.Err()}}
+	leave, err := e.takePlace(ctx, s.ProjectID)
+	if err != nil && !errors.Is(err, errInputPending) && ctx.Err() == nil {
+		return startedPart{result: partResult{part: part}, setup: err}
+	} else if err != nil {
+		return startedPart{result: partResult{part: part, err: err}}
 	}
+	defer leave()
 	prep, clear := e.activity(ctx, "", "Preparing the part's workspace", s.ChannelID, "thread:"+s.partID(part.ID))
 	tree, resumed, err := e.prepareWavePart(prep, s, part)
 	clear()
@@ -220,7 +219,7 @@ func (e *Engine) settlePart(ctx context.Context, s *projectState, item startedPa
 		if asked {
 			return nil
 		}
-		if _, limited := limitedProvider(result.err); limited {
+		if len(limitedProviders(result.err)) != 0 {
 			return errors.Join(partExecutionError(result.part.ID, result.err),
 				e.partProgress(ctx, s, result.part, "queued", "Waits for new allowance", result.tree, result.provider, result.model))
 		}
@@ -232,8 +231,7 @@ func (e *Engine) settlePart(ctx context.Context, s *projectState, item startedPa
 	}
 	// A part that is saved as finished but not on the project's tip yet stops
 	// the others from building on a tip without it, until syncIntegration.
-	_, limited := limitedProvider(err)
-	if _, saved := s.Completed[result.part.ID]; saved || limited {
+	if _, saved := s.Completed[result.part.ID]; saved || len(limitedProviders(err)) != 0 {
 		return partExecutionError(result.part.ID, err)
 	}
 	result.err = fmt.Errorf("the finished part couldn't be combined with the others: %w", err)

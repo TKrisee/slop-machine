@@ -131,7 +131,7 @@ func setImageTestRunner(t *testing.T, e *Engine, omitEvidence, unavailable bool)
 	t.Helper()
 	r := &imageTestRunner{t: t, data: imageFixturePNG(t), omitEvidence: omitEvidence, unavailable: unavailable}
 	e.cfg.Runner = &runner.Router{Providers: map[string]runner.Runner{"codex": r}}
-	e.slots = make(chan struct{}, 2)
+	limitWorkers(t, e, 2)
 	e.leads = make(map[string]runner.Channel)
 	e.leadMCP = make(map[string]string)
 	t.Cleanup(e.closeLeads)

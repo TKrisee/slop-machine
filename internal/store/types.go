@@ -483,12 +483,43 @@ type Settings struct {
 	SwitchWorkersOnLimit bool                   `json:"switchWorkersOnLimit"`
 	ReservePct           map[string]int         `json:"reservePct"` // by provider
 	WorkerLimit          int                    `json:"workerLimit"`
+	ProjectWorkers       map[string]int         `json:"projectWorkers"` // each project's own worker limit
 	Notifications        string                 `json:"notifications"`
 	StartOnLogin         bool                   `json:"startOnLogin"`
 	KeepAwake            bool                   `json:"keepAwake"`
 	CheckUpdates         bool                   `json:"checkUpdates"`
 	Providers            []ProviderStatus       `json:"providers"`
 	Storage              Storage                `json:"storage"`
+}
+
+// WorkersAtOnce is how many workers of a project can work at once: its own
+// limit, or what the limits of the others leave to all without one. A project
+// can always get one, so none that is new stands still.
+func (s Settings) WorkersAtOnce(projectID string) int {
+	if own := s.ProjectWorkers[projectID]; own != 0 {
+		return own
+	}
+	left := s.WorkerLimit
+	for _, own := range s.ProjectWorkers {
+		left -= own
+	}
+	return max(1, left)
+}
+
+// WorkerFree says whether one more worker of the project can start beside those
+// at work, which are counted by project.
+func (s Settings) WorkerFree(projectID string, working map[string]int) bool {
+	all, sharing := 0, 0
+	for id, workers := range working {
+		all += workers
+		if s.ProjectWorkers[id] == 0 {
+			sharing += workers
+		}
+	}
+	if s.ProjectWorkers[projectID] != 0 {
+		sharing = working[projectID]
+	}
+	return all < s.WorkerLimit && sharing < s.WorkersAtOnce(projectID)
 }
 
 func defaultSettings() Settings {
@@ -501,6 +532,7 @@ func defaultSettings() Settings {
 		SwitchWorkersOnLimit: true,
 		ReservePct:           map[string]int{"codex": 5, "claude": 5},
 		WorkerLimit:          4,
+		ProjectWorkers:       map[string]int{},
 		Notifications:        "mentions_deliveries",
 		StartOnLogin:         true,
 		KeepAwake:            true,

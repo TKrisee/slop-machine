@@ -152,7 +152,7 @@ func TestWorkerRunCheckEngineRequiresWorkerCall(t *testing.T) {
 			call := tc.call
 			ctx := t.Context()
 			e, state, _ := checkedDelivery(t)
-			e.slots = make(chan struct{}, 1)
+			limitWorkers(t, e, 1)
 			state.Delivery, state.Allowance = nil, 10
 			part := state.Plan.Parts[0]
 			part.Check, part.Narrow = checkSpec{Command: "test -s candidate.txt", Timeout: 30}, true

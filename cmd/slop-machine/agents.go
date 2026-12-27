@@ -82,15 +82,11 @@ func openAgentRuns(ctx context.Context, providers *providerRuntime, platformRunt
 	if err != nil {
 		return nil, err
 	}
-	snapshot, err := database.Snapshot(ctx)
-	if err != nil {
-		return nil, err
-	}
 	engine, err := project.New(project.Config{
 		MCPProxy: binding.proxy, MCPProxyURL: binding.url, PullRequests: binding.pulls, ProgramsWriting: platform.ProgramsWriting,
 		Store: database, Runner: router, Checks: executor, Workspaces: workspaces,
 		ProjectsDir: projects, Schemas: schemas.Files, Prompts: prompts.Files,
-		WorkerLimit: snapshot.Settings.WorkerLimit, CostPolicy: providers.costPolicy, CostUsage: providers.usageView,
+		CostPolicy: providers.costPolicy, CostUsage: providers.usageView,
 		WorkActivity: platformRuntime.WorkActivity, Skills: library, Programs: programs,
 		AdmitWork: func(path string) error {
 			settings, err := database.Settings(ctx)

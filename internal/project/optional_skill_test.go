@@ -36,15 +36,15 @@ func seedSkills(t *testing.T) *skills.Library {
 }
 
 // freshRun readies state to run parts from a clean milestone with ten turns
-// left and one worker slot per part.
-func freshRun(e *Engine, state *projectState, parts ...partSpec) {
+// left and a worker for each part.
+func freshRun(t *testing.T, e *Engine, state *projectState, parts ...partSpec) {
+	t.Helper()
 	state.Plan.Parts = parts
 	state.Delivery = nil
 	state.Completed = map[string]partReceipt{}
 	state.Attempts = make(map[string]workspace.Worktree)
 	state.Allowance = 10
-	e.cfg.WorkerLimit = len(parts)
-	e.slots = make(chan struct{}, len(parts))
+	limitWorkers(t, e, len(parts))
 }
 
 func TestMissingOptionalPartSkillDoesNotBlockResumedPart(t *testing.T) {
@@ -55,7 +55,7 @@ func TestMissingOptionalPartSkillDoesNotBlockResumedPart(t *testing.T) {
 	const missing = "not-installed-fixture"
 	part.Skills = []string{missing, "check-commands"}
 	part.Check.Command, part.Narrow = "test -s independent.txt", true
-	freshRun(e, state, part)
+	freshRun(t, e, state, part)
 	state.Control = "stop"
 	if err := e.projectPlan(ctx, state); err != nil {
 		t.Fatal(err)

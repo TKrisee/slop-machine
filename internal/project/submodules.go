@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
-	"strings"
 
 	"github.com/TKrisee/slop-machine/internal/store"
 	"github.com/TKrisee/slop-machine/internal/workspace"
@@ -66,13 +65,10 @@ func selectedSubmodules(part partSpec) []string {
 }
 
 func submoduleReviewContext(delivery workspace.Delivery) string {
-	var lines []string
+	out := ""
 	for _, child := range delivery.Children {
-		lines = append(lines, fmt.Sprintf("Submodule %s: pointer %s -> %s. Review its changed files under %s.",
-			child.Path, child.Parent, child.Candidate, filepath.Join(delivery.Worktree.Path, child.Path)))
+		out += fmt.Sprintf("\nSubmodule %s: pointer %s -> %s. Review its changed files under %s.",
+			child.Path, child.Parent, child.Candidate, filepath.Join(delivery.Worktree.Path, child.Path))
 	}
-	if len(lines) == 0 {
-		return ""
-	}
-	return "\n" + strings.Join(lines, "\n")
+	return out
 }

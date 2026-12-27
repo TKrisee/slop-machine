@@ -28,8 +28,7 @@ func TestRunLoopAnswersStatusWhileBusyAndStopPreempts(t *testing.T) {
 	state.Attempts = map[string]workspace.Worktree{}
 	state.Allowance = 10
 	e.cfg.Skills = seedSkills(t)
-	e.cfg.WorkerLimit = 1
-	e.slots = make(chan struct{}, 1)
+	limitWorkers(t, e, 1)
 	if err := e.save(ctx, state); err != nil {
 		t.Fatal(err)
 	}
@@ -199,7 +198,7 @@ func pausableParts(t *testing.T, workers int, work func(id string) error, ids ..
 	if err := errors.Join(p.engine.projectPlan(t.Context(), p.state), p.engine.save(t.Context(), p.state)); err != nil {
 		t.Fatal(err)
 	}
-	p.engine.cfg.WorkerLimit, p.engine.slots = workers, make(chan struct{}, workers)
+	limitWorkers(t, p.engine, workers)
 	p.engine.cfg.Runner = &runner.Router{Providers: map[string]runner.Runner{"codex": scriptedRunner(func(ctx context.Context, opts runner.SessionOptions) (runner.Channel, error) {
 		if opts.Role != "worker" {
 			return p.fake.Open(ctx, opts)
@@ -336,4 +335,12 @@ func TestASettingTurnedOnByHandReachesARunningBuild(t *testing.T) {
 	}
 	finish()
 	waitFor(t, "the delivery", func() bool { return loadState(t, p.engine, p.state.ChannelID).Done })
+}
+
+// limitWorkers sets the worker limit for all projects.
+func limitWorkers(t *testing.T, e *Engine, limit int) {
+	t.Helper()
+	if _, err := e.cfg.Store.UpdateSettingsWithCatalog(t.Context(), store.SettingsPatch{WorkerLimit: &limit}, nil); err != nil {
+		t.Fatal(err)
+	}
 }

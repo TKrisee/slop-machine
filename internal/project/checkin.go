@@ -78,6 +78,10 @@ func (e *Engine) offerWork(ctx context.Context, now time.Time) error {
 		return err
 	}
 	for id, s := range states {
+		free := false
+		if err := e.changePlaces(ctx, func(p *places) { free = p.limits.WorkerFree(s.ProjectID, p.taken) }); err != nil {
+			return err
+		}
 		e.activeMu.Lock()
 		busy, planning := e.reviews[s.ProjectID], e.seats[id]
 		for member := range e.live {
@@ -88,7 +92,7 @@ func (e *Engine) offerWork(ctx context.Context, now time.Time) error {
 		e.activeMu.Unlock()
 		waiting := len(s.Plan.Parts) - len(s.Completed) - busy + len(s.Roadmap) - s.Plan.Milestone.Number
 		note := fmt.Sprintf("free:%d:%d:%d", s.Plan.Milestone.Number, len(s.Completed), busy)
-		if planning || s.Starting || s.Done || s.Control != "" || s.paused() || s.allHeld || s.Delivery != nil || waiting < busy+2 || len(e.slots) == cap(e.slots) {
+		if planning || s.Starting || s.Done || s.Control != "" || s.paused() || s.allHeld || s.Delivery != nil || waiting < busy+2 || !free {
 			delete(e.idle, id)
 		} else if e.idle[id].note != note {
 			e.idle[id] = idling{note, now}
