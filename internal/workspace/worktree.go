@@ -229,7 +229,7 @@ func (t Worktree) GitData() []string {
 // ownPrograms keeps the app's Git in a worker's folder from running a hook
 // or file watcher: the operator's settings can name one inside the project,
 // which an agent can change.
-var ownPrograms = []string{"GIT_CONFIG_COUNT=2", "GIT_CONFIG_KEY_0=core.hooksPath", "GIT_CONFIG_VALUE_0=/dev/null",
+var ownPrograms = []string{"GIT_CONFIG_COUNT=2", "GIT_CONFIG_KEY_0=core.hooksPath", "GIT_CONFIG_VALUE_0=" + platform.NoHooks,
 	"GIT_CONFIG_KEY_1=core.fsmonitor", "GIT_CONFIG_VALUE_1=false"}
 
 // gitIn runs Git in the folder with Git's own data for it, whatever its

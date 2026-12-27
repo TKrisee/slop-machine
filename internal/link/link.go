@@ -164,8 +164,8 @@ const handshakeLimit = 10 * time.Second
 // DefaultPort is where a main computer listens.
 const DefaultPort = 47810
 
-// dial connects to a main computer. pinned is the fingerprint it must have, or
-// "" while pairing, when the code proves who it is.
+// dial connects to a main computer. pinned is the fingerprint it must have.
+// Only while pairing there is none, when the code proves who it is.
 func (c Config) dial(ctx context.Context, address, protocol, pinned string) (*tls.Conn, error) {
 	dialer := tls.Dialer{
 		NetDialer: &net.Dialer{Timeout: handshakeLimit, Control: func(_, address string, _ syscall.RawConn) error {
@@ -178,7 +178,7 @@ func (c Config) dial(ctx context.Context, address, protocol, pinned string) (*tl
 			MinVersion: tls.VersionTLS13, NextProtos: []string{protocol}, Certificates: []tls.Certificate{c.Identity.certificate},
 			InsecureSkipVerify: true, // no authority vouches for these keys; VerifyConnection compares them
 			VerifyConnection: func(state tls.ConnectionState) error {
-				if pinned != "" && theirs(state) != pinned {
+				if protocol != pairProtocol && theirs(state) != pinned {
 					return errors.New("another computer answers at the main computer's address")
 				}
 				return nil

@@ -28,11 +28,8 @@ type Invitation struct {
 // code is the one that can be used now.
 type code struct {
 	text  string
-	wrong int
 	until time.Time
 }
-
-const maxWrong = 5
 
 type question struct {
 	Version string `json:"version"`
@@ -119,11 +116,8 @@ func (m *Main) try(fingerprint string, asked question) (used bool, mine []byte) 
 	}
 	main := m.cfg.Identity.Fingerprint
 	if !hmac.Equal(asked.Proof, proof(shown.text, "client", fingerprint, main)) {
-		defer m.mu.Unlock()
-		if shown.wrong++; shown.wrong == maxWrong {
-			m.code = nil
-		}
-		return m.code == nil, nil
+		m.mu.Unlock()
+		return false, nil // nobody guesses 80 random bits in time, so tries aren't counted
 	}
 	m.code = nil // it counts once
 	known := m.client(fingerprint)

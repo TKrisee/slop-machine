@@ -183,15 +183,11 @@ func TestPairing(t *testing.T) {
 	if err := join(old); !errors.Is(err, ErrCode) {
 		t.Fatal("a code counts that a newer one replaced", err)
 	}
-	for range maxWrong - 1 {
-		if err := join("AAAA-AAAA-AAAA-AAAA"); !errors.Is(err, ErrCode) {
-			t.Fatal(err)
-		}
+	m.StopPairing()
+	if err := join(code); err == nil {
+		t.Fatal("a code counts after it was ended")
 	}
-	if join(code) == nil {
-		t.Fatal("the right code counts after five wrong ones")
-	}
-	eventually(t, "it stops listening when the code is used up", func() bool {
+	eventually(t, "it stops listening without a code", func() bool {
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		return m.server == nil
@@ -202,7 +198,13 @@ func TestPairing(t *testing.T) {
 	if err := join(code); !errors.Is(err, ErrCode) {
 		t.Fatal("an old code counts", err)
 	}
-	if code = pair(); len(m.Clients()) != 0 || saved != nil {
+	code = pair()
+	for range 6 { // nobody can end the code with wrong ones
+		if err := join("AAAA-AAAA-AAAA-AAAA"); !errors.Is(err, ErrCode) {
+			t.Fatal(err)
+		}
+	}
+	if len(m.Clients()) != 0 || saved != nil {
 		t.Fatal("somebody got in without the code")
 	}
 	if err := join(" " + strings.ToLower(strings.ReplaceAll(code, "-", " "))); err != nil {
@@ -210,6 +212,10 @@ func TestPairing(t *testing.T) {
 	}
 	if err := join(code); !errors.Is(err, ErrCode) {
 		t.Fatal("a code counts twice", err)
+	}
+	if conn, err := helper.ready().dial(t.Context(), m.at(), talkProtocol, ""); err == nil {
+		conn.Close()
+		t.Fatal("a main computer whose key isn't known counts")
 	}
 	if want := []Paired{{Fingerprint: helper.Identity.Fingerprint, Name: "PC[31m"}}; !slices.Equal(saved, want) {
 		t.Fatalf("saved %+v", saved)
