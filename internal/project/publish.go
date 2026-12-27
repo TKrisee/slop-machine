@@ -393,7 +393,8 @@ func (e *Engine) mergePull(ctx context.Context, s *projectState, pub workspace.P
 	case githubpr.ChecksPending:
 		return "", checksLook, nil
 	case githubpr.ChecksFailed:
-		return "", 0, e.refusedOnline(ctx, repo, pr, "GitHub's checks failed on pull request "+at+", so the finished tasks in it aren't merged yet. The Lead looks at it.", nil)
+		return "", 0, e.refusedOnline(ctx, repo, pr, pub.Commit, "GitHub's checks failed on pull request "+at+", so the finished tasks in it aren't merged yet. The Lead looks at it.",
+			fmt.Errorf("commit %.8s", pub.Commit)) // said again when a repair fails the same way
 	}
 	if !e.pushAllowed(ctx, s) { // turned off meanwhile
 		return "", 0, errPushingOff
@@ -401,24 +402,21 @@ func (e *Engine) mergePull(ctx context.Context, s *projectState, pub workspace.P
 	if err := github.Merge(ctx, repo, pr, pub.Commit); errors.Is(err, githubpr.ErrNotAllowed) {
 		return "", 0, &notOnline{text: "GitHub doesn't let the app merge pull request " + at + ". " + allowOnGitHub, cause: err}
 	} else if err != nil {
-		return "", 0, e.refusedOnline(ctx, repo, pr, "GitHub didn't merge pull request "+at+" yet. The app tries again by itself.", err)
+		return "", 0, e.refusedOnline(ctx, repo, pr, pub.Commit, "GitHub didn't merge pull request "+at+" yet. The app tries again by itself.", err)
 	}
 	return at, 0, nil
 }
 
 // refusedOnline gives the Lead what reviewers and checks said on GitHub.
-func (e *Engine) refusedOnline(ctx context.Context, repo githubpr.Repository, pr githubpr.PullRequest, text string, cause error) error {
-	said, err := e.cfg.PullRequests.Feedback(ctx, repo, pr)
+func (e *Engine) refusedOnline(ctx context.Context, repo githubpr.Repository, pr githubpr.PullRequest, commit, text string, cause error) error {
+	said, err := e.cfg.PullRequests.Feedback(ctx, repo, pr, commit)
 	if err == nil && said != "" {
-		cause = errors.Join(cause, errors.New(strings.TrimSpace(said)))
-	}
-	if cause == nil {
-		cause = errors.New("GitHub gives no details")
+		cause = errors.Join(errors.New(strings.TrimSpace(said)), cause) // a long text loses its start
 	}
 	return &notOnline{text: text, forLead: true, cause: cause}
 }
 
-// sayNotOnline says once per milestone why finished work isn't online.
+// sayNotOnline says why finished work isn't online, each reason once per milestone.
 func (e *Engine) sayNotOnline(ctx context.Context, s *projectState, member memberState, number int, err error) {
 	why, to := (*notOnline)(nil), ""
 	if !errors.As(err, &why) {
@@ -427,7 +425,7 @@ func (e *Engine) sayNotOnline(ctx context.Context, s *projectState, member membe
 	if why.forLead {
 		to = leadID(s.ProjectID)
 	}
-	_ = e.sayOnce(ctx, s, number, to, why.text, member.Name+": "+learningTail(why.cause.Error()))
+	_ = e.sayOnce(ctx, s, number, to, why.text, member.Name+": "+tail(why.cause.Error(), 4000))
 }
 
 func (e *Engine) sayOnce(ctx context.Context, s *projectState, number int, to, text, detail string) error {

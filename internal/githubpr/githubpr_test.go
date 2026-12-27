@@ -33,7 +33,7 @@ func run(m *testing.M) int {
 }
 
 // ghScript records its calls and answers from files in $FAKE_GH: view,
-// feedback, checks and comments. Like gh, it refuses a second pull request
+// feedback, checks, failed and comments. Like gh, it refuses a second pull request
 // for a branch, and a merge while there is a file called refuse, with what that says.
 const ghScript = `cd "$FAKE_GH" || exit 1
 printf '%s\n' "$*" >> calls
@@ -42,6 +42,7 @@ case "$*" in
 "pr create"*) cat > body; if [ -f created ]; then echo "a pull request for branch already exists" >&2; exit 1; fi; touch created ;;
 "pr view"*reviews*) cat feedback ;;
 "pr view"*) cat view ;;
+*annotations*) cat failed ;;
 *statusCheckRollup*) cat checks ;;
 "pr merge"*) if [ -f refuse ]; then cat refuse >&2; exit 1; fi ;;
 "api repos/fixture/project/pulls/9/comments?per_page=100") cat comments ;;
@@ -140,19 +141,22 @@ func TestChecksReadGitHubsSummary(t *testing.T) {
 
 func TestFeedbackPassesReviewsCommentsAndFailedChecksAsText(t *testing.T) {
 	client, dir := fakeGH(t)
-	write(t, dir, "feedback", `{"statusCheckRollup":[
-{"__typename":"CheckRun","name":"build","status":"COMPLETED","conclusion":"FAILURE","workflowName":"CI"},
-{"__typename":"CheckRun","name":"lint","status":"IN_PROGRESS","conclusion":""},
-{"__typename":"StatusContext","context":"coverage","state":"SUCCESS"}],
-"reviews":[{"author":{"login":"alice"},"state":"CHANGES_REQUESTED","body":"Please handle the empty wave."}],
+	write(t, dir, "failed", `[
+{"name":"build","conclusion":"FAILURE","annotations":{"nodes":[{"annotationLevel":"FAILURE","path":".github","message":"The package shop/cart\n could not be found."},{"annotationLevel":"WARNING","path":".github","message":"Old runner."},{"annotationLevel":"FAILURE","path":"go.mod","message":"`+strings.Repeat("long ", 100)+`end"}]}},
+{"name":"build on Linux","conclusion":"FAILURE","annotations":{"nodes":[{"annotationLevel":"FAILURE","path":".github","message":"The package shop/cart\n could not be found."}]}},
+{"name":"style","conclusion":"FAILURE","annotations":{"nodes":[{"annotationLevel":"FAILURE","path":"a.go","message":"Unused."},{"annotationLevel":"FAILURE","path":"b.go","message":"Unused."}]}},
+{"name":"lint","conclusion":null,"annotations":{"nodes":[]}},
+{"context":"preview","state":"ERROR","description":"The page didn't load"},
+{"context":"coverage","state":"SUCCESS"}]`)
+	write(t, dir, "feedback", `{"reviews":[{"author":{"login":"alice"},"state":"CHANGES_REQUESTED","body":"Please handle the empty wave."}],
 "comments":[{"author":{"login":"ci-helper"},"body":"Coverage dropped by 2 %."}]}`)
 	write(t, dir, "comments", `[{"user":{"login":"alice"},"body":"Off by one.","path":"Assets/Scripts/Wave.cs","line":42},{"user":{"login":"bob"},"body":"Outdated.","path":"old.cs","line":null}]`)
-	summary, err := client.Feedback(t.Context(), repo, open)
+	summary, err := client.Feedback(t.Context(), repo, open, sha)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		"- check build: FAILURE",
+		"- check build: FAILURE \n  - .github: The package shop/cart could not be found.\n  - go.mod: " + strings.Repeat("long ", 60) + "\n- check build on Linux: FAILURE \n- check style: FAILURE \n  - a.go: Unused.\n  - b.go: Unused.\n- check preview: ERROR The page didn't load\n",
 		"- review by alice (CHANGES_REQUESTED): Please handle the empty wave.",
 		"- code comment by alice on Assets/Scripts/Wave.cs line 42: Off by one.",
 		"- comment by ci-helper: Coverage dropped by 2 %.",
@@ -161,8 +165,14 @@ func TestFeedbackPassesReviewsCommentsAndFailedChecksAsText(t *testing.T) {
 			t.Fatalf("summary lacks %q:\n%s", want, summary)
 		}
 	}
+	if !strings.HasSuffix(summary, "The page didn't load\n") {
+		t.Fatalf("the failed checks aren't last, so a long comment hides them:\n%s", summary)
+	}
 	if strings.Contains(summary, "lint") || strings.Contains(summary, "check coverage") {
 		t.Fatalf("checks that didn't fail are in it:\n%s", summary)
+	}
+	if asked := strings.Join(calls(t, dir), "\n"); strings.Contains(asked, "=statusCheckRollup") || !strings.Contains(asked, "oid="+sha) {
+		t.Fatalf("gh was asked for what the app may not read, or not about the commit:\n%s", asked)
 	}
 }
 

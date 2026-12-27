@@ -109,7 +109,7 @@
     },
     "rules_added": {
       "type": "array",
-      "description": "New rules: what the customer decided for all work from now on, each in one or two plain sentences. Every agent gets them with its work, and the customer sees them. The earlier ones stay",
+      "description": "New rules: what the customer decided for all work from now on, each in one or two plain sentences of at most 600 characters. Every agent gets them with its work, and the customer sees them. The earlier ones stay",
       "items": {
         "type": "string"
       }

@@ -25,9 +25,12 @@ const rulesTable = `CREATE TABLE IF NOT EXISTS project_rules (
 
 const projectRulesSQL = `(SELECT json_group_array(json_object('id','rule'||id,'text',text)) FROM (SELECT id,text FROM project_rules WHERE project_id=projects.id ORDER BY id))`
 
+// MostRuleText is how long one rule can be. It leaves room to make one of two.
+const MostRuleText = 600
+
 // ValidRule reports whether text can be a rule: a sentence or two.
 func ValidRule(text string) bool {
-	return strings.TrimSpace(text) != "" && utf8.RuneCountInString(text) <= 300
+	return strings.TrimSpace(text) != "" && utf8.RuneCountInString(text) <= MostRuleText
 }
 
 // Rules are the project's rules, the oldest first.

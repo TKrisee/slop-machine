@@ -31,7 +31,7 @@ func (g noGitHub) Merge(context.Context, githubpr.Repository, githubpr.PullReque
 	g.t.Error("GitHub Merge called")
 	return githubpr.ErrRefused
 }
-func (g noGitHub) Feedback(context.Context, githubpr.Repository, githubpr.PullRequest) (string, error) {
+func (g noGitHub) Feedback(context.Context, githubpr.Repository, githubpr.PullRequest, string) (string, error) {
 	g.t.Error("GitHub Feedback called")
 	return "", githubpr.ErrRefused
 }

@@ -83,16 +83,16 @@ func TestTheRulesStayShort(t *testing.T) {
 	t.Parallel()
 	f := newChatFixture(t)
 	var many []string
-	for i := range mostRules {
-		many = append(many, fmt.Sprintf("Rule number %d.", i))
+	for i := range 44 { // more than a few, and nearly all that fits
+		many = append(many, fmt.Sprintf("Rule number %02d. ", i)+strings.Repeat("long ", 50))
 	}
 	_, err := f.cfg.Store.ChangeRules(t.Context(), f.state.ProjectID, nil, many)
 	handled(t, err)
 	for want, out := range map[string]leadTurn{
-		"at most 40":     {Rules: []string{"One more."}},
-		"at most 300":    {Rules: []string{strings.Repeat("long ", 80)}, Dropped: []string{"rule1"}},
-		"have no rule99": {Dropped: []string{"rule99"}},
-		"":               {Rules: []string{"One more."}, Dropped: []string{"rule1"}},
+		"at most 12000 characters": {Rules: []string{many[0] + many[1]}},
+		"at most 600 characters":   {Rules: []string{strings.Repeat("long ", 121)}, Dropped: []string{"rule1"}},
+		"have no rule99":           {Dropped: []string{"rule99"}},
+		"":                         {Rules: []string{many[0] + many[1]}, Dropped: []string{"rule1", "rule2"}},
 	} {
 		err := f.validateNotes(t.Context(), f.state, &out)
 		if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {

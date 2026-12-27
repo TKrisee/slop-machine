@@ -40,7 +40,7 @@ function RuleField({ label, text, save, close }: { label: string; text: string; 
     try { await save(draft.trim()); setDraft(''); } catch { /* the list says why, and the text stays */ } finally { setSaving(false); }
   };
   return <form class="edit-box rule-field" onSubmit={e => { e.preventDefault(); void submit(); }}>
-    <textarea aria-label={label} placeholder={label} rows={close ? 4 : 2} maxLength={300} value={draft} ref={field}
+    <textarea aria-label={label} placeholder={label} rows={close ? 4 : 2} maxLength={600} value={draft} ref={field}
       onInput={e => setDraft(e.currentTarget.value)}
       onKeyDown={e => { if (e.key === 'Escape') close?.(); if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); void submit(); } }} />
     {(close || draft.trim()) && <div class="rule-acts"><button type="submit" class="btn pri" disabled={!ready || saving}>{close ? 'Save' : 'Add'}</button>

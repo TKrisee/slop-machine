@@ -94,8 +94,8 @@ func (g *fakeGitHub) Merge(_ context.Context, repo githubpr.Repository, pr githu
 	return githubpr.ErrRefused
 }
 
-func (g *fakeGitHub) Feedback(context.Context, githubpr.Repository, githubpr.PullRequest) (string, error) {
-	return "- check build: FAILURE", nil
+func (g *fakeGitHub) Feedback(context.Context, githubpr.Repository, githubpr.PullRequest, string) (string, error) {
+	return strings.Repeat("A long comment. ", 300) + "\n- check build: FAILURE", nil
 }
 
 // goOnline allows pushing and gives the engine a GitHub with the bare
@@ -218,6 +218,18 @@ func (p *onlineProject) addOnline(t *testing.T, name, body string) {
 	gittest.Git(t, clone, "clone", "--quiet", "--template=", p.online, ".")
 	gittest.Commit(t, clone, gittest.Files{name: body})
 	gittest.Git(t, clone, "push", "--quiet", "origin", "HEAD:main")
+}
+
+// lookBeforeTheSecond keeps part p-two at work until the app has looked at
+// GitHub's checks for p-one.
+func (p *onlineProject) lookBeforeTheSecond() {
+	p.during = func(part string) {
+		for p.github.mu.Lock(); part == "p-two" && p.github.looked == 0; p.github.mu.Lock() {
+			p.github.mu.Unlock()
+			time.Sleep(20 * time.Millisecond)
+		}
+		p.github.mu.Unlock()
+	}
 }
 
 // said returns the app's messages with this text.
@@ -351,10 +363,15 @@ func TestWhatCannotBeMergedIsSaidOnceAndTriedAgain(t *testing.T) {
 			t.Parallel()
 			p := newOnlineProject(t, onGitHub, "p-one", "p-two")
 			p.github.refuse, p.github.barred, p.github.unread, p.github.checks = tc.refuse, tc.barred, tc.unread, tc.checks
+			times := 1
+			if tc.forLead { // the second part can be the repair of the first
+				times = 2
+				p.lookBeforeTheSecond()
+			}
 			p.run(t)
 			expectDelivered(t, p.folder, "p-one.txt", "p-two.txt")
 			said := p.said(t, tc.text)
-			if len(said) != 1 || !strings.Contains(said[0].Detail, tc.detail) || (said[0].TargetMemberID == leadID(p.state.ProjectID)) != tc.forLead {
+			if len(said) != times || !strings.Contains(said[0].Detail, tc.detail) || (said[0].TargetMemberID == leadID(p.state.ProjectID)) != tc.forLead {
 				t.Fatalf("said %+v", said)
 			}
 			if text, _ := p.engine.leadChat(t.Context(), p.state, nil); !strings.Contains(text, "Not merged yet:\n- Write p-one\n- Write p-two") {
@@ -390,13 +407,7 @@ func TestPartsWaitForTheChecksOfTheOneBefore(t *testing.T) {
 	t.Parallel()
 	p := newOnlineProject(t, onGitHub, "p-one", "p-two")
 	p.github.checks = githubpr.ChecksPending
-	p.during = func(part string) {
-		for p.github.mu.Lock(); part == "p-two" && p.github.looked == 0; p.github.mu.Lock() {
-			p.github.mu.Unlock()
-			time.Sleep(20 * time.Millisecond)
-		}
-		p.github.mu.Unlock()
-	}
+	p.lookBeforeTheSecond()
 	p.run(t)
 	expectDelivered(t, p.folder, "p-one.txt", "p-two.txt") // the milestone doesn't wait for GitHub
 	branch := gittest.Git(t, p.online, "for-each-ref", "--format=%(refname:short)", "refs/heads/slop-machine")

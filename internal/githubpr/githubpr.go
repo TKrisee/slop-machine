@@ -53,8 +53,9 @@ type Service interface {
 	// Merge merges the pull request at exactly head, or says why GitHub's
 	// rules don't allow it yet.
 	Merge(ctx context.Context, repo Repository, pr PullRequest, head string) error
-	// Feedback is what reviewers and failed checks said about the pull request.
-	Feedback(context.Context, Repository, PullRequest) (string, error)
+	// Feedback is what reviewers said about the pull request, and the failed
+	// checks of its commit.
+	Feedback(ctx context.Context, repo Repository, pr PullRequest, commit string) (string, error)
 }
 
 type Checks string
@@ -143,9 +144,13 @@ func (c *Client) Merge(ctx context.Context, repo Repository, pr PullRequest, hea
 
 const checksState = `query($owner:String!,$name:String!,$oid:GitObjectID!){repository(owner:$owner,name:$name){object(oid:$oid){...on Commit{statusCheckRollup{state}}}}}`
 
+// query asks GitHub about one commit. pick is the part of the answer to return.
+func (c *Client) query(ctx context.Context, query string, repo Repository, commit, pick string) ([]byte, error) {
+	return c.run(ctx, "", "api", "graphql", "-f", "query="+query, "-f", "owner="+repo.Owner, "-f", "name="+repo.Name, "-f", "oid="+commit, "--jq", pick)
+}
+
 func (c *Client) Checks(ctx context.Context, repo Repository, commit string) (Checks, error) {
-	out, err := c.run(ctx, "", "api", "graphql", "-f", "query="+checksState, "-f", "owner="+repo.Owner, "-f", "name="+repo.Name, "-f", "oid="+commit,
-		"--jq", `.data.repository.object | select(.) | .statusCheckRollup.state // "NONE"`)
+	out, err := c.query(ctx, checksState, repo, commit, `.data.repository.object | select(.) | .statusCheckRollup.state // "NONE"`)
 	if err != nil {
 		return "", err
 	}
@@ -160,15 +165,18 @@ func (c *Client) Checks(ctx context.Context, repo Repository, commit string) (Ch
 	return ChecksPending, nil
 }
 
+// failedChecks asks for what gh pr view has too. That also asks which workflow
+// ran a check, which the app's sign-in may not read, and then gives nothing.
+const failedChecks = `query($owner:String!,$name:String!,$oid:GitObjectID!){repository(owner:$owner,name:$name){object(oid:$oid){...on Commit{statusCheckRollup{contexts(first:100){nodes{` +
+	`...on CheckRun{name conclusion annotations(first:50){nodes{annotationLevel path message}}} ...on StatusContext{context state description}}}}}}}}`
+
 // Feedback returns GitHub's own reviews, comments and failed checks as plain
 // text, the same as long as nobody adds any. Agents can't run gh, so this is
-// how the Lead reads them.
-func (c *Client) Feedback(ctx context.Context, repo Repository, pr PullRequest) (string, error) {
+// how the Lead reads them. The checks are last, because a long text loses its start.
+func (c *Client) Feedback(ctx context.Context, repo Repository, pr PullRequest, commit string) (string, error) {
 	type author struct{ Login string }
 	var view struct {
-		// A check run, or a commit status with a context and a state instead.
-		StatusCheckRollup []struct{ Name, Conclusion, Context, State string }
-		Reviews           []struct {
+		Reviews []struct {
 			Author      author
 			State, Body string
 		}
@@ -178,7 +186,7 @@ func (c *Client) Feedback(ctx context.Context, repo Repository, pr PullRequest) 
 		}
 	}
 	number := strconv.Itoa(pr.Number)
-	if err := c.view(ctx, repo, number, "statusCheckRollup,reviews,comments", &view); err != nil {
+	if err := c.view(ctx, repo, number, "reviews,comments", &view); err != nil {
 		return "", err
 	}
 	// gh pr view has no comments on code.
@@ -194,12 +202,20 @@ func (c *Client) Feedback(ctx context.Context, repo Repository, pr PullRequest) 
 	if err := json.Unmarshal(raw, &code); err != nil {
 		return "", err
 	}
-	var b strings.Builder
-	for _, check := range view.StatusCheckRollup {
-		if how := cmp.Or(check.Conclusion, check.State); slices.Contains([]string{"FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE"}, how) {
-			fmt.Fprintf(&b, "- check %s: %s\n", cmp.Or(check.Name, check.Context), how)
+	if raw, err = c.query(ctx, failedChecks, repo, commit, ".data.repository.object.statusCheckRollup.contexts.nodes // []"); err != nil {
+		return "", err
+	}
+	// A check run, or a commit status with a context and a state instead.
+	var checks []struct {
+		Name, Conclusion, Context, State, Description string
+		Annotations                                   struct {
+			Nodes []struct{ AnnotationLevel, Path, Message string }
 		}
 	}
+	if err := json.Unmarshal(raw, &checks); err != nil {
+		return "", err
+	}
+	var b strings.Builder
 	for _, review := range view.Reviews {
 		fmt.Fprintf(&b, "- review by %s (%s): %s\n", review.Author.Login, review.State, review.Body)
 	}
@@ -208,6 +224,23 @@ func (c *Client) Feedback(ctx context.Context, repo Repository, pr PullRequest) 
 	}
 	for _, comment := range view.Comments {
 		fmt.Fprintf(&b, "- comment by %s: %s\n", comment.Author.Login, comment.Body)
+	}
+	said := map[string]bool{} // several checks often fail for one reason
+	for _, check := range checks {
+		how := cmp.Or(check.Conclusion, check.State)
+		if !slices.Contains([]string{"FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE"}, how) {
+			continue
+		}
+		fmt.Fprintf(&b, "- check %s: %s %s\n", cmp.Or(check.Name, check.Context), how, check.Description)
+		left := 5 // of a linter's hundreds, the first show what is wrong
+		for _, note := range check.Annotations.Nodes {
+			if where := note.Path + note.Message; note.AnnotationLevel == "FAILURE" && !said[where] && left > 0 {
+				said[where] = true
+				left--
+				text := []rune(strings.Join(strings.Fields(note.Message), " "))
+				fmt.Fprintf(&b, "  - %s: %s\n", note.Path, string(text[:min(len(text), 300)]))
+			}
+		}
 	}
 	return b.String(), nil
 }

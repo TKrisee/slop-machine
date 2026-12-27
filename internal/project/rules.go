@@ -5,12 +5,15 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/TKrisee/slop-machine/internal/store"
 )
 
-// mostRules keeps the rules short enough for every agent to read them all.
-const mostRules = 40
+// allRules is how many characters a project's rules can have together, so that
+// every agent can read them all. How many rules there are doesn't matter: a
+// limit on that made the Lead join them into ones that were too long.
+const allRules = 12_000
 
 // rulesText is the project's rules as an agent reads them with its work. The
 // Lead gets their IDs, by which it drops them.
@@ -37,21 +40,22 @@ func (e *Engine) validateNotes(ctx context.Context, s *projectState, out *leadTu
 	if err != nil {
 		return err
 	}
-	left := len(rules) + len(out.Rules)
-	unknown := slices.DeleteFunc(slices.Clone(out.Dropped), func(id string) bool {
-		if slices.ContainsFunc(rules, func(rule store.Rule) bool { return rule.ID == id }) {
-			left--
-			return true
+	size := utf8.RuneCountInString(strings.Join(out.Rules, ""))
+	for _, rule := range rules {
+		if !slices.Contains(out.Dropped, rule.ID) {
+			size += utf8.RuneCountInString(rule.Text)
 		}
-		return slices.ContainsFunc(s.Assumptions, func(text string) bool { return noteID(text) == id })
+	}
+	unknown := slices.DeleteFunc(slices.Clone(out.Dropped), func(id string) bool {
+		return slices.ContainsFunc(rules, func(rule store.Rule) bool { return rule.ID == id }) || slices.ContainsFunc(s.Assumptions, func(text string) bool { return noteID(text) == id })
 	})
 	switch {
 	case len(unknown) != 0:
 		return fmt.Errorf("assumptions_dropped: the project's rules and Assumptions have no %s", strings.Join(unknown, ", "))
 	case slices.ContainsFunc(out.Rules, func(text string) bool { return !store.ValidRule(text) }):
-		return fmt.Errorf("rules_added: a rule is one or two sentences, at most 300 characters")
-	case len(out.Rules) != 0 && left > mostRules:
-		return fmt.Errorf("rules_added: every agent reads all the rules, so there can be at most %d, and this makes %d. Merge some, drop what no longer holds, and keep in assumptions_changed what isn't for everyone", mostRules, left)
+		return fmt.Errorf("rules_added: a rule is one or two sentences, at most %d characters", store.MostRuleText)
+	case len(out.Rules) != 0 && size > allRules:
+		return fmt.Errorf("rules_added: every agent reads all the rules, so they can have at most %d characters together, and this makes %d. Shorten or merge some into one of at most %d characters, drop what no longer holds, and keep in assumptions_changed what isn't for everyone", allRules, size, store.MostRuleText)
 	}
 	return nil
 }

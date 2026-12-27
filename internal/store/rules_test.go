@@ -26,7 +26,7 @@ func TestTheCustomerChangesARule(t *testing.T) {
 	set("", "No pop-ups.", "New rule: No pop-ups.")
 	set("rule1", "Prices are in forints.", "Rule changed: Prices are in forints.\nBefore: Prices are in euros.")
 	set("rule2", "", "No longer a rule: No pop-ups.")
-	for _, wrong := range [][2]string{{"", ""}, {"", "Prices are in forints."}, {"rule2", "No pop-ups."}, {"", strings.Repeat("a", 301)}} {
+	for _, wrong := range [][2]string{{"", ""}, {"", "Prices are in forints."}, {"rule2", "No pop-ups."}, {"", strings.Repeat("a", MostRuleText+1)}} {
 		if _, err := s.SetRule(ctx, project.ID, wrong[0], wrong[1]); !errors.Is(err, ErrInvalid) {
 			t.Errorf("%q was taken: %v", wrong, err)
 		}
