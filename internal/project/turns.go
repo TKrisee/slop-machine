@@ -72,7 +72,7 @@ func (e *Engine) open(ctx context.Context, cwd, role, effort, model string, writ
 	if writable {
 		opts.WritableRoot, opts.Cache = cwd, selected.Cache
 	}
-	if normalWorkerAccess(role, writable, selected) {
+	if writable && !selected.ReplyOnly && !selected.AttachmentOnly && (role != "conflict" || selected.AllowOutsideWorkerCommands) {
 		opts.AllowWorkerNetwork = true
 		opts.UseHomeFolder = selected.UseHomeFolder
 		opts.AllowOutsideWorkerCommands = selected.AllowOutsideWorkerCommands

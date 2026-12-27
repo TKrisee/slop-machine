@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 
 	"time"
@@ -232,7 +233,13 @@ func (c *Codex) Open(ctx context.Context, opt SessionOptions) (Channel, error) {
 	// The app server started with the PATH of then, and a login shell would
 	// put its own first.
 	config["shell_environment_policy"] = map[string]any{"set": map[string]string{"PATH": launchExecutablePath()}}
-	config["features"] = map[string]bool{"image_generation": images != nil, "image_generation_animation": false}
+	features := map[string]bool{"image_generation": images != nil, "image_generation_animation": false}
+	if opt.AllowOutsideWorkerCommands && runtime.GOOS == "windows" {
+		// Codex's sandbox doesn't keep its shell there from deleting files
+		// outside the copy. The app's own tool, behind the fence, does.
+		features["shell_tool"], features["unified_exec"] = false, false
+	}
+	config["features"] = features
 	var scratch *turnScratch
 	keepScratch := false
 	defer func() {

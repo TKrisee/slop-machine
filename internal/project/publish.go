@@ -126,11 +126,11 @@ func (e *Engine) join(ctx context.Context, s *projectState, repo workspace.Proje
 	if err != nil {
 		return "", err
 	}
-	channel, err := e.open(ctx, folder.Worktree.Path, "conflict", "", "", true, turnScope{ProjectID: s.ProjectID, GitData: folder.Worktree.GitData()})
+	turnCtx, channel, err := e.openConflict(ctx, folder.Worktree, "", "", turnScope{ProjectID: s.ProjectID})
 	if err != nil {
 		return "", err
 	}
-	if folder, err = e.resolveConflicts(ctx, s, channel, folder, about, "Bring both sides together"); err != nil {
+	if folder, err = e.resolveConflicts(turnCtx, s, channel, folder, about, "Bring both sides together"); err != nil {
 		return "", err
 	}
 	return e.cfg.Workspaces.JoinResolved(ctx, repo, tip, other, folder.Commit)

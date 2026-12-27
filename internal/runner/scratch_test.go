@@ -50,15 +50,15 @@ func TestWritableCodexWorkerLaunchPathKeepsAbsoluteEntries(t *testing.T) {
 	}
 }
 
-// With the switch on, a worker of either provider runs commands outside the
-// sandbox only with the app's own tool: Claude gets no Bash.
+// A worker of either provider runs commands outside the sandbox only with the
+// app's own tool: Claude gets no Bash, and on Windows Codex no shell.
 func TestOutsideCommandsNeedAProjectWorkerAndTheAppsTool(t *testing.T) {
 	c := startCodex(t)
 	work := t.TempDir()
 	opts := SessionOptions{
 		CWD: work, WritableRoot: work, ProjectID: "fixture-project", Role: "worker", AllowWorkerNetwork: true,
-		AllowOutsideWorkerCommands: true,
-		MCPProxy:                   &MCPProxy{URL: "http://127.0.0.1:8080/api/mcp/proxy", Token: "synthetic-only-token"},
+		AllowOutsideWorkerCommands: true, DeveloperInstructions: "run_host_command fixture",
+		MCPProxy: &MCPProxy{URL: "http://127.0.0.1:8080/api/mcp/proxy", Token: "synthetic-only-token"},
 	}
 	for _, disallow := range []func(*SessionOptions){
 		func(opts *SessionOptions) { opts.Role = "lead" },

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -97,6 +98,10 @@ func newChatFixture(t *testing.T, parts ...string) *chatFixture {
 				f.mu.Lock()
 				f.folders["conflict"] = opts.CWD
 				f.mu.Unlock()
+				// On Windows it has no shell but the app's tool.
+				if opts.AllowOutsideWorkerCommands != (runtime.GOOS == "windows") {
+					return nil, fmt.Errorf("commands with the app's tool: %t", opts.AllowOutsideWorkerCommands)
+				}
 				if err := os.WriteFile(filepath.Join(opts.CWD, "notes.txt"), []byte("both\n"), 0o600); err != nil {
 					return nil, err
 				}

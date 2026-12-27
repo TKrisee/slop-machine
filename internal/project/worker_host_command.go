@@ -11,6 +11,7 @@ import (
 
 	"github.com/TKrisee/slop-machine/internal/checks"
 	"github.com/TKrisee/slop-machine/internal/mcpproxy"
+	"github.com/TKrisee/slop-machine/internal/runner"
 	"github.com/TKrisee/slop-machine/internal/secret"
 	"github.com/TKrisee/slop-machine/internal/store"
 	"github.com/TKrisee/slop-machine/internal/workspace"
@@ -30,9 +31,25 @@ func (e *Engine) letOutside(ctx context.Context, scope *turnScope, tree workspac
 		return ctx, err
 	}
 	tool := &workerCheckTool{engine: e, project: scope.ProjectID, tree: tree, request: request}
-	scope.Cache, scope.AllowOutsideWorkerCommands = request.Cache, runtime.GOOS == "windows"
+	scope.Cache, scope.mcpDirectory, scope.AllowOutsideWorkerCommands = request.Cache, tree.Path, runtime.GOOS == "windows"
 	scope.appTools = append(scope.appTools, tool.hostCommandTool(settings.Access))
 	return context.WithValue(ctx, workerRunCheckKey{}, tool), nil
+}
+
+// openConflict opens the agent that resolves a merge conflict. On Windows it
+// runs commands with the app's tool too, as nothing holds a CLI's own shell
+// there. The returned context is for its turn.
+func (e *Engine) openConflict(ctx context.Context, tree workspace.Worktree, effort, model string, scope turnScope) (context.Context, runner.Channel, error) {
+	scope.GitData = tree.GitData()
+	settings, err := e.cfg.Store.ProjectWorkspace(ctx, scope.ProjectID)
+	if err == nil && runtime.GOOS == "windows" {
+		ctx, err = e.letOutside(ctx, &scope, tree, settings)
+	}
+	if err != nil {
+		return ctx, nil, err
+	}
+	channel, err := e.open(ctx, tree.Path, "conflict", effort, model, true, scope)
+	return ctx, channel, err
 }
 
 // hostCommandTool is how an agent of either provider runs a command outside

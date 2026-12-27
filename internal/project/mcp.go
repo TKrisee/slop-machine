@@ -78,7 +78,7 @@ func mcpRole(role string, writable bool, scope turnScope) string {
 	switch role {
 	case "lead":
 		return "lead"
-	case "worker", "narrow":
+	case "worker", "narrow", "conflict":
 		if writable && !scope.ReplyOnly {
 			return "worker"
 		}

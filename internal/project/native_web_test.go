@@ -21,6 +21,7 @@ func TestWebAndShellNetworkMatchTheTurnsScope(t *testing.T) {
 		{role: "narrow", writable: true, web: true, net: true},
 		{role: "worker", web: true},
 		{role: "conflict", writable: true},
+		{role: "conflict", writable: true, scope: turnScope{AllowOutsideWorkerCommands: true}, net: true},
 		{role: "lead", web: true},
 		{role: "routing"},
 		{role: "intake"},

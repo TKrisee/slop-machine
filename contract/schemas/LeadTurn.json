@@ -464,7 +464,7 @@
                     "properties": {
                       "cmd": {
                         "type": "string",
-                        "description": "Exact foreground command the worker runs after its last changes; observed exit 0 is required. A line of POSIX shell, on Windows too: write paths with /, because \\ is the shell's escape"
+                        "description": "Exact foreground command the worker runs after its last changes; observed exit 0 is required. A line of POSIX shell, on Windows too: write paths with /, because \\ is the shell's escape. Files it writes in the copy are gone afterwards, except in folders Git ignores, so it has to print what failed itself, also when the tool puts its results into a file"
                       },
                       "timeout_s": {
                         "type": "integer",

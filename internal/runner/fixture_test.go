@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -104,9 +105,13 @@ func codexProcess() {
 					os.Exit(92)
 				}
 			}
-			if strings.Contains(p.DeveloperInstructions, "run_host_command") &&
-				(p.Config.MCPServers["agentchat"]["enabled"] != true ||
-					!strings.Contains(p.DeveloperInstructions, "Native tools stay inside the worktree sandbox.")) {
+			outside := strings.HasPrefix(p.DeveloperInstructions, "run_host_command fixture")
+			if outside && p.Config.MCPServers["agentchat"]["enabled"] != true {
+				os.Exit(92)
+			}
+			// Codex keeps its own shell, except where only the app's tool is safe.
+			shell, set := p.Config.Features["shell_tool"]
+			if off := outside && runtime.GOOS == "windows"; shell || set != off {
 				os.Exit(92)
 			}
 			// The operator's own MCP servers never reach an agent.

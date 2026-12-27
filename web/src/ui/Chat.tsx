@@ -6,6 +6,7 @@ import { useLaunch } from './useLaunch';
 import { useOlder } from './useOlder';
 import { usePlace } from './usePlace';
 import { MessageView, PinnedMessage, type MessageActions, hasRow, isWritten, messageActions, pressed, presses } from './Message';
+import { searchKeys } from './format';
 import { answeredSince, receivedAnswers, together, unanswered } from './cards';
 import { Composer } from './Composer';
 import { milestoneOf } from './plan';
@@ -125,7 +126,7 @@ export function Chat({ s, engine, channelId, onChannel, onOpenChannel, onOpenPar
     <main class="main">
       {isShop
         ? <div class="head"><span class="t shop-title"><Icon name="sparkle" size={15} /> Shop</span><span class="sub">{s.agentRuns ? 'Type what you want. The Shop sets it up and starts work.' : s.agentProblem ? `Agent work paused: ${s.agentProblem}` : 'Messages are saved locally. Agents aren’t connected.'}</span>
-            <div class="tools"><button type="button" class="tb" aria-label="Pins" data-tip="Pins" aria-expanded={panel === 'pins'} data-panel-toggle onClick={openPins}><Icon name="pin" /></button><button type="button" class="tb" aria-label="Search" data-tip="Search (⌘K)" onClick={onSearch}><Icon name="search" /></button></div></div>
+            <div class="tools"><button type="button" class="tb" aria-label="Pins" data-tip="Pins" aria-expanded={panel === 'pins'} data-panel-toggle onClick={openPins}><Icon name="pin" /></button><button type="button" class="tb" aria-label="Search" data-tip={`Search (${searchKeys})`} onClick={onSearch}><Icon name="search" /></button></div></div>
         : <div class="head project-header"><span class="t" title={project?.name}>{project?.name}</span>{milestone && <span class="pill acc" title={milestone.title}>M{milestone.index} {milestone.name || milestone.title}</span>}
             <div class="tools">
               {project?.launch && (project.launch.running
@@ -137,7 +138,7 @@ export function Chat({ s, engine, channelId, onChannel, onOpenChannel, onOpenPar
               {project && (project.status === 'paused' || project.status === 'blocked') && control('resume', 'play', 'Resume', 'Goes on with the work')}
               <button type="button" class="tb" aria-label="Pins" data-tip="Pins" aria-expanded={panel === 'pins'} data-panel-toggle onClick={openPins}><Icon name="pin" /></button>
               <button type="button" class="tb" aria-label="Settings" data-tip="Settings" aria-expanded={panel === 'model'} data-panel-toggle onClick={() => setPanel(panel === 'model' ? '' : 'model')}><Icon name="sliders" /></button>
-              <button type="button" class="tb" aria-label="Search" data-tip="Search (⌘K)" onClick={onSearch}><Icon name="search" /></button>
+              <button type="button" class="tb" aria-label="Search" data-tip={`Search (${searchKeys})`} onClick={onSearch}><Icon name="search" /></button>
             </div></div>}
       {panel === 'pins' && <div class="popover pins-pop" ref={panelRef}>
         <div class="pop-head"><Icon name="pin" size={18} /><b>Pinned messages</b><button type="button" class="x" aria-label="Close" onClick={() => setPanel('')}>✕</button></div>

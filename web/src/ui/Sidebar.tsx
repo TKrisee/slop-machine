@@ -3,7 +3,7 @@ import logo from '../logo.svg';
 import { Icon } from './icons';
 import { plain } from './Markdown';
 import { waitsForYou } from './cards';
-import { projectDot } from './format';
+import { projectDot, searchKeys } from './format';
 import { ProjectIcon } from './ProjectLook';
 
 export function Sidebar({ s, sel, go, onSearch, updateReady }: { s: Snapshot; sel: string; go: (channelId: string) => void; onSearch: () => void; updateReady?: boolean }) {
@@ -18,7 +18,7 @@ export function Sidebar({ s, sel, go, onSearch, updateReady }: { s: Snapshot; se
   return (
     <aside class="side">
       <div class="brand"><img class="logo" src={logo} alt="" />Slop Machine</div>
-      <button type="button" class="search" onClick={onSearch}><Icon name="search" /> Search everything <kbd>⌘K</kbd></button>
+      <button type="button" class="search" onClick={onSearch}><Icon name="search" /> Search everything <kbd>{searchKeys}</kbd></button>
       <div class="nav">
         {item('shop', <div class="ic sy"><Icon name="sparkle" size={17} /></div>, 'Shop', 'New requests and follow-ups', 0, 0)}
         {item('inbox', <div class="ic sy"><Icon name="at" size={17} /></div>, 'Inbox', inboxWaits ? `${inboxWaits} for you` : 'Nothing for you', inboxWaits, inboxWaits)}

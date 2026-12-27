@@ -7,6 +7,8 @@ export function fmt(text: string, onChannel?: (slug: string) => void): JSX.Eleme
 }
 
 export const time = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+/** The keys that open the search, as this computer writes them. */
+export const searchKeys = /Mac|iP/.test(navigator.platform) ? '⌘K' : 'Ctrl+K';
 /** A file size in B, KB or MB. */
 export const bytes = (n: number) => n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : n >= 1e3 ? `${Math.round(n / 1e3)} KB` : `${n} B`;
 

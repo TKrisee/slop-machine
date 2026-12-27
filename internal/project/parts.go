@@ -108,10 +108,8 @@ func (e *Engine) runPart(ctx context.Context, s *projectState, part partSpec, tr
 	}
 	partID := s.partID(part.ID)
 	member := workerID(partID)
-	actor := "Worker"
-	ctx, clear := e.activity(ctx, actor, actor+" is setting up the part", s.ChannelID, "thread:"+partID)
+	ctx, clear := e.activity(ctx, "Worker", "Worker is setting up the part", s.ChannelID, "thread:"+partID)
 	defer clear()
-	siblingRoots := siblingRoots(tree)
 	workspaceConfig, err := e.prepareCheckoutWorkspace(ctx, s, tree, part.SeedFolders...)
 	if err != nil {
 		result.err = err
@@ -128,14 +126,13 @@ func (e *Engine) runPart(ctx context.Context, s *projectState, part partSpec, tr
 	limited := s.limited[part.ID]
 	s.mu.Unlock()
 	picks, _ := e.cfg.Skills.Pick(part.Skills)
-	scope := turnScope{ProjectID: s.ProjectID, Image: part.Image, KeepSession: true, CompositeReadRoots: siblingRoots, GitData: tree.GitData(), UseHomeFolder: workspaceConfig.Access >= store.AccessHigh, mcpDirectory: tree.Path, ReadRoots: []string{filepath.Dir(packet)}, Picks: picks}
+	scope := turnScope{ProjectID: s.ProjectID, Image: part.Image, KeepSession: true, CompositeReadRoots: siblingRoots(tree), GitData: tree.GitData(), UseHomeFolder: workspaceConfig.Access >= store.AccessHigh, mcpDirectory: tree.Path, ReadRoots: []string{filepath.Dir(packet)}, Picks: picks}
 	checkTool, err := e.workerCheckTool(s, part, tree)
 	if err != nil {
 		result.err = err
 		return
 	}
-	scope.Cache = checkTool.request.Cache
-	scope.AllowOutsideWorkerCommands = workspaceConfig.Access.Programs() && normalWorkerAccess(role, true, scope)
+	scope.Cache, scope.AllowOutsideWorkerCommands = checkTool.request.Cache, workspaceConfig.Access.Programs()
 	scope.appTools = append(e.chatTools(s.ProjectID, member), checkTool.tool(), checkTool.updateTool(s), e.historyTool(s))
 	if scope.AllowOutsideWorkerCommands {
 		scope.appTools = append(scope.appTools, checkTool.hostCommandTool(workspaceConfig.Access))
@@ -161,7 +158,7 @@ func (e *Engine) runPart(ctx context.Context, s *projectState, part partSpec, tr
 		result.err = err
 		return
 	}
-	actor = worker.Name
+	actor := worker.Name
 	defer e.finishPartWorker(ctx, s, partID)
 	defer func() {
 		if configured, ok := channel.(*mcpChannel); ok && configured.session != nil {
@@ -200,8 +197,8 @@ func (e *Engine) runPart(ctx context.Context, s *projectState, part partSpec, tr
 				return err
 			}
 			brief := workerPartInput(packet, tree.Path, s.needs(part), part) + workerSubmoduleContext(tree, part) + "\n" + chat
-			if len(siblingRoots) != 0 {
-				brief += "\nRead-only sibling checkouts at frozen integration tips:\n" + strings.Join(siblingRoots, "\n")
+			if len(scope.CompositeReadRoots) != 0 {
+				brief += "\nRead-only sibling checkouts at frozen integration tips:\n" + strings.Join(scope.CompositeReadRoots, "\n")
 			}
 			if resumed {
 				brief += "\nThis part was worked on before, and that work is still in this folder. If you remember doing it, go on where you were: what ran then has ended, and your $TMPDIR is empty. If not, look at it first. Keep what fits the assignment. The customer knows that the work goes on, so don't write that you're back."
@@ -223,7 +220,7 @@ func (e *Engine) runPart(ctx context.Context, s *projectState, part partSpec, tr
 		if report.Status == "blocked" {
 			e.sayReport(ctx, s, member, "", report)
 			err := fmt.Errorf("%w: %s", errBlocked, report.Blocker.Detail)
-			if report.Blocker.Access != "" && normalWorkerAccess(role, true, scope) {
+			if report.Blocker.Access != "" {
 				err = errors.Join(err, &accessNeed{access: report.Blocker.Access, what: report.Blocker.What})
 			}
 			return err
@@ -323,7 +320,7 @@ func (e *Engine) combine(ctx context.Context, s *projectState, r partResult, pac
 			}
 		}
 		picks, _ := e.cfg.Skills.Pick(r.part.Skills)
-		channel, openErr := e.open(ctx, integration.Worktree.Path, "conflict", repairEffort, repairModel, true, turnScope{ProjectID: s.ProjectID, GitData: integration.Worktree.GitData(), ReadRoots: []string{filepath.Dir(packet)}, Picks: picks, Narrow: r.part.Narrow})
+		turnCtx, channel, openErr := e.openConflict(ctx, integration.Worktree, repairEffort, repairModel, turnScope{ProjectID: s.ProjectID, ReadRoots: []string{filepath.Dir(packet)}, Picks: picks, Narrow: r.part.Narrow})
 		if openErr != nil {
 			return openErr
 		}
@@ -332,7 +329,7 @@ func (e *Engine) combine(ctx context.Context, s *projectState, r partResult, pac
 			closeChannel(channel)
 			return presenceErr
 		}
-		integration, err = e.resolveConflicts(ctx, s, channel, integration, "Preserve both parts. Context: "+packet, r.part.subject())
+		integration, err = e.resolveConflicts(turnCtx, s, channel, integration, "Preserve both parts. Context: "+packet, r.part.subject())
 		e.finishPartWorker(ctx, s, partID)
 	}
 	if err != nil {
@@ -367,17 +364,15 @@ func (e *Engine) giveFiles(ctx context.Context, s *projectState, r partResult) (
 func (e *Engine) resolveConflicts(ctx context.Context, s *projectState, channel runner.Channel, integration workspace.Integration, prompt, subject string) (workspace.Integration, error) {
 	var report workerReport
 	rules, err := e.rulesText(ctx, s.ProjectID, false)
-	if err != nil {
-		closeChannel(channel)
-		return integration, err
+	if err == nil {
+		prompt = "Resolve the merge conflicts in " + strings.Join(integration.Conflicts, ", ") + ". The app commits the resolution. " + prompt + "\n" + rules
+		err = e.askValid(ctx, channel, s, "WorkerReport", prompt, &report, func() error {
+			if report.Status != "done" {
+				return errors.New("a successful conflict resolution is required")
+			}
+			return validateReport(report)
+		})
 	}
-	prompt = "Resolve the merge conflicts in " + strings.Join(integration.Conflicts, ", ") + ". The app commits the resolution. " + prompt + "\n" + rules
-	err = e.askValid(ctx, channel, s, "WorkerReport", prompt, &report, func() error {
-		if report.Status != "done" {
-			return errors.New("a successful conflict resolution is required")
-		}
-		return validateReport(report)
-	})
 	closeChannel(channel)
 	if err != nil {
 		return integration, err

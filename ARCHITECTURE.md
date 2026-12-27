@@ -370,7 +370,7 @@ Each run gets a private home unless the project's access level is High or Full. 
 From the access level Medium on, and at every level on Windows, where Claude Code has no sandbox and Codex's can't be used for checks (`Access.Programs`):
 
 - checks run on the host;
-- workers of both providers get the app's `run_host_command` tool (`project/worker_host_command.go`). Codex workers keep their sandboxed shell beside it. Claude workers get no `Bash`, so there is one way out of the sandbox and it works the same on every OS. The Tester and the Reviewer get the tool too and keep their sandboxed shell, which a server they look at has to keep running in; on Windows Claude has no sandboxed shell.
+- workers of both providers get the app's `run_host_command` tool (`project/worker_host_command.go`). Codex workers keep their sandboxed shell beside it. Claude workers get no `Bash`, so there is one way out of the sandbox and it works the same on every OS. The Tester and the Reviewer get the tool too and keep their sandboxed shell, which a server they look at has to keep running in. On Windows no agent in a copy has a shell of its CLI.
 
 A worker's command uses the turn's own home and TMPDIR and the project's package cache, so its next commands find the files. Every outside command is authorized again against the project's current settings just before it runs.
 
@@ -398,7 +398,7 @@ The operator's cache folder is open too (`checks.launch`): programs such as Unit
 
 .NET builds share a compiler server, found by a fixed name in `/tmp`. Started inside a fence it would serve other copies and the operator's own builds, and be refused their files. So checks and commands get `UseSharedCompilation=false` and `MSBUILDDISABLENODEREUSE=1`. Unity asks for the server whatever those say, so on macOS the fence refuses that server's locks in .NET's `global` folders in `/tmp`, and the compiler then works alone. The locks of other .NET programs are allowed: the licence service of Unity's editor doesn't start without one.
 
-The fence covers what the app starts itself. Codex workers' own shell runs in Codex's sandbox, which on Windows doesn't stop deletes outside the copy. README "Commands outside the sandbox" lists what else the fence doesn't cover.
+The fence covers what the app starts itself. Codex's own shell runs in Codex's sandbox, which on Windows doesn't stop deletes outside the copy. So there every agent in a copy of the project has only `run_host_command` (`shell_tool` off in `Codex.Open`), also the one that resolves a merge conflict. Read-only agents and the one that makes a picture in a folder of its own keep Codex's shell. README "Commands outside the sandbox" lists what else the fence doesn't cover.
 
 `platform.Group` ends a command together with everything it started: a process group on macOS and Linux, a job object on Windows. A program that starts a session of its own leaves the group; it stays behind the fence.
 

@@ -34,9 +34,9 @@ export function reportPage(on: boolean) {
   if (document.readyState === 'complete') loaded(false);
   addEventListener('pageshow', e => setTimeout(() => loaded(e.persisted), 0));
   setInterval(() => {
-    // Browsers run the timer of a window nobody uses only once a second, and rest a hidden page.
+    // Browsers run the timer of a window nobody uses only every one or two seconds, and rest a hidden page.
     const late = performance.now() - last - 1000;
-    if (late > 1000 && shown && !document.hidden) say('stood still', { ms: Math.round(late) });
+    if (late > 1500 && shown && !document.hidden) say('stood still', { ms: Math.round(late) });
     last = performance.now();
     shown = !document.hidden;
   }, 1000);
