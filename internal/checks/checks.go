@@ -202,16 +202,23 @@ func (e *Executor) launch(ctx context.Context, timeout time.Duration, command, t
 	if cache, err = fence.Folder(cache); err != nil {
 		return result, err
 	}
-	env := environment(home, cache, temp)
+	// On Windows Codex's sandbox can't close a folder to reads without an
+	// administrator's setup, so there a sandboxed run gets the fence instead.
+	sandboxed := run.sandbox != nil && runtime.GOOS != "windows"
+	fenced := !sandboxed && !run.unfenced
+	tools := ""
+	if fenced {
+		if tools, err = shell.LimitedTools(e.programs); err != nil {
+			slog.Warn("Git's tools could not be copied for limited commands", "error", err)
+		}
+	}
+	env := environment(home, cache, temp, tools)
 	// Of the operator's home folder a run can write only the caches.
 	writes := []string{dir, scratch, temp, cache}
 	if !run.useHome {
 		writes = append(writes, home)
 	}
 	argv := run.argv
-	// On Windows Codex's sandbox can't close a folder to reads without an
-	// administrator's setup, so there a sandboxed run gets the fence instead.
-	sandboxed := run.sandbox != nil && runtime.GOOS != "windows"
 	if sandboxed {
 		codexHome := filepath.Join(scratch, "codex")
 		if err := os.Mkdir(codexHome, 0o700); err != nil {
@@ -231,7 +238,7 @@ func (e *Executor) launch(ctx context.Context, timeout time.Duration, command, t
 	cmd.Dir, cmd.Env = dir, env
 	group := platform.NewGroup(cmd)
 	cmd.Cancel = group.End
-	if !sandboxed && !run.unfenced {
+	if fenced {
 		// Programs of the operator's, such as a game engine's editor, fail
 		// when they can't keep their caches. Windows has no folder that is
 		// for caches alone.
@@ -288,9 +295,9 @@ func (e *Executor) launch(ctx context.Context, timeout time.Duration, command, t
 // environment is what a run sees: its own home (unless the project uses the
 // operator's), its own TMPDIR, and the operator's PATH and locale. Nothing
 // else from the app's environment is passed on.
-func environment(home, cache, temp string) []string {
+func environment(home, cache, temp, tools string) []string {
 	var path []string
-	for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
+	for _, dir := range append(filepath.SplitList(os.Getenv("PATH")), tools) {
 		// A relative entry would resolve inside the project's copy.
 		if filepath.IsAbs(dir) {
 			path = append(path, dir)
