@@ -359,7 +359,7 @@ func (s *claudeChannel) startLocked(schema []byte) error {
 	if effort := s.opts.Effort; effort != "" {
 		env = append(env, "CLAUDE_CODE_EFFORT_LEVEL="+effort, "CLAUDE_CODE_DISABLE_ULTRATHINK=1")
 	}
-	proc, err := startLineProcess(cmp.Or(s.opts.Role, "claude"), map[string]any{"provider": "claude", "session": s.opts, "args": args}, s.parent.executable, args, s.parent.requestTimeout, func(cmd *exec.Cmd) {
+	proc, err := startLineProcess(cmp.Or(s.opts.As, s.opts.Role, "claude"), map[string]any{"provider": "claude", "session": s.opts, "args": args}, s.parent.executable, args, s.parent.requestTimeout, func(cmd *exec.Cmd) {
 		cmd.Dir, cmd.Env, cmd.Stderr = s.opts.CWD, env, &s.stderr
 	})
 	if err != nil {

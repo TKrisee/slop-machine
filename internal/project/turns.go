@@ -31,7 +31,7 @@ func (e *Engine) open(ctx context.Context, cwd, role, effort, model string, writ
 	instructions := e.prompts[promptRole]
 	provider, model := modelChoice(model)
 	opts := runner.SessionOptions{
-		CWD: cwd, Model: model, Effort: effort, Role: role, Provider: provider,
+		CWD: cwd, Model: model, Effort: effort, Role: role, As: role, Provider: provider,
 		DeveloperInstructions: instructions,
 	}
 	var selected turnScope

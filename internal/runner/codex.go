@@ -41,8 +41,10 @@ type SessionOptions struct {
 	ToolTimeout                                             time.Duration
 	CWD, DeveloperInstructions, Model, Effort, WritableRoot string
 	Role                                                    string
-	ReadRoots                                               []string
-	CompositeReadRoots                                      []string
+	// As is what the debug logs call the agent: a Reviewer has a worker's role.
+	As                 string
+	ReadRoots          []string
+	CompositeReadRoots []string
 	// GitData is where Git keeps its data for the working directory, in the
 	// operator's repository. No command may write there.
 	GitData []string
