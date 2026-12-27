@@ -45,7 +45,7 @@ func TestWorkerAndCheckShareTheProjectCacheUntilTheLastCopyGoes(t *testing.T) {
 			if err := errors.Join(os.MkdirAll(modules, 0o700), os.WriteFile(filepath.Join(modules, "module.zip"), []byte("module"), 0o400), os.Chmod(modules, 0o500)); err != nil {
 				return nil, err
 			}
-			if err := callRunCheck(ctx); err != nil {
+			if err := callRunCheck(ctx, opts); err != nil {
 				return nil, err
 			}
 			return jsonTurn(workerReport{Status: "done", Summary: "installed"})

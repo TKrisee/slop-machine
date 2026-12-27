@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/TKrisee/slop-machine/internal/bench"
 	"github.com/TKrisee/slop-machine/internal/checks"
 	"github.com/TKrisee/slop-machine/internal/runner"
 	"github.com/TKrisee/slop-machine/internal/store"
@@ -38,7 +39,7 @@ func (e *Engine) projectPlan(ctx context.Context, state *projectState) error {
 		}
 		provider, model, effort := "", "", "" // what the plan names, until the worker starts
 		if part.Model != nil && part.Effort != nil {
-			provider, model = modelChoice(*part.Model)
+			provider, model = bench.SplitModel(*part.Model)
 			effort = *part.Effort
 		}
 		projection.Parts = append(projection.Parts, store.Part{
@@ -92,7 +93,7 @@ func checkSummary(result checks.Result) *store.CheckSummary {
 }
 
 func (e *Engine) leadProgress(ctx context.Context, state *projectState, status, doing string, channel runner.Channel) error {
-	provider, model, effort := actualChoice(channel, "")
+	provider, model, effort := bench.Choice(channel, "")
 	return e.cfg.Store.UpdateMember(ctx, store.Member{
 		ID: "lead:" + state.ProjectID, ProjectID: state.ProjectID, Name: "Lead", Kind: "lead",
 		Provider: provider, Model: model, Effort: effort, State: status, Doing: doing,

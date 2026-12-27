@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/TKrisee/slop-machine/internal/bench"
 	"github.com/TKrisee/slop-machine/internal/mcpproxy"
 	"github.com/TKrisee/slop-machine/internal/secret"
 	"github.com/TKrisee/slop-machine/internal/store"
@@ -24,23 +25,12 @@ type learningFailure struct {
 	Part, Command, Stdout string
 }
 
-func learningTail(text string) string { return tail(text, 1600) }
-
-// tail is the last limit bytes of text.
-func tail(text string, limit int) string {
-	if len(text) > limit {
-		return text[len(text)-limit:]
-	}
-	return text
-}
+func learningTail(text string) string { return bench.Tail(text, 1600) }
 
 // leadTools are the app's tools of a Lead session.
 func (e *Engine) leadTools(ctx context.Context, s *projectState) []mcpproxy.Internal {
-	tools := append(e.chatTools(s.ProjectID, leadID(s.ProjectID)), e.collectionTool(s.ProjectID), e.historyTool(s), e.skillTool(s.ProjectID), e.programTool())
-	if e.canDraw(ctx, s.ProjectID) {
-		tools = append(tools, e.pictureTool(s.ProjectID))
-	}
-	return tools
+	return append(append(e.chatTools(s.ProjectID, leadID(s.ProjectID)), e.collectionTool(s.ProjectID), e.historyTool(s), e.skillTool(s.ProjectID), e.programTool()),
+		e.local.Pictures(ctx, s.ProjectID)...)
 }
 
 // skillWrites keeps two of a project's Lead turns, or two projects, from
@@ -75,7 +65,7 @@ func (e *Engine) skillTool(projectID string) mcpproxy.Internal {
 			if strings.TrimSpace(in.Learned) == "" || strings.TrimSpace(in.Text) == "" == write || !write && len(in.OutOfUse) == 0 {
 				return "", errors.New("give the skill's name and whole text, and say in learned what every project does from now on")
 			}
-			files, err := workplaceOf(ctx).read(in.Files)
+			files, err := bench.Files(ctx, in.Files)
 			if err != nil {
 				return "", err
 			}

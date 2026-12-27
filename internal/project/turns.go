@@ -5,142 +5,21 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
-	"reflect"
-	"slices"
-	"strings"
 	"time"
 
-	"github.com/TKrisee/slop-machine/internal/mcpproxy"
+	"github.com/TKrisee/slop-machine/internal/bench"
 	"github.com/TKrisee/slop-machine/internal/platform"
 	"github.com/TKrisee/slop-machine/internal/runner"
 )
 
-var errInvalidResult = errors.New("invalid structured model result")
+// What a turn's failure is, as the bench says it.
+type modelOutcomeError = bench.OutcomeError
 
-func (e *Engine) open(ctx context.Context, cwd, role, effort, model string, writable bool, scope ...turnScope) (runner.Channel, error) {
-	promptRole := map[string]string{"narrow": "worker", "conflict": "worker"}[role]
-	if promptRole == "" {
-		promptRole = role
-	}
-	if len(scope) > 0 && scope[0].AttachmentOnly {
-		promptRole = "picture"
-	}
-	instructions := e.prompts[promptRole]
-	provider, model := modelChoice(model)
-	opts := runner.SessionOptions{
-		CWD: cwd, Model: model, Effort: effort, Role: role, As: role, Provider: provider,
-		DeveloperInstructions: instructions,
-	}
-	var selected turnScope
-	if len(scope) > 0 {
-		selected = scope[0]
-		opts.CompositeReadRoots, opts.GitData = selected.CompositeReadRoots, selected.GitData
-		opts.ProjectID, opts.ReadRoots, opts.AvoidProvider = selected.ProjectID, selected.ReadRoots, selected.AvoidProvider
-	}
-	opts.Image = selected.Image
-	opts.AllowWeb = slices.Contains([]string{"lead", "worker", "narrow"}, role) && !selected.AttachmentOnly
-	if opts.AllowWeb {
-		opts.DeveloperInstructions += "\nWeb access: on."
-	}
-	skillRole, trying := role, role == "tester" || role == "reviewer"
-	if role == "conflict" || trying {
-		opts.Role = "worker"
-		opts.DisableImages = true
-	}
-	if trying { // a worker's turn, without its web search
-		role, opts.Exact = "worker", true
-	}
-	if writable && role != "worker" && role != "narrow" && role != "conflict" {
-		return nil, errors.New("only worker channels can edit project worktrees")
-	}
-	if role == "narrow" {
-		opts.Role, opts.Narrow = "worker", true
-	}
-	opts.ReplyOnly, opts.KeepSession = selected.ReplyOnly, selected.KeepSession
-	opts.Narrow = opts.Narrow || selected.Narrow
-	if opts.Narrow {
-		opts.Effort = "low"
-	}
-	if !selected.AttachmentOnly {
-		if err := e.addSkillContext(&opts, skillRole, selected); err != nil {
-			return nil, err
-		}
-	}
-	if writable {
-		opts.WritableRoot, opts.Cache = cwd, selected.Cache
-	}
-	if writable && !selected.ReplyOnly && !selected.AttachmentOnly && (role != "conflict" || selected.AllowOutsideWorkerCommands) {
-		opts.AllowWorkerNetwork = true
-		opts.UseHomeFolder = selected.UseHomeFolder
-		opts.AllowOutsideWorkerCommands = selected.AllowOutsideWorkerCommands
-	}
-	if e.offers(selected, postTool) {
-		opts.DeveloperInstructions += e.chatGuidance(ctx)
-	}
-	if e.offers(selected, "run_check") {
-		opts.DeveloperInstructions += "\nThis part offers the run_check tool."
-	}
-	switch {
-	case opts.AllowOutsideWorkerCommands:
-		opts.DeveloperInstructions += "\nCommands outside the sandbox: allowed, only with the app's run_host_command tool. Any other shell you have stays in the sandbox. Network: on."
-	case opts.AllowWorkerNetwork:
-		opts.DeveloperInstructions += "\nNetwork: on."
-	default:
-		opts.DeveloperInstructions += "\nNetwork: off."
-	}
-	if mcp := mcpRole(role, writable, selected); mcp != "" {
-		return e.openMCP(ctx, opts, mcp, selected)
-	}
-	return e.cfg.Runner.Open(ctx, opts)
-}
-
-// offers reports whether the session has the app's tool of that name.
-func (e *Engine) offers(scope turnScope, name string) bool {
-	return e.cfg.MCPProxy != nil && e.cfg.MCPProxyURL != "" &&
-		slices.ContainsFunc(scope.appTools, func(tool mcpproxy.Internal) bool { return tool.Name == name })
-}
-
-func modelChoice(model string) (string, string) {
-	provider, name, qualified := strings.Cut(model, ":")
-	if qualified && provider != "" && name != "" {
-		return provider, name
-	}
-	return "", model
-}
-
-func actualChoice(channel runner.Channel, fallback string) (provider, model, effort string) {
-	if provider, model, effort = runner.ChannelChoice(channel); provider == "" {
-		provider, model = modelChoice(fallback)
-	}
-	return provider, model, effort
-}
-
-func closeChannel(channel runner.Channel) {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	_ = channel.Close(ctx)
-}
+var errInvalidResult = bench.ErrInvalid
 
 var errAllowance = errors.New("the milestone turn allowance is exhausted")
-
-type modelOutcomeError struct {
-	Outcome  string
-	Detail   string
-	Provider string
-	cause    error
-}
-
-func (e *modelOutcomeError) Error() string {
-	if e.Detail == "" {
-		return "model turn ended with " + e.Outcome
-	}
-	return "model turn ended with " + e.Outcome + ": " + e.Detail
-}
-
-func (e *modelOutcomeError) Unwrap() error { return e.cause }
 
 // tryLimit is how long the Reviewer and the Tester may try something out. The
 // app asks for their answer lastCall earlier, so that what they found counts.
@@ -154,11 +33,11 @@ func tryFor(ctx context.Context, limit time.Duration) (context.Context, context.
 }
 
 // callTime does so for such a turn, until the returned function is called.
-func callTime(ctx context.Context, turn steerer, commands *mcpproxy.Background) func() bool {
+func callTime(ctx context.Context, turn steerer) func() bool {
 	end, limited := ctx.Value(tryKey{}).(time.Time)
 	return time.AfterFunc(time.Until(end)-lastCall, func() {
 		if limited {
-			_ = (&liveTurn{seat: &seat{commands: commands}, turn: turn}).steer(ctx, "Your time is up. Start nothing new and answer now, with what you have seen so far. Don't wait for a command that still runs: it ends when you answer. Say also what you didn't get to.")
+			_ = turn.Steer(ctx, "Your time is up. Start nothing new and answer now, with what you have seen so far. Don't wait for a command that still runs: it ends when you answer. Say also what you didn't get to.")
 		}
 	}).Stop
 }
@@ -193,112 +72,23 @@ func (e *Engine) ask(ctx context.Context, channel runner.Channel, state *project
 			return err
 		}
 	}
-	options := runner.TurnOptions{Input: input, Schema: e.schemas[schema]}
 	at, seated := ctx.Value(seatKey{}).(*seat)
-	var commands *mcpproxy.Background
-	if seated {
-		commands = at.commands
-	}
-	if checkTool, _ := ctx.Value(workerRunCheckKey{}).(*workerCheckTool); checkTool != nil {
-		if err := e.cfg.Workspaces.PointGit(checkTool.tree); err != nil {
-			return err
+	err := bench.Turn(ctx, channel, runner.TurnOptions{Input: input, Schema: e.schemas[schema]}, out, func(turn *runner.Turn) func() {
+		stop := callTime(ctx, turn)
+		if !seated {
+			return func() { stop() }
 		}
-		commands = &checkTool.commands
+		leave := e.listen(at, turn)
+		return func() { leave(); stop() }
+	})
+	if report, ok := out.(*workerReport); ok && err == nil {
+		report.runID = runID
 	}
-	if commands != nil {
-		defer commands.Open(ctx)()
-	}
-	turn, err := channel.Start(ctx, options)
-	if err != nil {
-		return &modelOutcomeError{Outcome: runner.OutcomeFailed, Detail: err.Error(), cause: err}
-	}
-	defer callTime(ctx, turn, commands)()
-	if seated {
-		defer e.listen(at, turn)()
-	}
-	steps := map[string]func(){}
-	defer func() {
-		for _, done := range steps {
-			done()
-		}
-	}()
-	var final []byte
-	cancelSignal := ctx.Done()
-	var cancelDone <-chan struct{}
-	for {
-		select {
-		case <-cancelSignal:
-			cancelSignal = nil
-			drain, cancel := context.WithTimeout(context.Background(), 7*time.Second)
-			defer cancel()
-			cancelDone = drain.Done()
-			go func() { _ = turn.Interrupt(drain) }()
-		case <-cancelDone:
-			return &modelOutcomeError{Outcome: runner.OutcomeFailed, Detail: "cancellation had no confirmed terminal event", cause: ctx.Err()}
-		case event, ok := <-turn.Events:
-			if !ok {
-				// A turn without a terminal event is a failed turn; the Lead
-				// repairs the part like any other failure.
-				return &modelOutcomeError{Outcome: runner.OutcomeFailed, Detail: "model channel closed without a terminal event"}
-			}
-			switch event.Kind {
-			case runner.EventActivity:
-				showStep(ctx, steps, event)
-			case runner.EventFinal:
-				final = event.Data
-			case runner.EventEnd:
-				if generated, ok := ctx.Value(generatedImageKey{}).(*[]string); ok {
-					*generated = append(*generated, event.GeneratedImages...)
-				}
-				provider, _, _ := actualChoice(channel, "")
-				outcome := &modelOutcomeError{Outcome: event.Outcome, Detail: event.Text, Provider: provider}
-				if ctx.Err() != nil {
-					return ctx.Err()
-				}
-				if event.Outcome != runner.OutcomeCompleted {
-					if event.Outcome == runner.OutcomeFailed && event.Text == runner.ErrFinalSchema.Error() {
-						return fmt.Errorf("%w: %s", errInvalidResult, event.Text)
-					}
-					return outcome
-				}
-				if len(final) == 0 {
-					return errInvalidResult
-				}
-				// A retried turn decodes into the same value; a null must not
-				// keep the rejected answer's field.
-				reflect.ValueOf(out).Elem().SetZero()
-				if err := json.Unmarshal(final, out); err != nil {
-					return fmt.Errorf("%w: %v", errInvalidResult, err)
-				}
-				if report, ok := out.(*workerReport); ok {
-					report.runID = runID
-				}
-				return nil
-			}
-		}
-	}
+	return err
 }
 
 func (e *Engine) askValid(ctx context.Context, channel runner.Channel, state *projectState, schema, prompt string, out any, validate func() error) error {
-	err := e.ask(ctx, channel, state, schema, prompt, out)
-	if err != nil && !errors.Is(err, errInvalidResult) {
-		return err
-	}
-	if err == nil {
-		err = validate()
-	}
-	if err != nil {
-		if err := e.ask(ctx, channel, state, schema, correctionPrompt(schema, prompt, err), out); err != nil {
-			return err
-		}
-		return validate()
-	}
-	return nil
-}
-
-func correctionPrompt(schema, original string, cause error) string {
-	return "Return one complete corrected " + schema + " result using the same output schema. Keep valid decisions and fix every rejected field below.\n\n" +
-		"Validation errors:\n" + cause.Error() + "\n\nOriginal request and constraints:\n" + original
+	return bench.Valid(schema, prompt, func(prompt string) error { return e.ask(ctx, channel, state, schema, prompt, out) }, validate)
 }
 
 // contextDir holds what the app writes down for a project's agents.

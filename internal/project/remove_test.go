@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/TKrisee/slop-machine/internal/bench"
 	"github.com/TKrisee/slop-machine/internal/gittest"
 	"github.com/TKrisee/slop-machine/internal/runner"
 	"github.com/TKrisee/slop-machine/internal/store"
@@ -136,7 +137,7 @@ func importedRemoval(t *testing.T) (*Engine, *projectState, func(...string) stri
 	state := &projectState{ProjectID: project.ID, ChannelID: channel.ID, Repository: repo,
 		Plan: plan, Roadmap: []milestone{goal}, Members: []memberState{mainMember(repo, repo.InitialTip)},
 		Completed: map[string]partReceipt{}, Attempts: map[string]workspace.Worktree{}}
-	e := newEngine(Config{Store: db, Workspaces: ws})
+	e := newEngine(Config{Config: bench.Config{Store: db, Workspaces: ws}})
 	if err := e.save(ctx, state); err != nil {
 		t.Fatal(err)
 	}

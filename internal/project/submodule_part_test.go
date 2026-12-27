@@ -32,8 +32,8 @@ func (r *submodulePart) provider() scriptedRunner {
 		return scriptedChannel(func(ctx context.Context, turn runner.TurnOptions) (*runner.Turn, error) {
 			switch opts.Role {
 			case "worker":
-				if _, checked := ctx.Value(workerRunCheckKey{}).(*workerCheckTool); opts.WritableRoot != opts.CWD || !checked {
-					return nil, fmt.Errorf("worker did not receive the parent scope and check")
+				if opts.WritableRoot != opts.CWD {
+					return nil, fmt.Errorf("worker did not receive the parent scope")
 				}
 				if _, err := os.Stat(filepath.Join(opts.CWD, "unused", ".git")); !os.IsNotExist(err) {
 					return nil, fmt.Errorf("unused submodule was materialized")
@@ -47,7 +47,7 @@ func (r *submodulePart) provider() scriptedRunner {
 						return nil, err
 					}
 				}
-				if err := callRunCheck(ctx); err != nil {
+				if err := callRunCheck(ctx, opts); err != nil {
 					return nil, err
 				}
 				if moved != nil {

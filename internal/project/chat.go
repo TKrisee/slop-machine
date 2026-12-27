@@ -6,11 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"slices"
 	"strings"
 	"sync"
 
+	"github.com/TKrisee/slop-machine/internal/bench"
 	"github.com/TKrisee/slop-machine/internal/mcpproxy"
 	"github.com/TKrisee/slop-machine/internal/secret"
 	"github.com/TKrisee/slop-machine/internal/store"
@@ -101,7 +103,7 @@ func (e *Engine) chatTools(projectID, member string) []mcpproxy.Internal {
 			if len(in.Ask) != 0 && len(in.To) != 0 {
 				return "", errors.New("ask is for the customer: leave out to, or ask")
 			}
-			files, err := workplaceOf(ctx).read(in.Files)
+			files, err := bench.Files(ctx, in.Files)
 			if err != nil {
 				return "", err
 			}
@@ -162,7 +164,11 @@ func (e *Engine) chatTools(projectID, member string) []mcpproxy.Internal {
 // chatGuidance is how a member with the chat tools writes, by the operator's
 // choice of how much agents talk.
 func (e *Engine) chatGuidance(ctx context.Context) string {
-	guidance := "\n\n" + e.prompts["chat"]
+	guidance := "\n\n"
+	if e.cfg.Prompts != nil {
+		raw, _ := fs.ReadFile(e.cfg.Prompts, "chat.md")
+		guidance += string(raw)
+	}
 	if e.chatter(ctx) == "brief" {
 		guidance += "\nThe customer chose short updates: write to them only when something goes wrong, when the plan changes and when you answer them. Still write to another agent when your work needs it."
 	}

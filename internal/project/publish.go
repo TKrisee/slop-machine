@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/TKrisee/slop-machine/internal/bench"
 	"github.com/TKrisee/slop-machine/internal/githubpr"
 	"github.com/TKrisee/slop-machine/internal/store"
 	"github.com/TKrisee/slop-machine/internal/workspace"
@@ -126,11 +127,11 @@ func (e *Engine) join(ctx context.Context, s *projectState, repo workspace.Proje
 	if err != nil {
 		return "", err
 	}
-	turnCtx, channel, err := e.openConflict(ctx, folder.Worktree, "", "", turnScope{ProjectID: s.ProjectID})
+	channel, err := e.local.Conflict(ctx, folder.Worktree, bench.Session{Project: s.ProjectID})
 	if err != nil {
 		return "", err
 	}
-	if folder, err = e.resolveConflicts(turnCtx, s, channel, folder, about, "Bring both sides together"); err != nil {
+	if folder, err = e.resolveConflicts(ctx, s, channel, folder, about, "Bring both sides together"); err != nil {
 		return "", err
 	}
 	return e.cfg.Workspaces.JoinResolved(ctx, repo, tip, other, folder.Commit)
@@ -425,7 +426,7 @@ func (e *Engine) sayNotOnline(ctx context.Context, s *projectState, member membe
 	if why.forLead {
 		to = leadID(s.ProjectID)
 	}
-	_ = e.sayOnce(ctx, s, number, to, why.text, member.Name+": "+tail(why.cause.Error(), 4000))
+	_ = e.sayOnce(ctx, s, number, to, why.text, member.Name+": "+bench.Tail(why.cause.Error(), 4000))
 }
 
 func (e *Engine) sayOnce(ctx context.Context, s *projectState, number int, to, text, detail string) error {

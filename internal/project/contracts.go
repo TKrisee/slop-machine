@@ -187,12 +187,11 @@ type blocker struct {
 }
 
 type workerReport struct {
-	Attachments []workerAttachment `json:"attachments"` // the pictures the app asked for
-	runID       string             // Assigned by the app to the turn that returned this report.
-	Status      string             `json:"status"`
-	Summary     string             `json:"summary"`
-	Message     *string            `json:"message"` // posted in the project chat
-	Blocker     *blocker           `json:"blocker"`
+	runID   string   // Assigned by the app to the turn that returned this report.
+	Status  string   `json:"status"`
+	Summary string   `json:"summary"`
+	Message *string  `json:"message"` // posted in the project chat
+	Blocker *blocker `json:"blocker"`
 }
 
 var partID = regexp.MustCompile(`^p-[a-z0-9-]{2,40}$`)

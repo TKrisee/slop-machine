@@ -66,6 +66,19 @@ func imageAttachments(images []WorkerImage) []WorkerAttachment {
 	return list
 }
 
+// AttachmentName uses the title when it keeps the file's extension, and the
+// file's own name otherwise.
+func AttachmentName(path, title string) string {
+	name, ext := strings.TrimSpace(title), filepath.Ext(path)
+	if name != "" && filepath.Ext(name) == "" {
+		name += ext
+	}
+	if name == "" || !strings.EqualFold(filepath.Ext(name), ext) || strings.ContainsAny(name, "/\\") {
+		return filepath.Base(path)
+	}
+	return name
+}
+
 func NewWorkerImage(name string, data []byte) (WorkerImage, error) {
 	if !validWorkerAttachmentName(name) || len(data) == 0 || len(data) > MaxAttachmentBytes {
 		return WorkerImage{}, ErrInvalid

@@ -59,6 +59,9 @@ type Internal struct {
 	InputSchema       map[string]any
 	Timeout           time.Duration
 	Handle            func(ctx context.Context, arguments json.RawMessage) (string, error)
+	// Aside has a message for the agent set a call aside. The agent calls the
+	// tool again for the result.
+	Aside bool
 }
 
 type Proxy struct {

@@ -3,90 +3,11 @@ package project
 import (
 	"context"
 	"encoding/json"
-	"path/filepath"
 	"slices"
 	"strings"
 
-	"github.com/TKrisee/slop-machine/internal/mcpproxy"
-	"github.com/TKrisee/slop-machine/internal/runner"
-	"github.com/TKrisee/slop-machine/internal/skills"
 	"github.com/TKrisee/slop-machine/internal/store"
 )
-
-type turnScope struct {
-	CompositeReadRoots         []string
-	GitData                    []string // where Git keeps its data for the folder a worker writes in
-	Cache                      string   // the project's package cache
-	UseHomeFolder              bool
-	AllowOutsideWorkerCommands bool
-	ProjectID, AvoidProvider   string
-	ReadRoots                  []string
-	Picks                      []skills.Skill // to read and follow in this turn
-	PicksOnly                  bool           // without the role's skills and the library
-	ReplyOnly, Narrow          bool
-	KeepSession                bool // for the next worker in the folder
-	Image, AttachmentOnly      bool
-	mcpDirectory               string
-	// appTools are app-served MCP tools for this session.
-	appTools []mcpproxy.Internal
-}
-
-var workerSkills = []string{"principle-prove-it-works", "principle-fix-root-causes", "principle-subtract-before-you-add", "report", "principle-test-behavior-not-implementation", "principle-attack-the-premise", "tdd", "web-pictures", "web-videos", "make-pictures"}
-
-// roleSkills are the skills every turn of a role may need.
-var roleSkills = map[string][]string{
-	"intake":   {"in-your-own-words", "unslop"},
-	"lead":     {"skill-writing", "principle-never-block-on-the-human", "principle-subtract-before-you-add", "principle-sequence-verifiable-units", "principle-prove-it-works", "milestones", "check-commands", "review", "milestone-messages", "eta", "approved", "make-pictures", "in-your-own-words", "sharpen", "reframe", "unslop", "principle-experience-first", "principle-test-behavior-not-implementation", "principle-attack-the-premise", "bro", "ketchup", "principle-separate-before-serializing-shared-state"},
-	"worker":   workerSkills,
-	"narrow":   workerSkills,
-	"tester":   {"web-pictures"},
-	"reviewer": {"web-pictures"},
-	"conflict": {"merge-conflicts"},
-}
-
-// addSkillContext tells an agent which skills it has. The Lead chooses skills
-// for others, so it gets the whole library with descriptions. Every other
-// turn gets only the paths of its own.
-func (e *Engine) addSkillContext(opts *runner.SessionOptions, role string, scope turnScope) error {
-	library := e.cfg.Skills
-	opts.ReadRoots = append(opts.ReadRoots, library.Root())
-	paths := func(intro string, given []skills.Skill) {
-		if len(given) > 0 {
-			opts.DeveloperInstructions += "\n" + intro
-		}
-		for _, skill := range given {
-			opts.DeveloperInstructions += "\n- " + skill.Name + ": " + skill.Path
-		}
-	}
-	paths("Skills picked for this work. Read each one before you start, and follow it within your permissions:", scope.Picks)
-	if scope.PicksOnly {
-		library.Used(scope.Picks)
-		return nil
-	}
-	own, _ := library.Pick(slices.DeleteFunc(slices.Clone(roleSkills[role]), func(name string) bool {
-		return slices.ContainsFunc(scope.Picks, func(picked skills.Skill) bool { return picked.Name == name })
-	}))
-	paths("Skills for your role. Open one when it applies:", own)
-	library.Used(slices.Concat(scope.Picks, own))
-	if role != "lead" {
-		return nil
-	}
-	list, err := library.List()
-	if err != nil {
-		return err
-	}
-	opts.DeveloperInstructions += "\nThe whole skill library. A skill is at " + filepath.Join(library.Root(), "<name>", "SKILL.md") + ":"
-	for _, skill := range list {
-		if !skill.Archived {
-			name := skill.Name
-			if skill.Source == skills.Learned {
-				name += " (learned)"
-			}
-			opts.DeveloperInstructions += "\n- " + name + ": " + skill.Description
-		}
-	}
-	return nil
-}
 
 // settlePartSkills takes the names the library doesn't have off a part, with a
 // note in its thread.

@@ -261,17 +261,17 @@ func connectorFixture(opens *int) scriptedRunner {
 		*opens++
 		run := *opens // each run writes its own content, so a later part changes the file
 		return scriptedChannel(func(ctx context.Context, _ runner.TurnOptions) (*runner.Turn, error) {
-			return connectorFixtureTurn(ctx, opts.CWD, run)
+			return connectorFixtureTurn(ctx, opts, run)
 		}), nil
 	}
 }
 
-// connectorFixtureTurn is one connector fixture worker turn in root.
-func connectorFixtureTurn(ctx context.Context, root string, run int) (*runner.Turn, error) {
-	if err := os.WriteFile(filepath.Join(root, "independent.txt"), []byte(fmt.Sprintf("checked fixture %d\n", run)), 0600); err != nil {
+// connectorFixtureTurn is one connector fixture worker turn.
+func connectorFixtureTurn(ctx context.Context, opts runner.SessionOptions, run int) (*runner.Turn, error) {
+	if err := os.WriteFile(filepath.Join(opts.CWD, "independent.txt"), []byte(fmt.Sprintf("checked fixture %d\n", run)), 0600); err != nil {
 		return nil, err
 	}
-	if err := callRunCheck(ctx); err != nil {
+	if err := callRunCheck(ctx, opts); err != nil {
 		return nil, err
 	}
 	return jsonTurn(workerReport{Status: "done", Summary: "Independent part done."})

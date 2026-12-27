@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/TKrisee/slop-machine/contract/schemas"
+	"github.com/TKrisee/slop-machine/internal/bench"
 	"github.com/TKrisee/slop-machine/internal/gittest"
 	"github.com/TKrisee/slop-machine/internal/runner"
 	"github.com/TKrisee/slop-machine/internal/store"
@@ -62,7 +63,7 @@ func operatorChangesFixture(t *testing.T, decide func(map[string]string) operato
 	plan, target := initialPlan()
 	state := &projectState{ProjectID: p.ID, ChannelID: c.ID, Repository: repo,
 		Plan: plan, Roadmap: []milestone{target}, Members: []memberState{mainMember(repo, repo.InitialTip)}, Allowance: 20}
-	e := newEngine(Config{Skills: noSkills(t), Store: db, Workspaces: git})
+	e := newEngine(Config{Config: bench.Config{Skills: noSkills(t), Store: db, Workspaces: git}})
 	lead := withChangesLead(t, e, decide)
 	if err := e.save(ctx, state); err != nil {
 		t.Fatal(err)

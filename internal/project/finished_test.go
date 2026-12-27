@@ -46,7 +46,7 @@ func TestAMilestoneThatOnlyPacksIsDelivered(t *testing.T) {
 						return nil, err
 					}
 					// Git can't tell that the check has something new to look at, or to pack.
-					if err := errors.Join(callRunCheck(ctx), os.Remove(packed), callRunCheck(ctx)); err != nil {
+					if err := errors.Join(callRunCheck(ctx, opts), os.Remove(packed), callRunCheck(ctx, opts)); err != nil {
 						return nil, err
 					}
 					return jsonTurn(workerReport{Status: "done", Summary: "Packed it."})

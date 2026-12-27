@@ -15,14 +15,19 @@ import (
 // with the folder's build caches. The commit is what later gets combined and
 // delivered. Afterwards the folder is as committed again.
 func (m *Manager) Check(ctx context.Context, tree Worktree, subject string, run func(commit string) error) error {
-	commit, err := m.Commit(ctx, tree, subject)
+	commit, err := m.BeginCheck(ctx, tree, subject)
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(checkMark(tree), nil, 0o600); err != nil {
-		return err
-	}
 	return errors.Join(run(commit), m.Restore(context.WithoutCancel(ctx), tree))
+}
+
+// BeginCheck commits the folder's work. What is done there from now on is undone by Restore.
+func (m *Manager) BeginCheck(ctx context.Context, tree Worktree, subject string) (commit string, err error) {
+	if commit, err = m.Commit(ctx, tree, subject); err != nil {
+		return "", err
+	}
+	return commit, os.WriteFile(checkMark(tree), nil, 0o600)
 }
 
 // checkMark is there while a check runs in the folder.

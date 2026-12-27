@@ -2,16 +2,16 @@ package project
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/TKrisee/slop-machine/internal/bench"
 	"github.com/TKrisee/slop-machine/internal/checks"
+	"github.com/TKrisee/slop-machine/internal/runner"
 	"github.com/TKrisee/slop-machine/internal/store"
-	"github.com/TKrisee/slop-machine/internal/workspace"
 )
 
 const howFar = "has read nothing new"
@@ -155,14 +155,36 @@ func TestTheLineShowsWhatACommandDoes(t *testing.T) {
 	if _, err := f.cfg.Store.UpdateProjectSettings(ctx, f.state.ProjectID, nil, nil, new(store.AccessMedium), nil); err != nil {
 		t.Fatal(err)
 	}
-	tool := &workerCheckTool{engine: f.Engine, project: f.state.ProjectID,
-		tree: workspace.Worktree{Project: workspace.Project{CommonDir: t.TempDir()}}}
-	defer tool.commands.Open(ctx)()
+	part := f.state.Plan.Parts[0]
+	tree, err := f.preparePartAttempt(ctx, f.state, part)
+	if err != nil {
+		t.Fatal(err)
+	}
+	place, err := f.bench.Sit(ctx, f.state.job(part), tree)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var opts runner.SessionOptions
+	f.cfg.Runner = scriptedRunner(func(_ context.Context, session runner.SessionOptions) (runner.Channel, error) {
+		opts = session
+		return scriptedChannel(func(context.Context, runner.TurnOptions) (*runner.Turn, error) {
+			return &runner.Turn{Events: make(chan runner.Event)}, nil // until the test is over
+		}), nil
+	})
+	channel, err := place.Open(ctx, bench.Seat{Role: "worker"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := channel.Start(ctx, runner.TurnOptions{}); err != nil {
+		t.Fatal(err)
+	}
 	shows(name + " is working on the part")
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		_, _ = tool.runHostCommand(ctx, json.RawMessage(`{"command":"play","doing":"Playing the second level"}`))
+		if _, err := useTool(ctx, opts, "run_host_command", map[string]any{"command": "play", "doing": "Playing the second level"}); err != nil {
+			t.Error(err)
+		}
 	}()
 	<-running
 	shows(name + ": Playing the second level")

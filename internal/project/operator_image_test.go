@@ -38,9 +38,7 @@ type imageTestRunner struct {
 	generatedRoot string
 	input         string            // of the image worker
 	references    map[string][]byte // the files in its folder when it starts
-	hold          chan struct{}     // a picture waits for it
 	unsure        bool              // reports that it has no picture
-	limited       bool              // reaches its limit before it reports
 }
 
 func (r *imageTestRunner) Open(_ context.Context, opts runner.SessionOptions) (runner.Channel, error) {
@@ -82,15 +80,8 @@ func (r *imageTestRunner) turn(ctx context.Context, opts runner.SessionOptions, 
 		for _, file := range files {
 			r.references[filepath.Base(file)], _ = os.ReadFile(file)
 		}
-		if r.hold != nil {
-			select {
-			case <-r.hold:
-			case <-ctx.Done():
-				return nil, ctx.Err()
-			}
-		}
 		source, target := "generated_images/tile.png", "generated_images/tile.png"
-		_, projectPart := ctx.Value(workerRunCheckKey{}).(*workerCheckTool)
+		projectPart := opts.MCPProxy != nil
 		if projectPart {
 			target = "docs/art/tile.png"
 		}
@@ -105,17 +96,13 @@ func (r *imageTestRunner) turn(ctx context.Context, opts runner.SessionOptions, 
 			end.GeneratedImages = []string{source}
 		}
 		if projectPart {
-			if err := callRunCheck(ctx); err != nil {
+			if err := callRunCheck(ctx, opts); err != nil {
 				r.t.Fatal(err)
 			}
 		}
-		response = workerReport{Status: "done", Summary: "A red tile.", Attachments: []workerAttachment{{RelativePath: target}}}
+		response = map[string]any{"status": "done", "summary": "A red tile.", "attachments": []map[string]string{{"relative_path": target}}}
 		if r.unsure {
 			response = workerReport{Status: "blocked", Summary: "Nothing.", Blocker: &blocker{Detail: "no tool for it"}}
-		}
-		if r.limited {
-			end.Outcome = runner.OutcomeLimited
-			return scriptedTurn(end), nil
 		}
 	default:
 		r.t.Fatalf("unexpected operator image role %s", opts.Role)

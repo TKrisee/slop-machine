@@ -6,11 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 
+	"github.com/TKrisee/slop-machine/internal/bench"
 	"github.com/TKrisee/slop-machine/internal/checks"
 	"github.com/TKrisee/slop-machine/internal/runner"
 	"github.com/TKrisee/slop-machine/internal/store"
@@ -91,7 +91,7 @@ func (e *Engine) prepareWavePart(ctx context.Context, s *projectState, part part
 		}
 		return tree, false, err
 	}
-	return tree, true, e.cfg.Workspaces.UndoCheck(ctx, tree)
+	return tree, true, e.bench.Resume(ctx, tree)
 }
 
 // runPart runs the part's worker in its folder. resumed says that a worker
@@ -110,7 +110,13 @@ func (e *Engine) runPart(ctx context.Context, s *projectState, part partSpec, tr
 	member := workerID(partID)
 	ctx, clear := e.activity(ctx, "Worker", "Worker is setting up the part", s.ChannelID, "thread:"+partID)
 	defer clear()
-	workspaceConfig, err := e.prepareCheckoutWorkspace(ctx, s, tree, part.SeedFolders...)
+	if err := validateCheck(part.Check); err != nil {
+		result.err = err
+		return
+	}
+	job := s.job(part)
+	job.Warm = tree.Project.CommonDir == s.Repository.CommonDir // they are folders of the primary one
+	place, err := e.bench.Sit(ctx, job, tree)
 	if err != nil {
 		result.err = err
 		return
@@ -125,25 +131,12 @@ func (e *Engine) runPart(ctx context.Context, s *projectState, part partSpec, tr
 	s.mu.Lock()
 	limited := s.limited[part.ID]
 	s.mu.Unlock()
-	picks, _ := e.cfg.Skills.Pick(part.Skills)
-	scope := turnScope{ProjectID: s.ProjectID, Image: part.Image, KeepSession: true, CompositeReadRoots: siblingRoots(tree), GitData: tree.GitData(), UseHomeFolder: workspaceConfig.Access >= store.AccessHigh, mcpDirectory: tree.Path, ReadRoots: []string{filepath.Dir(packet)}, Picks: picks}
-	checkTool, err := e.workerCheckTool(s, part, tree)
-	if err != nil {
-		result.err = err
-		return
-	}
-	scope.Cache, scope.AllowOutsideWorkerCommands = checkTool.request.Cache, workspaceConfig.Access.Programs()
-	scope.appTools = append(e.chatTools(s.ProjectID, member), checkTool.tool(), checkTool.updateTool(s), e.historyTool(s))
-	if scope.AllowOutsideWorkerCommands {
-		scope.appTools = append(scope.appTools, checkTool.hostCommandTool(workspaceConfig.Access))
-	}
-	if !part.Image && e.canDraw(ctx, s.ProjectID) {
-		scope.appTools = append(scope.appTools, e.pictureTool(s.ProjectID))
-	}
+	who := bench.Seat{Role: role, Model: model, Effort: effort, Image: part.Image, Skills: part.Skills, Chat: e.chatGuidance(ctx),
+		Tools: append(e.chatTools(s.ProjectID, member), e.updateTool(s, part, place), e.historyTool(s))}
 	if limited != nil {
-		scope.AvoidProvider = limited.Provider
+		who.Avoid = limited.Provider
 	}
-	channel, err := e.open(ctx, tree.Path, role, effort, model, true, scope)
+	channel, err := place.Open(ctx, who)
 	if err != nil {
 		result.err = err
 		if limited != nil {
@@ -151,30 +144,25 @@ func (e *Engine) runPart(ctx context.Context, s *projectState, part partSpec, tr
 		}
 		return
 	}
-	result.provider, result.model, effort = actualChoice(channel, model)
+	result.provider, result.model, effort = bench.Choice(channel, model)
 	worker, err := e.cfg.Store.SetPartWorker(ctx, s.ProjectID, partID, true, result.provider, result.model, effort)
 	if err != nil {
-		closeChannel(channel)
+		bench.Close(channel)
 		result.err = err
 		return
 	}
 	actor := worker.Name
 	defer e.finishPartWorker(ctx, s, partID)
 	defer func() {
-		if configured, ok := channel.(*mcpChannel); ok && configured.session != nil {
-			if err := configured.closeMCP(); err != nil {
-				closeChannel(channel)
-				result.err = &modelOutcomeError{Outcome: runner.OutcomeFailed, Detail: "MCP upstream exit could not be confirmed", cause: err}
-				return
-			}
+		if err := bench.Close(channel); errors.Is(err, bench.ErrServersRun) {
+			result.err = &modelOutcomeError{Outcome: runner.OutcomeFailed, Detail: "MCP upstream exit could not be confirmed", Cause: err}
 		}
-		closeChannel(channel)
 	}()
 	result.workerName = actor
 	author := store.Author{ID: member, Name: actor, Kind: "worker", Provider: result.provider, Model: result.model}
 	setActor(ctx, actor, "is setting up the part")
 	if resumed {
-		if err := e.finishedBefore(ctx, s, &result, checkTool); err != nil {
+		if err := e.finishedBefore(ctx, s, &result, place); err != nil {
 			result.err = err
 			return
 		}
@@ -184,12 +172,12 @@ func (e *Engine) runPart(ctx context.Context, s *projectState, part partSpec, tr
 		return
 	}
 	var report workerReport
-	turnCtx := context.WithValue(context.WithValue(ctx, seatKey{}, &seat{member: member, name: actor, channelID: s.ChannelID, commands: &checkTool.commands}), workerRunCheckKey{}, checkTool)
+	turnCtx := context.WithValue(ctx, seatKey{}, &seat{member: member, name: actor, channelID: s.ChannelID})
 	briefed := false
 	// turn has the worker work until its check passes. Its message is for the
 	// customer, or for the member it answers.
 	turn := func(input, to string) error {
-		defer func() { result.tree = checkTool.tree }() // it may have been brought up to date
+		defer func() { result.tree = place.Tree() }() // it may have been brought up to date
 		setActor(ctx, actor, "is working on the part")
 		if !briefed {
 			chat, err := e.workerChat(ctx, s.ProjectID, member)
@@ -197,8 +185,8 @@ func (e *Engine) runPart(ctx context.Context, s *projectState, part partSpec, tr
 				return err
 			}
 			brief := workerPartInput(packet, tree.Path, s.needs(part), part) + workerSubmoduleContext(tree, part) + "\n" + chat
-			if len(scope.CompositeReadRoots) != 0 {
-				brief += "\nRead-only sibling checkouts at frozen integration tips:\n" + strings.Join(scope.CompositeReadRoots, "\n")
+			if siblings := tree.SiblingFolders(); len(siblings) != 0 {
+				brief += "\nRead-only sibling checkouts at frozen integration tips:\n" + strings.Join(siblings, "\n")
 			}
 			if resumed {
 				brief += "\nThis part was worked on before, and that work is still in this folder. If you remember doing it, go on where you were: what ran then has ended, and your $TMPDIR is empty. If not, look at it first. Keep what fits the assignment. The customer knows that the work goes on, so don't write that you're back."
@@ -226,7 +214,7 @@ func (e *Engine) runPart(ctx context.Context, s *projectState, part partSpec, tr
 			return err
 		}
 		// The worker's own run_check result for these exact files is the proof.
-		checked, err := checkTool.result(ctx)
+		checked, err := place.Checked(ctx)
 		if err != nil {
 			return err
 		}
@@ -248,24 +236,23 @@ func (e *Engine) runPart(ctx context.Context, s *projectState, part partSpec, tr
 			return
 		}
 	}
-	result.err = e.reviewPart(ctx, s, &result, packet, scope, func(input string) error { return turn(input, reviewerID(s.ProjectID)) })
+	result.err = e.reviewPart(ctx, s, &result, packet, place, func(input string) error { return turn(input, reviewerID(s.ProjectID)) })
 	return
 }
 
 // finishedBefore takes up a part whose worker had finished when the work was
 // stopped: its last check passed on the files as they are, and nobody has
 // written to the worker since. Only the Reviewer's look is missing.
-func (e *Engine) finishedBefore(ctx context.Context, s *projectState, r *partResult, tool *workerCheckTool) error {
+func (e *Engine) finishedBefore(ctx context.Context, s *projectState, r *partResult, place bench.Place) error {
 	report, check, err := e.cfg.Store.PartReport(ctx, s.ProjectID, s.partID(r.part.ID))
 	if err != nil || !check.Passed || check.Command != r.part.Check.Command {
 		return err
 	}
-	commit, err := e.cfg.Workspaces.Commit(ctx, r.tree, r.part.subject())
-	if err != nil || commit != check.TreeID {
+	last := checks.Result{TreeID: check.TreeID, Command: check.Command, Passed: true, ExitCode: check.ExitCode, Stdout: check.OutputTail}
+	if same, err := place.TakeUp(ctx, last); err != nil || !same {
 		return err
 	}
-	tool.last = checks.Result{TreeID: commit, Command: check.Command, Passed: true, ExitCode: check.ExitCode, Stdout: check.OutputTail}
-	r.summary, r.commit, r.check = report, commit, tool.last
+	r.summary, r.commit, r.check = report, last.TreeID, last
 	return nil
 }
 
@@ -319,17 +306,17 @@ func (e *Engine) combine(ctx context.Context, s *projectState, r partResult, pac
 				repairEffort = "low"
 			}
 		}
-		picks, _ := e.cfg.Skills.Pick(r.part.Skills)
-		turnCtx, channel, openErr := e.openConflict(ctx, integration.Worktree, repairEffort, repairModel, turnScope{ProjectID: s.ProjectID, ReadRoots: []string{filepath.Dir(packet)}, Picks: picks, Narrow: r.part.Narrow})
+		channel, openErr := e.local.Conflict(ctx, integration.Worktree, bench.Session{Project: s.ProjectID, Reads: []string{filepath.Dir(packet)}, Narrow: r.part.Narrow,
+			Seat: bench.Seat{Model: repairModel, Effort: repairEffort, Skills: r.part.Skills}})
 		if openErr != nil {
 			return openErr
 		}
-		provider, model, effort := actualChoice(channel, "")
+		provider, model, effort := bench.Choice(channel, "")
 		if _, presenceErr := e.cfg.Store.SetPartWorker(ctx, s.ProjectID, partID, true, provider, model, effort); presenceErr != nil {
-			closeChannel(channel)
+			bench.Close(channel)
 			return presenceErr
 		}
-		integration, err = e.resolveConflicts(turnCtx, s, channel, integration, "Preserve both parts. Context: "+packet, r.part.subject())
+		integration, err = e.resolveConflicts(ctx, s, channel, integration, "Preserve both parts. Context: "+packet, r.part.subject())
 		e.finishPartWorker(ctx, s, partID)
 	}
 	if err != nil {
@@ -350,7 +337,7 @@ func (e *Engine) combine(ctx context.Context, s *projectState, r partResult, pac
 // giveFiles brings the files that a finished part gives the customer, such as
 // a packed game, into their project folder and tells them where they are.
 func (e *Engine) giveFiles(ctx context.Context, s *projectState, r partResult) ([]string, error) {
-	handed, err := e.cfg.Workspaces.HandOver(ctx, r.tree, r.part.Title)
+	handed, err := e.bench.HandOver(ctx, r.tree, r.part.Title)
 	if err != nil || handed.Folder == "" {
 		return nil, err
 	}
@@ -373,7 +360,7 @@ func (e *Engine) resolveConflicts(ctx context.Context, s *projectState, channel 
 			return validateReport(report)
 		})
 	}
-	closeChannel(channel)
+	bench.Close(channel)
 	if err != nil {
 		return integration, err
 	}
@@ -397,7 +384,7 @@ func (e *Engine) finishPart(ctx context.Context, s *projectState, item partRecei
 			return err
 		}
 	}
-	if err := e.cfg.Workspaces.Finish(item.Attempt); err != nil {
+	if err := e.bench.Finish(ctx, item.Attempt); err != nil {
 		return err
 	}
 	for _, part := range s.Plan.Parts {
@@ -420,13 +407,13 @@ func (e *Engine) finishPart(ctx context.Context, s *projectState, item partRecei
 // build for hours, and a copy can be large. That also takes a while, so the
 // work doesn't wait for it; runParts does before it returns.
 func (e *Engine) dropCopy(ctx context.Context, s *projectState, tree workspace.Worktree) {
-	if _, err := os.Stat(tree.Path); err != nil {
-		return // it is gone already
+	if tree.Path == "" {
+		return
 	}
 	s.dropping.RLock()
 	go func() {
 		defer s.dropping.RUnlock()
-		if err := e.cfg.Workspaces.Drop(context.WithoutCancel(ctx), s.ProjectID, append([]workspace.Worktree{tree}, tree.Siblings...)...); err != nil {
+		if err := e.bench.Drop(context.WithoutCancel(ctx), s.ProjectID, tree); err != nil {
 			slog.Warn("Slop Machine kept a copy it doesn't need for now", "folder", tree.Path, "error", err)
 		}
 	}()
@@ -514,21 +501,6 @@ func (e *Engine) lineUp(ctx context.Context, s *projectState, next plan, kept ma
 		}
 	}
 	return changed, nil
-}
-
-func (e *Engine) prepareCheckoutWorkspace(ctx context.Context, s *projectState, tree workspace.Worktree, seedFolders ...string) (store.ProjectWorkspace, error) {
-	config, err := e.cfg.Store.ProjectWorkspace(ctx, s.ProjectID)
-	if err != nil {
-		return config, err
-	}
-	// Warm selections are relative to the primary project folder.
-	if tree.Project.CommonDir != s.Repository.CommonDir {
-		config.WarmFolders = nil
-	}
-	if err := e.cfg.Workspaces.PrepareWarmInputs(ctx, tree, config.WarmFolders, seedFolders...); err != nil {
-		return config, fmt.Errorf("warm folder setup: %w", err)
-	}
-	return config, nil
 }
 
 func checkFailure(result checks.Result) error {

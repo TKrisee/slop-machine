@@ -1,0 +1,357 @@
+// Package bench is where agents work. A bench is a computer: it makes a
+// part's folder, opens the agents' sessions in it, runs their commands and
+// their check, and says what came of it. The project engine steers a part and
+// asks its bench for all of that, so it never touches the folder itself, and
+// the bench can be another computer.
+package bench
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"time"
+
+	"github.com/TKrisee/slop-machine/internal/checks"
+	"github.com/TKrisee/slop-machine/internal/costprofile"
+	"github.com/TKrisee/slop-machine/internal/mcpproxy"
+	"github.com/TKrisee/slop-machine/internal/runner"
+	"github.com/TKrisee/slop-machine/internal/skills"
+	"github.com/TKrisee/slop-machine/internal/store"
+	"github.com/TKrisee/slop-machine/internal/workspace"
+)
+
+// Bench is a computer that has folders for the work. Settings, access level,
+// MCP servers, skills and providers are its own. Everything it is asked goes
+// over a connection: a Worktree is the bench's own record of a folder, which
+// the engine only keeps and gives back, a workspace.Project says which
+// repository is meant, and a context carries the end of the wait and WithSteps.
+type Bench interface {
+	// Folder makes the job's folder at the job's commits.
+	Folder(ctx context.Context, job Job) (workspace.Worktree, error)
+	// Resume readies a folder that an earlier worker left.
+	Resume(ctx context.Context, tree workspace.Worktree) error
+	// Sit sets the folder up for the job's agents.
+	Sit(ctx context.Context, job Job, tree workspace.Worktree) (Place, error)
+	// HandOver brings what the work packed for the customer into the project folder.
+	HandOver(ctx context.Context, tree workspace.Worktree, title string) (workspace.Handed, error)
+	// Finish says the folder's work is combined, so nothing in it needs saving.
+	Finish(ctx context.Context, tree workspace.Worktree) error
+	// Drop removes the folder, and saves work that isn't combined.
+	Drop(ctx context.Context, projectID string, tree workspace.Worktree) error
+}
+
+// Place is a job's folder with its agents, one after the other.
+type Place interface {
+	// Tree is the folder as it is now: Update moves its base.
+	Tree() workspace.Worktree
+	// Access is what the project allowed when the last session opened.
+	Access() store.Access
+	// Open opens an agent's session. The tools the agent has here are added to the seat's.
+	Open(ctx context.Context, seat Seat) (runner.Channel, error)
+	// Checked is the worker's own last check, which must be of the files as they are now.
+	Checked(ctx context.Context) (checks.Result, error)
+	// TakeUp makes an earlier check the last one, and reports whether the files are still the same.
+	TakeUp(ctx context.Context, last checks.Result) (bool, error)
+	// Update brings in what was combined since the work began. It lists the
+	// files that differ, or those in the way, and then the folder stays as it is.
+	Update(ctx context.Context) (files, conflicts []string, err error)
+	// Look commits the work before someone tries it out, until PutBack.
+	Look(ctx context.Context) error
+	// Changes writes everything the work changed into a file for the agents here.
+	Changes(ctx context.Context) (file string, err error)
+	// PutBack makes the folder as it was at Look.
+	PutBack(ctx context.Context) error
+	// Finished names what the work packed for the customer.
+	Finished() ([]string, error)
+	// Files reads what an agent names in its answer.
+	Files(ctx context.Context, paths []string) ([]store.WorkerAttachment, error)
+}
+
+// Job is what a bench knows about a part, or about the Tester's run.
+type Job struct {
+	Project   string               // its ID
+	Part      string               // its ID; "" for a run that leaves nothing behind
+	Folders   []workspace.Checkout // the one with the work, then the others beside it; for a new folder only
+	Writable  []string             // the submodules the work may change
+	Warm      bool                 // the project's warm folders are for this folder
+	Seeds     []string             // more folders to copy from the project's
+	Subject   string               // of the work's commit
+	Check     string
+	TimeLimit time.Duration // of the check
+}
+
+// Seat is an agent that a session is for.
+type Seat struct {
+	Role, Model, Effort string              // the model as provider:model
+	Avoid               string              // a provider that shall not have it
+	Tries               string              // the model whose work a Reviewer tries: it gets another one if it can
+	Image               bool                // its work is pictures
+	Skills              []string            // to read and follow, besides its role's
+	Chat                string              // how to write in the project chat
+	Tools               []mcpproxy.Internal // the engine's
+}
+
+// Session is an agent's on the main computer, outside of a part's folder.
+type Session struct {
+	Seat
+	Project   string   // its ID
+	Folder    string   // where it works
+	Reads     []string // more folders it may read
+	Servers   string   // the folder the project's MCP servers run in, or "" for none of them and no tools
+	Narrow    bool
+	OnlyPicks bool // without its role's skills and the library
+	ReplyOnly bool
+}
+
+// ErrGone is a folder that is no longer there.
+var ErrGone = errors.New("the part's folder is gone")
+
+type CheckExecutor interface {
+	Run(context.Context, checks.Request) (checks.Result, error)
+	RunWorkerCommand(context.Context, checks.Request) (checks.Result, error)
+}
+
+type Config struct {
+	MCPProxy         *mcpproxy.Proxy
+	MCPProxyURL      string
+	Store            *store.Store
+	Runner           runner.Runner
+	Checks           CheckExecutor
+	Workspaces       *workspace.Manager
+	Schemas, Prompts fs.FS
+	Skills           *skills.Library
+	CostPolicy       func(context.Context, string) (costprofile.Policy, error)
+}
+
+// Local is the bench of the computer the app runs on.
+type Local struct {
+	cfg   *Config
+	heavy chan struct{} // places for commands that may take long
+}
+
+var _ Bench = (*Local)(nil)
+
+func New(cfg *Config) *Local {
+	return &Local{cfg, make(chan struct{}, max(2, runtime.NumCPU()/2))}
+}
+
+func (l *Local) Folder(ctx context.Context, job Job) (workspace.Worktree, error) {
+	if job.Part == "" {
+		trees, err := l.cfg.Workspaces.PrepareFolders(ctx, job.Folders)
+		if err != nil {
+			return workspace.Worktree{}, err
+		}
+		trees[0].Siblings = trees[1:]
+		return trees[0], nil
+	}
+	tree, err := l.cfg.Workspaces.PrepareWork(ctx, job.Folders)
+	for i, child := range tree.Submodules {
+		tree.Submodules[i].ReadOnly = !slices.Contains(job.Writable, child.Path)
+	}
+	return tree, err
+}
+
+func (l *Local) Resume(ctx context.Context, tree workspace.Worktree) error {
+	return l.cfg.Workspaces.UndoCheck(ctx, tree)
+}
+
+func (l *Local) Sit(ctx context.Context, job Job, tree workspace.Worktree) (Place, error) {
+	config, err := l.cfg.Store.ProjectWorkspace(ctx, job.Project)
+	if err != nil {
+		return nil, err
+	}
+	if !job.Warm {
+		config.WarmFolders = nil
+	}
+	if err := l.cfg.Workspaces.PrepareWarmInputs(ctx, tree, config.WarmFolders, job.Seeds...); err != nil {
+		return nil, fmt.Errorf("warm folder setup: %w", err)
+	}
+	request, err := l.checkRequest(job, tree)
+	notes := l.cfg.Store.ProjectDir(job.Project)
+	if err := errors.Join(err, os.MkdirAll(notes, 0o700)); err != nil {
+		return nil, err
+	}
+	return &place{Local: l, job: job, tree: tree, request: request, notes: notes, access: config.Access}, nil
+}
+
+// Again moves a finished part's folder to other commits, by repository, and
+// runs the check once more. It is ErrGone when the folder isn't there.
+func (l *Local) Again(ctx context.Context, job Job, tree workspace.Worktree, commits map[string]string) (checks.Result, error) {
+	if _, err := os.Stat(tree.Path); errors.Is(err, fs.ErrNotExist) {
+		return checks.Result{}, ErrGone
+	}
+	if err := l.cfg.Workspaces.Place(ctx, tree, commits); err != nil {
+		return checks.Result{}, err
+	}
+	req, err := l.checkRequest(job, tree)
+	if err != nil {
+		return checks.Result{}, err
+	}
+	defer l.room(ctx, req.Timeout)()
+	return l.runCheck(ctx, job.Project, commits[tree.Project.CommonDir], req)
+}
+
+func (l *Local) HandOver(ctx context.Context, tree workspace.Worktree, title string) (workspace.Handed, error) {
+	return l.cfg.Workspaces.HandOver(ctx, tree, title)
+}
+
+func (l *Local) Finish(_ context.Context, tree workspace.Worktree) error {
+	return l.cfg.Workspaces.Finish(tree)
+}
+
+func (l *Local) Drop(ctx context.Context, projectID string, tree workspace.Worktree) error {
+	if _, err := os.Stat(tree.Path); err != nil {
+		return nil // it is gone already
+	}
+	return l.cfg.Workspaces.Drop(ctx, projectID, append([]workspace.Worktree{tree}, tree.Siblings...)...)
+}
+
+// Open opens a session of the Lead or the Shop, which change nothing.
+func (l *Local) Open(ctx context.Context, s Session) (runner.Channel, error) {
+	return l.open(ctx, s.Folder, s.Role, s.Effort, s.Model, false, l.scope(s))
+}
+
+// Conflict opens the agent that resolves a merge conflict in the folder. On
+// Windows it runs commands with the app's tool too, as nothing holds a CLI's
+// own shell there.
+func (l *Local) Conflict(ctx context.Context, tree workspace.Worktree, s Session) (runner.Channel, error) {
+	scope := l.scope(s)
+	scope.GitData = tree.GitData()
+	settings, err := l.cfg.Store.ProjectWorkspace(ctx, s.Project)
+	if err == nil && runtime.GOOS == "windows" {
+		var request checks.Request
+		request, err = l.checkRequest(Job{Project: s.Project}, tree)
+		(&place{Local: l, job: Job{Project: s.Project}, tree: tree, request: request, access: settings.Access}).letOutside(&scope)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return l.open(ctx, tree.Path, "conflict", s.Effort, s.Model, true, scope)
+}
+
+// Cost is the project's cost profile, or nil without one.
+func (l *Local) Cost(ctx context.Context, projectID string) (*costprofile.Policy, error) {
+	if l.cfg.CostPolicy == nil {
+		return nil, nil
+	}
+	policy, err := l.cfg.CostPolicy(ctx, projectID)
+	return &policy, err
+}
+
+func (l *Local) scope(s Session) turnScope {
+	picks, _ := l.cfg.Skills.Pick(s.Skills)
+	return turnScope{ProjectID: s.Project, ReadRoots: s.Reads, Picks: picks, PicksOnly: s.OnlyPicks, ReplyOnly: s.ReplyOnly,
+		Narrow: s.Narrow, Chat: s.Chat, mcpDirectory: s.Servers, appTools: s.Tools}
+}
+
+// place is a job's folder on this computer.
+type place struct {
+	*Local
+	job     Job
+	tree    workspace.Worktree
+	request checks.Request // how commands and the check run here
+	notes   string         // the project's folder of files for its agents
+	access  store.Access
+	last    checks.Result // of the check; its TreeID is the commit it ran on
+	packed  bool          // whether there were packed files after it, which Git doesn't see
+	took    string        // how long it took
+	untold  bool          // it ended after its call had returned early, so the worker hasn't read it yet
+}
+
+func (p *place) Tree() workspace.Worktree { return p.tree }
+
+func (p *place) Access() store.Access { return p.access }
+
+func (p *place) Open(ctx context.Context, seat Seat) (runner.Channel, error) {
+	settings, err := p.cfg.Store.ProjectWorkspace(ctx, p.job.Project) // it may have changed since the last one
+	if err != nil {
+		return nil, err
+	}
+	p.access = settings.Access
+	picks, _ := p.cfg.Skills.Pick(seat.Skills)
+	scope := turnScope{ProjectID: p.job.Project, AvoidProvider: seat.Avoid, Image: seat.Image, Picks: picks, Chat: seat.Chat, ReadRoots: []string{p.notes},
+		CompositeReadRoots: p.tree.SiblingFolders(), GitData: p.tree.GitData(), UseHomeFolder: p.access >= store.AccessHigh,
+		mcpDirectory: p.tree.Path, appTools: slices.Clone(seat.Tools)}
+	if seat.Role != "tester" {
+		scope.Cache = p.request.Cache
+	}
+	if seat.Role == "tester" || seat.Role == "reviewer" {
+		p.letOutside(&scope)
+		return p.openTrying(ctx, p.tree.Path, seat.Role, seat.Tries, scope)
+	}
+	scope.place, scope.KeepSession, scope.AllowOutsideWorkerCommands = p, true, p.access.Programs()
+	scope.appTools = append(scope.appTools, p.checkTool())
+	if scope.AllowOutsideWorkerCommands {
+		scope.appTools = append(scope.appTools, p.hostCommandTool())
+	}
+	if !seat.Image {
+		scope.appTools = append(scope.appTools, p.Pictures(ctx, p.job.Project)...)
+	}
+	return p.open(ctx, p.tree.Path, seat.Role, seat.Effort, seat.Model, true, scope)
+}
+
+func (p *place) Checked(ctx context.Context) (checks.Result, error) {
+	commit, err := p.cfg.Workspaces.Commit(ctx, p.tree, p.job.Subject)
+	if err != nil {
+		return checks.Result{}, err
+	}
+	if p.last.TreeID != commit {
+		return checks.Result{}, errors.New("no run_check result matches the finished files; resume the part to check the current files")
+	}
+	return p.last, nil
+}
+
+func (p *place) TakeUp(ctx context.Context, last checks.Result) (bool, error) {
+	commit, err := p.cfg.Workspaces.Commit(ctx, p.tree, p.job.Subject)
+	if err != nil || commit != last.TreeID {
+		return false, err
+	}
+	p.last = last
+	return true, nil
+}
+
+func (p *place) Update(ctx context.Context) (files, conflicts []string, err error) {
+	tree, files, err := p.cfg.Workspaces.Update(ctx, p.tree, p.job.Subject)
+	if conflict := (*workspace.ConflictError)(nil); errors.As(err, &conflict) {
+		return nil, conflict.Paths, nil
+	}
+	if err != nil || len(files) == 0 {
+		return nil, nil, err
+	}
+	// The last check ran without them, also when they are only in a folder beside the work's.
+	p.tree, p.last = tree, checks.Result{}
+	return files, nil, nil
+}
+
+func (p *place) Look(ctx context.Context) error {
+	if err := p.cfg.Workspaces.PointGit(p.tree); err != nil {
+		return err
+	}
+	_, err := p.cfg.Workspaces.BeginCheck(ctx, p.tree, p.job.Subject)
+	return err
+}
+
+func (p *place) changesFile() string {
+	return filepath.Join(p.notes, "review-"+p.job.Part+".diff")
+}
+
+func (p *place) Changes(ctx context.Context) (string, error) {
+	changes, err := p.cfg.Workspaces.Diff(ctx, p.tree, "HEAD")
+	return p.changesFile(), errors.Join(err, os.WriteFile(p.changesFile(), changes, 0o600))
+}
+
+func (p *place) PutBack(ctx context.Context) error {
+	_ = os.Remove(p.changesFile())
+	return p.cfg.Workspaces.Restore(context.WithoutCancel(ctx), p.tree)
+}
+
+func (p *place) Finished() ([]string, error) { return p.cfg.Workspaces.Finished(p.tree) }
+
+func (p *place) Files(ctx context.Context, paths []string) ([]store.WorkerAttachment, error) {
+	return Files(WithFiles(ctx, workplace{folders: []string{p.tree.Path}}.readFile), paths)
+}

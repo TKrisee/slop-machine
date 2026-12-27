@@ -5,10 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"os"
-	"path/filepath"
 	"strings"
 
+	"github.com/TKrisee/slop-machine/internal/bench"
 	"github.com/TKrisee/slop-machine/internal/runner"
 	"github.com/TKrisee/slop-machine/internal/store"
 	"github.com/TKrisee/slop-machine/internal/workspace"
@@ -38,37 +37,28 @@ func (f finding) String() string {
 
 type partReview struct {
 	*Engine
-	state        *projectState
-	result       *partResult
-	scope        turnScope
-	member, file string // the part's worker, and what the part changed
-	about        string // the part and where its folder and context are
+	state  *projectState
+	result *partResult
+	place  bench.Place
+	member string // the part's worker
+	about  string // the part and where its folder and context are
 }
 
 // reviewPart has the Reviewer look at a part whose check has passed, and fix
 // have its worker answer. What came of it is the result's review. A small
 // part's check is enough, and a part that changed and packed nothing has
 // nothing to see.
-func (e *Engine) reviewPart(ctx context.Context, s *projectState, result *partResult, packet string, scope turnScope, fix func(input string) error) error {
+func (e *Engine) reviewPart(ctx context.Context, s *projectState, result *partResult, packet string, place bench.Place, fix func(input string) error) error {
 	part, tree := result.part, result.tree
-	files, err := e.cfg.Workspaces.Finished(tree)
+	files, err := place.Finished()
 	if err != nil || part.Narrow || result.commit == tree.Base && len(files) == 0 {
 		return err
 	}
-	dir, err := e.contextDir(s.ProjectID)
-	if err != nil {
-		return err
-	}
-	r := &partReview{Engine: e, state: s, result: result, member: workerID(s.partID(part.ID)), file: filepath.Join(dir, "review-"+part.ID+".diff")}
-	scope.Image, scope.AllowOutsideWorkerCommands, scope.KeepSession, scope.AvoidProvider, scope.Picks = false, false, false, "", nil
-	scope.ReadRoots, scope.appTools = append(scope.ReadRoots, dir), e.chatTools(s.ProjectID, reviewerID(s.ProjectID))[1:] // to read the chat
-	r.scope = scope
-	defer os.Remove(r.file)
-
+	r := &partReview{Engine: e, state: s, result: result, place: place, member: workerID(s.partID(part.ID))}
 	result.review = notTried
 	r.about = fmt.Sprintf("Try part %s (%s), which %s has finished. You are in its folder, %s.\nGoal: %s\nRequirements:\n- %s\nWhat the customer asked for is in %s. It is long, so search it for what you miss here.",
 		part.ID, part.Title, result.workerName, tree.Path, part.Goal, s.needs(part), packet)
-	if roots := siblingRoots(tree); len(roots) != 0 {
+	if roots := tree.SiblingFolders(); len(roots) != 0 {
 		r.about += "\nThe project's other folders, read-only: " + strings.Join(roots, ", ") + "."
 	}
 	if len(files) != 0 {
@@ -111,16 +101,11 @@ func (r *partReview) look(ctx context.Context, input string) (*finding, error) {
 		return nil, nil // the finished part counts, and the Lead reads that nobody tried it
 	default:
 	}
-	if err := r.cfg.Workspaces.PointGit(r.result.tree); err != nil {
-		return nil, err
+	if err := r.place.Look(ctx); err != nil {
+		return nil, errors.Join(ctx.Err(), err)
 	}
-	var found finding
-	var failed error
-	err := r.cfg.Workspaces.Check(ctx, r.result.tree, r.result.part.subject(), func(commit string) error {
-		found, failed = r.try(ctx, commit, input)
-		return nil
-	})
-	switch err = errors.Join(ctx.Err(), err); {
+	found, failed := r.try(ctx, input)
+	switch err := errors.Join(ctx.Err(), r.place.PutBack(ctx)); {
 	case err != nil:
 		return nil, err
 	case failed != nil:
@@ -139,37 +124,32 @@ func (r *partReview) look(ctx context.Context, input string) (*finding, error) {
 	return &found, nil
 }
 
-func (r *partReview) try(ctx context.Context, commit, input string) (found finding, err error) {
+func (r *partReview) try(ctx context.Context, input string) (found finding, err error) {
 	ctx, cancel := tryFor(ctx, tryLimit)
 	defer cancel()
-	changes, diffErr := r.cfg.Workspaces.Diff(ctx, r.result.tree, commit)
+	changes, changesErr := r.place.Changes(ctx)
 	chat, chatErr := r.chatLog(ctx, r.state.ProjectID, r.member, "", nil)
 	rules, rulesErr := r.rulesText(ctx, r.state.ProjectID, false)
-	settings, settingsErr := r.cfg.Store.ProjectWorkspace(ctx, r.state.ProjectID)
-	if err := errors.Join(diffErr, chatErr, rulesErr, settingsErr, os.WriteFile(r.file, changes, 0o600)); err != nil {
+	if err := errors.Join(changesErr, chatErr, rulesErr); err != nil {
 		return found, err
 	}
-	scope := r.scope
-	scope.UseHomeFolder = settings.Access >= store.AccessHigh // it may have changed since the worker began
-	if ctx, err = r.letOutside(ctx, &scope, r.result.tree, settings); err != nil {
-		return found, err
-	}
-	channel, err := r.openTrying(ctx, r.result.tree.Path, "reviewer", r.result.provider+":"+r.result.model, scope)
+	channel, err := r.place.Open(ctx, bench.Seat{Role: "reviewer", Tries: r.result.provider + ":" + r.result.model,
+		Tools: r.chatTools(r.state.ProjectID, reviewerID(r.state.ProjectID))[1:]}) // to read the chat
 	if err != nil {
 		return found, err
 	}
-	defer closeChannel(channel)
+	defer bench.Close(channel)
 	if err := r.reviewing(ctx, r.state.ProjectID, 1, channel); err != nil {
 		return found, err
 	}
 	defer r.reviewing(context.WithoutCancel(ctx), r.state.ProjectID, -1, nil)
 	check := r.result.check
 	input = strings.TrimSpace(r.about+rules+"\n"+input) + fmt.Sprintf("\nEverything the part changed: %s\nIts check %q passed. The end of its output:\n%s\n\nThe chat with %s so far:\n%s",
-		r.file, check.Command, check.Stdout+check.Stderr, r.result.workerName, chat)
+		changes, check.Command, check.Stdout+check.Stderr, r.result.workerName, chat)
 	if err := r.askValid(ctx, channel, nil, "Reviewer", input, &found, func() error { return nil }); err != nil {
 		return found, err
 	}
-	if found.files, err = (workplace{folders: []string{r.result.tree.Path}}).read(found.Files); err != nil {
+	if found.files, err = r.place.Files(ctx, found.Files); err != nil {
 		slog.Warn("What the Reviewer found goes out without its files", "error", err) // its words count
 	}
 	return found, nil
@@ -192,7 +172,7 @@ func (e *Engine) reviewing(ctx context.Context, projectID string, change int, ch
 		return err
 	}
 	if channel != nil {
-		member.Provider, member.Model, member.Effort = actualChoice(channel, "")
+		member.Provider, member.Model, member.Effort = bench.Choice(channel, "")
 	}
 	e.activeMu.Lock()
 	e.reviews[projectID] += change

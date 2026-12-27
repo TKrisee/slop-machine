@@ -9,53 +9,37 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
-	"runtime"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/TKrisee/slop-machine/internal/bench"
 	"github.com/TKrisee/slop-machine/internal/checks"
-	"github.com/TKrisee/slop-machine/internal/costprofile"
 	"github.com/TKrisee/slop-machine/internal/githubpr"
-	"github.com/TKrisee/slop-machine/internal/mcpproxy"
 	"github.com/TKrisee/slop-machine/internal/runner"
-	"github.com/TKrisee/slop-machine/internal/skills"
 	"github.com/TKrisee/slop-machine/internal/store"
 	"github.com/TKrisee/slop-machine/internal/workspace"
 )
 
-type CheckExecutor interface {
-	Run(context.Context, checks.Request) (checks.Result, error)
-	RunWorkerCommand(context.Context, checks.Request) (checks.Result, error)
-}
-
 type Config struct {
-	PullRequests     githubpr.Service
-	ProgramsWriting  func(ctx context.Context, folders []string) []string // names the programs that have files there open
-	MCPProxy         *mcpproxy.Proxy
-	MCPProxyURL      string
-	Store            *store.Store
-	Runner           runner.Runner
-	Checks           CheckExecutor
-	Workspaces       *workspace.Manager
-	ProjectsDir      string
-	Schemas, Prompts fs.FS
-	Skills           *skills.Library
-	Programs         Programs
-	WorkActivity     func(bool)
-	AdmitWork        func(path string) error
-	CostPolicy       func(context.Context, string) (costprofile.Policy, error)
-	CostUsage        func(context.Context) []store.ProviderUsage
+	bench.Config
+	PullRequests    githubpr.Service
+	ProgramsWriting func(ctx context.Context, folders []string) []string // names the programs that have files there open
+	ProjectsDir     string
+	Programs        Programs
+	WorkActivity    func(bool)
+	AdmitWork       func(path string) error
+	CostUsage       func(context.Context) []store.ProviderUsage
 }
 
 type Engine struct {
 	cfg       Config
 	schemas   map[string][]byte
-	prompts   map[string]string
+	local     *bench.Local // this computer
+	bench     bench.Bench  // where the parts are worked on
 	wake      chan struct{}
 	places    places
-	heavy     chan struct{} // places for commands that may take long
 	leadMu    sync.Mutex
 	leads     map[string]runner.Channel
 	leadMCP   map[string]string
@@ -239,27 +223,21 @@ func New(cfg Config) (*Engine, error) {
 		}
 		engine.schemas[file] = schema
 	}
-	if cfg.Prompts != nil {
-		for _, role := range []string{"intake", "lead", "worker", "chat", "tester", "reviewer", "picture"} {
-			raw, err := fs.ReadFile(cfg.Prompts, role+".md")
-			if err != nil && !errors.Is(err, fs.ErrNotExist) {
-				return nil, err
-			}
-			engine.prompts[role] = string(raw)
-		}
-	}
 	return engine, nil
 }
 
 func newEngine(cfg Config) *Engine {
-	return &Engine{
-		cfg: cfg, schemas: map[string][]byte{}, prompts: map[string]string{},
-		wake: make(chan struct{}, 1), places: places{taken: map[string]int{}}, heavy: make(chan struct{}, max(2, runtime.NumCPU()/2)),
+	engine := &Engine{
+		cfg: cfg, schemas: map[string][]byte{},
+		wake: make(chan struct{}, 1), places: places{taken: map[string]int{}},
 		leads: map[string]runner.Channel{}, leadMCP: map[string]string{}, active: map[string]func(string){},
 		live: map[string]*liveTurn{}, given: map[string]bool{}, unheard: map[string]bool{}, patience: 20 * time.Second, seats: map[string]bool{},
 		handed: map[string][]stateChange{}, builds: map[string]chan struct{}{}, reviews: map[string]int{}, idle: map[string]idling{},
 		settling: 15 * time.Second, publishAt: map[string]time.Time{}, behind: map[string]int{},
 	}
+	engine.local = bench.New(&engine.cfg.Config)
+	engine.bench = engine.local
+	return engine
 }
 
 func (e *Engine) signal() {

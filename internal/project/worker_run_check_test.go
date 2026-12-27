@@ -2,7 +2,6 @@ package project
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -11,7 +10,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"testing/synctest"
 	"time"
 
 	"github.com/TKrisee/slop-machine/internal/checks"
@@ -22,110 +20,6 @@ import (
 	"github.com/TKrisee/slop-machine/internal/store"
 	"github.com/TKrisee/slop-machine/internal/workspace"
 )
-
-func TestRunCheckRunsInTheWorkersFolderAndLeavesItAsItWas(t *testing.T) {
-	t.Parallel()
-	e, state, _ := checkedDelivery(t)
-	ctx := t.Context()
-	part := state.Plan.Parts[0]
-	part.Check = checkSpec{Command: "test -s candidate.txt", Timeout: 30}
-	state.Plan.Parts[0] = part
-	tree, err := e.cfg.Workspaces.Prepare(ctx, state.Repository, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	state.Attempts = map[string]workspace.Worktree{part.ID: tree}
-	file := filepath.Join(tree.Path, "candidate.txt")
-	if err := os.WriteFile(file, []byte("before"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := e.cfg.Store.UpdateProjectSettings(ctx, state.ProjectID, nil, nil, new(store.AccessMedium), nil); err != nil {
-		t.Fatal(err)
-	}
-	c, err := e.workerCheckTool(state, part, tree)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer c.commands.Open(ctx)()
-	calls := 0
-	e.cfg.Checks = retainedCheckFixture{run: func(req checks.Request) (checks.Result, error) {
-		calls++
-		if req.Command != part.Check.Command || req.Worktree != tree.Path || !req.ChecksOutsideSandbox ||
-			req.TreeID == "" || req.UseHomeFolder {
-			t.Fatal("the check outside the sandbox did not run in the worker's folder with the separate HOME setting")
-		}
-		if data := gittest.Git(t, state.Repository.Folder, "show", req.TreeID+":candidate.txt"); data != "before" {
-			t.Fatalf("the check's commit does not hold the worker's files: %q", data)
-		}
-		if err := os.WriteFile(file, []byte("written by check"), 0600); err != nil {
-			t.Fatal(err)
-		}
-		exit := 0
-		return checks.Result{TreeID: req.TreeID, Command: req.Command, ExitCode: &exit, Passed: true, OutsideSandbox: true}, nil
-	}}
-	for i := 0; i < 2; i++ {
-		if output, err := c.tool().Handle(ctx, []byte(`{}`)); err != nil || !strings.Contains(output, "Check passed") || calls != 1 {
-			t.Fatalf("the check failed or ran twice for the same files: %q, %v, %d", output, err, calls)
-		}
-	}
-	if data, err := os.ReadFile(file); err != nil || string(data) != "before" {
-		t.Fatalf("the check changed the worker's files: %v", err)
-	}
-	// Only a pass is reused: what was missing may be installed by now, in a
-	// folder Git ignores.
-	c.last.Passed = false
-	if _, err := c.tool().Handle(ctx, []byte(`{}`)); err != nil || calls != 2 {
-		t.Fatalf("a failed check wasn't run again: %v, %d", err, calls)
-	}
-	calls = 1
-	if proof, err := c.result(ctx); err != nil || !proof.Passed || calls != 1 {
-		t.Fatal("proof lookup did not reuse the submitted input evidence")
-	}
-	if err := os.WriteFile(file, []byte("edited after the check"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := c.result(ctx); err == nil || calls != 1 {
-		t.Fatal("proof lookup accepted changed files or reran the check")
-	}
-	e.cfg.Checks = retainedCheckFixture{run: func(req checks.Request) (checks.Result, error) {
-		return checks.Result{TreeID: req.TreeID, Command: req.Command, TimedOut: true}, nil
-	}}
-	if output, err := c.tool().Handle(ctx, []byte(`{}`)); err != nil || !strings.Contains(output, "its time limit of 30s") {
-		t.Fatalf("the worker doesn't hear that its check ran out of time: %q, %v", output, err)
-	}
-}
-
-// A check that fails while its worker reads a message is not run once more to
-// tell the worker so. The call after that runs it again.
-func TestACheckThatEndedDuringAMessageIsToldNotRepeated(t *testing.T) {
-	t.Parallel()
-	ctx := t.Context()
-	e, state, _ := checkedDelivery(t)
-	part := state.Plan.Parts[0]
-	part.Check = checkSpec{Command: "test -s candidate.txt", Timeout: 30}
-	tree, err := e.cfg.Workspaces.Prepare(ctx, state.Repository, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	c, err := e.workerCheckTool(state, part, tree)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer c.commands.Open(ctx)()
-	runs := 0
-	e.cfg.Checks = retainedCheckFixture{run: func(req checks.Request) (checks.Result, error) {
-		runs++
-		return checks.Result{TreeID: req.TreeID, Command: req.Command, Stdout: "no candidate"}, nil
-	}}
-	if _, err := c.run(ctx); err != nil || runs != 1 { // its call returned early
-		t.Fatalf("%v, %d runs", err, runs)
-	}
-	for _, want := range []int{1, 2} {
-		if said, err := c.tool().Handle(ctx, []byte(`{}`)); err != nil || !strings.Contains(said, "no candidate") || runs != want {
-			t.Fatalf("%q %v, %d runs instead of %d", said, err, runs, want)
-		}
-	}
-}
 
 type workerHostFixture struct {
 	retainedCheckFixture
@@ -303,16 +197,14 @@ func TestAWorkerBuildsOnWhatTheOthersFinished(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var tool *workerCheckTool
-	e.cfg.Runner = &runner.Router{Providers: map[string]runner.Runner{"codex": scriptedRunner(func(context.Context, runner.SessionOptions) (runner.Channel, error) {
+	e.cfg.Runner = &runner.Router{Providers: map[string]runner.Runner{"codex": scriptedRunner(func(_ context.Context, opts runner.SessionOptions) (runner.Channel, error) {
 		return scriptedChannel(func(ctx context.Context, _ runner.TurnOptions) (*runner.Turn, error) {
 			gittest.Write(t, attempt.Path, "mine.txt", "mine\n")
 			integrateFiles(t, e.cfg.Workspaces, state.Repository, gittest.Files{"theirs.txt": "theirs\n"})
-			tool = ctx.Value(workerRunCheckKey{}).(*workerCheckTool)
-			if said, err := tool.updateTool(state).Handle(ctx, json.RawMessage(`{}`)); err != nil || !strings.Contains(said, "theirs.txt") {
+			if said, err := useTool(ctx, opts, "get_finished_work", map[string]any{}); err != nil || !strings.Contains(said, "theirs.txt") {
 				t.Errorf("the worker was told %q, %v", said, err)
 			}
-			if err := callRunCheck(ctx); err != nil {
+			if err := callRunCheck(ctx, opts); err != nil {
 				return nil, err
 			}
 			return jsonTurn(workerReport{Status: "done", Summary: "Done."})
@@ -327,9 +219,13 @@ func TestAWorkerBuildsOnWhatTheOthersFinished(t *testing.T) {
 		t.Fatalf("the part's work is %v, %v", own, err)
 	}
 	// A new plan starts the part in another folder while the worker fetches.
+	place, err := e.bench.Sit(ctx, state.job(part), state.Attempts[part.ID])
+	if err != nil {
+		t.Fatal(err)
+	}
 	delete(state.Attempts, part.ID)
 	integrateFiles(t, e.cfg.Workspaces, state.Repository, gittest.Files{"more.txt": "more\n"})
-	if said, err := tool.update(ctx, state); err == nil || len(state.Attempts) != 0 {
+	if said, err := e.updateTool(state, part, place).Handle(ctx, nil); err == nil || len(state.Attempts) != 0 {
 		t.Fatalf("a folder the plan dropped is the part's again: %q, %v", said, state.Attempts)
 	}
 }
@@ -371,100 +267,4 @@ func (f shellChecks) Run(ctx context.Context, req checks.Request) (checks.Result
 	code = cmd.ProcessState.ExitCode()
 	result.Passed, result.Stdout = code == 0, string(out)
 	return result, nil
-}
-
-// callRunCheck does what a worker does after its last edit: call run_check.
-func callRunCheck(ctx context.Context) error {
-	tool, _ := ctx.Value(workerRunCheckKey{}).(*workerCheckTool)
-	if tool == nil {
-		return errors.New("the worker turn has no run_check tool")
-	}
-	_, err := tool.tool().Handle(ctx, json.RawMessage(`{}`))
-	return err
-}
-
-// Commands that may take long take turns, and others don't wait for them.
-func TestLongCommandsWaitForRoomOnTheComputer(t *testing.T) {
-	t.Parallel()
-	synctest.Test(t, func(t *testing.T) {
-		e := newEngine(Config{})
-		e.heavy = make(chan struct{}, 1)
-		leave := e.room(t.Context(), time.Hour)
-		e.room(t.Context(), longCommand)()
-		began, started := time.Now(), make(chan func(), 1)
-		next := func() { started <- e.room(t.Context(), time.Hour) }
-		go next()
-		synctest.Wait()
-		if len(started) != 0 {
-			t.Fatal("a second long command didn't wait")
-		}
-		leave()
-		leave = <-started
-		go next()
-		(<-started)()
-		if waited := time.Since(began); waited != longestWait {
-			t.Fatalf("a command waited %v", waited)
-		}
-		leave()
-	})
-}
-
-// What the operator allows or takes back counts from an agent's next command,
-// without a new session.
-func TestCommandsUseTheAccessOfTheMoment(t *testing.T) {
-	t.Parallel()
-	e, state, _ := checkedDelivery(t)
-	ctx := t.Context()
-	set := func(access store.Access) {
-		t.Helper()
-		if _, err := e.cfg.Store.UpdateProjectSettings(ctx, state.ProjectID, nil, nil, &access, nil); err != nil {
-			t.Fatal(err)
-		}
-	}
-	set(store.AccessMedium)
-	tree, err := e.cfg.Workspaces.Prepare(ctx, state.Repository, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	c, err := e.workerCheckTool(state, state.Plan.Parts[0], tree)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer c.commands.Open(ctx)()
-	var got []checks.Request
-	exit := 0
-	run := func(req checks.Request) (checks.Result, error) {
-		got = append(got, req)
-		return checks.Result{ExitCode: &exit}, nil
-	}
-	e.cfg.Checks = workerHostFixture{retainedCheckFixture{run: run}, func(_ context.Context, req checks.Request) (checks.Result, error) { return run(req) }}
-	command := func() error {
-		_, err := c.hostCommandTool(store.AccessMedium).Handle(ctx, []byte(`{"command":"true","doing":"Trying"}`))
-		return err
-	}
-	for _, access := range []store.Access{store.AccessMedium, store.AccessHigh, store.AccessFull} {
-		set(access)
-		if err := command(); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := c.tool().Handle(ctx, []byte(`{}`)); err != nil {
-			t.Fatal(err)
-		}
-		for _, req := range got {
-			if req.UseHomeFolder != (access >= store.AccessHigh) || !req.ChecksOutsideSandbox || req.Unfenced != (access == store.AccessFull) {
-				t.Fatalf("access %v: ran with %+v", access, req)
-			}
-		}
-		got = nil
-	}
-	set(store.AccessLow)
-	if store.AccessLow.Programs() {
-		return
-	}
-	if err := command(); err == nil || len(got) != 0 {
-		t.Fatalf("a command ran outside the sandbox after that was turned off: %v", err)
-	}
-	if _, err := c.tool().Handle(ctx, []byte(`{}`)); err != nil || len(got) != 1 || got[0].ChecksOutsideSandbox {
-		t.Fatalf("the check didn't go back into the sandbox: %+v %v", got, err)
-	}
 }

@@ -8,7 +8,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/TKrisee/slop-machine/internal/mcpproxy"
 	"github.com/TKrisee/slop-machine/internal/store"
 )
 
@@ -30,8 +29,7 @@ type steerer interface {
 // what came of them is saved.
 type seat struct {
 	member, name, channelID string
-	commands                *mcpproxy.Background // which a message sets aside
-	heard                   []store.Message      // guarded by activeMu while a turn runs
+	heard                   []store.Message // guarded by activeMu while a turn runs
 	giving                  sync.WaitGroup
 }
 
@@ -47,13 +45,6 @@ type liveTurn struct {
 	spoke, asked time.Time
 	began        time.Time
 	mute         bool
-}
-
-// steer hands text to the turn at its next step, which a command of the app's
-// doesn't hold up.
-func (l *liveTurn) steer(ctx context.Context, text string) error {
-	defer l.commands.Message()()
-	return l.turn.Steer(ctx, text)
 }
 
 // listen makes the turn take its member's messages until the returned
@@ -81,7 +72,7 @@ func (e *Engine) takeLead(s *projectState) *seat {
 		return nil
 	}
 	e.seats[s.ChannelID] = true
-	return &seat{member: leadID(s.ProjectID), name: "Lead", channelID: s.ChannelID, commands: new(mcpproxy.Background)}
+	return &seat{member: leadID(s.ProjectID), name: "Lead", channelID: s.ChannelID}
 }
 
 // leave frees the Lead's seat. Messages it heard that aren't handled by now
@@ -172,7 +163,7 @@ func (e *Engine) give(ctx context.Context, s *projectState, live *liveTurn, mess
 		patient, stop = context.WithTimeout(ctx, e.patience)
 		defer stop()
 	}
-	err = live.steer(patient, "A message for you in the project chat:\n"+e.leadLine(ctx, s, message, text)+"\n\n"+then)
+	err = live.turn.Steer(patient, "A message for you in the project chat:\n"+e.leadLine(ctx, s, message, text)+"\n\n"+then)
 	if err != nil && patient.Err() != nil && ctx.Err() == nil {
 		e.activeMu.Lock()
 		e.unheard[message.ID] = true
@@ -233,7 +224,7 @@ func (e *Engine) Reacted(ctx context.Context, on store.Message, emoji string) {
 	defer e.activeMu.Unlock()
 	for _, live := range e.live {
 		if live.channelID == channel && (live.member == on.Author.ID || live.name == "Lead") {
-			live.giving.Go(func() { _ = live.steer(ctx, what) })
+			live.giving.Go(func() { _ = live.turn.Steer(ctx, what) })
 		}
 	}
 }

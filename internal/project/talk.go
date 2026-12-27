@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/TKrisee/slop-machine/internal/bench"
 	"github.com/TKrisee/slop-machine/internal/store"
 )
 
@@ -181,17 +182,16 @@ func (e *Engine) readChat(ctx context.Context, s *projectState, at *seat) (chang
 	if err != nil {
 		return change, e.rejectSkillCommand(ctx, skill, err)
 	}
-	scope := turnScope{ProjectID: s.ProjectID, Picks: picks, ReplyOnly: true, ReadRoots: s.folders(),
-		mcpDirectory: s.Repository.Folder, appTools: e.leadTools(ctx, s)}
-	effort := ""
+	session := bench.Session{Project: s.ProjectID, Folder: filepath.Dir(packet), Reads: s.folders(), Servers: s.Repository.Folder, ReplyOnly: true,
+		Seat: bench.Seat{Role: "lead", Skills: picks, Chat: e.chatGuidance(ctx), Tools: e.leadTools(ctx, s)}}
 	if s.Starting {
-		effort = "high"
+		session.Effort = "high"
 	}
-	lead, err := e.open(ctx, filepath.Dir(packet), "lead", effort, "", false, scope)
+	lead, err := e.local.Open(ctx, session)
 	if err != nil {
 		return change, err
 	}
-	defer closeChannel(lead)
+	defer bench.Close(lead)
 	hears := at
 	var lines []string
 	if skill.ID != "" {

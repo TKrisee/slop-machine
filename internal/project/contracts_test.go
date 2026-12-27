@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/TKrisee/slop-machine/internal/bench"
 	"github.com/TKrisee/slop-machine/internal/costprofile"
 	"github.com/TKrisee/slop-machine/internal/store"
 )
@@ -101,8 +102,8 @@ func TestPlanRepairNamesTheRejectedPartAndRetainsRequest(t *testing.T) {
 	if err == nil {
 		t.Fatal("duplicate part id passed validation")
 	}
-	request := "Build two milestones for the operator's console formatter."
-	repair := correctionPrompt("Intake", request, err)
+	request, repair := "Build two milestones for the operator's console formatter.", ""
+	_ = bench.Valid("Intake", request, func(prompt string) error { repair = prompt; return nil }, func() error { return err })
 	for _, want := range []string{plan.Parts[0].ID, "unique", request, "same output schema"} {
 		if !strings.Contains(repair, want) {
 			t.Fatalf("missing %q in repair input: %q", want, repair)

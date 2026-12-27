@@ -1,4 +1,4 @@
-// Package structure keeps the engine and workspace from growing back after
+// Package structure keeps the engine, the bench and the workspace from growing back after
 // they were cut down, and keeps removed names from returning. It measures
 // code size, saved state, kinds of wait, compatibility code and the
 // identifiers that were deleted. Every number is a ratchet. It may not rise
@@ -35,6 +35,7 @@ type baseline struct {
 // fixes says what to do instead when a number rises.
 var fixes = map[string]string{
 	"project_go_lines":     "internal/project may not grow by thousands of lines: delete the path you replaced",
+	"bench_go_lines":       "internal/bench may not grow by thousands of lines: delete the path you replaced",
 	"workspace_go_lines":   "internal/workspace may not grow by thousands of lines: delete the path you replaced",
 	"project_state_fields": "don't save a new projectState field: derive it from Git or the store",
 	"hold_kinds":           "don't add a kind of wait: use the one Wait's kinds",
@@ -109,11 +110,10 @@ func findGone(root string, gone []string) ([]string, error) {
 func measure(root string) (map[string]int, error) {
 	m := map[string]int{"parked_writes": 0}
 	var err error
-	if m["project_go_lines"], err = goLines(filepath.Join(root, "internal", "project")); err != nil {
-		return nil, err
-	}
-	if m["workspace_go_lines"], err = goLines(filepath.Join(root, "internal", "workspace")); err != nil {
-		return nil, err
+	for _, name := range []string{"project", "bench", "workspace"} {
+		if m[name+"_go_lines"], err = goLines(filepath.Join(root, "internal", name)); err != nil {
+			return nil, err
+		}
 	}
 	files, err := parsePackage(filepath.Join(root, "internal", "project"))
 	if err != nil {

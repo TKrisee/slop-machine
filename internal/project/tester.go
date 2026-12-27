@@ -5,13 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
-	"slices"
 	"strings"
 	"time"
 
-	"github.com/TKrisee/slop-machine/internal/costprofile"
+	"github.com/TKrisee/slop-machine/internal/bench"
 	"github.com/TKrisee/slop-machine/internal/mcpproxy"
-	"github.com/TKrisee/slop-machine/internal/runner"
 	"github.com/TKrisee/slop-machine/internal/store"
 	"github.com/TKrisee/slop-machine/internal/workspace"
 )
@@ -143,46 +141,31 @@ func (e *Engine) test(ctx context.Context, run *testRun) (string, error) {
 	if err := e.admitWork(run.folders[0].Project.Folder); err != nil {
 		return "", err
 	}
-	trees, err := e.cfg.Workspaces.PrepareFolders(ctx, run.folders)
+	job := bench.Job{Project: run.projectID, Folders: run.folders, Warm: true}
+	tree, err := e.bench.Folder(ctx, job)
 	if err != nil {
 		return "", err
 	}
 	defer func() {
-		if err := e.cfg.Workspaces.Drop(context.WithoutCancel(ctx), run.projectID, trees...); err != nil {
+		if err := e.bench.Drop(context.WithoutCancel(ctx), run.projectID, tree); err != nil {
 			slog.Warn("Slop Machine kept the Tester's copy of a project", "project", run.projectID, "error", err)
 		}
 	}()
-	tree := trees[0]
-	tree.Siblings = trees[1:]
-	config, err := e.cfg.Store.ProjectWorkspace(ctx, run.projectID)
+	place, err := e.bench.Sit(ctx, job, tree)
 	if err != nil {
 		return "", err
 	}
-	if err := e.cfg.Workspaces.PrepareWarmInputs(ctx, tree, config.WarmFolders); err != nil {
-		return "", err
-	}
-	notes, err := e.contextDir(run.projectID) // where the request's files are
+	channel, err := place.Open(ctx, bench.Seat{Role: "tester", Tools: []mcpproxy.Internal{e.findingTool(run)}})
 	if err != nil {
 		return "", err
 	}
-	scope := turnScope{
-		ProjectID: run.projectID, ReadRoots: []string{notes}, CompositeReadRoots: siblingRoots(tree), GitData: tree.GitData(), UseHomeFolder: config.Access >= store.AccessHigh,
-		mcpDirectory: tree.Path, appTools: []mcpproxy.Internal{e.findingTool(run)},
-	}
-	if ctx, err = e.letOutside(ctx, &scope, tree, config); err != nil {
-		return "", err
-	}
-	channel, err := e.openTrying(ctx, tree.Path, "tester", "", scope)
-	if err != nil {
-		return "", err
-	}
-	defer closeChannel(channel)
-	run.provider, run.model, run.effort = actualChoice(channel, "")
+	defer bench.Close(channel)
+	run.provider, run.model, run.effort = bench.Choice(channel, "")
 	if err := e.testerIs(ctx, run, "running"); err != nil {
 		return "", err
 	}
 	input := "Try out the project in " + tree.Path + "."
-	if roots := siblingRoots(tree); len(roots) != 0 {
+	if roots := tree.SiblingFolders(); len(roots) != 0 {
 		input += " Its other folders, read-only: " + strings.Join(roots, ", ") + "."
 	}
 	input += "\nWhat the customer asked for is only for you to know what matters to them and which language they write. Others do that work:\n" + run.request
@@ -191,52 +174,12 @@ func (e *Engine) test(ctx context.Context, run *testRun) (string, error) {
 	}
 	var report testerReport
 	err = e.ask(ctx, channel, nil, "Tester", input, &report)
-	if err == nil && report.Needs != nil && !config.Access.Programs() {
+	if err == nil && report.Needs != nil && !place.Access().Programs() {
 		e.activeMu.Lock()
 		run.needs = strings.TrimSpace(*report.Needs)
 		e.activeMu.Unlock()
 	}
 	return report.Summary, err
-}
-
-// openTrying opens the Tester or the Reviewer on a model of the project's cost
-// profile. Whose work it tries is a model too, or "": a model of another
-// provider comes first then, and that model itself last. A small model works
-// only when no other of its provider can now.
-func (e *Engine) openTrying(ctx context.Context, folder, role, whose string, scope turnScope) (runner.Channel, error) {
-	policy, err := e.costFor(ctx, scope.ProjectID)
-	if err != nil {
-		return nil, err
-	}
-	if policy == nil {
-		return e.open(ctx, folder, role, "", "", true, scope)
-	}
-	models := slices.DeleteFunc(costprofile.Neutral(scope.ProjectID, policy.Models), func(model string) bool { return slices.Contains(policy.Small, model) })
-	models = append(models, policy.Small...)
-	provider, _ := modelChoice(whose)
-	closeness := func(model string) int {
-		switch other, _ := modelChoice(model); {
-		case model == whose:
-			return 2
-		case other == provider:
-			return 1
-		}
-		return 0
-	}
-	slices.SortStableFunc(models, func(a, b string) int { return closeness(a) - closeness(b) })
-	err = errors.New("no model can work now")
-	for _, model := range models {
-		efforts := policy.Supported(model)
-		if len(efforts) == 0 {
-			continue
-		}
-		channel, openErr := e.open(ctx, folder, role, efforts[min(1, len(efforts)-1)], model, true, scope)
-		if openErr == nil {
-			return channel, nil
-		}
-		err = openErr
-	}
-	return nil, err
 }
 
 // findingTool takes the Tester's findings one by one, so a run that ends
@@ -261,7 +204,7 @@ func (e *Engine) findingTool(run *testRun) mcpproxy.Internal {
 			}
 			e.activeMu.Lock()
 			defer e.activeMu.Unlock()
-			files, err := workplaceOf(ctx).read(in.Files, run.files...)
+			files, err := bench.Files(ctx, in.Files, run.files...)
 			if err != nil {
 				return "", err
 			}

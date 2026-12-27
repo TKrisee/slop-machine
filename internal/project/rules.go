@@ -97,7 +97,7 @@ func (e *Engine) RulesChanged(ctx context.Context, channelID, news string) {
 	for _, live := range e.live {
 		if live.channelID == channelID && live.name != "Lead" {
 			live.giving.Go(func() {
-				_ = live.steer(ctx, "The project's rules changed:\n"+news+"\n\nGo by that from now on, also for what you have made already. Don't answer this.")
+				_ = live.turn.Steer(ctx, "The project's rules changed:\n"+news+"\n\nGo by that from now on, also for what you have made already. Don't answer this.")
 			})
 		}
 	}

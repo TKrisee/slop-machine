@@ -126,11 +126,18 @@ func (c *routedChannel) Start(ctx context.Context, opts TurnOptions) (*Turn, err
 	return turn, err
 }
 
-// ChannelChoice exposes a router's resolved provider, model and effort without
-// exposing any account data. Direct adapters have no router choice.
+// Choice is the provider, model and effort the router resolved.
+func (c *routedChannel) Choice() (provider, model, effort string) {
+	return c.options.Provider, c.options.Model, c.options.Effort
+}
+
+// ChannelChoice exposes what a channel runs on without exposing any account
+// data. Direct adapters can't say.
 func ChannelChoice(channel Channel) (provider, model, effort string) {
-	if selected, ok := unwrapRunnerChannel(channel).(*routedChannel); ok {
-		return selected.options.Provider, selected.options.Model, selected.options.Effort
+	if selected, ok := unwrapRunnerChannel(channel).(interface {
+		Choice() (provider, model, effort string)
+	}); ok {
+		return selected.Choice()
 	}
 	return "", "", ""
 }

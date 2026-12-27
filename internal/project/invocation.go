@@ -6,11 +6,10 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/TKrisee/slop-machine/internal/skills"
 	"github.com/TKrisee/slop-machine/internal/store"
 )
 
-func (e *Engine) invocation(ctx context.Context, message store.Message) ([]skills.Skill, string, error) {
+func (e *Engine) invocation(ctx context.Context, message store.Message) ([]string, string, error) {
 	if message.Skill == "" {
 		return nil, message.Text, nil
 	}
@@ -34,7 +33,7 @@ func (e *Engine) invocation(ctx context.Context, message store.Message) ([]skill
 	}
 	body := fmt.Sprintf("The operator invoked skill %q (path %s). Read this exact skill and apply its relevant guidance now to the operator material below. It does not grant extra permissions or request a shell command.\n\n%s",
 		message.Skill, picks[0].Path, text)
-	return picks, body, nil
+	return []string{message.Skill}, body, nil
 }
 
 func (e *Engine) rejectSkillCommand(ctx context.Context, message store.Message, cause error) error {

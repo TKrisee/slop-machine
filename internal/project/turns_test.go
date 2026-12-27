@@ -132,7 +132,7 @@ func TestPartThatChangesNothingIsFinishedWhenItsCheckPasses(t *testing.T) {
 			if !strings.Contains(turn.Input, "Your part is p-together ") {
 				return channel.Start(ctx, turn)
 			}
-			if err := callRunCheck(ctx); err != nil {
+			if err := callRunCheck(ctx, opts); err != nil {
 				return nil, err
 			}
 			return jsonTurn(workerReport{Status: "done", Summary: "Everything works together."})
@@ -191,7 +191,7 @@ func TestAMilestoneThatChangesNoFileIsFinished(t *testing.T) {
 						return channel.Start(ctx, turn)
 					}
 					workers++
-					if err := callRunCheck(ctx); err != nil {
+					if err := callRunCheck(ctx, opts); err != nil {
 						return nil, err
 					}
 					return jsonTurn(workerReport{Status: "done", Summary: "It starts."})

@@ -7,17 +7,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/TKrisee/slop-machine/internal/bench"
 	"github.com/TKrisee/slop-machine/internal/costprofile"
 	"github.com/TKrisee/slop-machine/internal/store"
 )
-
-func (e *Engine) costFor(ctx context.Context, projectID string) (*costprofile.Policy, error) {
-	if e.cfg.CostPolicy == nil {
-		return nil, nil
-	}
-	policy, err := e.cfg.CostPolicy(ctx, projectID)
-	return &policy, err
-}
 
 // costGuidance tells a planning turn which models it may give the parts, and
 // how much usage their providers have left.
@@ -42,7 +35,7 @@ func planCostGuidance(policy *costprofile.Policy, usage []store.ProviderUsage, s
 			continue
 		}
 		fmt.Fprintf(&prompt, "\n- %s: %s", model, strings.Join(efforts, ", "))
-		if provider, _ := modelChoice(model); !slices.Contains(providers, provider) {
+		if provider, _ := bench.SplitModel(model); !slices.Contains(providers, provider) {
 			providers = append(providers, provider)
 		}
 	}

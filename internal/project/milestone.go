@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/TKrisee/slop-machine/internal/bench"
 	"github.com/TKrisee/slop-machine/internal/platform"
 	"github.com/TKrisee/slop-machine/internal/runner"
 	"github.com/TKrisee/slop-machine/internal/store"
@@ -266,7 +267,7 @@ func (e *Engine) askLead(ctx context.Context, channel runner.Channel, s *project
 		if err := e.leadProgress(ctx, s, "running", doing, current); err != nil {
 			return err
 		}
-		policy, err := e.costFor(ctx, s.ProjectID)
+		policy, err := e.local.Cost(ctx, s.ProjectID)
 		if err == nil {
 			err = e.askValid(ctx, current, s, "LeadTurn", prompt+e.costGuidance(ctx, policy, fmt.Sprintf("lead:%s:%d", s.ProjectID, s.Plan.Revision)), out, func() error {
 				current := s.Plan
@@ -317,12 +318,12 @@ func (e *Engine) askLead(ctx context.Context, channel runner.Channel, s *project
 		delete(e.leadMCP, s.ProjectID)
 	}
 	e.leadMu.Unlock()
-	closeChannel(channel)
+	bench.Close(channel)
 	fresh, err := runner.ReopenChannel(ctx, channel)
 	if err != nil {
 		return err
 	}
-	defer closeChannel(fresh)
+	defer bench.Close(fresh)
 	return ask(fresh)
 }
 
@@ -363,13 +364,13 @@ func (e *Engine) leadSession(ctx context.Context, s *projectState, path string, 
 	if err != nil {
 		return nil, err
 	}
-	generation += fmt.Sprint(":", e.chatter(ctx), ":", e.canDraw(ctx, s.ProjectID))
+	generation += fmt.Sprint(":", e.chatter(ctx), ":", len(e.local.Pictures(ctx, s.ProjectID)) != 0)
 	e.leadMu.Lock()
 	channel := e.leads[s.ProjectID]
 	previousGeneration := e.leadMCP[s.ProjectID]
 	e.leadMu.Unlock()
 	if channel != nil {
-		provider, _, _ := actualChoice(channel, "")
+		provider, _, _ := bench.Choice(channel, "")
 		if previousGeneration == generation && (provider != "claude" || len(readRoots) == 0) {
 			return channel, nil
 		}
@@ -387,7 +388,8 @@ func (e *Engine) leadSession(ctx context.Context, s *projectState, path string, 
 }
 
 func (e *Engine) openLead(ctx context.Context, s *projectState, path string, readRoots []string) (runner.Channel, error) {
-	return e.open(ctx, path, "lead", "high", "", false, turnScope{ProjectID: s.ProjectID, ReadRoots: readRoots, mcpDirectory: s.Repository.Folder, appTools: e.leadTools(ctx, s)})
+	return e.local.Open(ctx, bench.Session{Project: s.ProjectID, Folder: path, Reads: readRoots, Servers: s.Repository.Folder,
+		Seat: bench.Seat{Role: "lead", Effort: "high", Chat: e.chatGuidance(ctx), Tools: e.leadTools(ctx, s)}})
 }
 
 func (e *Engine) releaseLead(id string) {
@@ -397,7 +399,7 @@ func (e *Engine) releaseLead(id string) {
 	delete(e.leadMCP, id)
 	e.leadMu.Unlock()
 	if channel != nil {
-		closeChannel(channel)
+		bench.Close(channel)
 	}
 }
 

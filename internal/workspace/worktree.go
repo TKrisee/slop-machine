@@ -203,6 +203,15 @@ func (t Worktree) repositories() []Worktree {
 	return append(out, t)
 }
 
+// SiblingFolders are the paths of the read-only folders beside the work's.
+func (t Worktree) SiblingFolders() []string {
+	var folders []string
+	for _, sibling := range t.Siblings {
+		folders = append(folders, sibling.Path)
+	}
+	return folders
+}
+
 // GitData is where Git keeps its data for the folder, its submodules and its
 // siblings: the operator's repositories. Commands may read it, and no agent
 // may write there.

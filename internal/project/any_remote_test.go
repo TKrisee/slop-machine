@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/TKrisee/slop-machine/internal/bench"
 	"github.com/TKrisee/slop-machine/internal/githubpr"
 	"github.com/TKrisee/slop-machine/internal/gittest"
 	"github.com/TKrisee/slop-machine/internal/runner"
@@ -48,7 +49,7 @@ func anyRemoteRunner(current *int) scriptedRunner {
 				if err := os.WriteFile(filepath.Join(opts.CWD, name), []byte("done\n"), 0600); err != nil {
 					return nil, err
 				}
-				if err := callRunCheck(ctx); err != nil {
+				if err := callRunCheck(ctx, opts); err != nil {
 					return nil, err
 				}
 				return jsonTurn(workerReport{Status: "done", Summary: "Wrote " + name})
@@ -129,8 +130,9 @@ func attachFolder(t *testing.T, root, folder string, plan plan, goal milestone, 
 	state := &projectState{ProjectID: project.ID, ChannelID: channel.ID, Repository: repo,
 		Plan: plan, Roadmap: []milestone{goal}, Members: []memberState{mainMember(repo, repo.InitialTip)}, Allowance: 10,
 		Completed: map[string]partReceipt{}, Attempts: map[string]workspace.Worktree{}}
-	engine := newEngine(Config{Skills: noSkills(t), Store: db, Workspaces: ws, Checks: shellChecks{},
-		Runner: &runner.Router{Providers: map[string]runner.Runner{"codex": provider}}})
+	engine := newEngine(Config{Config: bench.Config{Skills: noSkills(t), Store: db, Workspaces: ws, Checks: shellChecks{},
+		Runner: &runner.Router{Providers: map[string]runner.Runner{"codex": provider}}}})
+	serveTools(engine)
 	t.Cleanup(engine.closeLeads)
 	limitWorkers(t, engine, 1)
 	if err := engine.save(ctx, state); err != nil {

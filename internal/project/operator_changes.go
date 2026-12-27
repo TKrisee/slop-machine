@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/TKrisee/slop-machine/internal/bench"
 	"github.com/TKrisee/slop-machine/internal/store"
 	"github.com/TKrisee/slop-machine/internal/workspace"
 )
@@ -138,7 +139,7 @@ func (e *Engine) judgeChanges(ctx context.Context, s *projectState, changes []wo
 	if err != nil {
 		return out, err
 	}
-	defer closeChannel(channel)
+	defer bench.Close(channel)
 	prompt := situation + " The uncommitted changes are listed with their diffs in " + file + ". Judge each change the way a careful developer would:\n" +
 		"- Editor or tool churn, such as settings an editor rewrites, caches, generated metadata or lock-file noise: leave it out of both lists.\n" +
 		"- The operator's own real work that the project needs, such as documents, code or art they made: put its path in commit and write commit_message in the project's style.\n" +

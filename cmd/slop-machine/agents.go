@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 
 	"github.com/TKrisee/slop-machine/contract/schemas"
+	"github.com/TKrisee/slop-machine/internal/bench"
 	"github.com/TKrisee/slop-machine/internal/checks"
 	"github.com/TKrisee/slop-machine/internal/checkscratch"
 	"github.com/TKrisee/slop-machine/internal/githubpr"
@@ -83,11 +84,12 @@ func openAgentRuns(ctx context.Context, providers *providerRuntime, platformRunt
 		return nil, err
 	}
 	engine, err := project.New(project.Config{
-		MCPProxy: binding.proxy, MCPProxyURL: binding.url, PullRequests: binding.pulls, ProgramsWriting: platform.ProgramsWriting,
-		Store: database, Runner: router, Checks: executor, Workspaces: workspaces,
-		ProjectsDir: projects, Schemas: schemas.Files, Prompts: prompts.Files,
-		CostPolicy: providers.costPolicy, CostUsage: providers.usageView,
-		WorkActivity: platformRuntime.WorkActivity, Skills: library, Programs: programs,
+		Config: bench.Config{
+			MCPProxy: binding.proxy, MCPProxyURL: binding.url, Store: database, Runner: router, Checks: executor, Workspaces: workspaces,
+			Schemas: schemas.Files, Prompts: prompts.Files, Skills: library, CostPolicy: providers.costPolicy,
+		},
+		PullRequests: binding.pulls, ProgramsWriting: platform.ProgramsWriting, ProjectsDir: projects, CostUsage: providers.usageView,
+		WorkActivity: platformRuntime.WorkActivity, Programs: programs,
 		AdmitWork: func(path string) error {
 			settings, err := database.Settings(ctx)
 			if err != nil {

@@ -1,0 +1,305 @@
+package bench
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"time"
+
+	"github.com/TKrisee/slop-machine/internal/mcpproxy"
+	"github.com/TKrisee/slop-machine/internal/runner"
+	"github.com/TKrisee/slop-machine/internal/store"
+)
+
+// session is an agent's session with the app's tools and the project's MCP
+// servers around the provider's.
+type session struct {
+	runner.Channel
+	mcp      *mcpproxy.Session // nil without tools and servers
+	place    *place            // whose Git is readied before each turn, or nil
+	turn     atomic.Pointer[runningTurn]
+	commands mcpproxy.Background // the app's long calls, which a message sets aside
+	reopen   func(context.Context) (runner.Channel, error)
+}
+
+// runningTurn is a session's turn and the context it runs in.
+type runningTurn struct {
+	*runner.Turn
+	ctx context.Context
+}
+
+// folderError is a folder that couldn't be readied for a turn. It isn't the turn's failure.
+type folderError struct{ error }
+
+// unconfirmed is why a turn ended that its provider didn't stop in time.
+const unconfirmed = "cancellation had no confirmed terminal event"
+
+// Start runs a turn. Input that comes while it runs sets a long call of the
+// app's aside first, and the turn is over only once those calls have ended.
+func (s *session) Start(ctx context.Context, options runner.TurnOptions) (*runner.Turn, error) {
+	if s.place != nil {
+		if err := s.place.cfg.Workspaces.PointGit(s.place.tree); err != nil {
+			return nil, folderError{err}
+		}
+	}
+	end := s.commands.Open(ctx)
+	inner, err := s.Channel.Start(ctx, options)
+	if err != nil {
+		end()
+		return nil, err
+	}
+	s.turn.Store(&runningTurn{inner, ctx})
+	over, late := make(chan struct{}), make(chan struct{}, 1)
+	turn, send := runner.NewTurn(func(ctx context.Context, input string) error {
+		defer s.commands.Message()()
+		return inner.Steer(ctx, input)
+	}, func(ctx context.Context) error {
+		err := inner.Interrupt(ctx)
+		select {
+		case <-over:
+		case <-ctx.Done():
+			select {
+			case late <- struct{}{}:
+			default:
+			}
+		}
+		return err
+	})
+	go func() {
+		defer close(over)
+		last := runner.Event{Kind: runner.EventEnd, Outcome: runner.OutcomeFailed, Text: "model channel closed without a terminal event"}
+		for {
+			select {
+			case event, ok := <-inner.Events:
+				if ok && event.Kind != runner.EventEnd {
+					send(event)
+					continue
+				}
+				if ok {
+					last = event
+				}
+			case <-late:
+				last.Text = unconfirmed
+			}
+			break
+		}
+		end()
+		send(last)
+	}()
+	return turn, nil
+}
+
+func (s *session) Unwrap() runner.Channel { return s.Channel }
+
+func (s *session) Reopen(ctx context.Context) (runner.Channel, error) {
+	if err := s.closeMCP(); err != nil {
+		return nil, err
+	}
+	return s.reopen(ctx)
+}
+
+// ErrServersRun is a closed session whose MCP servers may still run.
+var ErrServersRun = errors.New("could not settle the project MCP session")
+
+func (s *session) closeMCP() error {
+	if s.mcp != nil && s.mcp.Close() != nil {
+		return ErrServersRun
+	}
+	return nil
+}
+
+func (s *session) Close(ctx context.Context) error {
+	err := s.closeMCP()
+	return errors.Join(err, s.Channel.Close(ctx))
+}
+
+// workplaceKey carries the workplace of the agent that calls an app tool.
+type workplaceKey struct{}
+
+// workplace is where an agent works: the folders its session may read, its
+// own first, the private home and TMPDIR of its running turn, and what runs
+// its long calls.
+type workplace struct {
+	folders    []string
+	home, temp string
+	commands   *mcpproxy.Background
+}
+
+func workplaceOf(ctx context.Context) workplace {
+	at, _ := ctx.Value(workplaceKey{}).(workplace)
+	return at
+}
+
+func mcpRole(role string, writable bool, scope turnScope) string {
+	if scope.mcpDirectory == "" || scope.ProjectID == "" {
+		return ""
+	}
+	switch role {
+	case "lead":
+		return "lead"
+	case "worker", "narrow", "conflict":
+		if writable && !scope.ReplyOnly {
+			return "worker"
+		}
+	}
+	return ""
+}
+
+// openSession opens a session. role is what the project's MCP servers are
+// allowed to, or "" for a session without them and without the app's tools.
+func (l *Local) openSession(ctx context.Context, opts runner.SessionOptions, role string, scope turnScope) (runner.Channel, error) {
+	s := &session{place: scope.place}
+	s.reopen = func(next context.Context) (runner.Channel, error) { return l.openSession(next, opts, role, scope) }
+	with, err := opts, error(nil)
+	if role != "" {
+		err = l.openMCP(ctx, s, &with, role, scope)
+	}
+	if err == nil {
+		s.Channel, err = l.cfg.Runner.Open(ctx, with)
+	}
+	if err != nil {
+		_ = s.closeMCP()
+		return nil, err
+	}
+	return s, nil
+}
+
+func (l *Local) openMCP(ctx context.Context, s *session, opts *runner.SessionOptions, role string, scope turnScope) error {
+	records, _, err := l.cfg.Store.MCPRuntimeCatalog(ctx, scope.ProjectID, role)
+	if err != nil {
+		return err
+	}
+	opts.DeveloperInstructions += "\nUse only MCP tools made available through the Slop Machine project connection. Do not probe a separate native connector or guess a tool name. If a tool is absent, use available project evidence and state what you couldn't verify."
+	if names := slices.Sorted(maps.Keys(records)); len(names) != 0 {
+		opts.DeveloperInstructions += "\nThe project connection has these configured servers for this role: " + strings.Join(names, ", ") + ". These are server labels. Use the actual tools listed in the Slop Machine connection."
+	}
+	var tools []mcpproxy.Internal
+	if l.serves() {
+		tools = slices.Clone(scope.appTools)
+	}
+	folders := slices.Concat([]string{opts.CWD}, opts.ReadRoots, opts.CompositeReadRoots)
+	for i, tool := range tools {
+		opts.ToolTimeout = max(opts.ToolTimeout, tool.Timeout+5*time.Second)
+		handle := tool.Handle
+		if tool.Aside {
+			handle = func(ctx context.Context, args json.RawMessage) (string, error) {
+				return s.commands.Run(ctx, tool.Name, true, messageCame+"Then call "+tool.Name+" again for the result.", func(ctx context.Context) (string, error) {
+					return tool.Handle(ctx, args)
+				})
+			}
+		}
+		tools[i].Handle = func(ctx context.Context, args json.RawMessage) (string, error) {
+			at := workplace{folders: folders, commands: &s.commands}
+			if turn := s.turn.Load(); turn != nil {
+				at.home, at.temp = turn.Folders()
+				ctx = context.WithValue(ctx, stepsKey{}, turn.ctx.Value(stepsKey{}))
+			}
+			return handle(WithFiles(context.WithValue(ctx, workplaceKey{}, at), at.readFile), args)
+		}
+	}
+	if len(records)+len(tools) == 0 {
+		return nil
+	}
+	if !l.serves() {
+		return errors.New("project MCP proxy is unavailable")
+	}
+	upstreams := make(map[string]mcpproxy.Upstream, len(records))
+	for name, record := range records {
+		upstreams[name] = mcpproxy.Upstream{ID: record.ID, URL: record.URL, Resolve: func(ctx context.Context) (mcpproxy.Upstream, error) {
+			resolved, err := l.cfg.Store.ResolveMCPRuntime(ctx, scope.ProjectID, role, record.ID, record.Revision)
+			return mcpproxy.Upstream{ID: resolved.ID, Command: resolved.Command, Args: resolved.Args, URL: resolved.URL,
+				Env: resolved.Env, Headers: resolved.Headers, RequireOAuth: record.OAuth}, err
+		}}
+	}
+	s.mcp, err = l.cfg.MCPProxy.Open(mcpproxy.Scope{
+		CWD: scope.mcpDirectory, Servers: upstreams,
+		Allowed: func(ctx context.Context, server string) (bool, error) {
+			return l.cfg.Store.MCPAllowed(ctx, scope.ProjectID, role, records[server].ID, records[server].Revision)
+		},
+		Internal: tools, Activity: func(server string) func() {
+			if turn := s.turn.Load(); turn != nil {
+				return step(turn.ctx, " is using "+server)
+			}
+			return func() {}
+		},
+	})
+	if err != nil {
+		return errors.New("could not open the project MCP session")
+	}
+	opts.MCPProxy = &runner.MCPProxy{URL: l.cfg.MCPProxyURL, Token: s.mcp.Token()}
+	return nil
+}
+
+// serves reports whether sessions can have the app's tools.
+func (l *Local) serves() bool { return l.cfg.MCPProxy != nil && l.cfg.MCPProxyURL != "" }
+
+type filesKey struct{}
+
+// WithFiles is the context in which an app tool runs: read gets a file of the
+// agent that calls the tool, if it has no more than limit bytes.
+func WithFiles(ctx context.Context, read func(path string, limit int) ([]byte, error)) context.Context {
+	return context.WithValue(ctx, filesKey{}, read)
+}
+
+// Files adds what the agent that calls an app tool attaches to the files its
+// message has, all or none, within the attachment limits.
+func Files(ctx context.Context, paths []string, files ...store.WorkerAttachment) ([]store.WorkerAttachment, error) {
+	read, _ := ctx.Value(filesKey{}).(func(string, int) ([]byte, error))
+	if len(files)+len(paths) > store.MaxAttachments {
+		return nil, fmt.Errorf("one message can have %d files, and this one has %d already", store.MaxAttachments, len(files))
+	}
+	remaining := store.MaxAttachmentBytes
+	for _, file := range files {
+		remaining -= file.Size()
+	}
+	for _, path := range paths {
+		data, err := read(path, remaining)
+		if err != nil {
+			return nil, fmt.Errorf("%s can't be attached: %w", path, err)
+		}
+		file, err := store.NewWorkerAttachment(filepath.Base(path), data)
+		if err != nil {
+			return nil, fmt.Errorf("%s can't be attached: give it a plain name", path)
+		}
+		remaining -= len(data)
+		files = append(files, file)
+	}
+	return files, nil
+}
+
+// readFile reads a regular file in a folder the agent works in. Hidden ones
+// stay out: they hold settings and passwords.
+func (w workplace) readFile(path string, limit int) ([]byte, error) {
+	path = filepath.Clean(strings.Replace(path, "$TMPDIR", w.temp, 1)) // no shell has expanded it
+	for _, folder := range append(slices.Clone(w.folders), w.temp) {
+		inside := path
+		if filepath.IsAbs(path) {
+			inside, _ = filepath.Rel(folder, path)
+		}
+		if folder == "" || !filepath.IsLocal(inside) || hidden(inside) {
+			continue
+		}
+		root, err := os.OpenRoot(folder)
+		if err != nil {
+			continue
+		}
+		defer root.Close()
+		switch info, err := root.Lstat(inside); {
+		case err != nil:
+			continue
+		case !info.Mode().IsRegular():
+			return nil, errors.New("it is not a file")
+		case info.Size() > int64(limit):
+			return nil, fmt.Errorf("the files of one message can have %d MB together", store.MaxAttachmentBytes/1_000_000)
+		}
+		return root.ReadFile(inside)
+	}
+	return nil, errors.New("there is no such file in your folder or $TMPDIR")
+}

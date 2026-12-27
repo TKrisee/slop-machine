@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/TKrisee/slop-machine/internal/bench"
 	"github.com/TKrisee/slop-machine/internal/platform"
 	"github.com/TKrisee/slop-machine/internal/store"
 	"github.com/TKrisee/slop-machine/internal/workspace"
@@ -58,11 +59,11 @@ func (e *Engine) intake(ctx context.Context, message store.Message, states map[s
 		return err
 	}
 	defer os.Remove(dir)
-	channel, err := e.open(ctx, dir, "intake", "medium", "", false, turnScope{Picks: picks})
+	channel, err := e.local.Open(ctx, bench.Session{Folder: dir, Seat: bench.Seat{Role: "intake", Effort: "medium", Skills: picks}})
 	if err != nil {
 		return e.inputError(ctx, message, err)
 	}
-	defer closeChannel(channel)
+	defer bench.Close(channel)
 	var out intake
 	var repos [][]workspace.Project // of each destination
 	prompt := "Customer's request:\n" + input + e.attachedTo("", request.Attachments) + "\nManaged projects (ID name: folders):\n" + strings.Join(catalog, "\n")

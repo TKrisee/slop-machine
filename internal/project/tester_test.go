@@ -3,9 +3,6 @@ package project
 import (
 	"context"
 	"errors"
-	"fmt"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -13,11 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/modelcontextprotocol/go-sdk/mcp"
-
-	"github.com/TKrisee/slop-machine/internal/costprofile"
 	"github.com/TKrisee/slop-machine/internal/gittest"
-	"github.com/TKrisee/slop-machine/internal/mcpproxy"
 	"github.com/TKrisee/slop-machine/internal/runner"
 	"github.com/TKrisee/slop-machine/internal/store"
 	"github.com/TKrisee/slop-machine/internal/workspace"
@@ -38,15 +31,7 @@ func importedProject(t *testing.T, try func(context.Context, runner.SessionOptio
 	if err := e.save(t.Context(), s); err != nil {
 		t.Fatal(err)
 	}
-	prompt, err := prompts.Files.ReadFile("tester.md")
-	if err != nil {
-		t.Fatal(err)
-	}
-	e.prompts["tester"] = string(prompt)
-	e.cfg.MCPProxy = mcpproxy.New(mcpproxy.Config{})
-	server := httptest.NewServer(e.cfg.MCPProxy)
-	t.Cleanup(func() { _ = e.cfg.MCPProxy.Close(); server.Close() })
-	e.cfg.MCPProxyURL = server.URL
+	e.cfg.Prompts = prompts.Files
 	e.cfg.Runner = scriptedRunner(func(_ context.Context, opts runner.SessionOptions) (runner.Channel, error) {
 		return scriptedChannel(func(ctx context.Context, turn runner.TurnOptions) (*runner.Turn, error) {
 			if !strings.HasPrefix(opts.DeveloperInstructions, "# Tester turn") {
@@ -77,43 +62,9 @@ func shopCard(_ context.Context, input string) leadTurn {
 	return turn
 }
 
-type bearer string
-
-func (b bearer) RoundTrip(r *http.Request) (*http.Response, error) {
-	r = r.Clone(r.Context())
-	r.Header.Set("Authorization", "Bearer "+string(b))
-	return http.DefaultTransport.RoundTrip(r)
-}
-
-// useTool calls one of the app's tools the way an agent's CLI does.
-func useTool(ctx context.Context, opts runner.SessionOptions, name string, args map[string]any) (string, error) {
-	client, err := mcp.NewClient(&mcp.Implementation{Name: "fixture", Version: "1"}, nil).Connect(ctx,
-		&mcp.StreamableClientTransport{Endpoint: opts.MCPProxy.URL, HTTPClient: &http.Client{Transport: bearer(opts.MCPProxy.Token)}}, nil)
-	if err != nil {
-		return "", err
-	}
-	defer client.Close()
-	result, err := client.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: args})
-	if err != nil {
-		return "", err
-	}
-	said, _ := result.Content[0].(*mcp.TextContent)
-	if result.IsError {
-		return "", fmt.Errorf("%s was refused: %v", name, said)
-	}
-	return said.Text, nil
-}
-
 func noteFinding(ctx context.Context, opts runner.SessionOptions, finding string, files ...string) error {
 	_, err := useTool(ctx, opts, "note_finding", map[string]any{"finding": finding, "files": files})
 	return err
-}
-
-// leavesSandbox reports whether the turn has the app's tool for commands
-// outside the sandbox.
-func leavesSandbox(turn context.Context) bool {
-	tool, _ := turn.Value(workerRunCheckKey{}).(*workerCheckTool)
-	return tool != nil
 }
 
 func testerMessages(t *testing.T, e *Engine, s *projectState) []store.Message {
@@ -198,9 +149,10 @@ func TestTheTesterTriesAgainOnceItsProgramIsAllowed(t *testing.T) {
 		t.Skip("nothing to allow on this system")
 	}
 	opened := make(chan bool, 3)
-	e, s := importedProject(t, func(ctx context.Context, _ runner.SessionOptions) (testerReport, error) {
-		opened <- leavesSandbox(ctx)
-		if leavesSandbox(ctx) {
+	e, s := importedProject(t, func(ctx context.Context, opts runner.SessionOptions) (testerReport, error) {
+		allowed := leavesSandbox(ctx, opts)
+		opened <- allowed
+		if allowed {
 			return testerReport{Summary: "I played the first level."}, nil
 		}
 		editor := "the game editor"
@@ -302,42 +254,6 @@ func TestOnlyAnImportedProjectWithoutACardIsTried(t *testing.T) {
 		change(s)
 		if (&Engine{}).newTest(t.Context(), s) != nil {
 			t.Errorf("%s: a Tester starts", name)
-		}
-	}
-}
-
-// The Reviewer's model is one of another provider than the worker's when it can
-// work now, then another one of the same, then the same. The Tester, like it,
-// takes any that can.
-func TestTryingTakesTheModelFurthestFromTheWorkersThatCanWork(t *testing.T) {
-	t.Parallel()
-	e, s, _ := checkedDelivery(t)
-	e.cfg.CostPolicy = func(context.Context, string) (costprofile.Policy, error) {
-		return costprofile.New("all_in", "", store.CostProfile{}, []store.ProviderStatus{
-			{Provider: "codex", Models: []store.ProviderModel{{ID: "gpt-main", IsDefault: true, Efforts: []string{"low", "medium", "high"}}, {ID: "gpt-luna", Efforts: []string{"low"}}}},
-			{Provider: "claude", Models: []store.ProviderModel{{ID: "sonnet", IsDefault: true, Efforts: []string{"low", "medium"}}, {ID: "opus", Efforts: []string{"low", "medium"}}}},
-		}), nil
-	}
-	for whose, want := range map[string][]string{
-		"":              {"claude:opus medium", "claude:sonnet medium", "codex:gpt-main medium", "codex:gpt-luna low"},
-		"claude:sonnet": {"codex:gpt-main medium", "codex:gpt-luna low", "claude:opus medium", "claude:sonnet medium"},
-	} {
-		var asked []string
-		e.cfg.Runner = scriptedRunner(func(_ context.Context, opts runner.SessionOptions) (runner.Channel, error) {
-			asked = append(asked, opts.Provider+":"+opts.Model+" "+opts.Effort)
-			if len(asked) < len(want) {
-				return nil, &runner.LimitError{Provider: opts.Provider, Reason: "reached its usage limit"}
-			}
-			return scriptedChannel(nil), nil
-		})
-		if _, err := e.openTrying(t.Context(), s.Repository.Folder, "tester", whose, turnScope{ProjectID: s.ProjectID}); err != nil {
-			t.Fatal(err)
-		}
-		if whose == "" {
-			slices.Sort(asked[:3]) // the big models favour no provider
-		}
-		if !slices.Equal(asked, want) {
-			t.Errorf("trying the work of %q asked %q, want %q", whose, asked, want)
 		}
 	}
 }

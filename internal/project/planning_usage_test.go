@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/TKrisee/slop-machine/internal/bench"
 	"github.com/TKrisee/slop-machine/internal/costprofile"
 	"github.com/TKrisee/slop-machine/internal/store"
 )
@@ -36,10 +37,10 @@ func TestPlanningNamesTheAllowedModelsAndTheUsageLeft(t *testing.T) {
 
 func TestActualChoiceDoesNotInventProvider(t *testing.T) {
 	t.Parallel()
-	if provider, model, _ := actualChoice(nil, ""); provider != "" || model != "" {
+	if provider, model, _ := bench.Choice(nil, ""); provider != "" || model != "" {
 		t.Fatalf("invented %s:%s", provider, model)
 	}
-	if provider, model, _ := actualChoice(nil, "local:configured"); provider != "local" || model != "configured" {
+	if provider, model, _ := bench.Choice(nil, "local:configured"); provider != "local" || model != "configured" {
 		t.Fatalf("did not preserve qualified selection: %s:%s", provider, model)
 	}
 }

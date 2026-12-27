@@ -21,11 +21,27 @@ type Turn struct {
 	scratch           *turnScratch
 	steer             func(context.Context, string) error
 	interrupt         func(context.Context) error
+	relayed           bool // it runs elsewhere, where its steering is logged
 }
 
 func newTurn(scratch *turnScratch) *Turn {
 	events := make(chan Event, 512)
 	return &Turn{Events: events, events: events, done: make(chan struct{}), scratch: scratch}
+}
+
+// NewTurn is a turn that runs elsewhere. What goes through send, from one
+// place at a time, are its events, the last one an EventEnd; send waits while
+// nobody takes them.
+func NewTurn(steer func(context.Context, string) error, interrupt func(context.Context) error) (turn *Turn, send func(Event)) {
+	t := newTurn(nil)
+	t.steer, t.interrupt, t.relayed = steer, interrupt, true
+	return t, func(event Event) {
+		if event.Kind == EventEnd {
+			t.end(event)
+		} else {
+			t.events <- event
+		}
+	}
 }
 
 // Folders are the turn's own private home and TMPDIR, which the app empties
@@ -48,7 +64,9 @@ func (t *Turn) Steer(ctx context.Context, input string) error {
 		return ErrTurnEnded
 	}
 	err := t.steer(ctx, input)
-	slog.Debug("told a running turn", "text", input, "error", err)
+	if !t.relayed {
+		slog.Debug("told a running turn", "text", input, "error", err)
+	}
 	return err
 }
 

@@ -77,7 +77,7 @@ func TestSiblingFoldersCarryDependentWork(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		roots := siblingRoots(tree)
+		roots := tree.SiblingFolders()
 		if len(roots) != 1 || len(tree.Siblings) != 1 || roots[0] == tree.Path {
 			t.Fatalf("wrong sibling scope %v", roots)
 		}

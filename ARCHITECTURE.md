@@ -10,6 +10,7 @@ Slop Machine is one Go program, `cmd/slop-machine`, that runs on the operator's 
 - **The web UI** is Preact and TypeScript in `web/src`. Vite builds it into `web/dist`, which the binary embeds when it is built with the `frontend` tag.
 - **The store** (`internal/store`) is one SQLite database in the app's data folder.
 - **The project engine** (`internal/project`) runs every project's work.
+- **The bench** (`internal/bench`) is where agents work. The engine decides what a part needs and what its result means; its bench makes the part's folder, opens the agents' sessions in it, and runs their commands and their check. See "The bench".
 - **The agents** are the operator's own CLIs, Codex and Claude Code. The app starts them and drives them (`internal/runner`). It never calls a model API itself.
 - **Git** does all the version control. The app runs the operator's own `git`, with their config, hooks, SSH agent and credential helpers (`internal/workspace`).
 - **`gh`** opens and merges GitHub pull requests (`internal/githubpr`).
@@ -155,7 +156,7 @@ The project's rules (`internal/project/rules.go`, table `project_rules`) are wha
 4. writes the context packet (`contextPacket` in `turns.go`), with the Lead's notes in `Assumptions`, each under an ID (`noteID`) by which the Lead drops it when it no longer holds. It is long: a worker gets its goal, the text of its requirements and the project's rules in its first message, and searches the packet for the rest;
 5. runs the parts (`runParts` in `wave.go`).
 
-`runParts` starts every part whose dependencies have finished, combines each one as it finishes, and starts the next, up to the worker limits: the global **Worker limit** and the project's own (`Settings.WorkersAtOnce`). `takePlace` (`places.go`) keeps one line for all projects: a worker starts when it is the first in line whose project has a free place. A changed limit reaches the line at once, through `Store.ProjectAccessChanges`. A planned check or a `run_host_command` that may take longer than two minutes also needs a place in `Engine.heavy`, one for every two cores (`room` in `check.go`): such commands use several cores each, and too many at once run each other out of time. The time limit counts from the start, and after 10 minutes of waiting the command starts anyway. The Lead knows how many workers its project can have when it splits work (`workers_at_once`). It says how long a milestone takes from what earlier ones took in all projects (`Store.WorkTimes`, in `times.json` beside the context packet). A `store.Clock` on each worker and milestone adds up the time that really ran, so a stopped project or a closed app doesn't count. A revised plan applies between two of these steps: workers of parts it doesn't keep stop, the others run on, and new parts start at once. For each part, `runPart`:
+`runParts` starts every part whose dependencies have finished, combines each one as it finishes, and starts the next, up to the worker limits: the global **Worker limit** and the project's own (`Settings.WorkersAtOnce`). `takePlace` (`places.go`) keeps one line for all projects: a worker starts when it is the first in line whose project has a free place. A changed limit reaches the line at once, through `Store.ProjectAccessChanges`. A planned check or a `run_host_command` that may take longer than two minutes also needs a place in `Local.heavy`, one for every two cores (`room` in `bench/command.go`): such commands use several cores each, and too many at once run each other out of time. The time limit counts from the start, and after 10 minutes of waiting the command starts anyway. The Lead knows how many workers its project can have when it splits work (`workers_at_once`). It says how long a milestone takes from what earlier ones took in all projects (`Store.WorkTimes`, in `times.json` beside the context packet). A `store.Clock` on each worker and milestone adds up the time that really ran, so a stopped project or a closed app doesn't count. A revised plan applies between two of these steps: workers of parts it doesn't keep stop, the others run on, and new parts start at once. For each part, `runPart`:
 
 - makes or resumes the part's copy (`prepareWavePart`, in `part_workspace.go`);
 - opens a worker channel with the `WorkerReport` schema and `prompts/worker.md`. When an earlier worker of the part was stopped in that copy, such as by closing the app, a Claude worker goes on with its session (`KeepSession` in `runner/claude_session.go`): Claude Code keeps it under an ID made from the copy's path, and it is deleted with the copy. Any other Claude session keeps nothing: `Close` asks Claude Code to quit, so that it deletes the session's long outputs, before it stops it. Codex and every other role start a new session;
@@ -171,11 +172,24 @@ The tools the worker gets come from the MCP proxy:
 
 The worker installs the packages it needs itself, inside its copy. A worker turn ends `done` or `blocked`. A part has one turn, and a second one when the Reviewer found something.
 
+#### The bench
+
+The engine never touches a part's folder, its agents' sessions or its commands itself. It asks a `bench.Bench` for them, an interface, so that a part can be worked on at another computer. `bench.Local`, this computer, is the only one so far. `runPart` and `reviewPart` read as if the folder were here:
+
+- `Folder` makes the folder at the commits a `bench.Job` names, and `Sit` sets it up and gives a `bench.Place`. The `workspace.Worktree` that comes back is the bench's own record: the engine saves it and hands it back, and reads only its text and its base from it;
+- `Place.Open` opens a session for a `bench.Seat`, which names the role, the model and the skills, and has the engine's own app tools (chat, history, `get_finished_work`). The bench adds its own: `run_check`, `run_host_command`, `make_picture`. The access level, the MCP servers, the prompts and the skills are the bench's (`bench.Config`);
+- a session is a `runner.Channel`. The bench has its own around the provider's (`session.go`): input for a running turn first sets a command of the app's aside, and a turn has ended once its commands have, too;
+- `Checked`, `Update`, `Look`, `Changes`, `PutBack`, `Finished` and `Files` are what else the engine wants from the folder; `HandOver`, `Finish` and `Drop` say what becomes of it.
+
+What goes through the interface is plain data, except the context and the handlers of the engine's tools. The context carries the end of the wait and the steps the activity line shows (`bench.WithSteps`), and a handler gets an agent's files from the bench (`bench.WithFiles`).
+
+The Lead, the Shop, the agent that resolves a conflict and the one that makes a picture always work at `bench.Local` (`Open`, `Conflict`, `Draw`). So does a finished part's check when it has to run again (`Again`).
+
 ### 5. Checks
 
 The worker's own `run_check` result is the only proof. Nothing runs the check again, unless the operator's branch moved (see Review and delivery).
 
-`workerCheckTool.run` (`worker_run_check.go`), which `mcpproxy.Background` runs beside the call until the turn ends, goes through `workspace.Check` (`workspace/work.go`), which:
+`runCheckTool` (`bench/command.go`), which `mcpproxy.Background` runs beside the call until the turn ends, goes through `workspace.Check` (`workspace/work.go`), which:
 
 1. commits the worker's files in its copy;
 2. runs the check right there through `checks.Executor.Run` (`internal/checks`), with the copy's build caches;
@@ -185,7 +199,7 @@ In the app's own copies Git may save what it compared (`GIT_OPTIONAL_LOCKS=1` in
 
 The commit is the proof, and it is what gets combined and delivered.
 
-On finish, `runPart` requires a passing result for the commit that holds the finished files (`workerCheckTool.result`).
+On finish, `runPart` requires a passing result for the commit that holds the finished files (`Place.Checked`). What `get_finished_work` brought in makes an earlier result void, also when it is only in a folder beside the worker's.
 
 A part that can't go on holds up only what builds on it (`partStopped` in `repair.go`): the app writes to the Lead, which has to say in that talk how the part goes on (`settled`): with a reply to its worker, a revised plan, what it waits for, or a question to the operator that names the part. The note is the only record. The part waits while it is pending (`stopped`), also over a restart, and then starts again in its folder. A worker that reports `blocked` waits for something and hasn't failed. When the Lead says nothing about it and its own question to the operator is open, the part waits for that answer (`WaitForAnswer`). A part that lacks something of another part, or the answer to someone else's question, rests once the Lead has put it in `waiting`: the part's record keeps what it waits for (`store.Part.WaitsFor`) until its status changes. It starts again when that part is finished, the question is settled or any message for its worker comes, so the Lead can't both write to the worker and let the part wait. `canWait` ends a wait for something that can't come any more, such as a part that itself needs this one. A failed check, a stalled turn, a finished part that can't be combined or a Deny on the part's access card is a failure, and what else fails before the Lead has looked belongs to the same one. The third in a row, with no part finished in between (`Failures`), pauses the project (`pauseOnFailure`). So a large milestone can have many, but one where nothing works stops early. The third stop of the same part since the operator last wrote pauses the project too, whatever stopped it (`Store.AppNotesSince`): the Lead and a worker that can't solve something alone would otherwise go in circles without the operator knowing.
 
@@ -196,7 +210,7 @@ For a milestone with several parts, the Lead can add an integration part that de
 **The Reviewer** (`reviewer.go`) tries a part once its check has passed and before it is combined, while the worker's session is still open. `runPart` calls `reviewPart`, which:
 
 1. opens a session with the `Reviewer` schema and `prompts/reviewer.md` on a model of the cost profile (`openTrying`, which the Tester uses too): another provider's first, then another model of the worker's provider, then the worker's own. `SessionOptions.Exact` keeps the switch at a usage limit from choosing instead. It has the sandbox and the MCP servers of a worker, `read_chat`, and `run_host_command` where the project allows it;
-2. gives it the goal, a file with the diff (`workspace.Diff`), the check's result and the worker's chat. After 20 minutes the app asks for its answer with what it has seen by then (`callTime`), and after 30 it ends the look. A look runs inside `workspace.Check`, which puts the worker's folder back afterwards;
+2. gives it the goal, a file with the diff (`workspace.Diff`), the check's result and the worker's chat. After 20 minutes the app asks for its answer with what it has seen by then (`callTime`), and after 30 it ends the look. A look begins with a commit of the worker's folder (`Look`) and ends with that folder put back to it (`PutBack`), as at a check;
 3. posts what it finds as "Reviewer → Worker 1" and runs the worker's next turn with it. That turn needs a passing check like the first, and its report's `message` is posted as the answer;
 4. lets it look once more, in a new session. What is still open then is posted to the Lead.
 
@@ -370,7 +384,7 @@ Each run gets a private home unless the project's access level is High or Full. 
 From the access level Medium on, and at every level on Windows, where Claude Code has no sandbox and Codex's can't be used for checks (`Access.Programs`):
 
 - checks run on the host;
-- workers of both providers get the app's `run_host_command` tool (`project/worker_host_command.go`). Codex workers keep their sandboxed shell beside it. Claude workers get no `Bash`, so there is one way out of the sandbox and it works the same on every OS. The Tester and the Reviewer get the tool too and keep their sandboxed shell, which a server they look at has to keep running in. On Windows no agent in a copy has a shell of its CLI.
+- workers of both providers get the app's `run_host_command` tool (`bench/command.go`). Codex workers keep their sandboxed shell beside it. Claude workers get no `Bash`, so there is one way out of the sandbox and it works the same on every OS. The Tester and the Reviewer get the tool too and keep their sandboxed shell, which a server they look at has to keep running in. On Windows no agent in a copy has a shell of its CLI.
 
 A worker's command uses the turn's own home and TMPDIR and the project's package cache, so its next commands find the files. Every outside command is authorized again against the project's current settings just before it runs.
 
@@ -467,7 +481,7 @@ At or below a provider's reserve, `usable` refuses new worker turns on that prov
 
 A worker that hits a limit runs again on the other provider when **Switch workers on limit** is on (`switchProvider`). Otherwise, or when both are out, the project waits until the first reported reset (`provider_wait.go`), or until the usage of one is back earlier, such as after a change of plan (`wakeEarly`, every minute).
 
-Image generation is a Codex-only capability (`runner/codex_image.go`), and only one of the ways to a picture: how it is made is the agent's choice, also in a part with `image: true`, and the house skill `make-pictures` says what each way is good for. A Codex worker can generate in its own session. When the project may use a Codex model (`canDraw`), the Lead and the other workers get the app's `make_picture` (`picture.go`). `draw` opens an image worker, with instructions of its own (`prompts/picture.md`), in a temporary folder with copies of the reference pictures. That one generates or draws with code, and the tool saves the result in the folder of the agent that asked. What the runner saw being generated counts also when the report doesn't list it. The image worker takes no worker place, because the agent that waits for it holds one.
+Image generation is a Codex-only capability (`runner/codex_image.go`), and only one of the ways to a picture: how it is made is the agent's choice, also in a part with `image: true`, and the house skill `make-pictures` says what each way is good for. A Codex worker can generate in its own session. When the project may use a Codex model (`canDraw`), the Lead and the other workers get the app's `make_picture` (`bench/picture.go`). `Draw` opens an image worker, with instructions of its own (`prompts/picture.md`), in a temporary folder with copies of the reference pictures. That one generates or draws with code, and the tool saves the result in the folder of the agent that asked. What the runner saw being generated counts also when the report doesn't list it. The image worker takes no worker place, because the agent that waits for it holds one.
 
 ## Skills
 
@@ -479,7 +493,7 @@ Image generation is a Codex-only capability (`runner/codex_image.go`), and only 
 
 ### How skills reach the providers
 
-Neither CLI loads skills by itself: Claude Code starts with `--restricted` and `--disable-slash-commands`, and every Codex thread with `skills.include_instructions` and `skills.bundled.enabled` off (`runner/codex.go`). `addSkillContext` (`project/skills.go`) adds the skills to a turn's instructions:
+Neither CLI loads skills by itself: Claude Code starts with `--restricted` and `--disable-slash-commands`, and every Codex thread with `skills.include_instructions` and `skills.bundled.enabled` off (`runner/codex.go`). `addSkillContext` (`bench/open.go`) adds the skills to a turn's instructions:
 
 - The Lead chooses skills for others, so it gets the name and description of every active skill.
 - A worker gets the paths of the skills picked for its part, with the instruction to read and follow them.
@@ -496,7 +510,7 @@ The library folder is a read root, and the agent opens the files with its own re
 - `Proxy.Open` makes one session per channel with a random bearer token.
 - The runner gives that token to Claude in a private file (`privateConfig` in `runner/mcp_proxy.go`), and to Codex as its one `mcp_servers` entry. The private files are in the data folder's `private`, which Claude's own tools and sandboxed commands and checks can't read. Each start removes the ones a crash left. All of the operator's own Codex servers are disabled for the thread (`codex_mcp.go`).
 - The session serves the app's internal tools (`mcpproxy.Internal`: `run_check`, `get_finished_work`, `run_host_command`, `post_message`, `read_chat`, `read_history`, `send_collection`, `save_skill`, `find_programs`, `note_finding`, `make_picture`). `openMCP` tells each of them where the calling agent works (`workplace`).
-- It forwards `tools/list` and `tools/call` to the operator's servers that are switched on for that role in that project (`project/mcp.go`).
+- It forwards `tools/list` and `tools/call` to the operator's servers that are switched on for that role in that project (`openMCP` in `bench/session.go`).
 - Each call first asks `Scope.Allowed` whether the agent may use the server now. `Store.MCPAllowed` answers from the saved settings, never from what the session opened with. So a server that is switched off for the role, changed or removed is refused in an open session too, and its tools leave the list. A session never gets a server that wasn't on when it opened.
 - All servers start side by side and get 15 seconds to list their tools. One that doesn't answer in time is left out, and the agent has the app's tools and the other servers' (`Session.refresh`).
 - A session that closes ends its open calls first, because a server may never answer one.
@@ -575,7 +589,7 @@ A computer that belongs to another one shows only `ThisComputer`, **App & storag
 - **Tests cover the app's own behaviour.** Test through the public interface, with expected values taken from the requirement. Never test Git, the CLIs, the harness or the OS, and never break app code to test the tests. Delete tests that only pin removed internals. Run the affected packages before every commit, and the full `make test` once per task.
 - **Subtract before you add.** Delete the old path in the same change that adds the new one. Unless the task names it, don't add a hold kind, a saved `projectState` field, a guard or a compatibility path. Derive from Git or the store instead.
 - **The structure ratchet.** `go test ./internal/structure` measures:
-  - the Go lines in `internal/project` and `internal/workspace`;
+  - the Go lines in `internal/project`, `internal/bench` and `internal/workspace`;
   - the `projectState` fields;
   - the hold kinds;
   - stored Parked writes;

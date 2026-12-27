@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/TKrisee/slop-machine/internal/bench"
 	"github.com/TKrisee/slop-machine/internal/checks"
 	"github.com/TKrisee/slop-machine/internal/gittest"
 	"github.com/TKrisee/slop-machine/internal/runner"
@@ -70,7 +71,8 @@ func checkedDelivery(t *testing.T) (*Engine, *projectState, string) {
 			Check: &checks.Result{Passed: true, TreeID: candidate.Candidate, Command: "go test ./..."},
 		},
 	}
-	engine := newEngine(Config{Skills: noSkills(t), Store: db, Workspaces: git, Checks: shellChecks{}})
+	engine := newEngine(Config{Config: bench.Config{Skills: noSkills(t), Store: db, Workspaces: git, Checks: shellChecks{}}})
+	serveTools(engine)
 	if err := engine.save(ctx, first); err != nil {
 		t.Fatal(err)
 	}
@@ -358,16 +360,6 @@ type retainedCheckFixture struct {
 
 func (f retainedCheckFixture) Run(_ context.Context, req checks.Request) (checks.Result, error) {
 	return f.run(req)
-}
-
-func TestLeadAndIntakeCannotOpenWritableChannels(t *testing.T) {
-	t.Parallel()
-	engine := newEngine(Config{Skills: noSkills(t)})
-	for _, role := range []string{"lead", "intake"} {
-		if _, err := engine.open(t.Context(), t.TempDir(), role, "low", "", true); err == nil {
-			t.Fatalf("%s opened a writable channel", role)
-		}
-	}
 }
 
 func TestCompletedProjectFollowUpKeepsPublicationAnchorAndStartsNewMilestone(t *testing.T) {
@@ -674,7 +666,8 @@ func TestSkillInvocationUsesTheQuotedMessageOrTheProject(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	picks, prompt, err := engine.invocation(ctx, msg)
+	names, prompt, err := engine.invocation(ctx, msg)
+	picks, _ := engine.cfg.Skills.Pick(names)
 	if err != nil || len(picks) != 1 || !strings.Contains(prompt, quote.Text) || !strings.Contains(prompt, picks[0].Path) {
 		t.Fatalf("invocation lost its quoted material or skill: %v", err)
 	}
@@ -717,8 +710,7 @@ func TestStaleLeadChannelReopensOnceWithoutChargingRejectedTurn(t *testing.T) {
 	engine.cfg.Runner = router
 	state.Allowance, state.Turns = 6, 2
 	root := t.TempDir()
-	channel, err := engine.open(ctx, root, "lead", "", "", false,
-		turnScope{ProjectID: state.ProjectID, ReadRoots: []string{root}})
+	channel, err := engine.local.Open(ctx, bench.Session{Project: state.ProjectID, Folder: root, Reads: []string{root}, Seat: bench.Seat{Role: "lead"}})
 	if err != nil {
 		t.Fatal(err)
 	}

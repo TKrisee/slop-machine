@@ -4,87 +4,17 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log/slog"
-	"os"
 	"path/filepath"
-	"slices"
-	"strings"
 
 	"github.com/TKrisee/slop-machine/internal/mcpproxy"
 	"github.com/TKrisee/slop-machine/internal/store"
 )
 
-type workerAttachment struct {
-	RelativePath string `json:"relative_path"`
-	DisplayName  string `json:"display_name"`
-}
-
-// generatedImageKey carries a *[]string for the paths of the images that the
-// runner says a turn generated.
-type generatedImageKey struct{}
-
-var errWorkerImage = errors.New("worker image is missing, unsafe or invalid")
-
 // filesArgument is how an agent attaches files with an app tool.
 var filesArgument = map[string]any{
 	"type": "array", "maxItems": store.MaxAttachments, "items": map[string]any{"type": "string"},
 	"description": "Files to attach, by their paths in your folder or $TMPDIR. A picture shows in the chat; any other file can be opened there.",
-}
-
-// read adds the files an agent attaches to the ones its message has, all or
-// none, within the attachment limits. Each must be a regular file in a folder
-// the agent works in, and hidden ones stay out: they hold settings and
-// passwords.
-func (w workplace) read(paths []string, files ...store.WorkerAttachment) ([]store.WorkerAttachment, error) {
-	if len(files)+len(paths) > store.MaxAttachments {
-		return nil, fmt.Errorf("one message can have %d files, and this one has %d already", store.MaxAttachments, len(files))
-	}
-	remaining := store.MaxAttachmentBytes
-	for _, file := range files {
-		remaining -= file.Size()
-	}
-	for _, path := range paths {
-		data, err := w.readFile(path, remaining)
-		if err != nil {
-			return nil, fmt.Errorf("%s can't be attached: %w", path, err)
-		}
-		file, err := store.NewWorkerAttachment(filepath.Base(path), data)
-		if err != nil {
-			return nil, fmt.Errorf("%s can't be attached: give it a plain name", path)
-		}
-		remaining -= len(data)
-		files = append(files, file)
-	}
-	return files, nil
-}
-
-func (w workplace) readFile(path string, limit int) ([]byte, error) {
-	path = filepath.Clean(strings.Replace(path, "$TMPDIR", w.temp, 1)) // no shell has expanded it
-	for _, folder := range append(slices.Clone(w.folders), w.temp) {
-		inside := path
-		if filepath.IsAbs(path) {
-			inside, _ = filepath.Rel(folder, path)
-		}
-		if folder == "" || !filepath.IsLocal(inside) || hidden(inside) {
-			continue
-		}
-		root, err := os.OpenRoot(folder)
-		if err != nil {
-			continue
-		}
-		defer root.Close()
-		switch info, err := root.Lstat(inside); {
-		case err != nil:
-			continue
-		case !info.Mode().IsRegular():
-			return nil, errors.New("it is not a file")
-		case info.Size() > int64(limit):
-			return nil, fmt.Errorf("the files of one message can have %d MB together", store.MaxAttachmentBytes/1_000_000)
-		}
-		return root.ReadFile(inside)
-	}
-	return nil, errors.New("there is no such file in your folder or $TMPDIR")
 }
 
 // attachedTo tells an agent which files came with a message and, for one of a
@@ -139,7 +69,7 @@ func (e *Engine) collectionTool(projectID string) mcpproxy.Internal {
 			post := store.ChatPost{ProjectID: projectID, From: leadID(projectID), Text: in.Text}
 			for _, file := range in.Files {
 				post.Collection = append(post.Collection, store.Attachment{ID: filepath.Base(filepath.Dir(file.Path)),
-					Name: attachmentName(file.Path, file.Name)})
+					Name: store.AttachmentName(file.Path, file.Name)})
 			}
 			_, _, err := e.say(ctx, post)
 			if errors.Is(err, store.ErrNotFound) {
@@ -148,39 +78,4 @@ func (e *Engine) collectionTool(projectID string) mcpproxy.Internal {
 			return "Posted.", err
 		},
 	}
-}
-
-// attachmentName uses the title when it keeps the file's extension, and the
-// file's own name otherwise.
-func attachmentName(path, title string) string {
-	name, ext := strings.TrimSpace(title), filepath.Ext(path)
-	if name != "" && filepath.Ext(name) == "" {
-		name += ext
-	}
-	if name == "" || !strings.EqualFold(filepath.Ext(name), ext) || strings.ContainsAny(name, "/\\") {
-		return filepath.Base(path)
-	}
-	return name
-}
-
-// loadPictures reads the pictures a worker made in its folder, all or none.
-func loadPictures(dir string, items []workerAttachment) ([]store.WorkerImage, error) {
-	if len(items) == 0 || len(items) > store.MaxAttachments {
-		return nil, errWorkerImage
-	}
-	var images []store.WorkerImage
-	remaining := store.MaxAttachmentBytes
-	for _, item := range items {
-		data, err := workplace{folders: []string{dir}}.readFile(item.RelativePath, remaining)
-		if err != nil {
-			return nil, errWorkerImage
-		}
-		image, err := store.NewWorkerImage(attachmentName(item.RelativePath, item.DisplayName), data)
-		if err != nil {
-			return nil, errWorkerImage
-		}
-		remaining -= len(data)
-		images = append(images, image)
-	}
-	return images, nil
 }

@@ -40,7 +40,7 @@ func (e *Engine) checkIn(ctx context.Context, now time.Time) {
 		case live.asked.IsZero() && now.Sub(last[id]) >= silence:
 			live.asked = now
 			live.giving.Go(func() {
-				if live.steer(ctx, fmt.Sprintf("The customer has read nothing new for a while and can't see whether you are stuck. It is %s, and you began at %s. Tell them now with %s"+
+				if live.turn.Steer(ctx, fmt.Sprintf("The customer has read nothing new for a while and can't see whether you are stuck. It is %s, and you began at %s. Tell them now with %s"+
 					", in one short sentence, also when nothing has changed: what you are at, how far it is and when you expect to be done. Then go on with your work.",
 					now.Format(clock), live.began.Format(clock), postTool)) == nil {
 					e.alive(live.member)

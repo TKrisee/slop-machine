@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/TKrisee/slop-machine/internal/bench"
 	"github.com/TKrisee/slop-machine/internal/gittest"
 	"github.com/TKrisee/slop-machine/internal/runner"
 	"github.com/TKrisee/slop-machine/internal/store"
@@ -61,7 +62,7 @@ func shop(t *testing.T) (*Engine, *scriptedAgents, string) {
 		t.Fatal(err)
 	}
 	agents := &scriptedAgents{t: t, answers: map[string][]any{}}
-	return newEngine(Config{Store: db, Workspaces: ws, Runner: agents, Skills: noSkills(t)}), agents, root
+	return newEngine(Config{Config: bench.Config{Store: db, Workspaces: ws, Runner: agents, Skills: noSkills(t)}}), agents, root
 }
 
 func say(t *testing.T, e *Engine, channel, text string, attachments ...string) store.Message {

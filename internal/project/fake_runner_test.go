@@ -3,9 +3,16 @@ package project
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"slices"
 	"sync"
 
+	"github.com/TKrisee/slop-machine/internal/mcpproxy"
 	"github.com/TKrisee/slop-machine/internal/runner"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // The engine tests' fake provider. A test scripts only what the provider
@@ -97,4 +104,65 @@ func (r *recordedSteer) Steer(_ context.Context, input string) error {
 	defer r.mu.Unlock()
 	r.inputs = append(r.inputs, input)
 	return nil
+}
+
+// agentsProxy serves the app's tools to the tests' agents, as in the app.
+var agentsProxy = sync.OnceValues(func() (*mcpproxy.Proxy, string) {
+	proxy := mcpproxy.New(mcpproxy.Config{})
+	return proxy, httptest.NewServer(proxy).URL // until the tests are over
+})
+
+// serveTools gives the engine's sessions the app's tools.
+func serveTools(e *Engine) { e.cfg.MCPProxy, e.cfg.MCPProxyURL = agentsProxy() }
+
+type bearer string
+
+func (b bearer) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	r.Header.Set("Authorization", "Bearer "+string(b))
+	return http.DefaultTransport.RoundTrip(r)
+}
+
+func agentClient(ctx context.Context, opts runner.SessionOptions) (*mcp.ClientSession, error) {
+	if opts.MCPProxy == nil {
+		return nil, errors.New("the session has none of the app's tools")
+	}
+	return mcp.NewClient(&mcp.Implementation{Name: "fixture", Version: "1"}, nil).Connect(ctx,
+		&mcp.StreamableClientTransport{Endpoint: opts.MCPProxy.URL, HTTPClient: &http.Client{Transport: bearer(opts.MCPProxy.Token)}}, nil)
+}
+
+// useTool calls one of the app's tools the way an agent's CLI does.
+func useTool(ctx context.Context, opts runner.SessionOptions, name string, args map[string]any) (string, error) {
+	client, err := agentClient(ctx, opts)
+	if err != nil {
+		return "", err
+	}
+	defer client.Close()
+	result, err := client.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: args})
+	if err != nil {
+		return "", err
+	}
+	said, _ := result.Content[0].(*mcp.TextContent)
+	if result.IsError {
+		return "", fmt.Errorf("%s was refused: %v", name, said)
+	}
+	return said.Text, nil
+}
+
+// callRunCheck does what a worker does after its last edit: call run_check.
+func callRunCheck(ctx context.Context, opts runner.SessionOptions) error {
+	_, err := useTool(ctx, opts, "run_check", map[string]any{})
+	return err
+}
+
+// leavesSandbox reports whether the agent has the app's tool for commands
+// outside the sandbox.
+func leavesSandbox(ctx context.Context, opts runner.SessionOptions) bool {
+	client, err := agentClient(ctx, opts)
+	if err != nil {
+		return false
+	}
+	defer client.Close()
+	list, err := client.ListTools(ctx, nil)
+	return err == nil && slices.ContainsFunc(list.Tools, func(tool *mcp.Tool) bool { return tool.Name == "run_host_command" })
 }

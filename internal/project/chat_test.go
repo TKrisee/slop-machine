@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/TKrisee/slop-machine/internal/bench"
 	"github.com/TKrisee/slop-machine/internal/gittest"
 	"github.com/TKrisee/slop-machine/internal/mcpproxy"
 	"github.com/TKrisee/slop-machine/internal/platform"
@@ -122,7 +123,7 @@ func newChatFixture(t *testing.T, parts ...string) *chatFixture {
 						if strings.HasSuffix(message, "?") {
 							return jsonTurn(workerReport{Status: "blocked", Summary: "It waits.", Message: &message, Blocker: &blocker{Detail: message}})
 						}
-						if err := callRunCheck(ctx); err != nil {
+						if err := callRunCheck(ctx, opts); err != nil {
 							return nil, err
 						}
 						return jsonTurn(workerReport{Status: "done", Summary: "Done.", Message: &message})
@@ -1393,37 +1394,28 @@ func TestAgentsAttachFilesToTheirMessages(t *testing.T) {
 	t.Parallel()
 	f := newChatFixture(t)
 	runningWorker(t, f.Engine, f.state, "codex", "gpt-main")
-	place := workplace{folders: []string{t.TempDir()}, temp: t.TempDir()}
-	for path, data := range map[string]string{"shots/after.png": string(imageFixturePNG(t)), ".env": "KEY=1", "a/.config/token": "secret"} {
-		path = filepath.Join(place.folders[0], path)
-		if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o700), os.WriteFile(path, []byte(data), 0o600)); err != nil {
-			t.Fatal(err)
+	folder := map[string]string{"after.png": string(imageFixturePNG(t)), "times.csv": "9:00,free"}
+	read := func(path string, _ int) ([]byte, error) {
+		if data := folder[path]; data != "" {
+			return []byte(data), nil
 		}
-	}
-	outside, times := filepath.Join(t.TempDir(), "other.txt"), filepath.Join(place.temp, "times.csv")
-	if err := errors.Join(os.WriteFile(outside, nil, 0o600), os.WriteFile(times, []byte("9:00,free"), 0o600), os.Symlink(outside, filepath.Join(place.folders[0], "link.txt"))); err != nil {
-		t.Fatal(err)
+		return nil, errors.New("it isn't there")
 	}
 	post := func(files ...string) error {
 		args, err := json.Marshal(map[string]any{"text": "Free days are green now.", "files": files})
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, err = f.chatTools(f.state.ProjectID, f.worker("p-main"))[0].Handle(context.WithValue(t.Context(), workplaceKey{}, place), args)
+		_, err = f.chatTools(f.state.ProjectID, f.worker("p-main"))[0].Handle(bench.WithFiles(t.Context(), read), args)
 		return err
 	}
-	for _, refused := range []string{outside, "../" + filepath.Base(place.temp) + "/times.csv", "link.txt", "./.env", "a/.config/token", "shots", "missing.png"} {
-		if err := post(refused); err == nil {
-			t.Errorf("%s was attached", refused)
-		}
+	if err := post("after.png", "missing.png"); err == nil {
+		t.Error("a missing file was attached")
 	}
 	if chat := f.read(); chat != "" {
 		t.Fatalf("a message without its file was posted: %s", chat)
 	}
-	if err := post("./shots/after.png", "$TMPDIR/times.csv"); err != nil {
-		t.Fatal(err)
-	}
-	if err := errors.Join(os.RemoveAll(place.folders[0]), os.RemoveAll(place.temp)); err != nil {
+	if err := post("after.png", "times.csv"); err != nil {
 		t.Fatal(err)
 	}
 	for i, want := range []string{string(imageFixturePNG(t)), "9:00,free"} {

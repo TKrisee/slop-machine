@@ -57,11 +57,7 @@ func newReviewedMilestone(t *testing.T, review func(look int, folder string) (fi
 	if err := errors.Join(e.projectPlan(t.Context(), m.state), e.save(t.Context(), m.state)); err != nil {
 		t.Fatal(err)
 	}
-	prompt, err := prompts.Files.ReadFile("reviewer.md")
-	if err != nil {
-		t.Fatal(err)
-	}
-	e.prompts["reviewer"] = string(prompt)
+	e.cfg.Prompts = prompts.Files
 	e.cfg.CostPolicy = func(context.Context, string) (costprofile.Policy, error) {
 		return costprofile.New("balanced", "", store.CostProfile{}, []store.ProviderStatus{
 			{Provider: "codex", Models: []store.ProviderModel{{ID: "gpt-main", IsDefault: true, Efforts: []string{"low", "medium"}}}},
@@ -86,7 +82,7 @@ func newReviewedMilestone(t *testing.T, review func(look int, folder string) (fi
 			}
 			return closingChannel{closed: func() { m.open = false }, scriptedChannel: func(ctx context.Context, turn runner.TurnOptions) (*runner.Turn, error) {
 				m.looks = append(m.looks, turn.Input)
-				m.outside = append(m.outside, leavesSandbox(ctx))
+				m.outside = append(m.outside, leavesSandbox(ctx, opts))
 				if err := errors.Join(os.WriteFile(page, []byte("changed by trying it\n"), 0o600), os.WriteFile(filepath.Join(opts.CWD, "left.txt"), nil, 0o600)); err != nil {
 					return nil, err
 				}
@@ -111,7 +107,7 @@ func newReviewedMilestone(t *testing.T, review func(look int, folder string) (fi
 					t.Errorf("the worker's folder isn't as it left it: %q", before)
 				}
 			}
-			if err := errors.Join(os.WriteFile(page, []byte(body), 0o600), callRunCheck(ctx)); err != nil {
+			if err := errors.Join(os.WriteFile(page, []byte(body), 0o600), callRunCheck(ctx, opts)); err != nil {
 				return nil, err
 			}
 			return jsonTurn(workerReport{Status: "done", Summary: message, Message: &message})
@@ -361,7 +357,7 @@ func TestWhoTriesSomethingIsAskedForTheAnswerBeforeTheTimeIsUp(t *testing.T) {
 	t.Parallel()
 	asked := func(ctx context.Context) int {
 		turn := countedSteer{new(atomic.Int32)}
-		stop := callTime(ctx, turn, nil)
+		stop := callTime(ctx, turn)
 		time.Sleep(100 * time.Millisecond)
 		stop()
 		return int(turn.Load())
@@ -370,7 +366,7 @@ func TestWhoTriesSomethingIsAskedForTheAnswerBeforeTheTimeIsUp(t *testing.T) {
 	defer cancel()
 	early, cancel := tryFor(t.Context(), tryLimit)
 	defer cancel()
-	picture, cancel := context.WithTimeout(t.Context(), pictureLimit)
+	picture, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
 	if soon, early, picture := asked(soon), asked(early), asked(picture); soon != 1 || early != 0 || picture != 0 {
 		t.Fatalf("asked %d times when the time was up, %d times at the start, and %d times while a picture was made", soon, early, picture)

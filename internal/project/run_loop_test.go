@@ -133,7 +133,7 @@ func TestPauseLetsTheRunningTurnFinishAndResumeContinues(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(opts.CWD, id+".txt"), []byte("done\n"), 0600); err != nil {
 				return nil, err
 			}
-			if err := callRunCheck(ctx); err != nil {
+			if err := callRunCheck(ctx, opts); err != nil {
 				return nil, err
 			}
 			return jsonTurn(workerReport{Status: "done", Summary: "Wrote " + id})
@@ -209,7 +209,7 @@ func pausableParts(t *testing.T, workers int, work func(id string) error, ids ..
 			if err := work(id); err != nil {
 				return nil, err
 			}
-			if err := errors.Join(os.WriteFile(filepath.Join(opts.CWD, id+".txt"), []byte("done\n"), 0o600), callRunCheck(ctx)); err != nil {
+			if err := errors.Join(os.WriteFile(filepath.Join(opts.CWD, id+".txt"), []byte("done\n"), 0o600), callRunCheck(ctx, opts)); err != nil {
 				return nil, err
 			}
 			return jsonTurn(workerReport{Status: "done", Summary: "Wrote " + id})

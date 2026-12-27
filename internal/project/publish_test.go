@@ -181,7 +181,7 @@ func newOnlineProject(t *testing.T, url string, parts ...string) *onlineProject 
 				p.during(id)
 			}
 			answer, err := write(id+".txt", id+"\n")
-			return answer, errors.Join(err, callRunCheck(ctx))
+			return answer, errors.Join(err, callRunCheck(ctx, opts))
 		}), nil
 	})}}
 	return p
