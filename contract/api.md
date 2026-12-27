@@ -153,6 +153,7 @@ A skill's name is its only identity: an upload or an import with an existing nam
 
 - A server entry is `command` with `args` and `env`, or `url` (`http` or `https`, no user info, query or fragment) with `headers`. Names are 1–64 of `A–Z a–z 0–9 _ -`, unique ignoring case. Up to 64 servers, arguments and secrets. `command` and `args` expand only `$HOME`, `$PATH`, `$TMPDIR`, `$LANG` and `$LC_ALL` (or `${NAME}`) from the app's environment when the server starts; any other or unset variable stops it from starting. `env` and `headers` values are never expanded.
 - On replace, an omitted secret keeps its value, a string replaces it, `null` removes it. Changing the command, arguments or URL needs every secret again and switches the server off in every project.
+- Switching a server off for a role, replacing it or removing it also counts for the agents' open sessions, from their next call to it. A session never gets a server that was off when it opened.
 - `McpServer` lists `envKeys` and `headerKeys`, never secret values, plus `transport` (`stdio`, `http`), `auth` (`none`, `static`, `oauth`), `signedIn`, `locked` and `installUrl`.
 - When the credential store can't be read, these routes return `503` "MCP credentials are locked. Unlock your system credential store and reopen Slop Machine.". Sign-in errors are `422`.
 - Sign-in `status` is `pending`, `signed_in`, `denied`, `expired`, `failed` or `canceled`. An unknown flow returns `404` "Sign-in request is no longer available.". `expiresAt` is UTC RFC 3339.

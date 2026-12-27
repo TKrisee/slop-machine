@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -22,6 +23,8 @@ import (
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func allowed(context.Context, string) (bool, error) { return true, nil }
 
 func TestScopedMCPProxyHTTPAndStdioIsolation(t *testing.T) {
 	t.Setenv("HOME", t.TempDir()) // Windows may have no HOME, and $HOME must expand
@@ -45,7 +48,7 @@ func TestScopedMCPProxyHTTPAndStdioIsolation(t *testing.T) {
 	downstream := httptest.NewServer(proxy)
 	defer downstream.Close()
 	var activity atomic.Int32
-	lead, err := proxy.Open(Scope{CWD: t.TempDir(), Servers: map[string]Upstream{
+	lead, err := proxy.Open(Scope{CWD: t.TempDir(), Allowed: allowed, Servers: map[string]Upstream{
 		"remote": {URL: fixture.URL, Headers: map[string]string{"Authorization": "Bearer synthetic-upstream-finance-secret"}},
 	}, Activity: func(server string) func() {
 		if server == "remote" {
@@ -58,7 +61,7 @@ func TestScopedMCPProxyHTTPAndStdioIsolation(t *testing.T) {
 	}
 	defer lead.Close()
 	cwd := t.TempDir()
-	worker, err := proxy.Open(Scope{CWD: cwd, Servers: map[string]Upstream{
+	worker, err := proxy.Open(Scope{CWD: cwd, Allowed: allowed, Servers: map[string]Upstream{
 		"local": {Command: os.Args[0], Args: []string{"-test.run=^TestMCPStdioFixture$", "$HOME/x"}, Env: map[string]string{"SLOP_MACHINE_MCP_FIXTURE": "child"}},
 	}})
 	if err != nil {
@@ -128,8 +131,13 @@ func TestScopedMCPProxyHTTPAndStdioIsolation(t *testing.T) {
 // bearer token.
 func agentClient(t *testing.T, endpoint string, session *Session) *mcp.ClientSession {
 	t.Helper()
+	return agentClientWith(t, endpoint, session, nil)
+}
+
+func agentClientWith(t *testing.T, endpoint string, session *Session, options *mcp.ClientOptions) *mcp.ClientSession {
+	t.Helper()
 	token := session.Token()
-	client := mcp.NewClient(&mcp.Implementation{Name: "fixture-client", Version: "1"}, nil)
+	client := mcp.NewClient(&mcp.Implementation{Name: "fixture-client", Version: "1"}, options)
 	ch, err := client.Connect(t.Context(), &mcp.StreamableClientTransport{Endpoint: endpoint, HTTPClient: &http.Client{
 		Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
 			r = r.Clone(r.Context())
@@ -142,6 +150,99 @@ func agentClient(t *testing.T, endpoint string, session *Session) *mcp.ClientSes
 	}
 	t.Cleanup(func() { _ = ch.Close() })
 	return ch
+}
+
+func TestAServerSwitchedOffIsRefusedInAnOpenSession(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	arrived, finished := make(chan struct{}), make(chan struct{})
+	finish := sync.OnceFunc(func() { close(finished) })
+	var calls, listings atomic.Int32
+	upstream := mcp.NewServer(&mcp.Implementation{Name: "fixture", Version: "1"}, nil)
+	upstream.AddTool(&mcp.Tool{Name: "check", InputSchema: map[string]any{"type": "object"}}, func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		calls.Add(1)
+		return &mcp.CallToolResult{}, nil
+	})
+	upstream.AddTool(&mcp.Tool{Name: "wait", InputSchema: map[string]any{"type": "object"}}, func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		close(arrived)
+		<-finished
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "finished"}}}, nil
+	})
+	upstream.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
+		return func(ctx context.Context, method string, request mcp.Request) (mcp.Result, error) {
+			if method == "tools/list" {
+				listings.Add(1)
+			}
+			return next(ctx, method, request)
+		}
+	})
+	fixture := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return upstream }, nil))
+	defer fixture.Close()
+	proxy := New(Config{})
+	defer proxy.Close()
+	downstream := httptest.NewServer(proxy)
+	defer downstream.Close()
+	var off atomic.Bool
+	session, err := proxy.Open(Scope{CWD: t.TempDir(), Servers: map[string]Upstream{"one": {URL: fixture.URL}, "two": {URL: fixture.URL}},
+		Allowed: func(_ context.Context, server string) (bool, error) { return server != "one" || !off.Load(), nil }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	changed := make(chan struct{}, 9)
+	client := agentClientWith(t, downstream.URL, session, &mcp.ClientOptions{ToolListChangedHandler: func(context.Context, *mcp.ToolListChangedRequest) {
+		changed <- struct{}{}
+	}})
+	announced := func() (heard bool) {
+		for {
+			select {
+			case <-changed:
+				heard = true
+			case <-time.After(500 * time.Millisecond):
+				return heard
+			}
+		}
+	}
+	for _, first := range []bool{true, false} { // Claude lists the tools again after each announcement
+		if catalog, err := client.ListTools(ctx, nil); err != nil || len(catalog.Tools) != 4 || announced() != first {
+			t.Fatalf("catalog = %v, %v; only the first listing announces it (first: %t)", catalog, err, first)
+		}
+	}
+	underway := make(chan string, 1)
+	go func() {
+		result, err := client.CallTool(ctx, &mcp.CallToolParams{Name: "one__wait"})
+		if err != nil {
+			underway <- err.Error()
+			return
+		}
+		underway <- result.Content[0].(*mcp.TextContent).Text
+	}()
+	defer finish()
+	select {
+	case <-arrived:
+	case text := <-underway:
+		t.Fatalf("the call didn't reach the server: %s", text)
+	}
+	off.Store(true)
+	listed := listings.Load()
+	result, err := client.CallTool(ctx, &mcp.CallToolParams{Name: "one__check"})
+	if err != nil || !result.IsError || !strings.Contains(result.Content[0].(*mcp.TextContent).Text, "The customer switched one off") || calls.Load() != 0 {
+		t.Fatalf("a call after switching off = %v, %v, %d calls reached the server", result, err, calls.Load())
+	}
+	if !announced() || listings.Load() != listed {
+		t.Fatal("the agent wasn't told that its tools changed, or the refusal bothered the other server")
+	}
+	if result, err := client.CallTool(ctx, &mcp.CallToolParams{Name: "two__check"}); err != nil || result.IsError || calls.Load() != 1 {
+		t.Fatalf("the other server's tool: %v, %v", result, err)
+	}
+	catalog, err := client.ListTools(ctx, nil)
+	if err != nil || len(catalog.Tools) != 2 || slices.ContainsFunc(catalog.Tools, func(tool *mcp.Tool) bool { return strings.HasPrefix(tool.Name, "one__") }) {
+		t.Fatalf("catalog after switching off = %v, %v", catalog, err)
+	}
+	finish()
+	if text := <-underway; text != "finished" {
+		t.Fatalf("the call that was on its way ended with %q", text)
+	}
 }
 
 func TestGitHubMCPToolsAreReadOnly(t *testing.T) {
@@ -169,7 +270,7 @@ func TestGitHubMCPToolsAreReadOnly(t *testing.T) {
 	defer proxy.Close()
 	downstream := httptest.NewServer(proxy)
 	defer downstream.Close()
-	session, err := proxy.Open(Scope{CWD: t.TempDir(), Servers: map[string]Upstream{
+	session, err := proxy.Open(Scope{CWD: t.TempDir(), Allowed: allowed, Servers: map[string]Upstream{
 		"github": {URL: "https://api.githubcopilot.com/mcp/"},
 	}})
 	if err != nil {
@@ -214,7 +315,7 @@ func TestUpstreamSecretsNeverReachAgents(t *testing.T) {
 	defer proxy.Close()
 	downstream := httptest.NewServer(proxy)
 	defer downstream.Close()
-	session, err := proxy.Open(Scope{CWD: t.TempDir(), Servers: map[string]Upstream{
+	session, err := proxy.Open(Scope{CWD: t.TempDir(), Allowed: allowed, Servers: map[string]Upstream{
 		"echo": {URL: fixture.URL, Resolve: func(context.Context) (Upstream, error) {
 			return Upstream{URL: fixture.URL, Headers: map[string]string{"Authorization": "Bearer " + token}}, nil
 		}},
@@ -247,7 +348,7 @@ func TestStoredShortValuesDontHideTools(t *testing.T) {
 	downstream := httptest.NewServer(proxy)
 	defer downstream.Close()
 	command := Upstream{Command: os.Args[0], Args: []string{"-test.run=^TestMCPStdioFixture$"}}
-	session, err := proxy.Open(Scope{CWD: t.TempDir(), Servers: map[string]Upstream{
+	session, err := proxy.Open(Scope{CWD: t.TempDir(), Allowed: allowed, Servers: map[string]Upstream{
 		"local": {Command: command.Command, Args: command.Args, Resolve: func(context.Context) (Upstream, error) {
 			stored := command
 			stored.Env = map[string]string{"SLOP_MACHINE_MCP_FIXTURE": "child", "DEBUG": "true", "SLOP_MACHINE_FIXTURE_TOKEN": token}

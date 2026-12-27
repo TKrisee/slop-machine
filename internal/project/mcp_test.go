@@ -1,6 +1,7 @@
 package project
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -14,7 +15,98 @@ import (
 	"github.com/TKrisee/slop-machine/internal/mcpproxy"
 	"github.com/TKrisee/slop-machine/internal/store"
 	"github.com/TKrisee/slop-machine/internal/workspace"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
+
+func TestSwitchingAServerOffReachesAnAgentAtWork(t *testing.T) {
+	t.Parallel()
+	ctx, folder := t.Context(), t.TempDir()
+	db, err := store.Open(filepath.Join(t.TempDir(), "mcp.sqlite"), credential.New(credentialtest.New(), t.TempDir()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	p, _, err := db.CreateProject(ctx, "", store.ProjectInput{Name: "Project", Folder: folder})
+	if err != nil {
+		t.Fatal(err)
+	}
+	upstream := mcp.NewServer(&mcp.Implementation{Name: "fixture", Version: "1"}, nil)
+	upstream.AddTool(&mcp.Tool{Name: "check", InputSchema: map[string]any{"type": "object"}}, func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		return &mcp.CallToolResult{}, nil
+	})
+	fixture := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return upstream }, nil))
+	t.Cleanup(fixture.Close)
+	servers, err := db.SaveMCPServers(ctx, "", map[string]store.MCPEdit{"one": {URL: fixture.URL}, "two": {URL: fixture.URL}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	one, two := servers[0].ID, servers[1].ID
+	use := func(roles map[string]store.MCPRoles) {
+		t.Helper()
+		if _, err := db.UpdateProjectSettings(ctx, p.ID, nil, roles, nil, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	both := store.MCPRoles{Lead: true, Worker: true}
+	use(map[string]store.MCPRoles{one: both, two: both})
+	proxy := mcpproxy.New(mcpproxy.Config{})
+	t.Cleanup(func() { proxy.Close() })
+	endpoint := httptest.NewServer(proxy)
+	t.Cleanup(endpoint.Close)
+	backend := &policyFixtureRunner{}
+	e := newEngine(Config{Skills: noSkills(t), Store: db, Runner: backend, MCPProxy: proxy, MCPProxyURL: endpoint.URL})
+	agent := func(role string, writable bool) (call func(tool string) error) {
+		t.Helper()
+		channel, err := e.open(ctx, folder, role, "", "", writable, turnScope{ProjectID: p.ID, mcpDirectory: folder})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { closeChannel(channel) })
+		client, err := mcp.NewClient(&mcp.Implementation{Name: "agent", Version: "1"}, nil).Connect(ctx, &mcp.StreamableClientTransport{
+			Endpoint: endpoint.URL, HTTPClient: &http.Client{Transport: bearer(backend.opens[len(backend.opens)-1].MCPProxy.Token)}}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = client.Close() })
+		if _, err := client.ListTools(ctx, nil); err != nil {
+			t.Fatal(err)
+		}
+		return func(tool string) error {
+			result, err := client.CallTool(ctx, &mcp.CallToolParams{Name: tool})
+			if err == nil && result.IsError {
+				err = errors.New(result.Content[0].(*mcp.TextContent).Text)
+			}
+			return err
+		}
+	}
+	lead, worker := agent("lead", false), agent("worker", true)
+	refused := func(when string, err error) {
+		t.Helper()
+		if err == nil || !strings.Contains(err.Error(), "The customer switched") {
+			t.Fatalf("%s: %v", when, err)
+		}
+	}
+	works := func(when string, errs ...error) {
+		t.Helper()
+		if err := errors.Join(errs...); err != nil {
+			t.Fatalf("%s: %v", when, err)
+		}
+	}
+	works("switched on", lead("one__check"), lead("two__check"), worker("one__check"), worker("two__check"))
+	use(map[string]store.MCPRoles{one: {Lead: true}, two: both})
+	refused("switched off for the workers", worker("one__check"))
+	works("the lead's and the other server", lead("one__check"), worker("two__check"))
+
+	if _, err := db.SaveMCPServers(ctx, one, map[string]store.MCPEdit{"one": {URL: fixture.URL + "/other"}}); err != nil {
+		t.Fatal(err)
+	}
+	use(map[string]store.MCPRoles{one: both, two: both})
+	refused("another address, switched on again", lead("one__check"))
+	if err := db.RemoveMCPServer(ctx, two); err != nil {
+		t.Fatal(err)
+	}
+	refused("removed from the app", worker("two__check"))
+}
 
 func TestMCPProjectSessionIsRoleScopedAndRevokedOnQuietRestart(t *testing.T) {
 	t.Parallel()

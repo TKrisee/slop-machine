@@ -109,8 +109,7 @@ func TestMCPCredentialsAreReadOnlyWhenUsed(t *testing.T) {
 		t.Fatalf("connector catalog: %v", err)
 	}
 	catalog, _, err := st.MCPRuntimeCatalog(ctx, p.ID, "lead")
-	if err != nil || len(catalog) != 3 || !catalog["env"].Protected || !catalog["oauth"].OAuth ||
-		!catalog["oauth"].Protected || catalog["public"].Protected {
+	if err != nil || len(catalog) != 3 || catalog["env"].OAuth || !catalog["oauth"].OAuth {
 		t.Fatalf("connector metadata: %v", err)
 	}
 	env := catalog["env"]

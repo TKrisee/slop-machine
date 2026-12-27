@@ -128,23 +128,17 @@ func (e *Engine) openMCP(ctx context.Context, opts runner.SessionOptions, role s
 	}
 	upstreams := make(map[string]mcpproxy.Upstream, len(records))
 	for name, record := range records {
-		upstream := mcpproxy.Upstream{
-			ID: record.ID, Command: record.Command, Args: record.Args, URL: record.URL, RequireOAuth: record.OAuth,
-		}
-		if record.Protected {
-			upstream.Resolve = func(ctx context.Context) (mcpproxy.Upstream, error) {
-				resolved, err := e.cfg.Store.ResolveMCPRuntime(ctx, scope.ProjectID, role, record.ID, record.Revision)
-				if err != nil {
-					return mcpproxy.Upstream{}, err
-				}
-				return mcpproxy.Upstream{ID: resolved.ID, Command: resolved.Command, Args: resolved.Args, URL: resolved.URL,
-					Env: resolved.Env, Headers: resolved.Headers, RequireOAuth: record.OAuth}, nil
-			}
-		}
-		upstreams[name] = upstream
+		upstreams[name] = mcpproxy.Upstream{ID: record.ID, URL: record.URL, Resolve: func(ctx context.Context) (mcpproxy.Upstream, error) {
+			resolved, err := e.cfg.Store.ResolveMCPRuntime(ctx, scope.ProjectID, role, record.ID, record.Revision)
+			return mcpproxy.Upstream{ID: resolved.ID, Command: resolved.Command, Args: resolved.Args, URL: resolved.URL,
+				Env: resolved.Env, Headers: resolved.Headers, RequireOAuth: record.OAuth}, err
+		}}
 	}
 	session, err := e.cfg.MCPProxy.Open(mcpproxy.Scope{
 		CWD: scope.mcpDirectory, Servers: upstreams,
+		Allowed: func(ctx context.Context, server string) (bool, error) {
+			return e.cfg.Store.MCPAllowed(ctx, scope.ProjectID, role, records[server].ID, records[server].Revision)
+		},
 		Internal: tools, Activity: func(server string) func() {
 			if turn := running.Load(); turn != nil {
 				return step(turn.ctx, " is using "+server)

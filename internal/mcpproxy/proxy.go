@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -40,6 +41,9 @@ type Upstream struct {
 type Scope struct {
 	CWD     string
 	Servers map[string]Upstream
+	// Allowed answers whether the agent may use a server now. The settings can
+	// change while it works, so every call asks.
+	Allowed func(ctx context.Context, server string) (bool, error)
 	// Internal tools are served by the app itself under their bare name, next
 	// to the namespaced upstream tools.
 	Internal []Internal
@@ -72,9 +76,15 @@ type Session struct {
 	handler    http.Handler
 	upstreams  map[string]*upstream
 	refreshMu  sync.Mutex
-	tools      map[string]bool
+	tools      map[string]advertised
 	closeOnce  sync.Once
 	closeErr   error
+}
+
+// advertised is an upstream tool in the agent's list.
+type advertised struct {
+	server string
+	tool   *mcp.Tool
 }
 
 type upstream struct {
@@ -102,9 +112,12 @@ func (p *Proxy) Open(scope Scope) (*Session, error) {
 	if len(scope.Servers)+len(scope.Internal) == 0 {
 		return nil, errors.New("MCP session has no servers or tools")
 	}
+	if len(scope.Servers) != 0 && scope.Allowed == nil {
+		return nil, errors.New("MCP session doesn't say who may use its servers")
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Session{proxy: p, token: rand.Text(), scope: scope, ctx: ctx, cancel: cancel,
-		upstreams: make(map[string]*upstream), tools: make(map[string]bool)}
+		upstreams: make(map[string]*upstream), tools: make(map[string]advertised)}
 	for name, spec := range scope.Servers {
 		s.upstreams[name] = &upstream{spec: spec, readOnly: githubMCPHost(spec.URL)}
 	}
@@ -149,9 +162,10 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.handler.ServeHTTP(w, r)
 }
 
-// refresh lists every upstream's tools and advertises them as server__tool.
-// A server that can't be reached contributes no tools this time, and holds up
-// neither the other servers nor the app's own tools for long.
+// refresh lists the tools of every upstream the agent may use now and
+// advertises them as server__tool. A server that can't be reached contributes
+// no tools this time, and holds up neither the other servers nor the app's own
+// tools for long.
 func (s *Session) refresh(ctx context.Context) {
 	s.refreshMu.Lock()
 	defer s.refreshMu.Unlock()
@@ -159,9 +173,12 @@ func (s *Session) refresh(ctx context.Context) {
 	defer cancel()
 	var servers sync.WaitGroup
 	var mu sync.Mutex
-	seen := make(map[string]bool)
+	seen := make(map[string]advertised)
 	for server, u := range s.upstreams {
 		servers.Go(func() {
+			if allowed, err := s.scope.Allowed(ctx, server); err != nil || !allowed {
+				return
+			}
 			client, err := u.connect(ctx, s)
 			if err != nil {
 				return
@@ -175,9 +192,12 @@ func (s *Session) refresh(ctx context.Context) {
 				if !u.allows(public) || u.containsKnownSecret(public) {
 					continue
 				}
-				if s.add(public, s.upstreamHandler(server, public)) {
+				// Adding a tool announces a new list, which Claude then asks
+				// for, so one that is there already isn't added again.
+				tool := advertised{server, public}
+				if reflect.DeepEqual(s.tools[name], tool) || s.add(public, s.upstreamHandler(server, public)) {
 					mu.Lock()
-					seen[name] = true
+					seen[name] = tool
 					mu.Unlock()
 				}
 			}
@@ -185,11 +205,23 @@ func (s *Session) refresh(ctx context.Context) {
 	}
 	servers.Wait()
 	for name := range s.tools {
-		if !seen[name] {
+		if seen[name].tool == nil {
 			s.downstream.RemoveTools(name)
 		}
 	}
 	s.tools = seen
+}
+
+// drop takes a server's tools off the agent's list, without asking the others.
+func (s *Session) drop(server string) {
+	s.refreshMu.Lock()
+	defer s.refreshMu.Unlock()
+	for name, tool := range s.tools {
+		if tool.server == server {
+			s.downstream.RemoveTools(name)
+			delete(s.tools, name)
+		}
+	}
 }
 
 // add registers one upstream tool. The SDK refuses a tool without an object
@@ -203,6 +235,12 @@ func (s *Session) add(tool *mcp.Tool, handler mcp.ToolHandler) (added bool) {
 func (s *Session) upstreamHandler(server string, public *mcp.Tool) mcp.ToolHandler {
 	u, tool := s.upstreams[server], strings.TrimPrefix(public.Name, server+"__")
 	return func(ctx context.Context, request *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		if allowed, err := s.scope.Allowed(ctx, server); err != nil {
+			return nil, err
+		} else if !allowed {
+			go s.drop(server) // a listing can hold it up
+			return refusal("The customer switched " + server + " off or changed it while you were working, so you can't use its tools any more. Go on without it, or say what is missing."), nil
+		}
 		if !u.allows(public) {
 			return nil, errors.New(tool + " isn't a read-only GitHub tool, and agents can only read from GitHub")
 		}
@@ -268,6 +306,11 @@ func (u *upstream) remember(value string) {
 	}
 }
 
+// refusal is a tool error, which the agent reads as the tool's answer.
+func refusal(text string) *mcp.CallToolResult {
+	return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: text}}}
+}
+
 func (s *Session) internalHandler(tool Internal) mcp.ToolHandler {
 	return func(ctx context.Context, request *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		if tool.Timeout > 0 {
@@ -281,7 +324,7 @@ func (s *Session) internalHandler(tool Internal) mcp.ToolHandler {
 		}
 		text, err := tool.Handle(ctx, arguments)
 		if err != nil {
-			return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: err.Error()}}}, nil
+			return refusal(err.Error()), nil
 		}
 		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: text}}}, nil
 	}
