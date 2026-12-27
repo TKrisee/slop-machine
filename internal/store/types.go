@@ -47,10 +47,11 @@ type Project struct {
 	// Folders lists every member, the main folder first.
 	Folders []ProjectFolder `json:"folders"`
 	// Rules hold for all work on the project, the oldest first.
-	Rules      []Rule            `json:"rules"`
-	ID         string            `json:"id"`
-	Name       string            `json:"name"`
-	Initials   string            `json:"initials"`
+	Rules []Rule `json:"rules"`
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	// Icon is an emoji, the URL of a picture, or the name's first letters.
+	Icon       string            `json:"icon"`
 	Color      int               `json:"color"`
 	Folder     string            `json:"folder"`
 	Status     string            `json:"status"`

@@ -183,6 +183,7 @@ func (s *Server) routes() *http.ServeMux {
 		"POST /api/delete":                    s.messageMenu(s.deleteMessage),
 		"POST /api/react":                     s.messageMenu(s.reactMessage),
 		"POST /api/pin":                       s.messageMenu(s.pinMessage),
+		"POST /api/project/look":              jsonRoute(s, s.projectLook),
 		"POST /api/project/rule":              jsonRoute(s, s.projectRule),
 		"POST /api/unread":                    jsonRoute(s, s.unread),
 		"POST /api/launch":                    s.launch,

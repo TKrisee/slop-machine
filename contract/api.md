@@ -70,6 +70,7 @@ The launch link carries a one-time token in the `#t=` fragment. The app opens it
 | Route | Request | Response |
 | --- | --- | --- |
 | `POST /api/project` | `projectId`, optional `profile` (`budget`, `balanced`, `all_in`, or `null` to follow Settings), `mcpServers` (replaces the whole map of `{lead, worker}`), `useHomeFolder`, `checksOutsideSandbox`, `push` (`inherit`, `allowed`, `denied`) | `{ok, project}` |
+| `POST /api/project/look` | `projectId`, optional `name` (at most 80 characters) and `icon`: an emoji, the `url` of a picture uploaded to the project's chat, or empty for the first letters of the name | `{ok, project}` |
 | `POST /api/project/rule` | `projectId`, `id` (empty for a new rule), `text` (empty to remove it; at most 300 characters). The agents at work get the change, and the Lead a line in the chat | `{ok}` |
 | `POST /api/project/folder` | `projectId`, optional `anyway` and `files`. Brings the finished tasks into the project's own folder. `files` are the operator's unsaved ones that are in the way, and `programs` have the folder open: nothing happened then. `anyway: true` goes ahead, and puts the unsaved files that the request names in `files` aside for the update and back after it. `note` says what came of it | `{ok, files?, programs?, note?}` |
 | `POST /api/project/folders` | `projectId`, `path` | `{ok, project}` |

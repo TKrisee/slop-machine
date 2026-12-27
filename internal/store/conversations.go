@@ -45,7 +45,7 @@ func (s *Store) CreateProject(ctx context.Context, messageID string, input Proje
 		return Project{}, Channel{}, ErrInvalid
 	}
 	project := Project{
-		ID: "project-" + rand.Text(), Name: name, Initials: initials(name), Color: 1,
+		ID: "project-" + rand.Text(), Name: name, Icon: initials(name), Color: 1,
 		Folder: filepath.Clean(input.Folder), Status: "waiting", StatusText: "Ready",
 	}
 	if messageID != "" {
@@ -69,7 +69,7 @@ func (s *Store) CreateProject(ctx context.Context, messageID string, input Proje
 		}
 		if _, err := tx.ExecContext(ctx, `
 INSERT INTO projects(id,name,initials,color,folder,status,status_text) VALUES(?,?,?,?,?,?,?)`,
-			project.ID, project.Name, project.Initials, project.Color, project.Folder,
+			project.ID, project.Name, project.Icon, project.Color, project.Folder,
 			project.Status, project.StatusText); err != nil {
 			return err
 		}
@@ -193,7 +193,7 @@ func scanProject(row scanner) (Project, error) {
 	var project Project
 	var milestone MilestoneSummary
 	var mcp, folders, rules []byte
-	err := row.Scan(&project.ID, &project.Name, &project.Initials, &project.Color, &project.Folder,
+	err := row.Scan(&project.ID, &project.Name, &project.Icon, &project.Color, &project.Folder,
 		&project.Status, &project.StatusText, &milestone.Index, &milestone.Total, &milestone.Title, &project.Rev, &project.Detail, &project.Profile, &project.UseHomeFolder, &folders, &project.ChecksOutsideSandbox, &project.Push, &project.PushAllowed, &project.CreatedFolder, &mcp, &rules)
 	if err == nil {
 		err = json.Unmarshal(rules, &project.Rules)

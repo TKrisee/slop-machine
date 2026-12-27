@@ -268,6 +268,7 @@ When Git can't put a folder back, for example because a merge or rebase is in pr
 
 Project settings (**Settings** in the project header) hold:
 
+- **Name and icon**: how the project appears in the sidebar. The icon is an emoji, a picture of yours or the first letters of the name. The folder keeps its name.
 - **Cost profile**: follow Settings, or choose one for this project.
 - **Folders**: add or remove the project's repositories.
 - **MCP servers**: switch each server on for the lead, the workers, or both.

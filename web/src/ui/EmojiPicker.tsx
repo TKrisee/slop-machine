@@ -1,6 +1,7 @@
 // Reaction picker: fixed to the window and placed at its button (beside.ts),
 // searchable by name, closes on outside click, Escape or scroll.
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import type { ComponentChildren } from 'preact';
 import { beside } from './beside';
 
 const GROUPS: [string, [string, string][]][] = [
@@ -11,7 +12,9 @@ const GROUPS: [string, [string, string][]][] = [
   ['Symbols', [['➕', 'plus add'], ['➖', 'minus'], ['❓', 'question'], ['❗', 'exclamation important'], ['🔁', 'repeat again'], ['🆗', 'ok'], ['🆕', 'new'], ['🛑', 'stop'], ['🟢', 'green'], ['🟡', 'yellow'], ['🔴', 'red']]],
 ];
 
-export function EmojiPicker({ anchor, onPick, onClose }: { anchor: DOMRect; onPick: (emoji: string) => void; onClose: () => void }) {
+export function EmojiPicker({ anchor, onPick, onClose, label = 'Add reaction', children }: {
+  anchor: DOMRect; onPick: (emoji: string) => void; onClose: () => void; label?: string; children?: ComponentChildren;
+}) {
   const box = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const [q, setQ] = useState('');
@@ -30,7 +33,8 @@ export function EmojiPicker({ anchor, onPick, onClose }: { anchor: DOMRect; onPi
   const term = q.trim().toLowerCase();
   const groups = GROUPS.map(([name, list]) => [name, term ? list.filter(([e, words]) => words.includes(term) || e === term) : list] as const).filter(([, list]) => list.length);
   const first = groups[0]?.[1][0]?.[0];
-  return <div ref={box} class="emoji-picker" role="dialog" aria-label="Add reaction" style={place}>
+  return <div ref={box} class="emoji-picker" role="dialog" aria-label={label} style={place}
+    onKeyDown={e => { if (e.key === 'Escape') e.preventDefault(); /* closes only this */ }}>
     <input ref={input} class="field" placeholder="Search emoji" value={q} onInput={e => setQ((e.target as HTMLInputElement).value)}
       onKeyDown={e => { if (e.key === 'Enter' && first) { e.preventDefault(); onPick(first); } }} />
     <div class="ep-scroll">
@@ -38,5 +42,6 @@ export function EmojiPicker({ anchor, onPick, onClose }: { anchor: DOMRect; onPi
         <div class="ep-grid">{list.map(([e, words]) => <button type="button" class="ep-item" title={words.split(' ')[0]} aria-label={words.split(' ')[0]} onClick={() => onPick(e)}>{e}</button>)}</div></div>)}
       {groups.length === 0 && <p class="muted ep-none">No emoji match “{q}”.</p>}
     </div>
+    {children}
   </div>;
 }

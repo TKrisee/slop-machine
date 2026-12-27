@@ -12,6 +12,7 @@ import { SETTINGS_TABS, TAB_KEY, initialSettingsTab, type SettingsTab } from './
 import { McpSection, ProjectMcp } from './Mcp';
 import { ProjectWorkspace } from './ProjectWorkspace';
 import { ProjectFolders } from './ProjectFolders';
+import { ProjectLook } from './ProjectLook';
 import { Switch } from './Switch';
 import { PROVIDERS, byProviderName, effortLabel, providerName } from './providers';
 
@@ -75,6 +76,7 @@ export function ProjectSettings({ s, engine, project, onClose, onRemoved }: { s:
   return <div>
     <div class="pop-head"><b>Project settings</b><span class="muted">{project.name}</span><button type="button" class="x" aria-label="Close" onClick={onClose}>✕</button></div>
     <div class="model-rows">
+      <ProjectLook key={`look-${project.id}`} engine={engine} project={project} channelId={s.channels.find(c => c.projectId === project.id && c.kind === 'project')!.id} />
       <label class="model-row"><span>Cost profile</span><span class="role-pick">
         <Select class="sel-model" label="Cost profile" value={project.profile ?? ''}
           options={[{ value: '', label: `Default (${PROFILES.find(x => x.key === s.settings.profile)!.title})` }, ...PROFILES.map(x => ({ value: x.key, label: x.title }))]}

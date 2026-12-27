@@ -229,6 +229,10 @@ export function httpEngine() {
     async changeRule(projectId: string, id: string, text: string) {
       await post('/api/project/rule', { projectId, id, text });
     },
+    /** Gives the project another name or icon. An empty icon brings the letters of its name back. */
+    async changeLook(projectId: string, look: { name?: string; icon?: string }) {
+      await post('/api/project/look', { projectId, ...look });
+    },
     async updateProject(projectId: string, patch: ProjectPatch) {
       await post('/api/project', { projectId, ...patch });
     },

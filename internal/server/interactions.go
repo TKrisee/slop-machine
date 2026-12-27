@@ -135,6 +135,17 @@ func (s *Server) projectPreferences(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "project": project})
 }
 
+type projectLookInput struct {
+	ProjectID string  `json:"projectId"`
+	Name      string  `json:"name"`
+	Icon      *string `json:"icon"`
+}
+
+func (s *Server) projectLook(ctx context.Context, input projectLookInput) (any, error) {
+	project, err := s.Store.SetProjectLook(ctx, input.ProjectID, input.Name, input.Icon)
+	return map[string]any{"ok": true, "project": project}, err
+}
+
 type projectRuleInput struct {
 	ProjectID string `json:"projectId"`
 	ID        string `json:"id"`

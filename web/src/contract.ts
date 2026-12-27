@@ -3,7 +3,9 @@ export type Provider = 'codex' | 'claude';
 export type ProjectStatus = 'running' | 'paused' | 'waiting' | 'blocked' | 'done';
 export interface User { id: string; name: string; initials: string }
 export interface Project {
-  id: string; name: string; initials: string; color: 1; folder: string;
+  id: string; name: string; color: 1; folder: string;
+  /** An emoji, the URL of a picture, or the first letters of the name. */
+  icon: string;
   status: ProjectStatus; statusText: string; milestone: { index: number; total: number; title: string } | null;
   rev: number;
   /** Cost profile override; absent or null follows Settings. */
