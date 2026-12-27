@@ -49,9 +49,12 @@ type Bench interface {
 type Place interface {
 	// Tree is the folder as it is now: Update moves its base.
 	Tree() workspace.Worktree
-	// Access is what the project allowed when the last session opened.
-	Access() store.Access
-	// Open opens an agent's session. The tools the agent has here are added to the seat's.
+	// Programs reports whether the last session opened with run_host_command:
+	// that goes by the access level and by the bench's own system.
+	Programs() bool
+	// Open opens an agent's session. The tools the agent has here are added to
+	// the seat's. Its turns always end with an EventEnd: by the end of the
+	// interruption's time at the latest.
 	Open(ctx context.Context, seat Seat) (runner.Channel, error)
 	// Checked is the worker's own last check, which must be of the files as they are now.
 	Checked(ctx context.Context) (checks.Result, error)
@@ -266,7 +269,7 @@ type place struct {
 
 func (p *place) Tree() workspace.Worktree { return p.tree }
 
-func (p *place) Access() store.Access { return p.access }
+func (p *place) Programs() bool { return p.access.Programs() }
 
 func (p *place) Open(ctx context.Context, seat Seat) (runner.Channel, error) {
 	settings, err := p.cfg.Store.ProjectWorkspace(ctx, p.job.Project) // it may have changed since the last one

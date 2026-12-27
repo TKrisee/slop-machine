@@ -174,7 +174,7 @@ func (e *Engine) test(ctx context.Context, run *testRun) (string, error) {
 	}
 	var report testerReport
 	err = e.ask(ctx, channel, nil, "Tester", input, &report)
-	if err == nil && report.Needs != nil && !place.Access().Programs() {
+	if err == nil && report.Needs != nil && !place.Programs() {
 		e.activeMu.Lock()
 		run.needs = strings.TrimSpace(*report.Needs)
 		e.activeMu.Unlock()
