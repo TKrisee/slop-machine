@@ -934,6 +934,35 @@ func TestTheOwnerRemovesAComputer(t *testing.T) {
 	}
 }
 
+// One that disconnects itself comes back only with a new code, so the main
+// computer doesn't wait for it.
+func TestAComputerThatLeavesIsNoLongerListed(t *testing.T) {
+	t.Parallel()
+	o := newOffice(t)
+	there, tree := o.part()
+	left := make(chan error)
+	o.helper.agent = func(a *agent) (any, string) {
+		<-a.stopped.Done()
+		return nil, runner.OutcomeInterrupted
+	}
+	_, err := o.ask(t.Context(), o.sit(there, tree), bench.Seat{}, "Begin", func(*runner.Turn) {
+		go func() { left <- o.helper.Leave(t.Context()) }()
+	})
+	if err := <-left; err != nil {
+		t.Errorf("leave: %v", err)
+	}
+	if !errors.Is(err, bench.ErrAway) {
+		t.Errorf("the agent's turn ended with %v", err)
+	}
+	eventually(t, "it is no longer listed", func() bool {
+		settings, err := o.main.bench.Store.Settings(t.Context())
+		return err == nil && len(settings.Computers) == 0 && len(o.main.List()) == 1
+	})
+	if view := o.helper.View(); view.Main != nil {
+		t.Errorf("%+v", view.Main)
+	}
+}
+
 func TestWhatThePagesShow(t *testing.T) {
 	t.Parallel()
 	o := newOffice(t)

@@ -196,7 +196,7 @@ func (c *Computers) listening(ctx context.Context) (*link.Main, error) {
 	if main, _ := c.ends(); main != nil {
 		return main, nil
 	}
-	own, err := c.link(ctx, map[string]link.Handler{"about": handler(c.hear), "work": handler(c.arrived), "tool": handler(c.tool)}, c.begin)
+	own, err := c.link(ctx, map[string]link.Handler{"about": handler(c.hear), "work": handler(c.arrived), "tool": handler(c.tool), "left": handler(c.left)}, c.begin)
 	if err != nil {
 		return nil, err
 	}
@@ -378,6 +378,10 @@ func (c *Computers) Leave(ctx context.Context) error {
 	c.helper, c.mine = nil, nil
 	c.mu.Unlock()
 	if helper != nil {
+		// When it can't be told, this one only counts as away there.
+		telling, cancel := context.WithTimeout(ctx, 3*time.Second)
+		_, _ = ask[none](telling, helper.client.Peer(), "left", none{}, nil)
+		cancel()
 		helper.close()
 		helper.clean(context.WithoutCancel(ctx), begin{})
 	}

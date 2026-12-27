@@ -321,7 +321,7 @@ The other computer has no Shop and no projects. Its page shows which computer it
 
 - its **Access level**, which counts for everything agents do on this computer, whatever the project's own level is. The levels are [the same as a project's](#access-cards-and-project-settings), and it starts at Low;
 - its **MCP servers**. Every project that runs there can use them;
-- **Disconnect**. After that you can connect it again with a new code, or make it a main computer of its own.
+- **Disconnect**. The main computer then takes it off its list, and another computer goes on with its tasks. After that you can connect it again with a new code, or make it a main computer of its own.
 
 It also shows whether Codex and Claude are signed in there. **App & storage** and **About** are the same as on the main computer. Both need the same version of Slop Machine: with different ones no tasks go there, and both pages say which version each has.
 

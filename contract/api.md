@@ -129,7 +129,7 @@ The launch link carries a one-time token in the `#t=` fragment. The app opens it
 | `POST /api/computers/remove` | `id` | `{ok}` |
 | `POST /api/computers/check` | `projectId`, `computerId`. An agent there looks again whether it can work on the project | `{ok}` |
 | `POST /api/computers/join` | `address`, `code`. This computer then belongs to the one at the address | `{ok}` |
-| `POST /api/computers/leave` | `{}` | `{ok}` |
+| `POST /api/computers/leave` | `{}`. The main computer takes this one off its list, when it can be reached | `{ok}` |
 
 - What a change did arrives as a `computers` event, and what is saved of it also as `settings.updated`.
 - `ComputerNow`: `id`, `name`, `system` (`darwin`, `linux`, `windows`), `state`, `since` (of being away), `version` of the app there, `busy` (`processor` and `memory` in percent, once measured), `work` (`{project, who, doing, since?}[]`, names for the operator; trying out a project is work too) and `trying` (the IDs of the projects it is trying out now).

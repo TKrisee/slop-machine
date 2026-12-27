@@ -132,6 +132,17 @@ func (c *Computers) hear(_ context.Context, from *link.Peer, said about) (none, 
 	return none{}, nil
 }
 
+// left takes a computer out of the list that has disconnected itself: it comes
+// back only with a new code.
+func (c *Computers) left(_ context.Context, from *link.Peer, _ none) (none, error) {
+	go func() { // it ends this conversation
+		if err := c.Remove(c.ctx, from.Fingerprint); err != nil && !errors.Is(err, store.ErrNotFound) {
+			slog.Warn("a computer that disconnected itself is still listed", "error", err)
+		}
+	}()
+	return none{}, nil
+}
+
 // note takes over what another computer says of itself.
 func (c *Computers) note(peer *link.Peer, said about, first bool) {
 	if !slices.Contains([]string{"darwin", "windows", "linux"}, said.System) {
