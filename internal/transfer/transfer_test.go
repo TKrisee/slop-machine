@@ -732,6 +732,7 @@ func TestCloseEndsWhatIsBeingReceived(t *testing.T) {
 			if err := attempt.Close(ctx, false); err != nil || exists(attempt.dir) {
 				t.Fatalf("still there: %v", err)
 			}
+			rest.Close() // Go's client waits for the rest, also after the connection has gone
 			<-ended
 		})
 	}

@@ -3,6 +3,7 @@ import { useState } from 'preact/hooks';
 import type { ComputerNow, ComputerRole, Computers, Engine, Project, Snapshot } from '../contract';
 import { AccessLevel } from './AccessLevel';
 import { STATES, busyLine, listed, lowHere, projectsOnlyOn, readiness, runsOnChoices, stateHelp, systemName } from './computer-words';
+import { Doing } from './Doing';
 import { time } from './format';
 import { intoView } from './into-view';
 import { McpSection } from './Mcp';
@@ -42,7 +43,7 @@ const State = ({ c }: { c: ComputerNow }) => <span class={`pill ${STATES[c.state
 
 function WorkOn({ c }: { c: ComputerNow }) {
   if (!c.work?.length) return <p>Nothing to do at the moment.</p>;
-  return <ul class="computer-work">{c.work.map(w => <li key={`${w.project} ${w.who} ${w.since}`}><b>{w.project}</b>, {w.who}: {w.doing}</li>)}</ul>;
+  return <ul class="computer-work">{c.work.map(w => <li key={`${w.project} ${w.who} ${w.since}`}><b>{w.project}</b>, {w.who}: <Doing activity={{ text: w.doing, since: w.since }} beside={w.who} /></li>)}</ul>;
 }
 
 /** Settings > Computers on the main computer. */
