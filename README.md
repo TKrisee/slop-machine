@@ -468,3 +468,7 @@ Slop Machine never handles your provider logins: Codex and Claude use their own 
 - Below the access level Full, commands outside the sandbox can write only in the copy and their own folders. Your operating system enforces it.
 - Checks run in the worker's copy with a private home folder and their own temporary folder.
 - Remove saves an added folder's state on a backup branch before resetting it.
+
+## License
+
+Slop Machine is open source under the [MIT License](LICENSE). The libraries in it have their own, in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), and so do the skills that came from somewhere else, in their folders under `seed/skills`.
