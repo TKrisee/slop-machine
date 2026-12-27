@@ -104,16 +104,26 @@ func (s *projectState) setStart(id, base, carried string) {
 func (e *Engine) prepareDelivery(ctx context.Context, s *projectState) error {
 	intent := &deliveryIntent{}
 	var folders []workspace.Checkout
+	var built []memberState
+	tips := map[string]string{}
 	for _, member := range s.Members {
-		id := member.ID
 		tip, err := e.cfg.Workspaces.InternalTip(ctx, member.Repository)
 		if err != nil {
 			return err
 		}
-		if tip == member.Anchor && !s.gaveFiles(member) {
-			continue // the milestone didn't change this folder
+		if tips[member.ID] = tip; tip != member.Anchor || s.gaveFiles(member) {
+			built = append(built, member)
 		}
+	}
+	if len(built) == 0 {
+		// The milestone only tried something, or a worker built nothing. The
+		// Lead hears that no file changed, and its review says which it is.
+		built = s.Members
+	}
+	for _, member := range built {
+		id, tip := member.ID, tips[member.ID]
 		var candidate workspace.Delivery
+		var err error
 		if s.online() || tip == member.Anchor {
 			candidate, err = e.cfg.Workspaces.DeliverAsIs(ctx, member.Repository, member.Anchor, tip, tip)
 		} else {
@@ -124,14 +134,6 @@ func (e *Engine) prepareDelivery(ctx context.Context, s *projectState) error {
 		}
 		folders = append(folders, workspace.Checkout{Project: member.Repository, Commit: candidate.Candidate, Submodules: candidate.ChangedSubmodules()})
 		intent.Members = append(intent.Members, memberDelivery{ID: id, Candidate: candidate})
-	}
-	if len(intent.Members) == 0 {
-		// Nothing was built: every part runs again, also after a pause.
-		clear(s.Completed)
-		if err := e.save(ctx, s); err != nil {
-			return err
-		}
-		return &workFailure{cause: errors.New("every part passed its check, but none of them changed a file")}
 	}
 	trees, err := e.cfg.Workspaces.PrepareFolders(ctx, folders)
 	if err != nil {
@@ -360,7 +362,7 @@ func (e *Engine) reviewDelivery(ctx context.Context, s *projectState) error {
 		}
 	}
 	if len(unchanged) != 0 {
-		evidence += "\nThese parts changed no file, whatever their summary says: " + strings.Join(unchanged, ", ") + ". That is right for a part that only tests the others. If one was meant to change something, ask for rework."
+		evidence += "\nThese parts changed no file, whatever their summary says: " + strings.Join(unchanged, ", ") + ". That is right for a part that only tests or tries something. If one was meant to change something, ask for rework."
 	}
 	evidence += s.reviews()
 	prompt := fmt.Sprintf("Review milestone %d revision %d against the candidate: %s. Context: %s. %s\nReturn review with the exact current revision. On acceptance include launch when the project can be tried: kind open with the path of a file to open, or kind run with the start command as argv (run in the project folder) and the local http://127.0.0.1:PORT URL it serves, and the folder it is in. Otherwise set launch to null. On accept and remaining milestones, return the very next plan with revision+1, current based_on_revision and empty changes lists. On final success use done=true and plan=null. On rework return a new revision of the same milestone.",
@@ -517,6 +519,9 @@ func (e *Engine) finishDelivery(ctx context.Context, s *projectState, programs [
 		if len(s.Members) == 1 {
 			files = changed
 			continue
+		}
+		if m.Candidate.Candidate == m.Candidate.Anchor && !s.gaveFiles(*member) {
+			continue // nothing came of it but the Lead's summary
 		}
 		folders = append(folders, store.DeliveryFolder{ID: member.ID, Name: member.Name, Path: member.Repository.Folder, Commit: m.Candidate.Candidate})
 		for _, path := range changed {

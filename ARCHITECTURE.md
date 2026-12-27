@@ -211,7 +211,7 @@ A Stop ends a look. `finishedBefore` in `parts.go` then takes the part up at its
 1. puts the part's changes on the folder's integration branch as one commit, with `git merge-tree` and without a copy (`workspace.Combine` in `workspace/combine.go`). A submodule's changes are combined in its own repository;
 2. on a conflict, sets up a copy with Git's conflict marks (`PrepareConflict`) and gives a worker a turn to resolve it (`Resolve`).
 
-A part whose check passes without changing a file is finished and has nothing to combine. A milestone in which no part changed or packed anything goes to the Lead as a failure.
+A part whose check passes without changing a file is finished and has nothing to combine. A milestone in which no part changed anything is reviewed like any other, and the Lead decides whether that was all it was for.
 
 **Packed files.** What the customer gets as a file, such as a packed game, has no place in Git. The worker puts it into `Finished` in its copy, and `giveFiles` copies it into `Finished` in the project folder once the part is combined (`workspace.HandOver` in `finished.go`), in a folder of its own that shows up once it is complete. The chat message has the button that opens it (`Message.Folder`). `PointGit` keeps `Finished` out of Git with a line in the repository's `info/exclude`. `partReceipt.Files` tells the Lead's review what the customer got, and lets a milestone that only packs be delivered.
 
@@ -219,7 +219,7 @@ A part whose check passes without changing a file is finished and has nothing to
 
 ### 7. Review and delivery
 
-`prepareDelivery` turns the milestone into one candidate commit per changed folder, with the files the workers checked (`workspace.PrepareDelivery`), and sets up one copy of each for the review. Then `deliver` runs these steps:
+`prepareDelivery` turns the milestone into one candidate commit per changed folder, with the files the workers checked (`workspace.PrepareDelivery`), and sets up one copy of each for the review. A milestone that only tried something changes no folder, and gets them all as they are. Then `deliver` runs these steps:
 
 1. **Review.** `reviewDelivery` asks the Lead to review the candidates (`accept` or `rework`), with the check's result and what the Reviewer said about each part. An accept on a non-final milestone must include the next plan. Every milestone gets a Lead review.
 2. **Catching up.** `catchUp` is the one path for a branch the operator moved while the agents worked. `DeliveryState` asks Git, for each folder, whether the candidate is already delivered or no longer goes on the operator's branch. `workspace.CatchUp` puts a moved folder's work on the branch's newest commit. Then every sink part's check runs once more in the part's own copy, moved to those commits (`checkAgain`), with the folders the milestone didn't change as the operator has them now. A conflict or a failed check restarts the milestone on the new base and goes to the Lead like any failed work (`restart`). Parts that went online as they finished stay as they are and no check runs again: they only join what the operator has (`joinFolders`).

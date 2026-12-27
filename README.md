@@ -98,6 +98,8 @@ Every project starts with one card, and nothing is built before you say yes to i
 
 If something is wrong, write it in the project's chat. You get a new card, and the old one says it was replaced. The first plan is made with the card, so work begins as soon as you press **Start** or tell the lead to go ahead. After that, new requests in the project need no OK: the lead says what it understood and carries on.
 
+If you only want a project set up, there is no card: the lead says that it is ready and asks what to do first. Work that only tries something, such as whether a program starts, ends with the result and adds nothing to your project.
+
 When your request could mean different things and the lead isn't sure, it asks first: two or three meanings, each with how to tell it apart. Pick one, or say it in your own words. What you press on a card shows on that card, not as a message of yours. During a project, only the work that depends on your answer waits.
 
 For a project you had before, a **Tester** starts its local version in a copy of its own meanwhile and uses it the way a customer would. It is told to look and click only, and never to delete, pay for or send anything. It tells the lead in the chat what is broken or confusing, and the lead puts what matters on the card, or on a new one when the first is already there. Nothing waits for the Tester. It has 20 minutes and then finishes up, and what it started and its copy go when it ends. When there is nothing to start or it can't, it says so. When it needed a program the sandbox refuses, such as Unity, it tries again once you have allowed that for the project. To let it see the pages of a website, see [A browser for the agents](#a-browser-for-the-agents).

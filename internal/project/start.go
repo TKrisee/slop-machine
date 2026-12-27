@@ -42,7 +42,7 @@ func (e *Engine) prepareStart(ctx context.Context, s *projectState) error {
 	s.Turns, s.Allowance = 0, 6
 	var out leadTurn
 	prompt := "Read the request in " + packet + ". " + s.startPrompt() +
-		"\nReturn the start card with the plan for the first milestone or, when you aren't confident what they mean or need something only they can set up, one blocking question."
+		"\nReturn the start card with the plan for the first milestone or, when you aren't confident what they mean, need something only they can set up or have nothing to do for them yet, one blocking question."
 	if err := e.askLead(ctx, lead, s, at, "Reading your request", prompt, &out, func() error { return e.validateStartTurn(ctx, s, out) }); err != nil {
 		return err
 	}

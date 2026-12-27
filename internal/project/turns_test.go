@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -160,32 +161,62 @@ func TestPartThatChangesNothingIsFinishedWhenItsCheckPasses(t *testing.T) {
 	}
 }
 
-// When no part of a milestone changed a file, its parts run again: after the
-// Lead's repairs, and after each Resume once those are used up.
-func TestMilestoneThatChangesNothingRunsItsPartsAgain(t *testing.T) {
+// A milestone can be there only to try something, so no part changes a file.
+// The Lead hears that and can accept it: the customer gets the result, and
+// their folders stay as they are.
+func TestAMilestoneThatChangesNoFileIsFinished(t *testing.T) {
 	t.Parallel()
-	ctx := t.Context()
-	p := newAnyRemoteProject(t, false, nil)
-	p.state.Plan.Parts[0].Check.Command = "true"
-	workers := 0
-	p.engine.cfg.Runner = &runner.Router{Providers: map[string]runner.Runner{"codex": scriptedRunner(func(context.Context, runner.SessionOptions) (runner.Channel, error) {
-		return scriptedChannel(func(ctx context.Context, _ runner.TurnOptions) (*runner.Turn, error) {
-			workers++
-			if err := callRunCheck(ctx); err != nil {
-				return nil, err
+	for name, folders := range map[string]int{"one folder": 1, "two folders": 2} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			p := newAnyRemoteProject(t, false, nil)
+			if folders == 2 {
+				second, err := p.engine.cfg.Workspaces.Create(ctx, p.folder+"-second")
+				if err != nil {
+					t.Fatal(err)
+				}
+				p.state.Members = append(p.state.Members, memberState{ID: "second", Name: "second", Repository: second, Anchor: second.InitialTip})
+				p.state.Plan.Parts[0].Folder = p.state.Members[0].ID
 			}
-			return jsonTurn(workerReport{Status: "done", Summary: "Added it."})
-		}), nil
-	})}}
-	p.state.Repairs = 2
-	for resume := 1; resume <= 2; resume++ {
-		if err := p.engine.execute(ctx, p.state); err != nil || p.state.Wait == nil || p.state.Wait.Kind != waitPaused {
-			t.Fatalf("a milestone without a change did not pause: %+v %v", p.state.Wait, err)
-		}
-		if workers != resume || len(p.state.Completed) != 0 {
-			t.Fatalf("after %d passes %d workers ran and %d parts count as done", resume, workers, len(p.state.Completed))
-		}
-		p.state.resume()
+			p.state.Plan.Parts[0].Check.Command = "true"
+			workers, review, open := 0, "", 0
+			p.engine.cfg.Runner = &runner.Router{Providers: map[string]runner.Runner{"codex": scriptedRunner(func(ctx context.Context, opts runner.SessionOptions) (runner.Channel, error) {
+				channel, err := p.fake(ctx, opts)
+				return scriptedChannel(func(ctx context.Context, turn runner.TurnOptions) (*runner.Turn, error) {
+					if strings.HasPrefix(turn.Input, "Review milestone") {
+						review, open = turn.Input, len(p.state.Delivery.Members)
+					}
+					if opts.Role == "lead" {
+						return channel.Start(ctx, turn)
+					}
+					workers++
+					if err := callRunCheck(ctx); err != nil {
+						return nil, err
+					}
+					return jsonTurn(workerReport{Status: "done", Summary: "It starts."})
+				}), err
+			})}}
+			before := operatorHead(t, p.state.Repository)
+			p.run(t)
+			if workers != 1 || p.state.Repairs != 0 || !strings.Contains(review, "These parts changed no file") {
+				t.Fatalf("%d worker turns, %d repairs, and the Lead reviewed:\n%s", workers, p.state.Repairs, review)
+			}
+			if open != folders {
+				t.Fatalf("the customer can open the app from %d of %d folders", open, folders)
+			}
+			messages, err := p.db.FilterMessages(ctx, p.state.ChannelID, "", false, 0, 100)
+			if err != nil {
+				t.Fatal(err)
+			}
+			delivered := slices.DeleteFunc(messages, func(m store.Message) bool { return m.Kind != "delivery" })
+			if len(delivered) != 1 || len(delivered[0].Card.DeliveryCard.Folders) != 0 || len(delivered[0].Card.DeliveryCard.ChangedFiles) != 0 {
+				t.Fatalf("wanted one result that names no changed folder: %+v", delivered)
+			}
+			if after := operatorHead(t, p.state.Repository); after != before {
+				t.Fatalf("the customer's folder moved from %s to %s", before, after)
+			}
+		})
 	}
 }
 
