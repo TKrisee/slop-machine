@@ -19,6 +19,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"runtime"
@@ -171,16 +172,22 @@ func (c *Computers) link(ctx context.Context, methods map[string]link.Handler, b
 	return link.Config{Identity: identity, Name: hostName(), Version: c.cfg.Version, Methods: methods, Began: began, Changed: c.update, Grace: c.cfg.Grace}, err
 }
 
-func hostName() string {
-	name, _ := os.Hostname()
-	return ownName(name)
-}
+// hostName is what this computer is called while the app runs.
+var hostName = sync.OnceValue(func() string {
+	var given []byte
+	if runtime.GOOS == "darwin" {
+		given, _ = exec.Command("/usr/sbin/scutil", "--get", "ComputerName").Output()
+	}
+	host, _ := os.Hostname()
+	return ownName(string(given), host)
+})
 
-// ownName leaves out what the network adds to a computer's name, such as .local
-// or .lan.
-func ownName(host string) string {
-	name, _, _ := strings.Cut(host, ".")
-	return cmp.Or(name, "This computer")
+// ownName prefers the name that the owner gave the computer in the system's
+// settings. The host's can come from the network, which also adds such as
+// .local or .lan.
+func ownName(given, host string) string {
+	host, _, _ = strings.Cut(host, ".")
+	return cmp.Or(strings.TrimSpace(given), host, "This computer")
 }
 
 // listening is this one's end as a main computer, which begins here if it is

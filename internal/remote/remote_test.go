@@ -1270,8 +1270,12 @@ func TestAHostileComputer(t *testing.T) {
 
 func TestAComputersNameIsItsOwn(t *testing.T) {
 	for host, want := range map[string]string{"Studio.local": "Studio", "studio.fritz.box": "studio", "DESKTOP-4": "DESKTOP-4", "": "This computer"} {
-		if got := ownName(host); got != want {
+		if got := ownName("", host); got != want {
 			t.Errorf("%q is called %q", host, got)
 		}
+	}
+	// A Mac's host is called something else in another network.
+	if got := ownName("Mia's Mac\n", "macbook.lan"); got != "Mia's Mac" {
+		t.Errorf("it is called %q", got)
 	}
 }

@@ -207,7 +207,7 @@ function Now({ s, project: p, engine, go, onOpenPart, onPlan }: {
     {others.map(m => {
       const doing = activity();
       return <div key={m.id} class="now-row" title={modelLine(m, s.settings.providers)}><Mark look={m.kind === 'lead' ? 'lead' : 'in'} text={m.name[0]} />
-        <div><b>{m.name}{m.computer && ` · on ${m.computer}`}</b><div class="now-doing">{doing?.text.startsWith(m.name) ? <Doing activity={{ ...doing, others: undefined }} beside={m.name} /> : <span class="doing-now">Working</span>}{model(m)}</div></div></div>;
+        <div><b>{m.name}</b><div class="now-doing">{doing?.text.startsWith(m.name) ? <Doing activity={{ ...doing, others: undefined }} beside={m.name} /> : <span class="doing-now">Working</span>}{model(m)}</div>{m.computer && <span class="now-on">on {m.computer}</span>}</div></div>;
     })}
     {working.map(x => {
       const doing = activity(x.id);
