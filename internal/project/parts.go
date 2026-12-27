@@ -194,9 +194,7 @@ func (e *Engine) runPart(ctx context.Context, s *projectState, part partSpec, be
 		result.err = err
 		return
 	}
-	job := s.job(part)
-	job.Warm = tree.Project.CommonDir == s.Repository.CommonDir // they are folders of the primary one
-	place, err := at.Sit(ctx, job, tree)
+	place, err := at.Sit(ctx, s.job(part, tree.Project), tree)
 	if err != nil {
 		result.err = err
 		return
@@ -388,7 +386,7 @@ func (e *Engine) combine(ctx context.Context, s *projectState, r partResult, pac
 		if policy != nil { // the worker's computer may have had other models
 			seat.Model, seat.Effort = policy.InPlaceOf(s.ProjectID, seat.Model, seat.Effort)
 		}
-		channel, openErr := e.local.Conflict(ctx, integration.Worktree, bench.Session{Project: s.ProjectID, Reads: []string{filepath.Dir(packet)}, Narrow: r.part.Narrow, Seat: seat})
+		channel, openErr := e.local.Conflict(ctx, s.job(r.part, r.tree.Project), integration.Worktree, bench.Session{Project: s.ProjectID, Reads: []string{filepath.Dir(packet)}, Narrow: r.part.Narrow, Seat: seat})
 		if openErr != nil {
 			return openErr
 		}

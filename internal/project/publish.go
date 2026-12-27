@@ -127,7 +127,7 @@ func (e *Engine) join(ctx context.Context, s *projectState, repo workspace.Proje
 	if err != nil {
 		return "", err
 	}
-	channel, err := e.local.Conflict(ctx, folder.Worktree, bench.Session{Project: s.ProjectID})
+	channel, err := e.local.Conflict(ctx, s.job(partSpec{}, repo), folder.Worktree, bench.Session{Project: s.ProjectID})
 	if err != nil {
 		return "", err
 	}

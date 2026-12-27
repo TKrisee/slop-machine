@@ -64,6 +64,7 @@ type chatFixture struct {
 	workers map[string]string      // a worker's first prompt, by part
 	folders map[string]string      // where a part's worker works, and "conflict" for who resolves one
 	writes  string                 // what every worker writes to notes.txt, after its part's ID; someone resolves the conflicts then
+	seed    string                 // a folder that Git ignores and every worker begins with, also who resolves a conflict
 	stopped map[string]bool        // workers whose turn was cancelled
 	finish  map[string]chan string // ends a part's worker turn with a message; one with a question mark says that it waits for the answer
 	answer  func(prompt string) leadTurn
@@ -102,6 +103,9 @@ func newChatFixture(t *testing.T, parts ...string) *chatFixture {
 				// On Windows it has no shell but the app's tool.
 				if opts.AllowOutsideWorkerCommands != (runtime.GOOS == "windows") {
 					return nil, fmt.Errorf("commands with the app's tool: %t", opts.AllowOutsideWorkerCommands)
+				}
+				if _, err := os.Stat(filepath.Join(opts.CWD, f.seed)); err != nil {
+					return nil, err
 				}
 				if err := os.WriteFile(filepath.Join(opts.CWD, "notes.txt"), []byte("both\n"), 0o600); err != nil {
 					return nil, err
@@ -266,7 +270,11 @@ func TestAFolderNothingUsesGoesDuringTheWork(t *testing.T) {
 	f.writes = " was here\n"
 	parts := f.state.Plan.Parts
 	base := parts[0]
-	base.Dependencies = nil
+	f.seed = "built"
+	base.Dependencies, base.SeedFolders = nil, []string{f.seed}
+	if err := os.Mkdir(filepath.Join(f.state.Repository.Folder, f.seed), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	part := func(id string, on ...string) partSpec {
 		p := base
 		p.ID, p.Dependencies = id, on

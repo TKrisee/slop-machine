@@ -88,7 +88,7 @@ func (e *Engine) partFolder(ctx context.Context, s *projectState, part partSpec,
 			folders = append(folders, folder)
 		}
 	}
-	job := s.job(part)
+	job := s.job(part, member.Repository)
 	job.Folders, job.Commit = folders, begun.commit
 	return on.Bench.Folder(ctx, job)
 }
@@ -96,9 +96,11 @@ func (e *Engine) partFolder(ctx context.Context, s *projectState, part partSpec,
 // sameFolder reports whether two records are of one folder.
 func sameFolder(a, b workspace.Worktree) bool { return a.Path == b.Path && a.On == b.On }
 
-// job is what the part's bench knows about it.
-func (s *projectState) job(part partSpec) bench.Job {
+// job is what the bench knows about a part that works in this repository. The
+// project's warm folders are those of the primary one.
+func (s *projectState) job(part partSpec, in workspace.Project) bench.Job {
 	return bench.Job{Project: s.ProjectID, Part: part.ID, Writable: part.Submodules, Seeds: part.SeedFolders, Subject: part.subject(),
+		Warm:  in.CommonDir == s.Repository.CommonDir,
 		Check: part.Check.Command, TimeLimit: time.Duration(part.Check.Timeout) * time.Second}
 }
 
@@ -148,7 +150,8 @@ func (e *Engine) checkAgain(ctx context.Context, s *projectState, part partSpec,
 	if part.System != "" && part.System != runtime.GOOS {
 		return checks.Result{}, errNoCheck
 	}
-	receipt, job, here := s.Completed[part.ID], s.job(part), e.computers()[0]
+	receipt, here := s.Completed[part.ID], e.computers()[0]
+	job := s.job(part, receipt.Attempt.Project)
 	if receipt.Attempt.On == "" {
 		result, err := e.local.Again(ctx, job, receipt.Attempt, commits)
 		if !errors.Is(err, bench.ErrGone) {
@@ -160,7 +163,6 @@ func (e *Engine) checkAgain(ctx context.Context, s *projectState, part partSpec,
 		return checks.Result{}, err
 	}
 	if receipt.Attempt.On != "" { // it never had the project's prepared folders here
-		job.Warm = tree.Project.CommonDir == s.Repository.CommonDir
 		if _, err := e.local.Sit(ctx, job, tree); err != nil {
 			return checks.Result{}, err
 		}

@@ -160,7 +160,7 @@ func TestTheLineShowsWhatACommandDoes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	place, err := f.local.Sit(ctx, f.state.job(part), tree)
+	place, err := f.local.Sit(ctx, f.state.job(part, f.state.Repository), tree)
 	if err != nil {
 		t.Fatal(err)
 	}

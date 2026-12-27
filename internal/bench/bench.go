@@ -283,20 +283,18 @@ func (l *Local) Open(ctx context.Context, s Session) (runner.Channel, error) {
 	return l.open(ctx, s.Folder, s.Role, s.Effort, s.Model, false, l.scope(s))
 }
 
-// Conflict opens the agent that resolves a merge conflict in the folder. On
-// Windows it runs commands with the app's tool too, as nothing holds a CLI's
-// own shell there.
-func (l *Local) Conflict(ctx context.Context, tree workspace.Worktree, s Session) (runner.Channel, error) {
-	scope := l.scope(s)
-	scope.GitData = tree.GitData()
-	settings, err := l.cfg.projects().ProjectWorkspace(ctx, s.Project)
-	if err == nil && runtime.GOOS == "windows" {
-		var request checks.Request
-		request, err = l.checkRequest(Job{Project: s.Project}, tree)
-		(&place{Local: l, job: Job{Project: s.Project}, tree: tree, request: request, access: settings.Access}).letOutside(&scope)
-	}
+// Conflict opens the agent that resolves a merge conflict in the folder, which
+// begins with the same warm folders as the job's own. On Windows the agent runs
+// commands with the app's tool too, as nothing holds a CLI's own shell there.
+func (l *Local) Conflict(ctx context.Context, job Job, tree workspace.Worktree, s Session) (runner.Channel, error) {
+	sat, err := l.Sit(ctx, job, tree)
 	if err != nil {
 		return nil, err
+	}
+	scope := l.scope(s)
+	scope.GitData = tree.GitData()
+	if runtime.GOOS == "windows" {
+		sat.(*place).letOutside(&scope)
 	}
 	return l.open(ctx, tree.Path, "conflict", s.Effort, s.Model, true, scope)
 }

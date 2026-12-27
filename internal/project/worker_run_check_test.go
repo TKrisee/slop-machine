@@ -219,7 +219,7 @@ func TestAWorkerBuildsOnWhatTheOthersFinished(t *testing.T) {
 		t.Fatalf("the part's work is %v, %v", own, err)
 	}
 	// A new plan starts the part in another folder while the worker fetches.
-	place, err := e.local.Sit(ctx, state.job(part), state.Attempts[part.ID])
+	place, err := e.local.Sit(ctx, state.job(part, state.Repository), state.Attempts[part.ID])
 	if err != nil {
 		t.Fatal(err)
 	}
