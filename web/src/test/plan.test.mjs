@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
-import { milestoneOf, partGroups, partsAtWork, partsDone, placesTaken, workerLimits } from '../ui/plan.ts';
+import { milestoneOf, partGroups, partsAtWork, partsDone, partsWaiting, placesTaken, workerLimits } from '../ui/plan.ts';
 
 const parts = ['merged', 'cancelled', 'running', 'merged', 'blocked', 'queued'].map((status, i) => ({ id: `p${i}`, status }));
 
@@ -14,6 +14,11 @@ it('shows nobody at work on a part whose worker stands still', () => {
   const running = [{ id: 'a', status: 'running' }, { id: 'b', status: 'running' }];
   const members = [{ id: 'worker:a', state: 'waiting' }, { id: 'worker:b', state: 'running' }, { id: 'lead:x', state: 'running' }];
   assert.deepEqual(partsAtWork({ parts: running, members }).map(p => p.id), ['b']);
+});
+
+it('shows which parts wait, and for what', () => {
+  const waits = { id: 'w', status: 'queued', note: 'Waits for the PC, which can’t be reached now' };
+  assert.deepEqual(partsWaiting([...parts, waits, { id: 'x', status: 'merged', note: 'Added the button' }]), [waits]);
 });
 
 it('counts a dropped part neither as done nor as open', () => {

@@ -14,6 +14,9 @@ export function partsAtWork(s: Pick<Snapshot, 'members' | 'parts'>): Part[] {
   return s.parts.filter(p => running.has(`worker:${p.id}`));
 }
 
+/** The parts that nobody can go on with now, for a reason the engine gives: "Waits for …". */
+export const partsWaiting = (parts: Part[]) => parts.filter(p => p.status === 'queued' && p.note);
+
 /** How many workers a project can have at once, as in the engine's `WorkersAtOnce`: its `own` limit, or what those of the others leave to all without one. */
 export function workerLimits(st: Pick<Settings, 'workerLimit' | 'projectWorkers'>, projectId: string) {
   const left = st.workerLimit - Object.values(st.projectWorkers).reduce((sum, n) => sum + n, 0);

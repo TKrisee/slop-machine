@@ -8,7 +8,7 @@ import { FirstPicture } from './FirstPicture';
 import { fmt, projectDot } from './format';
 import { plain } from './Markdown';
 import { Mark } from './Message';
-import { milestoneOf, partGroups, partsAtWork, partsDone, placesTaken, workerLimits } from './plan';
+import { milestoneOf, partGroups, partsAtWork, partsDone, partsWaiting, placesTaken, workerLimits } from './plan';
 import { byProviderName, modelLine, modelShort, providerName } from './providers';
 
 function Slots({ s }: { s: Snapshot }) {
@@ -179,7 +179,9 @@ function Now({ s, project: p, engine, go, onOpenPart, onPlan }: {
   const atWork = partsAtWork(s);
   const working = atWork.filter(x => x.projectId === p.id);
   const limit = workerLimits(s.settings, p.id);
-  const { done, all, percent } = partsDone(s.parts.filter(x => x.projectId === p.id && x.milestone === p.milestone?.index));
+  const now = s.parts.filter(x => x.projectId === p.id && x.milestone === p.milestone?.index);
+  const { done, all, percent } = partsDone(now);
+  const waiting = partsWaiting(now);
   const milestone = milestoneOf(s, p);
   const asks = s.inbox.filter(i => i.projectId === p.id && i.kind === 'question' && !i.resolved);
   const members = s.members.filter(m => m.projectId === p.id);
@@ -201,7 +203,7 @@ function Now({ s, project: p, engine, go, onOpenPart, onPlan }: {
       <b>{i.title}</b><span>{plain(i.preview)}</span></button>)}
     <div class="lbl"><span>At work</span>{working.length > 0 && <span title={limit.own ? 'After a lower limit, those at work finish first.' : `The projects without a limit of their own share ${limit.atOnce} workers. ${placesTaken(s, p.id)} are at work now.`}>
       {working.length}{limit.own ? ` of ${limit.own}` : ''} {(limit.own || working.length) === 1 ? 'worker' : 'workers'}</span>}</div>
-    {others.length + working.length === 0 && <p class="pm">Nobody is at work right now.</p>}
+    {others.length + working.length + waiting.length === 0 && <p class="pm">Nobody is at work right now.</p>}
     {others.map(m => {
       const doing = activity();
       return <div key={m.id} class="now-row" title={modelLine(m, s.settings.providers)}><Mark look={m.kind === 'lead' ? 'lead' : 'in'} text={m.name[0]} />
@@ -217,6 +219,9 @@ function Now({ s, project: p, engine, go, onOpenPart, onPlan }: {
         <div><b>{fmt(x.title)}</b><div class="now-doing">{doing ? <Doing activity={doing} beside={x.worker} /> : <span class="doing-now">Working</span>}{model(on)}</div>
           {computer && <span class="now-on">{reviewed ? reviewer.name : x.worker} · on {computer}</span>}</div></button>;
     })}
+    {waiting.map(x => <button type="button" key={x.id} class="now-row" title={`${x.title}\nClick to open its thread`} disabled={!s.channels.some(c => c.partId === x.id)} onClick={() => onOpenPart(x.id)}>
+      <Mark look="w" text={`W${x.worker?.replace(/\D/g, '') ?? ''}`} />
+      <div><b>{fmt(x.title)}</b><div class="now-doing">{plain(x.note ?? '')}</div></div></button>)}
   </>;
 }
 
