@@ -464,7 +464,7 @@
                     "properties": {
                       "cmd": {
                         "type": "string",
-                        "description": "Exact foreground command the worker runs after its last changes; observed exit 0 is required"
+                        "description": "Exact foreground command the worker runs after its last changes; observed exit 0 is required. A line of POSIX shell, on Windows too: write paths with /, because \\ is the shell's escape"
                       },
                       "timeout_s": {
                         "type": "integer",
@@ -530,13 +530,13 @@
                   },
                   "access_needs": {
                     "type": ["array", "null"],
-                    "description": "What the worker needs for this part: a program that isn't on the computer, or a project permission. Request home_folder or outside_sandbox only when the input establishes that need. Use null when nothing is needed.",
+                    "description": "What the worker needs for this part: a program that isn't on the computer, or a project permission. Request home_folder (it includes outside_sandbox) or outside_sandbox only when the input establishes that need, and full_access only when a program was refused with home_folder on. Use null when nothing is needed.",
                     "items": {
                       "type": "object",
                       "additionalProperties": false,
                       "required": ["access", "what", "program"],
                       "properties": {
-                        "access": {"enum": ["home_folder", "outside_sandbox", "program"]},
+                        "access": {"enum": ["home_folder", "outside_sandbox", "full_access", "program"]},
                         "what": {"type": "string", "description": "What the customer allows, in plain words that complete \"This project needs …\", such as \"Unity on your computer\" or \"Godot, a free game engine\""},
                         "program": {"type": ["string", "null"], "description": "With access program: a name find_programs says the app can install, such as godot or node@22. Null otherwise."}
                       }

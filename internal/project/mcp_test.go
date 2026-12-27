@@ -53,7 +53,7 @@ func TestMCPProjectSessionIsRoleScopedAndRevokedOnQuietRestart(t *testing.T) {
 	id := servers[0].ID
 	use := func(roles store.MCPRoles) {
 		t.Helper()
-		_, err := db.UpdateProjectSettings(ctx, p.ID, nil, map[string]store.MCPRoles{id: roles}, nil, nil, nil)
+		_, err := db.UpdateProjectSettings(ctx, p.ID, nil, map[string]store.MCPRoles{id: roles}, nil, nil)
 		news, read := db.PendingProjectInputs(ctx) // the Lead hears about the server before it works on
 		if err := errors.Join(err, read, db.MarkProjectInput(ctx, messageIDs(news)...)); err != nil {
 			t.Fatal(err)

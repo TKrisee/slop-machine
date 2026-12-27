@@ -214,14 +214,14 @@ func TestTheReviewerIsGoneBeforeTheWorkGoesOn(t *testing.T) {
 // refuses, such as a game engine's editor.
 func TestTheReviewerLeavesTheSandboxOnlyWhereTheProjectAllowsIt(t *testing.T) {
 	t.Parallel()
-	for _, allowed := range []bool{false, true} {
+	for _, access := range []store.Access{store.AccessLow, store.AccessMedium} {
 		m := newReviewedMilestone(t, func(int, string) (finding, error) { return finding{}, nil })
-		if _, err := m.db.UpdateProjectSettings(t.Context(), m.state.ProjectID, nil, nil, nil, &allowed, nil); err != nil {
+		if _, err := m.db.UpdateProjectSettings(t.Context(), m.state.ProjectID, nil, nil, &access, nil); err != nil {
 			t.Fatal(err)
 		}
 		m.run(t)
-		if !slices.Equal(m.outside, []bool{allowed}) {
-			t.Errorf("allowed=%v: the Reviewer's sessions could leave the sandbox: %v", allowed, m.outside)
+		if !slices.Equal(m.outside, []bool{access.Programs()}) {
+			t.Errorf("access %v: the Reviewer's sessions could leave the sandbox: %v", access, m.outside)
 		}
 	}
 }
@@ -232,7 +232,11 @@ func TestTheReviewerUsesTheHomeFolderTheProjectAllowsNow(t *testing.T) {
 	for _, allowed := range []bool{false, true} {
 		m := newReviewedMilestone(t, func(int, string) (finding, error) { return finding{}, nil })
 		set := func(home bool) {
-			if _, err := m.db.UpdateProjectSettings(t.Context(), m.state.ProjectID, nil, nil, &home, nil, nil); err != nil {
+			access := store.AccessMedium
+			if home {
+				access = store.AccessHigh
+			}
+			if _, err := m.db.UpdateProjectSettings(t.Context(), m.state.ProjectID, nil, nil, &access, nil); err != nil {
 				t.Error(err)
 			}
 		}
@@ -324,7 +328,14 @@ func TestAReviewerThatFailsHoldsNothingUp(t *testing.T) {
 	t.Parallel()
 	m := newReviewedMilestone(t, func(int, string) (finding, error) { return finding{}, errors.New("fixture provider failed") })
 	m.run(t)
-	if len(m.turns) != 1 || !strings.Contains(m.lead, "nobody has tried this part") || strings.Contains(m.read(t), "Reviewer") {
+	chat, err := m.db.FilterMessages(t.Context(), m.state.ChannelID, "", false, 0, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	told := slices.DeleteFunc(chat, func(message store.Message) bool {
+		return !strings.Contains(message.Text, "the Reviewer couldn't try it")
+	})
+	if len(m.turns) != 1 || !strings.Contains(m.lead, "nobody has tried this part") || len(told) != 1 || !strings.Contains(told[0].Detail, "fixture provider failed") {
 		t.Fatalf("%d worker turns; the Lead was asked:\n%s", len(m.turns), m.lead)
 	}
 }

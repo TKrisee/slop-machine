@@ -287,7 +287,7 @@ func TestTheLeadHearsWhichServersTheProjectCanUse(t *testing.T) {
 	signIn(nil)
 	use := func(roles map[string]MCPRoles) {
 		t.Helper()
-		if _, err := st.UpdateProjectSettings(ctx, p.ID, nil, roles, nil, nil, nil); err != nil {
+		if _, err := st.UpdateProjectSettings(ctx, p.ID, nil, roles, nil, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -349,7 +349,7 @@ func TestTheSetupStepsFollowTheConnection(t *testing.T) {
 		}
 	}
 	use := func(roles map[string]MCPRoles) error {
-		_, err := st.UpdateProjectSettings(ctx, p.ID, nil, roles, nil, nil, nil)
+		_, err := st.UpdateProjectSettings(ctx, p.ID, nil, roles, nil, nil)
 		return err
 	}
 	both := MCPRoles{Lead: true, Worker: true}

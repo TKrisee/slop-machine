@@ -57,7 +57,7 @@ func (e *Engine) newTest(ctx context.Context, s *projectState) *testRun {
 	e.activeMu.Unlock()
 	if again {
 		settings, err := e.cfg.Store.ProjectWorkspace(ctx, s.ProjectID)
-		again = err == nil && settings.ChecksOutsideSandbox
+		again = err == nil && settings.Access.Programs()
 	}
 	if !first && !again {
 		return nil
@@ -126,7 +126,7 @@ func (e *Engine) tryOut(ctx context.Context, run *testRun) error {
 	}
 	if needs != "" { // for the Lead to plan with
 		post.To, post.Detail = "Lead", "The project needs outside_sandbox: "+needs+"."
-		post.Text += "\n\nIf you want me to try again, switch on “Run outside the sandbox” in this project's Settings."
+		post.Text += "\n\nIf you want me to try again, set “Access level” to Medium in this project's Settings."
 	}
 	_, _, err = e.say(ctx, post)
 	return err
@@ -166,7 +166,7 @@ func (e *Engine) test(ctx context.Context, run *testRun) (string, error) {
 		return "", err
 	}
 	scope := turnScope{
-		ProjectID: run.projectID, ReadRoots: []string{notes}, CompositeReadRoots: siblingRoots(tree), GitData: tree.GitData(), UseHomeFolder: config.UseHomeFolder,
+		ProjectID: run.projectID, ReadRoots: []string{notes}, CompositeReadRoots: siblingRoots(tree), GitData: tree.GitData(), UseHomeFolder: config.Access >= store.AccessHigh,
 		mcpDirectory: tree.Path, appTools: []mcpproxy.Internal{e.findingTool(run)},
 	}
 	if ctx, err = e.letOutside(ctx, &scope, tree, config); err != nil {
@@ -191,7 +191,7 @@ func (e *Engine) test(ctx context.Context, run *testRun) (string, error) {
 	}
 	var report testerReport
 	err = e.ask(ctx, channel, nil, "Tester", input, &report)
-	if err == nil && report.Needs != nil && !config.ChecksOutsideSandbox {
+	if err == nil && report.Needs != nil && !config.Access.Programs() {
 		e.activeMu.Lock()
 		run.needs = strings.TrimSpace(*report.Needs)
 		e.activeMu.Unlock()

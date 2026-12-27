@@ -8,8 +8,10 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -123,6 +125,12 @@ type gitRun struct {
 	limit int // > 0 keeps only that much output, marked as truncated
 }
 
+// unnamed reports whether the operator's account has no full name.
+var unnamed = sync.OnceValue(func() bool {
+	account, err := user.Current()
+	return err != nil || account.Name == ""
+})
+
 // execGit is the app's one way to run Git: the operator's own Git (their
 // environment, config, identity, hooks, credential helpers and git-lfs), the
 // same flags for every command, and Git's output even on an error.
@@ -152,9 +160,21 @@ func execGit(ctx context.Context, dir string, run gitRun, args ...string) (out [
 		return nil
 	}
 	cmd.Dir, cmd.WaitDelay = dir, 5*time.Second
+	// For an operator who has never set up Git: without an address and a name
+	// it refuses to commit. EMAIL is its own last resort for the address. For
+	// the name that is the account's full name, which some accounts don't have.
+	// Their own environment comes after these, so it wins.
+	cmd.Env = []string{"EMAIL=slop-machine@localhost"}
+	if unnamed() {
+		name := exec.CommandContext(ctx, "git", "config", "user.name")
+		name.Dir = dir
+		if name.Run() != nil {
+			cmd.Env = append(cmd.Env, "GIT_AUTHOR_NAME=Slop Machine", "GIT_COMMITTER_NAME=Slop Machine")
+		}
+	}
 	// Unattended: a prompt would hang the run, so Git fails with its own
 	// error. Reads never take the index lock the operator's own Git may need.
-	cmd.Env = append(append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0"), run.env...)
+	cmd.Env = slices.Concat(cmd.Env, os.Environ(), []string{"GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0"}, run.env)
 	var diagnostics bytes.Buffer
 	cmd.Stdin, cmd.Stderr = bytes.NewReader(run.stdin), &diagnostics
 	if run.limit > 0 {

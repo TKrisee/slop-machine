@@ -189,8 +189,8 @@ func setProjectWorkers(ctx context.Context, tx *sql.Tx, settings *Settings, chan
 // The durable settings are authoritative, so one pending wake is sufficient.
 func (s *Store) ProjectAccessChanges() <-chan struct{} { return s.projectAccessChanges }
 
-func (s *Store) UpdateProjectSettings(ctx context.Context, projectID string, profile *string, mcp map[string]MCPRoles, home, outside *bool, push *string) (Project, error) {
-	if profile == nil && mcp == nil && home == nil && outside == nil && push == nil {
+func (s *Store) UpdateProjectSettings(ctx context.Context, projectID string, profile *string, mcp map[string]MCPRoles, access *Access, push *string) (Project, error) {
+	if profile == nil && mcp == nil && access == nil && push == nil {
 		return Project{}, ErrInvalid
 	}
 	if push != nil && !validPushPolicy(*push) {
@@ -200,11 +200,15 @@ func (s *Store) UpdateProjectSettings(ctx context.Context, projectID string, pro
 		return Project{}, ErrInvalid
 	}
 
-	accessChanged := mcp != nil || home != nil || outside != nil || push != nil
+	accessChanged := mcp != nil || access != nil || push != nil
 	project, err := writeValue(ctx, s, func(tx *sql.Tx) (Project, error) {
 		before, _, err := lookupProjectChannel(ctx, tx, projectID)
 		if err != nil {
 			return Project{}, err
+		}
+		var outside, home any // nil keeps them
+		if access != nil {
+			outside, home = access.columns()
 		}
 		if _, err := tx.ExecContext(ctx, `
 UPDATE projects SET cost_profile=coalesce(?,cost_profile), use_home_folder=coalesce(?,use_home_folder),

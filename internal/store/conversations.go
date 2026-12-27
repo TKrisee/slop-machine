@@ -184,7 +184,7 @@ WHERE instr(r.emoji,' ')=0 GROUP BY r.emoji ORDER BY count(*) DESC,max(m.seq) DE
 	})
 }
 
-const projectColumns = `id,name,initials,color,folder,status,status_text,milestone_index,milestone_total,milestone_title,rev,detail,cost_profile,use_home_folder,warm_folders,checks_outside_sandbox,
+const projectColumns = `id,name,initials,color,folder,status,status_text,milestone_index,milestone_total,milestone_title,rev,detail,cost_profile,` + accessSQL + `,warm_folders,
  push, ` + projectPushAllowedSQL + `,
  COALESCE((SELECT json_extract(CAST(state AS TEXT),'$.Repository.AppCreated') FROM project_states WHERE project_id=projects.id),0),
  (SELECT json_group_object(server_id,json_object('lead',json(CASE WHEN lead THEN 'true' ELSE 'false' END),'worker',json(CASE WHEN worker THEN 'true' ELSE 'false' END))) FROM project_mcp WHERE project_id=projects.id), ` + projectRulesSQL
@@ -194,7 +194,7 @@ func scanProject(row scanner) (Project, error) {
 	var milestone MilestoneSummary
 	var mcp, folders, rules []byte
 	err := row.Scan(&project.ID, &project.Name, &project.Icon, &project.Color, &project.Folder,
-		&project.Status, &project.StatusText, &milestone.Index, &milestone.Total, &milestone.Title, &project.Rev, &project.Detail, &project.Profile, &project.UseHomeFolder, &folders, &project.ChecksOutsideSandbox, &project.Push, &project.PushAllowed, &project.CreatedFolder, &mcp, &rules)
+		&project.Status, &project.StatusText, &milestone.Index, &milestone.Total, &milestone.Title, &project.Rev, &project.Detail, &project.Profile, &project.Access, &folders, &project.Push, &project.PushAllowed, &project.CreatedFolder, &mcp, &rules)
 	if err == nil {
 		err = json.Unmarshal(rules, &project.Rules)
 	}

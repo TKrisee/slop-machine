@@ -783,7 +783,7 @@ func TestTheContextIsWrittenFromSeveralSidesAtOnce(t *testing.T) {
 	var writers sync.WaitGroup
 	for range 50 {
 		writers.Go(func() {
-			if err := writeStateFile(path, []byte("{}")); err != nil {
+			if err := platform.Replace(path, []byte("{}")); err != nil {
 				t.Error(err)
 			}
 		})
@@ -840,7 +840,7 @@ func TestTheNewsOfAConnectionSettlesTheCardThatAskedForIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.cfg.Store.UpdateProjectSettings(ctx, f.state.ProjectID, nil, map[string]store.MCPRoles{servers[0].ID: {Worker: true}}, nil, nil, nil); err != nil {
+	if _, err := f.cfg.Store.UpdateProjectSettings(ctx, f.state.ProjectID, nil, map[string]store.MCPRoles{servers[0].ID: {Worker: true}}, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := answerChat(t, f.Engine, f.state); err != nil {
@@ -1264,6 +1264,39 @@ func TestAStoppedPartWaitsForAnotherOne(t *testing.T) {
 	}
 }
 
+// The Lead and a worker that can't solve something alone don't go in circles:
+// the third stop is the customer's to know, and their word starts anew.
+func TestAPartThatStopsAgainAndAgainReachesTheCustomer(t *testing.T) {
+	t.Parallel()
+	f := newChatFixture(t)
+	ctx, s := t.Context(), f.state
+	for round := range 2 {
+		for stop := range 3 {
+			if err := f.partStopped(ctx, s, partResult{part: s.Plan.Parts[0], err: errBlocked}); err != nil {
+				t.Fatal(err)
+			}
+			if s.paused() != (stop == 2) {
+				t.Fatalf("round %d: paused after stop %d: %v", round, stop+1, s.paused())
+			}
+		}
+		if !strings.Contains(s.Wait.Payload.Why, s.Plan.Parts[0].Title) {
+			t.Fatalf("the customer doesn't read which task it is: %+v", s.Wait.Payload)
+		}
+		if round == 0 {
+			say(t, f.Engine, s.ChannelID, "Try the other library.")
+		} else {
+			s.Plan.Milestone.Number++ // whose part has the same ID
+		}
+		s.goOn(store.Message{Seq: 1 << 40})
+	}
+	if err := f.projectPlan(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.partStopped(ctx, s, partResult{part: s.Plan.Parts[0], err: errBlocked}); err != nil || s.paused() {
+		t.Fatalf("the stops of the last milestone count in this one: %v", err)
+	}
+}
+
 // Parts never wait for each other in a circle, and a message to the worker
 // would end the wait at once.
 func TestWhatAStoppedPartCanWaitFor(t *testing.T) {
@@ -1440,7 +1473,7 @@ func TestANewConnectionGetsALeadTurnThatHasIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.cfg.Store.UpdateProjectSettings(ctx, f.state.ProjectID, nil, map[string]store.MCPRoles{servers[0].ID: {Lead: true}}, nil, nil, nil); err != nil {
+	if _, err := f.cfg.Store.UpdateProjectSettings(ctx, f.state.ProjectID, nil, map[string]store.MCPRoles{servers[0].ID: {Lead: true}}, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	if talk, err := f.handOver(ctx, f.state, f.waiting()); err != nil || !talk || len(turn.inputs) != 0 {

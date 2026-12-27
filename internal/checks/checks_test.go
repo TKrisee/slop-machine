@@ -269,9 +269,14 @@ func TestWorkerCommandOutsideTheSandbox(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	req.Command = "touch " + strconv.Quote(filepath.Join(caches, "x")) + " && ! touch " + strconv.Quote(filepath.Join(root, "operator", "x"))
+	outside := strconv.Quote(filepath.Join(root, "operator", "x"))
+	req.Command = "touch " + strconv.Quote(filepath.Join(caches, "x")) + " && ! touch " + outside
 	if result, err := executor.RunWorkerCommand(t.Context(), req); err != nil || !result.Passed {
 		t.Fatalf("want writes in the cache folder and nowhere else: %+v %v", result, err)
+	}
+	req.Unfenced, req.Command = true, "touch "+outside
+	if result, err := executor.RunWorkerCommand(t.Context(), req); err != nil || !result.Passed {
+		t.Fatalf("full access was refused a write: %+v %v", result, err)
 	}
 }
 

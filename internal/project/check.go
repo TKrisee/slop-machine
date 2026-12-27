@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/TKrisee/slop-machine/internal/checks"
+	"github.com/TKrisee/slop-machine/internal/store"
 	"github.com/TKrisee/slop-machine/internal/workspace"
 )
 
@@ -24,7 +25,8 @@ func (e *Engine) checkRequest(projectID string, tree workspace.Worktree, spec ch
 // operator can change it while an agent works.
 func (e *Engine) currentAccess(ctx context.Context, projectID string, req *checks.Request) error {
 	settings, err := e.cfg.Store.ProjectWorkspace(ctx, projectID)
-	req.UseHomeFolder, req.ChecksOutsideSandbox = settings.UseHomeFolder, settings.ChecksOutsideSandbox
+	level := settings.Access
+	req.ChecksOutsideSandbox, req.UseHomeFolder, req.Unfenced = level.Programs(), level >= store.AccessHigh, level == store.AccessFull
 	return err
 }
 

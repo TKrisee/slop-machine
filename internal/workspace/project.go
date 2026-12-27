@@ -2,13 +2,14 @@ package workspace
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
 )
 
-func (m *Manager) Create(ctx context.Context, folder string) (Project, error) {
+func (m *Manager) Create(ctx context.Context, folder string) (project Project, err error) {
 	if !filepath.IsAbs(folder) || filepath.Dir(folder) == filepath.Clean(folder) {
 		return Project{}, ErrUnsafe
 	}
@@ -24,13 +25,18 @@ func (m *Manager) Create(ctx context.Context, folder string) (Project, error) {
 	if err := os.Mkdir(folder, 0700); err != nil {
 		return Project{}, err
 	}
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, os.RemoveAll(folder)) // or a second try finds the name taken
+		}
+	}()
 	if _, err := m.line(ctx, folder, "init", "--initial-branch=main", "--template="); err != nil {
 		return Project{}, err
 	}
 	if _, err := m.line(ctx, folder, "commit", "--no-verify", "--allow-empty", "-m", "Initialize Slop Machine project"); err != nil {
 		return Project{}, err
 	}
-	project, err := m.Attach(ctx, folder, "work")
+	project, err = m.Attach(ctx, folder, "work")
 	project.AppCreated = true
 	return project, err
 }

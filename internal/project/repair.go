@@ -16,6 +16,9 @@ import (
 // it lacks. It hasn't failed.
 var errBlocked = errors.New("worker blocked")
 
+// errStuck is a part that stopped again and again.
+var errStuck = errors.New("stuck")
+
 // stoppedNote begins the ID of the app's note to the Lead that a part stopped,
 // or without a part's ID that nothing can go on before the Lead has looked.
 // The part waits until the Lead has handled the note, its one record.
@@ -39,11 +42,17 @@ func (s *projectState) stopped(pending []store.Message) (parts []string) {
 // of the milestone runs. The third failure in a row, with no part finished in
 // between, pauses the project: a large milestone may have more of them, but not
 // one where nothing works. Several before the Lead has looked count as one.
+// So does the third stop of one part, whatever the reason, without a word from
+// the customer in between: the Lead and its worker can't solve it alone.
 func (e *Engine) partStopped(ctx context.Context, s *projectState, r partResult) error {
 	pending, err := e.cfg.Store.PendingProjectInputs(ctx)
 	err = errors.Join(err, e.partProgress(ctx, s, r.part, "blocked", r.err.Error(), r.tree, r.provider, r.model))
 	if err != nil || s.paused() {
 		return err
+	}
+	note := fmt.Sprintf("%s%s:%d:", stoppedNote, r.part.ID, s.Plan.Milestone.Number) // another milestone may have the same ID
+	if before, err := e.cfg.Store.AppNotesSince(ctx, s.ChannelID, note); err != nil || before >= 2 {
+		return errors.Join(err, e.pauseOnFailure(ctx, s, fmt.Errorf("%w on “%s”: %w", errStuck, r.part.Title, r.err)))
 	}
 	if !errors.Is(r.err, errBlocked) && len(s.stopped(pending)) == 0 {
 		if s.Failures >= 2 || errors.Is(r.err, errAllowance) {
@@ -54,7 +63,7 @@ func (e *Engine) partStopped(ctx context.Context, s *projectState, r partResult)
 		err = e.saveLocked(ctx, s)
 		s.mu.Unlock()
 	}
-	_, sendErr := e.cfg.Store.SendAppMessage(ctx, store.AppMessageInput{ChannelID: s.ChannelID, ClientID: stoppedNote + r.part.ID + ":" + rand.Text(), TargetMemberID: leadID(s.ProjectID),
+	_, sendErr := e.cfg.Store.SendAppMessage(ctx, store.AppMessageInput{ChannelID: s.ChannelID, ClientID: note + rand.Text(), TargetMemberID: leadID(s.ProjectID),
 		Text: "The work on “" + r.part.Title + "” can't go on yet. The Lead looks at it.", Detail: "Part " + r.part.ID + ": " + learningTail(r.err.Error())})
 	e.signal()
 	return errors.Join(err, sendErr)

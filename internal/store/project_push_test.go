@@ -17,7 +17,7 @@ func TestProjectPushSettingsPersistOverridesAndPublishInheritedChanges(t *testin
 	}
 	second, _ := newProject(t, db, "Override")
 	denied := PushDenied
-	if updated, err := db.UpdateProjectSettings(ctx, second.ID, nil, nil, nil, nil, &denied); err != nil || updated.Push != PushDenied || updated.PushAllowed {
+	if updated, err := db.UpdateProjectSettings(ctx, second.ID, nil, nil, nil, &denied); err != nil || updated.Push != PushDenied || updated.PushAllowed {
 		t.Fatalf("explicit denial: %v", err)
 	}
 	since, err := db.Sequence(ctx)
@@ -40,11 +40,11 @@ func TestProjectPushSettingsPersistOverridesAndPublishInheritedChanges(t *testin
 		t.Fatalf("denial changed with global setting: %v", err)
 	}
 	inherited := PushInherit
-	if updated, err := db.UpdateProjectSettings(ctx, second.ID, nil, nil, nil, nil, &inherited); err != nil || !updated.PushAllowed {
+	if updated, err := db.UpdateProjectSettings(ctx, second.ID, nil, nil, nil, &inherited); err != nil || !updated.PushAllowed {
 		t.Fatalf("set inherit: %v", err)
 	}
 	for _, invalid := range []string{"", "true", "Allow"} {
-		if _, err := db.UpdateProjectSettings(ctx, first.ID, nil, nil, nil, nil, &invalid); !errors.Is(err, ErrInvalid) {
+		if _, err := db.UpdateProjectSettings(ctx, first.ID, nil, nil, nil, &invalid); !errors.Is(err, ErrInvalid) {
 			t.Fatal("invalid push policy accepted")
 		}
 	}
@@ -57,7 +57,7 @@ func TestProjectPushSettingsPersistOverridesAndPublishInheritedChanges(t *testin
 		t.Fatalf("push preferences did not survive reopen: %v", err)
 	}
 	off, allowed := false, PushAllowed
-	if _, err := db.UpdateProjectSettings(ctx, second.ID, nil, nil, nil, nil, &allowed); err != nil {
+	if _, err := db.UpdateProjectSettings(ctx, second.ID, nil, nil, nil, &allowed); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.UpdateSettingsWithCatalog(ctx, SettingsPatch{AllowPush: &off}, nil); err != nil {

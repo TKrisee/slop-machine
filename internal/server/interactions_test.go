@@ -188,30 +188,24 @@ func TestProjectInteractionHTTP(t *testing.T) {
 		t.Fatalf("explicit reset failed: %+v", budget)
 	}
 	var workspace store.Project
-	req := map[string]any{"projectId": project.ID, "useHomeFolder": true}
+	req := map[string]any{"projectId": project.ID, "access": "high"}
 	output(post("/api/project", req, 200), "project", &workspace)
-	if !workspace.UseHomeFolder {
+	if workspace.Access != store.AccessHigh {
 		t.Fatal("operator workspace switch was not applied")
 	}
 	post("/api/project", map[string]any{"projectId": project.ID, "warmFolders": []any{}}, 400)
 	saved, err := database.ProjectWorkspace(t.Context(), project.ID)
-	if err != nil || !saved.UseHomeFolder {
+	if err != nil || saved.Access != store.AccessHigh {
 		t.Fatalf("invalid update affected workspace: %+v %v", saved, err)
 	}
 	var access store.Project
-	output(post("/api/project", map[string]any{"projectId": project.ID, "checksOutsideSandbox": true}, 200), "project", &access)
-	if !access.ChecksOutsideSandbox || !access.UseHomeFolder {
-		t.Fatal("outside check switch changed independent HOME approval")
+	for _, level := range []string{"full", "medium", "low"} {
+		output(post("/api/project", map[string]any{"projectId": project.ID, "access": level}, 200), "project", &access)
+		if name, _ := access.Access.MarshalText(); string(name) != level {
+			t.Fatalf("wanted access %s: %s", level, name)
+		}
 	}
-	output(post("/api/project", map[string]any{"projectId": project.ID, "useHomeFolder": false}, 200), "project", &access)
-	if !access.ChecksOutsideSandbox || access.UseHomeFolder {
-		t.Fatal("HOME switch changed independent outside check approval")
-	}
-	post("/api/project", map[string]any{"projectId": project.ID, "checksOutsideSandbox": "true"}, 400)
-	output(post("/api/project", map[string]any{"projectId": project.ID, "checksOutsideSandbox": false}, 200), "project", &access)
-	if access.ChecksOutsideSandbox {
-		t.Fatal("outside checks remained enabled")
-	}
+	post("/api/project", map[string]any{"projectId": project.ID, "access": "everything"}, 400)
 
 	var changed store.Project
 	output(post("/api/project", map[string]any{"projectId": project.ID, "profile": "all_in"}, 200), "project", &changed)
@@ -269,28 +263,28 @@ func TestProjectInteractionHTTP(t *testing.T) {
 		}
 		return card
 	}
-	home, outside := ask("useHomeFolder"), ask("workerCommandsOutsideSandbox")
-	press := map[string]any{"messageId": outside.ID, "clientId": "allow-outside", "optionId": "allow_permission"}
+	home, full := ask("useHomeFolder"), ask("fullAccess")
+	press := map[string]any{"messageId": home.ID, "clientId": "allow-home", "optionId": "allow_permission"}
 	output(post("/api/answer", press, 200), "message", &answer)
-	if answer.Action == nil || answer.Action.SourceMessageID != outside.ID || !ask("workerCommandsOutsideSandbox").Card.PermissionGranted {
+	if answer.Action == nil || answer.Action.SourceMessageID != home.ID || !ask("useHomeFolder").Card.PermissionGranted {
 		t.Fatal("button did not immediately settle its card")
 	}
-	if current, err := database.ProjectWorkspace(t.Context(), project.ID); err != nil || !current.ChecksOutsideSandbox || current.UseHomeFolder {
+	if current, err := database.ProjectWorkspace(t.Context(), project.ID); err != nil || current.Access != store.AccessHigh {
 		t.Fatal("button did not immediately set exactly the chosen project setting")
 	}
 	select {
 	case <-database.ProjectAccessChanges(): // earlier manual settings are coalesced
 	default:
 	}
-	post("/api/project", req, 200)
+	post("/api/project", map[string]any{"projectId": project.ID, "access": "full"}, 200)
 	select {
 	case <-database.ProjectAccessChanges():
 	default:
 		t.Fatal("manual settings grant did not wake the project scheduler")
 	}
-	if !ask("useHomeFolder").Card.PermissionGranted {
+	if !ask("fullAccess").Card.PermissionGranted {
 		t.Fatal("manual settings grant did not settle the matching card")
 	}
-	post("/api/project", map[string]any{"projectId": project.ID, "useHomeFolder": false}, 200)
-	post("/api/answer", map[string]any{"messageId": home.ID, "clientId": "late-home", "optionId": "allow_permission"}, 400)
+	post("/api/project", map[string]any{"projectId": project.ID, "access": "low"}, 200)
+	post("/api/answer", map[string]any{"messageId": full.ID, "clientId": "late-full", "optionId": "allow_permission"}, 400)
 }

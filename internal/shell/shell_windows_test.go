@@ -1,6 +1,7 @@
 package shell
 
 import (
+	"errors"
 	"os/exec"
 	"strings"
 	"testing"
@@ -26,5 +27,17 @@ func TestShOptions(t *testing.T) {
 		if out, err := cmd.Output(); err != nil || strings.TrimSpace(string(out)) != want {
 			t.Errorf("%s: %q %v", line, out, err)
 		}
+	}
+}
+
+// Windows has 32-bit exit codes, of which the interpreter keeps the last 8.
+func TestAFailureStaysAFailure(t *testing.T) {
+	argv, err := Argv("cmd.exe /c 'exit 256'")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var exit *exec.ExitError
+	if out, err := exec.Command(argv[0], argv[1:]...).CombinedOutput(); !errors.As(err, &exit) || exit.ExitCode() != 1 || len(out) != 0 {
+		t.Fatalf("%v: %s", err, out)
 	}
 }

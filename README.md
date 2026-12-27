@@ -6,10 +6,10 @@ Slop Machine is a local app for macOS, Linux and Windows. You say in a chat what
 
 ## Requirements
 
-- Git 2.40 or newer. Every project is a local Git repository. A remote is optional, and any host works: GitHub, GitLab, Bitbucket or another. Slop Machine runs Git with your own Git setup: your name and email, your hooks, your SSH agent and your credential helpers.
+- Git 2.40 or newer. Every project is a local Git repository. A remote is optional, and any host works: GitHub, GitLab, Bitbucket or another. Slop Machine runs Git with your own Git setup: your name and email, your hooks, your SSH agent and your credential helpers. Without a name or an email address in Git, its commits get your account's name, or "Slop Machine", and `slop-machine@localhost`.
 - [Git LFS](https://git-lfs.com), if a repository keeps large files with it. Run `git lfs install` once, as you would to work by hand.
 - Codex CLI 0.177.1 or newer on the `PATH` the app starts with. The app also uses Codex's sandbox for checks.
-- Claude Code 2.1.353 or newer, if you want Claude agents. Its sandbox doesn't run on Windows, so Claude workers there need **Run outside the sandbox** (see [project settings](#access-cards-and-project-settings)). Install it there with `irm https://claude.ai/install.ps1 | iex` in PowerShell: the one from npm can't take an agent's long instructions on Windows.
+- Claude Code 2.1.353 or newer, if you want Claude agents. Install it on Windows with `irm https://claude.ai/install.ps1 | iex` in PowerShell: the one from npm can't take an agent's long instructions on Windows.
 - On Linux, `bubblewrap` and `socat` from your package manager, which the CLIs' sandboxes use. Ubuntu 24.04 also needs a [permission for them](#on-linux).
 - The [GitHub CLI](https://cli.github.com) (`gh`), for GitHub pull requests. Slop Machine runs it with its own GitHub sign-in, not yours (see [Branches, pushing and pull requests](#branches-pushing-and-pull-requests)).
 - Programs your projects need, such as Node.js or Godot, can be missing: Slop Machine installs many of them itself, once you allow it (see [Missing programs](#missing-programs)). Others, such as Unity, you install yourself.
@@ -131,7 +131,7 @@ The lead plans, reviews every milestone and answers you. It can look in the proj
 
 The lead picks the model and effort for each part within the project's cost profile. The panel on the right shows them for every agent. Small edits, such as another text or colour, use the small-edit model at low effort. A part can also name up to three skills, an MCP server it needs, and ignored folders to copy into the worker's copy, such as build caches. Project settings show those folders under "Worker copies start with".
 
-When a worker has finished a part, the **Reviewer** tries it out in the worker's copy before it counts as done. It is a model of the other provider when that one can work now, otherwise another model of the same provider, otherwise the same model in a session of its own. If the project has a design, such as a mock-up, a style guide or a drawing, the worker shows you its result beside it, and the Reviewer compares the two as well. You see what it finds in the chat, in plain words, and the worker fixes it and answers there. Then the Reviewer looks once more, and the lead decides about anything still open when it reviews the milestone. A Reviewer that finds nothing writes nothing, and one that can't work holds nothing up. When you stop the project during a review, **Resume** starts with that review. The lead leaves it out for a small request, where the automatic check is enough.
+When a worker has finished a part, the **Reviewer** tries it out in the worker's copy before it counts as done. It is a model of the other provider when that one can work now, otherwise another model of the same provider, otherwise the same model in a session of its own. If the project has a design, such as a mock-up, a style guide or a drawing, the worker shows you its result beside it, and the Reviewer compares the two as well. You see what it finds in the chat, in plain words, and the worker fixes it and answers there. Then the Reviewer looks once more, and the lead decides about anything still open when it reviews the milestone. A Reviewer that finds nothing writes nothing: what it tried stands under the finished task in **Plan**. One that can't work holds nothing up, and the chat says so. When you stop the project during a review, **Resume** starts with that review. The lead leaves it out for a small request, where the automatic check is enough.
 
 ### The project chat
 
@@ -182,9 +182,9 @@ Every part has one check command. The worker runs exactly that check after its l
 
 A check runs in the worker's own copy on exactly what the worker submitted, which Slop Machine commits there first. Whatever the check changes is undone afterwards, except in folders Git ignores, so build caches carry over to the next run. For a milestone with several parts, the lead can add an integration part that depends on all the others. It starts once they are combined, so its check runs on the combined code, and it needn't change a file. Without such a part, the delivery says "merged check skipped". Check cards show the command, its exit code and the end of its output.
 
-Checks have network access. They run with a private home folder unless **Use my home folder** is on. Each run gets its own temporary folder, removed when it ends. Workers install the packages the project needs themselves, inside their copy. They and the checks share the project's package caches (Go, npm and pip), so nothing is downloaded twice. The project's caches go when its last copy does. In Codex's sandbox a check can read your computer except your home folder, apart from the toolchains your `PATH` runs from there, and writes only to its copy and its own folders. On Windows it runs within the limits of [commands outside the sandbox](#commands-outside-the-sandbox) instead, so there it can read your home folder.
+Checks have network access. They run with a private home folder unless the project's access level is High or Full. Each run gets its own temporary folder, removed when it ends. Workers install the packages the project needs themselves, inside their copy. They and the checks share the project's package caches (Go, npm and pip), so nothing is downloaded twice. The project's caches go when its last copy does. In Codex's sandbox a check can read your computer except your home folder, apart from the toolchains your `PATH` runs from there, and writes only to its copy and its own folders. On Windows it runs within the limits of [commands outside the sandbox](#commands-outside-the-sandbox) instead, so there it can read your home folder.
 
-The worker runs its own check and fixes what fails within its turn, as you would by hand. When a part still fails its check, stalls or needs an answer, the lead decides at once how it goes on, and asks you if only you can say. The other parts run on meanwhile. When three fail in a row and nothing gets finished in between, the project pauses, and the chat says why. It also pauses when the finished parts still don't work together after two repairs. Choose **Resume** when you're ready: the count starts again.
+The worker runs its own check and fixes what fails within its turn, as you would by hand. When a part still fails its check, stalls or needs an answer, the lead decides at once how it goes on, and asks you if only you can say. The other parts run on meanwhile. When three fail in a row and nothing gets finished in between, the project pauses, and the chat says why. So it does when the same part stops for the third time and you haven't written anything in between: the agents can't solve it alone then. It also pauses when the finished parts still don't work together after two repairs. Choose **Resume** when you're ready: the count starts again.
 
 ## Your uncommitted files
 
@@ -274,14 +274,17 @@ Project settings (**Settings** in the project header) hold:
 - **Cost profile**: follow Settings, or choose one for this project.
 - **Folders**: add or remove the project's repositories.
 - **MCP servers**: switch each server on for the lead, the workers, or both.
-- **Use my home folder**: commands and checks run with your real home folder, so tools find their licences and sign-ins. They can't change it. The project's code can then read your other sign-ins too.
-- **Run outside the sandbox**: agents' commands and checks run outside the sandbox, for tools such as Unity that need system services. They can then read any file your account can, but still write only in their own folders. See [Commands outside the sandbox](#commands-outside-the-sandbox).
+- **Access level**: what agents may use on your computer. Each level adds to the one before:
+  - **Low: the project only** (the default). Agents work in a sandbox. On Windows, their commands and checks run within the limits of [commands outside the sandbox](#commands-outside-the-sandbox) instead, as with Medium.
+  - **Medium: also your programs.** Agents' commands and checks also run outside the sandbox, for tools that need system services, such as a game engine's editor. They can then read any file your account can, but still write only in their own folders.
+  - **High: also your sign-ins.** They run with your real home folder too, so tools find their licences and sign-ins. They can't change it. The project's code can then read your other sign-ins too.
+  - **Full: everything, no protection.** Nothing limits what these commands change or delete, in any file your account can change. Some programs need it because they talk to another program that is already running, which Windows otherwise refuses. Choose it only on a computer that holds nothing you would miss. The settings ask once more before they turn it on.
 - **Upload finished work**: Default, Allowed or Not allowed.
 - **Remove project**.
 
-All switches are off by default and apply only to that project. A change applies to new turns.
+The access level is Low and all switches are off by default. They apply only to that project. A new access level counts from the next command, other changes from the next turn.
 
-When work needs a setting that is off, the chat shows one card, such as "This project needs Unity on your computer. Allow it?", with **Allow** and **Deny**. It says what allowing means for you. Only a button answers it. **Allow** turns the setting on at once, and the settings switch shows it too. Flipping the switch yourself also settles the card. Only the parts that need it wait; the rest keep running. With **Deny**, the lead plans without it. A **Deny** on uploading during a delivery delivers on your computer only.
+When work needs a setting that is off, the chat shows one card, such as "This project needs Unity on your computer. Allow it?", with **Allow** and **Deny**. It says what allowing means for you. Only a button answers it. **Allow** turns the setting on at once, or sets the access level the card names, and the settings show it too. Changing it there yourself also settles the card. Only the parts that need it wait; the rest keep running. With **Deny**, the lead plans without it. A **Deny** on uploading during a delivery delivers on your computer only.
 
 The same kind of card asks before an agent uses one of your own skills: "An agent wants to use your own skill X. Allow it?", with **Allow** and **Deny**. **Allow** copies the skill into Slop Machine. After **Deny**, the work goes on without it.
 
@@ -295,7 +298,7 @@ What can't be installed this way, such as a program with a licence, the lead exp
 
 ## Commands outside the sandbox
 
-With **Run outside the sandbox** on, checks and agents' commands run outside the CLIs' sandbox, so tools that need system services, such as Unity, work. Your operating system still limits where they write. A command, and everything it starts, can create, change, move or delete files only in:
+From the access level Medium on, checks and agents' commands run outside the CLIs' sandbox, so tools that need system services, such as Unity, work. Below Full, your operating system still limits where they write. A command, and everything it starts, can create, change, move or delete files only in:
 
 - its own copy of the project;
 - its own temporary folder and private home folder;
@@ -305,7 +308,7 @@ With **Run outside the sandbox** on, checks and agents' commands run outside the
 - on macOS, two things in your account's own temporary folder: `TemporaryItems`, where apps keep a file while they save it, and the files and folders `mktemp` makes;
 - on Linux, the shared memory in `/dev/shm`.
 
-Every other write is refused. That includes the rest of your home folder, also with **Use my home folder** on: tools can read their licences and sign-ins there, but can't save anything. When a command ends, everything it started ends too, except on macOS and Linux a program that detaches itself on purpose, as a background service does. That one keeps the same limits. If your computer can't enforce this, the command doesn't start. Linux needs version 6.2 or newer with Landlock on.
+Every other write is refused. That includes the rest of your home folder, also with the access level High: tools can read their licences and sign-ins there, but can't save anything. When a command ends, everything it started ends too, except on macOS and Linux a program that detaches itself on purpose, as a background service does. That one keeps the same limits. If your computer can't enforce this, the command doesn't start. Linux needs version 6.2 or newer with Landlock on.
 
 This limits writing only:
 
@@ -320,7 +323,7 @@ This limits writing only:
 
 **Run project** has no such limit: it runs in your own folder, as if you typed the command. The button shows the command first.
 
-For Unity, turn on **Run outside the sandbox** and **Use my home folder**. The editor then finds the licence that Unity Hub keeps there. Hub doesn't have to be open while agents work. Open it now and then, because it renews the licence.
+For Unity, set the access level to High on macOS and Linux. The editor then finds the licence that Unity Hub keeps in your home folder. Hub doesn't have to be open while agents work. Open it now and then, because it renews the licence. On Windows, Unity needs Full, and Hub open.
 
 ## MCP servers
 
@@ -419,7 +422,7 @@ Slop Machine never handles your provider logins: Codex and Claude use their own 
 - Agents can't change `.lfsconfig`.
 - Agents' GitHub tools are read-only.
 - MCP secrets stay in the credential store. Anything that would show one to an agent is withheld.
-- MCP servers, your home folder, running outside the sandbox and pushing stay off per project until you allow them.
-- Commands outside the sandbox can write only in the copy and their own folders. Your operating system enforces it.
+- MCP servers, a higher access level and pushing stay off per project until you allow them.
+- Below the access level Full, commands outside the sandbox can write only in the copy and their own folders. Your operating system enforces it.
 - Checks run in the worker's copy with a private home folder and their own temporary folder.
 - Remove saves an added folder's state on a backup branch before resetting it.

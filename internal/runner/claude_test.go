@@ -164,6 +164,8 @@ func claudeProcess(noTools bool) {
 			case input == "crash":
 				fmt.Fprintln(os.Stderr, "synthetic CLI failure")
 				os.Exit(1)
+			case input == "refuse":
+				result("success", true, map[string]any{"result": "Synthetic refusal"})
 			case input == "invalid":
 				result("success", false, map[string]any{"structured_output": nil})
 			case input == "forbidden":
@@ -234,6 +236,9 @@ func TestClaudeFailuresAndStall(t *testing.T) {
 	channel := openChannel(t, c, SessionOptions{CWD: t.TempDir()})
 	collect(t, startTurn(t, channel, "limit"), OutcomeLimited)
 	collect(t, startTurn(t, channel, "invalid"), OutcomeFailed)
+	if end := collect(t, startTurn(t, channel, "refuse"), OutcomeFailed); end[len(end)-1].Text != "Synthetic refusal" {
+		t.Fatalf("Claude's reason is lost: %q", end[len(end)-1].Text)
+	}
 	stall := func(window time.Duration) {
 		s := channel.(*claudeChannel)
 		s.mu.Lock()

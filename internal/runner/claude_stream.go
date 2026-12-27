@@ -1,11 +1,13 @@
 package runner
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 )
 
 // claudeSteer is input waiting for a running Claude turn's next tool call.
@@ -54,6 +56,8 @@ type claudeFrame struct {
 	Message          json.RawMessage
 	RequestID        string `json:"request_id"`
 	Request          json.RawMessage
+	Result           string   // with an error, what it was
+	Errors           []string // the same, for a session that couldn't go on
 	Response         struct {
 		RequestID string `json:"request_id"`
 		Subtype   string
@@ -224,7 +228,8 @@ func (s *claudeChannel) resultLocked(r *claudeRun, f claudeFrame) {
 	case r.interrupted && (f.TerminalReason == "aborted_streaming" || f.TerminalReason == "interrupted"):
 		s.finishLocked(r, OutcomeInterrupted, "")
 	case f.IsError == nil || *f.IsError || f.Subtype != "success":
-		s.finishLocked(r, OutcomeFailed, "Claude reported an unsuccessful terminal result")
+		why := strings.TrimSpace(strings.Join(append(f.Errors, f.Result, s.stderr.LastLine()), " "))
+		s.finishLocked(r, OutcomeFailed, cmp.Or(why, "Claude gave no reason"))
 	default:
 		if err := checkFinal(string(f.StructuredOutput)); err != nil {
 			s.finishLocked(r, OutcomeFailed, err.Error())

@@ -22,10 +22,8 @@ export interface Project {
   detail?: string;
   /** MCP servers switched on for this project, by server id. Missing flags are off. */
   mcpServers?: Record<string, McpSwitch>;
-  /** Checks and worker commands run with the operator's real home folder (licences, CLI sign-ins). Off by default. */
-  useHomeFolder?: boolean;
-  /** This project's checks and agents' commands run outside the agents' sandbox and still write only in their own folders. Off by default; the operator's approval. */
-  checksOutsideSandbox?: boolean;
+  /** What agents may use on this computer. Each level adds to the one before; low is the default. */
+  access: Access;
   /** Ignored folders the lead copies into each worker copy. Set by the lead only. */
   warmFolders?: WarmFolder[];
   /** Every repository of the project, the main folder first. */
@@ -43,6 +41,8 @@ export interface Project {
 }
 /** What the operator decided for all work on a project. Every agent gets the rules with its work. */
 export interface Rule { id: string; text: string }
+/** The project only; also the operator's programs; also their sign-ins; everything, with nothing to protect their files. */
+export type Access = 'low' | 'medium' | 'high' | 'full';
 export type ProjectPush = 'inherit' | 'allowed' | 'denied';
 export interface WarmFolder { path: string }
 /** One git repository of a project. The first is the project's main folder. */
@@ -50,7 +50,7 @@ export interface ProjectFolder { id: string; name: string; path: string }
 /** One folder's share of a milestone delivery: its local commit. */
 export interface DeliveryFolder { id: string; name: string; path: string; commit: string }
 /** The operator's project change (POST /api/project); omitted fields are kept. `mcpServers` replaces all the switches. */
-export interface ProjectPatch { profile?: ProfileName | null; mcpServers?: Record<string, McpSwitch>; useHomeFolder?: boolean; checksOutsideSandbox?: boolean; push?: ProjectPush }
+export interface ProjectPatch { profile?: ProfileName | null; mcpServers?: Record<string, McpSwitch>; access?: Access; push?: ProjectPush }
 export interface McpSwitch { lead: boolean; worker: boolean }
 /** GET /api/mcp/servers. Secret values never leave the engine: only their key names. */
 export interface McpSignIn { url?: string; flowId?: string; userCode?: string; verificationUri?: string; expiresAt?: string; installUrl?: string }

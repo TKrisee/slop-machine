@@ -2,7 +2,6 @@ package project
 
 import (
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -10,8 +9,6 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
-	"os"
-	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
@@ -652,23 +649,6 @@ func (e *Engine) saveLocked(ctx context.Context, state *projectState, inputs ...
 func safeID(id string) string {
 	digest := sha256.Sum256([]byte(id))
 	return hex.EncodeToString(digest[:])
-}
-
-// writeStateFile replaces a file in one step, so an agent never reads half.
-// The Lead's talk and the work may write the same one at once, and an agent
-// may be reading it: on Windows only a rename through os.Root allows that.
-func writeStateFile(path string, data []byte) error {
-	dir, err := os.OpenRoot(filepath.Dir(path))
-	if err != nil {
-		return err
-	}
-	defer dir.Close()
-	name := filepath.Base(path)
-	temp := name + "." + rand.Text()
-	if err := dir.WriteFile(temp, data, 0600); err != nil {
-		return err
-	}
-	return dir.Rename(temp, name)
 }
 
 // inputError says in the Shop that a request couldn't be read, and why.

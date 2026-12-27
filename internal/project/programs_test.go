@@ -83,7 +83,7 @@ func TestALaterMilestoneAsksOnceForItsPrograms(t *testing.T) {
 	if !slices.Equal(programs.installed, []string{"godot", "node@22"}) {
 		t.Fatalf("installed %v", programs.installed)
 	}
-	if on, err := e.cfg.Store.PermissionOn(ctx, store.PermissionRequest{ProjectID: s.ProjectID, Kind: "workerCommandsOutsideSandbox"}); err != nil || on {
+	if on, err := e.cfg.Store.PermissionOn(ctx, store.PermissionRequest{ProjectID: s.ProjectID, Kind: "useHomeFolder"}); err != nil || on {
 		t.Fatalf("a yes to programs changed the project's settings: %v %v", on, err)
 	}
 }

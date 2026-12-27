@@ -58,6 +58,8 @@ type Request struct {
 	// folders, and where Git keeps its data for all of them.
 	Reads                []string
 	ChecksOutsideSandbox bool
+	// Unfenced lets the command write wherever the operator can.
+	Unfenced bool
 	// TurnHome and TurnTemp are the private home and the TMPDIR of the turn a
 	// worker command belongs to, which its next commands see too.
 	TurnHome, TurnTemp string
@@ -114,7 +116,7 @@ func (e *Executor) Run(ctx context.Context, req Request) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	run := launch{dir: req.Worktree, argv: argv, useHome: req.UseHomeFolder, cache: req.Cache}
+	run := launch{dir: req.Worktree, argv: argv, useHome: req.UseHomeFolder, cache: req.Cache, unfenced: req.Unfenced}
 	if !req.ChecksOutsideSandbox {
 		run.sandbox = &sandbox{reads: append([]string{argv[0], e.programs}, req.Reads...), private: e.private}
 	}
@@ -131,7 +133,7 @@ func (e *Executor) RunWorkerCommand(ctx context.Context, req Request) (Result, e
 	if err != nil {
 		return Result{}, err
 	}
-	run := launch{dir: req.Worktree, argv: argv, useHome: req.UseHomeFolder, cache: req.Cache,
+	run := launch{dir: req.Worktree, argv: argv, useHome: req.UseHomeFolder, cache: req.Cache, unfenced: req.Unfenced,
 		home: req.TurnHome, temp: req.TurnTemp}
 	return e.launch(ctx, req.Timeout, req.Command, "", run)
 }
@@ -144,7 +146,8 @@ type launch struct {
 	// home and temp are a turn's own folders. Empty makes new ones.
 	home, temp string
 	// sandbox is nil for a run outside the sandbox.
-	sandbox *sandbox
+	sandbox  *sandbox
+	unfenced bool
 }
 
 // launch runs one command with its own scratch folder and TMPDIR, and
@@ -226,7 +229,7 @@ func (e *Executor) launch(ctx context.Context, timeout time.Duration, command, t
 	cmd.Dir, cmd.Env = dir, env
 	group := platform.NewGroup(cmd)
 	cmd.Cancel = group.End
-	if !sandboxed {
+	if !sandboxed && !run.unfenced {
 		// Programs of the operator's, such as a game engine's editor, fail
 		// when they can't keep their caches. Windows has no folder that is
 		// for caches alone.

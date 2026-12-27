@@ -22,7 +22,7 @@ import (
 // Windows, where Claude's sandbox doesn't work. The returned context is for its
 // turn.
 func (e *Engine) letOutside(ctx context.Context, scope *turnScope, tree workspace.Worktree, settings store.ProjectWorkspace) (context.Context, error) {
-	if !settings.ChecksOutsideSandbox {
+	if !settings.Access.Programs() {
 		return ctx, nil
 	}
 	request, err := e.checkRequest(scope.ProjectID, tree, checkSpec{})
@@ -31,17 +31,21 @@ func (e *Engine) letOutside(ctx context.Context, scope *turnScope, tree workspac
 	}
 	tool := &workerCheckTool{engine: e, project: scope.ProjectID, tree: tree, request: request}
 	scope.Cache, scope.AllowOutsideWorkerCommands = request.Cache, runtime.GOOS == "windows"
-	scope.appTools = append(scope.appTools, tool.hostCommandTool())
+	scope.appTools = append(scope.appTools, tool.hostCommandTool(settings.Access))
 	return context.WithValue(ctx, workerRunCheckKey{}, tool), nil
 }
 
 // hostCommandTool is how an agent of either provider runs a command outside
 // the sandbox, in a project that allows it.
-func (c *workerCheckTool) hostCommandTool() mcpproxy.Internal {
+func (c *workerCheckTool) hostCommandTool(access store.Access) mcpproxy.Internal {
+	writes := "the system refuses every other write, also in the operator's home folder"
+	if access == store.AccessFull {
+		writes = "nothing refuses other writes, so take care never to change or delete anything else of the operator's"
+	}
 	longest := int(checks.MaxWorkerCommand / time.Second)
 	return mcpproxy.Internal{
 		Name: "run_host_command", Timeout: checks.MaxWorkerCommand + longestWait + 20*time.Second,
-		Description: fmt.Sprintf("Run a shell command in your working copy outside the sandbox, with network access. It can read the whole computer but write only in the working copy, $TMPDIR and cache folders; the system refuses every other write, also in the operator's home folder. Use $TMPDIR for temporary files: what is already in /tmp can't be removed. Leave nothing running: it ends with the command. One command at a time; leave command out to wait for one that still runs. %d seconds unless timeout_s says otherwise, at most %d. One with more than that may wait for its turn behind the others' long commands, so ask for no more than it needs. Never run git or gh: the app does that. Use run_check for the planned check.", longCommand/time.Second, longest),
+		Description: fmt.Sprintf("Run a line of POSIX shell in your working copy outside the sandbox, with network access. On Windows too: write its paths with /, because \\ is the shell's escape. It can read the whole computer but write only in the working copy, $TMPDIR and cache folders; %s. Use $TMPDIR for temporary files: what is already in /tmp can't be removed. Leave nothing running: it ends with the command. One command at a time; leave command out to wait for one that still runs. %d seconds unless timeout_s says otherwise, at most %d. One with more than that may wait for its turn behind the others' long commands, so ask for no more than it needs. Never run git or gh: the app does that. Use run_check for the planned check.", writes, longCommand/time.Second, longest),
 		InputSchema: map[string]any{
 			"type": "object", "additionalProperties": false, "required": []string{"doing"},
 			"properties": map[string]any{

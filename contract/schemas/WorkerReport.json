@@ -59,8 +59,8 @@
               "type": "string"
             },
             "access": {
-              "enum": ["home_folder", "outside_sandbox", null],
-              "description": "Set only for a concrete blocker due to this project setting. Use null for all other blockers."
+              "enum": ["home_folder", "outside_sandbox", "full_access", null],
+              "description": "Set only for a concrete blocker due to this project setting: outside_sandbox for a program the sandbox refuses, home_folder when it needs the customer's sign-ins too, full_access only when it still fails with both because the system refuses it a connection to another program or a write outside your copy. Use null for all other blockers."
             },
             "what": {
               "type": ["string", "null"],

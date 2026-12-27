@@ -19,6 +19,9 @@ import (
 // never holds the work up: when it can't work, the part goes on without it,
 // and the Lead reads that when it reviews the milestone.
 
+// notTried begins the review of a part the Reviewer couldn't look at.
+const notTried = "The Reviewer couldn't look at it, so nobody has tried this part besides its worker."
+
 func reviewerID(projectID string) string { return "reviewer:" + projectID }
 
 // finding is what the Reviewer says after a look: what it tried, and what it
@@ -62,7 +65,7 @@ func (e *Engine) reviewPart(ctx context.Context, s *projectState, result *partRe
 	r.scope = scope
 	defer os.Remove(r.file)
 
-	result.review = "The Reviewer couldn't look at it, so nobody has tried this part besides its worker."
+	result.review = notTried
 	r.about = fmt.Sprintf("Try part %s (%s), which %s has finished. You are in its folder, %s.\nGoal: %s\nRequirements:\n- %s\nWhat the customer asked for is in %s. It is long, so search it for what you miss here.",
 		part.ID, part.Title, result.workerName, tree.Path, part.Goal, s.needs(part), packet)
 	if roots := siblingRoots(tree); len(roots) != 0 {
@@ -122,7 +125,13 @@ func (r *partReview) look(ctx context.Context, input string) (*finding, error) {
 		return nil, err
 	case failed != nil:
 		slog.Warn("The Reviewer could not work", "project", r.state.ProjectID, "part", r.result.part.ID, "error", failed)
-		return nil, nil
+		if r.result.review != notTried {
+			return nil, nil // it has looked once
+		}
+		r.result.review += " The reason: " + learningTail(failed.Error())
+		_, err := r.cfg.Store.SendAppMessage(ctx, store.AppMessageInput{ChannelID: r.state.ChannelID, Detail: learningTail(failed.Error()),
+			Text: "“" + r.result.part.Title + "” passed its check, but the Reviewer couldn't try it, so nobody else has."})
+		return nil, err
 	case strings.TrimSpace(found.Message) == "":
 		r.result.review = "The Reviewer has nothing left to fix. What it tried: " + found.Tried
 		return nil, nil
@@ -141,7 +150,7 @@ func (r *partReview) try(ctx context.Context, commit, input string) (found findi
 		return found, err
 	}
 	scope := r.scope
-	scope.UseHomeFolder = settings.UseHomeFolder // it may have changed since the worker began
+	scope.UseHomeFolder = settings.Access >= store.AccessHigh // it may have changed since the worker began
 	if ctx, err = r.letOutside(ctx, &scope, r.result.tree, settings); err != nil {
 		return found, err
 	}

@@ -75,6 +75,9 @@ func (e *Engine) pauseOnFailure(ctx context.Context, s *projectState, err error)
 	detail := learningTail(err.Error())
 	s.pause(time.Time{}, detail)
 	brief := "The milestone is paused. Review the details before resuming."
+	if errors.Is(err, errStuck) {
+		brief = "The agents are stuck on a task and can't solve it alone. The details say what stops them. Write here how to go on, or press Resume to let them try again."
+	}
 	if s.Starting {
 		brief = "I couldn't finish reading your request. Press Resume to try again."
 	}
@@ -258,7 +261,7 @@ func (e *Engine) askLead(ctx context.Context, channel runner.Channel, s *project
 		return err
 	}
 	prompt += chat
-	prompt += fmt.Sprintf("\nCurrent project worker settings: home_folder=%t, outside_sandbox=%t.", access.UseHomeFolder, access.ChecksOutsideSandbox)
+	prompt += fmt.Sprintf("\nWhat the project's workers may use: outside_sandbox=%t, home_folder=%t, full_access=%t.", access.Access.Programs(), access.Access >= store.AccessHigh, access.Access == store.AccessFull)
 	ask := func(current runner.Channel) error {
 		if err := e.leadProgress(ctx, s, "running", doing, current); err != nil {
 			return err

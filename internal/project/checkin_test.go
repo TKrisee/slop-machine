@@ -152,8 +152,7 @@ func TestTheLineShowsWhatACommandDoes(t *testing.T) {
 		<-end
 		return checks.Result{}, nil
 	}}
-	on := true
-	if _, err := f.cfg.Store.UpdateProjectSettings(ctx, f.state.ProjectID, nil, nil, nil, &on, nil); err != nil {
+	if _, err := f.cfg.Store.UpdateProjectSettings(ctx, f.state.ProjectID, nil, nil, new(store.AccessMedium), nil); err != nil {
 		t.Fatal(err)
 	}
 	tool := &workerCheckTool{engine: f.Engine, project: f.state.ProjectID,

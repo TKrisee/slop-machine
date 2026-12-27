@@ -9,6 +9,14 @@ import (
 	"strings"
 )
 
+// AppNotesSince counts the app's messages in a channel whose client ID begins
+// with prefix, since the operator last wrote there.
+func (s *Store) AppNotesSince(ctx context.Context, channelID, prefix string) (n int, err error) {
+	err = s.db.QueryRowContext(ctx, `SELECT count(*) FROM messages WHERE channel_id=?1 AND substr(client_id,1,length(?2))=?2
+ AND seq>(SELECT coalesce(max(seq),0) FROM messages WHERE channel_id=?1 AND author_kind='operator')`, channelID, prefix).Scan(&n)
+	return n, err
+}
+
 // PendingProjectInputs is the durable queue: the operator's messages, and the
 // ones agents wrote to each other, that nobody has yet. Provider work is
 // enabled by the application only when requested. A failed in-memory wake

@@ -128,17 +128,17 @@ func (e *Engine) runPart(ctx context.Context, s *projectState, part partSpec, tr
 	limited := s.limited[part.ID]
 	s.mu.Unlock()
 	picks, _ := e.cfg.Skills.Pick(part.Skills)
-	scope := turnScope{ProjectID: s.ProjectID, Image: part.Image, KeepSession: true, CompositeReadRoots: siblingRoots, GitData: tree.GitData(), UseHomeFolder: workspaceConfig.UseHomeFolder, mcpDirectory: tree.Path, ReadRoots: []string{filepath.Dir(packet)}, Picks: picks}
+	scope := turnScope{ProjectID: s.ProjectID, Image: part.Image, KeepSession: true, CompositeReadRoots: siblingRoots, GitData: tree.GitData(), UseHomeFolder: workspaceConfig.Access >= store.AccessHigh, mcpDirectory: tree.Path, ReadRoots: []string{filepath.Dir(packet)}, Picks: picks}
 	checkTool, err := e.workerCheckTool(s, part, tree)
 	if err != nil {
 		result.err = err
 		return
 	}
 	scope.Cache = checkTool.request.Cache
-	scope.AllowOutsideWorkerCommands = workspaceConfig.ChecksOutsideSandbox && normalWorkerAccess(role, true, scope)
+	scope.AllowOutsideWorkerCommands = workspaceConfig.Access.Programs() && normalWorkerAccess(role, true, scope)
 	scope.appTools = append(e.chatTools(s.ProjectID, member), checkTool.tool(), checkTool.updateTool(s), e.historyTool(s))
 	if scope.AllowOutsideWorkerCommands {
-		scope.appTools = append(scope.appTools, checkTool.hostCommandTool())
+		scope.appTools = append(scope.appTools, checkTool.hostCommandTool(workspaceConfig.Access))
 	}
 	if !part.Image && e.canDraw(ctx, s.ProjectID) {
 		scope.appTools = append(scope.appTools, e.pictureTool(s.ProjectID))
@@ -409,7 +409,7 @@ func (e *Engine) finishPart(ctx context.Context, s *projectState, item partRecei
 		if part.ID != item.ID {
 			continue
 		}
-		if err := e.partProgress(ctx, s, part, "merged", item.Summary, workspace.Worktree{}, item.Provider, item.Model); err != nil {
+		if err := e.partProgress(ctx, s, part, "merged", item.Review, workspace.Worktree{}, item.Provider, item.Model); err != nil {
 			return err
 		}
 		break

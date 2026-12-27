@@ -17,16 +17,12 @@ func (q *QuestionCard) projectSetting() bool {
 }
 
 func (req PermissionRequest) enabled(p Project) bool {
-	switch req.Kind {
-	case "mcp":
+	if req.Kind == "mcp" {
 		roles := p.MCPServers[req.ServerID]
 		return req.Role == "worker" && roles.Worker || req.Role == "lead" && roles.Lead
-	case "workerCommandsOutsideSandbox":
-		return p.ChecksOutsideSandbox
-	case "useHomeFolder":
-		return p.UseHomeFolder
 	}
-	return false
+	level, ok := accessKinds[req.Kind]
+	return ok && (p.Access >= level || level == AccessMedium && p.Access.Programs())
 }
 
 // A settings change that turns a card's setting on answers the card as

@@ -27,7 +27,7 @@ func TestProjectPermissionQuestions(t *testing.T) {
 		t.Fatal(err)
 	}
 	server := registry()
-	if _, err := s.UpdateProjectSettings(ctx, p.ID, nil, map[string]MCPRoles{server.ID: {Lead: true}}, nil, nil, nil); err != nil {
+	if _, err := s.UpdateProjectSettings(ctx, p.ID, nil, map[string]MCPRoles{server.ID: {Lead: true}}, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	scope := PermissionRequest{Kind: "mcp", ProjectID: p.ID, ServerID: server.ID, ServerRevision: server.Revision, Role: "worker"}
@@ -88,7 +88,7 @@ func TestProjectPermissionQuestions(t *testing.T) {
 		t.Fatal("a card asked for a setting that is on")
 	}
 
-	if _, err := s.UpdateProjectSettings(ctx, p.ID, nil, map[string]MCPRoles{}, nil, nil, nil); err != nil {
+	if _, err := s.UpdateProjectSettings(ctx, p.ID, nil, map[string]MCPRoles{}, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	q = ask("stale-server", scope)
@@ -99,22 +99,21 @@ func TestProjectPermissionQuestions(t *testing.T) {
 		t.Fatal("a removed server revision was turned on")
 	}
 
-	q = ask("outside", PermissionRequest{Kind: "workerCommandsOutsideSandbox", ProjectID: p.ID})
+	q = ask("home", PermissionRequest{Kind: "useHomeFolder", ProjectID: p.ID})
 	resolve(q, press(q, allowPermission), true)
-	if state, err := s.ProjectWorkspace(ctx, p.ID); err != nil || !state.ChecksOutsideSandbox || state.UseHomeFolder {
+	if state, err := s.ProjectWorkspace(ctx, p.ID); err != nil || state.Access != AccessHigh {
 		t.Fatal("wrong workspace grant")
 	}
 
 	// Turning the setting on in Project settings answers the card.
-	home := ask("home", PermissionRequest{Kind: "useHomeFolder", ProjectID: p.ID})
-	on := true
-	if _, err := s.UpdateProjectSettings(ctx, p.ID, nil, nil, &on, nil, nil); err != nil {
+	full := ask("full", PermissionRequest{Kind: "fullAccess", ProjectID: p.ID})
+	if _, err := s.UpdateProjectSettings(ctx, p.ID, nil, nil, new(AccessFull), nil); err != nil {
 		t.Fatal(err)
 	}
-	if card, err := s.Message(ctx, home.ID); err != nil || !card.Card.PermissionGranted || card.Card.AnswerMessageID != "" {
+	if card, err := s.Message(ctx, full.ID); err != nil || !card.Card.PermissionGranted || card.Card.AnswerMessageID != "" {
 		t.Fatal("the settings change did not answer the card")
 	}
-	if got := ask("home", PermissionRequest{Kind: "useHomeFolder", ProjectID: p.ID}); !got.Card.PermissionGranted ||
+	if got := ask("full", PermissionRequest{Kind: "fullAccess", ProjectID: p.ID}); !got.Card.PermissionGranted ||
 		got.Card.Answered != "Allow" {
 		t.Fatalf("manual grant not reflected in the card: %+v", got.Card)
 	}

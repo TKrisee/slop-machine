@@ -236,7 +236,7 @@ function Plan({ s, project, onOpenPart }: { s: Snapshot; project: Project; onOpe
         <summary>{group.label} <span class="muted">{group.parts.length}</span></summary>
         {group.parts.map(x => <button type="button" key={x.id} class="mile-part" title={modelLine(x, s.settings.providers) || undefined} disabled={!s.channels.some(c => c.partId === x.id)} onClick={() => onOpenPart(x.id)}>
           <span>{fmt(x.title)}</span><span class="muted">{x.worker}</span>
-          {(x.folder || (x.note && x.status !== 'merged')) && <small>{[x.folder && `In ${x.folder}`, x.status !== 'merged' && x.note && plain(x.note)].filter(Boolean).join('. ')}</small>}
+          {(x.folder || x.note) && <small title={x.note}>{[x.folder && `In ${x.folder}`, x.note && plain(x.note)].filter(Boolean).join('. ')}</small>}
         </button>)}
       </details>)}
     </details>;

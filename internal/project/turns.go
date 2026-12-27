@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/TKrisee/slop-machine/internal/mcpproxy"
+	"github.com/TKrisee/slop-machine/internal/platform"
 	"github.com/TKrisee/slop-machine/internal/runner"
 )
 
@@ -337,5 +338,5 @@ func (e *Engine) contextPacket(ctx context.Context, state *projectState) (string
 	}
 	past, err := json.Marshal(times) // for the Lead's estimates only
 	file := filepath.Join(dir, "context.json")
-	return file, errors.Join(err, writeStateFile(filepath.Join(dir, "times.json"), past), writeStateFile(file, data))
+	return file, errors.Join(err, platform.Replace(filepath.Join(dir, "times.json"), past), platform.Replace(file, data))
 }

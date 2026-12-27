@@ -69,8 +69,10 @@ func resolvePermission(ctx context.Context, tx *sql.Tx, channelID string, req Pe
 	if err != nil || req.engineAction() || req.enabled(project) {
 		return err
 	}
-	switch req.Kind {
-	case "mcp":
+	if level, ok := accessKinds[req.Kind]; ok {
+		outside, home := level.columns()
+		_, err = tx.ExecContext(ctx, "UPDATE projects SET checks_outside_sandbox=?, use_home_folder=? WHERE id=?", outside, home, project.ID)
+	} else {
 		roles := project.MCPServers[req.ServerID]
 		roles.Lead = roles.Lead || req.Role == "lead"
 		roles.Worker = roles.Worker || req.Role == "worker"
@@ -78,10 +80,6 @@ func resolvePermission(ctx context.Context, tx *sql.Tx, channelID string, req Pe
 INSERT INTO project_mcp(project_id,server_id,lead,worker) VALUES(?,?,?,?)
 ON CONFLICT(project_id,server_id) DO UPDATE SET lead=excluded.lead,worker=excluded.worker`,
 			project.ID, req.ServerID, roles.Lead, roles.Worker)
-	case "workerCommandsOutsideSandbox":
-		_, err = tx.ExecContext(ctx, "UPDATE projects SET checks_outside_sandbox=1 WHERE id=?", project.ID)
-	case "useHomeFolder":
-		_, err = tx.ExecContext(ctx, "UPDATE projects SET use_home_folder=1 WHERE id=?", project.ID)
 	}
 	if err != nil {
 		return err

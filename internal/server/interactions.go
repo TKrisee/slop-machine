@@ -99,12 +99,11 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) projectPreferences(w http.ResponseWriter, r *http.Request) {
 	var input struct {
-		ChecksOutsideSandbox *bool                     `json:"checksOutsideSandbox"`
-		UseHomeFolder        *bool                     `json:"useHomeFolder"`
-		ProjectID            string                    `json:"projectId"`
-		Push                 json.RawMessage           `json:"push"`
-		Profile              json.RawMessage           `json:"profile"`
-		MCPServers           map[string]store.MCPRoles `json:"mcpServers"`
+		Access     *store.Access             `json:"access"`
+		ProjectID  string                    `json:"projectId"`
+		Push       json.RawMessage           `json:"push"`
+		Profile    json.RawMessage           `json:"profile"`
+		MCPServers map[string]store.MCPRoles `json:"mcpServers"`
 	}
 	if !decodeBody(w, r, &input) {
 		return
@@ -127,7 +126,7 @@ func (s *Server) projectPreferences(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	project, err := s.Store.UpdateProjectSettings(r.Context(), input.ProjectID, profile, input.MCPServers, input.UseHomeFolder, input.ChecksOutsideSandbox, push)
+	project, err := s.Store.UpdateProjectSettings(r.Context(), input.ProjectID, profile, input.MCPServers, input.Access, push)
 	if err != nil {
 		s.writeStoreError(w, err)
 		return

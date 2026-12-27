@@ -15,8 +15,7 @@ import (
 )
 
 // One flow asks for access. Work needs a project setting that is off: a
-// connector for the lead or workers, the operator's home folder, or
-// commands outside the sandbox. Or it needs one of the operator's own
+// connector for the lead or workers, or a higher access level. Or it needs one of the operator's own
 // skills that isn't in the library, or a program that isn't installed. The
 // Lead states it on a plan part, or a worker reports it. One card asks Allow or Deny, in words that say
 // what it means for the customer, and the store applies the answer and keeps
@@ -31,7 +30,7 @@ type connectorNeed struct {
 }
 
 // accessNeed is what a part or turn returns when it needs a setting that is
-// off. access is home_folder, outside_sandbox, program, skill or mcp; a skill
+// off. access is outside_sandbox, home_folder, full_access, program, skill or mcp; a skill
 // need names the skill, an mcp need the server by name or registry ID, and
 // the role that needs it. what is the need in the agent's plain words, such as
 // "Unity on your computer".
@@ -64,6 +63,8 @@ func connectorPlanningNote(servers []store.MCPPermissionServer) string {
 }
 
 // partAccess returns the first need the Lead stated for the part that is off.
+// The highest access level comes first (their names sort that way), because it
+// includes the others: one card is enough.
 func (e *Engine) partAccess(ctx context.Context, s *projectState, part partSpec) error {
 	needs := make([]*accessNeed, 0, len(part.AccessNeeds)+len(part.Needs))
 	for _, need := range part.AccessNeeds {
@@ -75,6 +76,7 @@ func (e *Engine) partAccess(ctx context.Context, s *projectState, part partSpec)
 	for _, need := range part.Needs {
 		needs = append(needs, &accessNeed{access: "mcp", server: need.Server, role: need.Role})
 	}
+	slices.SortStableFunc(needs, func(a, b *accessNeed) int { return strings.Compare(a.access, b.access) })
 	for _, need := range needs {
 		wait, err := e.accessWait(ctx, s, need)
 		if err != nil {
@@ -96,13 +98,17 @@ func (e *Engine) accessWait(ctx context.Context, s *projectState, need *accessNe
 	what := need.what
 	switch need.access {
 	case "home_folder":
-		what = cmp.Or(what, "to read your home folder")
+		what = cmp.Or(what, "your sign-ins")
 		grant.Kind = "useHomeFolder"
-		card.Assumption = "The agents can read the files in your home folder and use your sign-ins and licences. They can't change anything there."
+		card.Assumption = "Allow sets this project's access level to High: the agents can use your programs and sign-ins and read your files. They can only change their own copy of the project."
 	case "outside_sandbox":
 		what = cmp.Or(what, "the programs on your computer")
 		grant.Kind = "workerCommandsOutsideSandbox"
-		card.Assumption = "The agents can use the programs on your computer and read your files. They can only change their own copy of the project."
+		card.Assumption = "Allow sets this project's access level to Medium: the agents can use your programs and read your files. They can only change their own copy of the project."
+	case "full_access":
+		what = cmp.Or(what, "everything on your computer")
+		grant.Kind = "fullAccess"
+		card.Assumption = "Allow sets this project's access level to Full, the highest: nothing protects your files from the agents any more, and a mistake can change or delete any of them. Allow it only on a computer that holds nothing you would miss."
 	case "program":
 		names, all := e.missingPrograms(ctx, s) // one card for all of them
 		if len(names) == 0 {

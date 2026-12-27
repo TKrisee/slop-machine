@@ -324,8 +324,7 @@ func TestASettingTurnedOnByHandReachesARunningBuild(t *testing.T) {
 		wait := loadState(t, p.engine, p.state.ChannelID).Wait
 		return wait.asks() && wait.CardID != ""
 	})
-	on := true
-	if _, err := p.db.UpdateProjectSettings(ctx, p.state.ProjectID, nil, nil, &on, nil, nil); err != nil {
+	if _, err := p.db.UpdateProjectSettings(ctx, p.state.ProjectID, nil, nil, new(store.AccessHigh), nil); err != nil {
 		t.Fatal(err)
 	}
 	select {

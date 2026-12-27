@@ -12,9 +12,8 @@ type WarmFolder struct {
 }
 
 type ProjectWorkspace struct {
-	ChecksOutsideSandbox bool         `json:"checksOutsideSandbox"`
-	UseHomeFolder        bool         `json:"useHomeFolder"`
-	WarmFolders          []WarmFolder `json:"warmFolders,omitempty"`
+	Access      Access       `json:"access"`
+	WarmFolders []WarmFolder `json:"warmFolders,omitempty"`
 }
 
 func (s *Store) ProjectWorkspace(ctx context.Context, projectID string) (ProjectWorkspace, error) {

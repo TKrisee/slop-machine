@@ -194,6 +194,9 @@ func TestWhatTheTesterFindsGetsOnTheCard(t *testing.T) {
 // project's card is there by then.
 func TestTheTesterTriesAgainOnceItsProgramIsAllowed(t *testing.T) {
 	t.Parallel()
+	if store.AccessLow.Programs() {
+		t.Skip("nothing to allow on this system")
+	}
 	opened := make(chan bool, 3)
 	e, s := importedProject(t, func(ctx context.Context, _ runner.SessionOptions) (testerReport, error) {
 		opened <- leavesSandbox(ctx)
@@ -212,8 +215,7 @@ func TestTheTesterTriesAgainOnceItsProgramIsAllowed(t *testing.T) {
 		said := testerMessages(t, e, s)
 		return len(said) == 1 && said[0].TargetMemberID == leadID(s.ProjectID) && strings.Contains(said[0].Detail, "the game editor")
 	})
-	allowed := true
-	if _, err := e.cfg.Store.UpdateProjectSettings(ctx, s.ProjectID, nil, nil, nil, &allowed, nil); err != nil {
+	if _, err := e.cfg.Store.UpdateProjectSettings(ctx, s.ProjectID, nil, nil, new(store.AccessMedium), nil); err != nil {
 		t.Fatal(err)
 	}
 	if !next(t, opened) {

@@ -471,6 +471,7 @@ button.now-row:hover{background:var(--bg2)}
 .project-remove{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
 .remove-confirm{margin-top:8px;padding:10px 12px;border:1px solid var(--bad);border-radius:var(--r-s);background:var(--bad-bg)}
 .remove-confirm p{margin:0}
+.ws-row .remove-confirm{grid-column:1/-1;margin-top:0}
 .mcp-device{margin-top:10px;padding:10px 12px;border:1px solid var(--line2);border-radius:8px;background:var(--bg3)}
 .mcp-device p{margin:4px 0}
 .mcp-code-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}

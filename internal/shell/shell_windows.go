@@ -103,6 +103,12 @@ func nested(next interp.ExecHandlerFunc) interp.ExecHandlerFunc {
 			}
 			args = append([]string{self, internalArg}, args[1:]...)
 		}
-		return next(ctx, args)
+		err := next(ctx, args)
+		// The interpreter keeps 8 of an exit code's 32 bits, and panics when
+		// they make a failure look like success.
+		if status, ok := interp.IsExitStatus(err); ok && status == 0 {
+			err = interp.NewExitStatus(1)
+		}
+		return err
 	}
 }

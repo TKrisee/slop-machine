@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/TKrisee/slop-machine/internal/platform"
 	"github.com/TKrisee/slop-machine/internal/store"
 	"github.com/TKrisee/slop-machine/internal/workspace"
 )
@@ -303,7 +304,7 @@ func (e *Engine) openProject(ctx context.Context, message store.Message, out des
 	for _, file := range files {
 		_, data, err := e.cfg.Store.AttachmentContent(ctx, file.ID)
 		if path := e.cfg.Store.AttachmentPath(project.ID, file); err == nil {
-			err = errors.Join(os.MkdirAll(filepath.Dir(path), 0o700), writeStateFile(path, data))
+			err = errors.Join(os.MkdirAll(filepath.Dir(path), 0o700), platform.Replace(path, data))
 		}
 		if err != nil {
 			slog.Warn("Agents can't open a file of the request", "file", file.Name, "error", err)

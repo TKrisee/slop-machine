@@ -157,11 +157,20 @@ func TestAccessCardOnlyForConcreteNeeds(t *testing.T) {
 	ctx := t.Context()
 	e, state, _ := checkedDelivery(t)
 	for cause, kind := range map[*accessNeed]string{{access: "outside_sandbox"}: "workerCommandsOutsideSandbox",
-		{access: "home_folder"}: "useHomeFolder"} {
+		{access: "home_folder"}: "useHomeFolder", {access: "full_access"}: "fullAccess"} {
+		if cause.access == "outside_sandbox" && store.AccessLow.Programs() {
+			continue // nothing to ask on Windows
+		}
 		wait, err := e.accessWait(ctx, state, cause)
 		if err != nil || wait == nil || wait.Payload.Grant.Kind != kind || wait.Payload.Grant.ProjectID != state.ProjectID {
 			t.Fatalf("%v did not offer %s: %+v %v", cause, kind, wait, err)
 		}
+	}
+	part := state.Plan.Parts[0]
+	part.AccessNeeds = []accessRequest{{Access: "outside_sandbox"}, {Access: "home_folder"}}
+	var first *accessNeed
+	if err := e.partAccess(ctx, state, part); !errors.As(err, &first) || first.access != "home_folder" {
+		t.Fatalf("a part that needs two levels didn't ask for the higher one: %v", err)
 	}
 	need := &accessNeed{access: "mcp", role: "worker"}
 	if wait, err := e.accessWait(ctx, state, need); err != nil || wait != nil {
@@ -179,7 +188,7 @@ func TestAccessCardOnlyForConcreteNeeds(t *testing.T) {
 	if wait, err := e.accessWait(ctx, state, need); err != nil || wait == nil {
 		t.Fatalf("a disabled server did not get a card: %v %v", wait, err)
 	}
-	if _, err := db.UpdateProjectSettings(ctx, state.ProjectID, nil, map[string]store.MCPRoles{servers[0].ID: {Worker: true}}, nil, nil, nil); err != nil {
+	if _, err := db.UpdateProjectSettings(ctx, state.ProjectID, nil, map[string]store.MCPRoles{servers[0].ID: {Worker: true}}, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	if wait, err := e.accessWait(ctx, state, need); err != nil || wait != nil {
@@ -230,8 +239,7 @@ func TestManualGrantWakesParkedPlan(t *testing.T) {
 	if err != nil || len(cards) != 1 || cards[0].Card.Permission == nil || cards[0].Card.Question != "This project needs your Unity licence. Allow it?" {
 		t.Fatalf("expected one access card in the Lead's plain words: %+v %v", cards, err)
 	}
-	on := true
-	if _, err := db.UpdateProjectSettings(ctx, s.ProjectID, nil, nil, &on, nil, nil); err != nil {
+	if _, err := db.UpdateProjectSettings(ctx, s.ProjectID, nil, nil, new(store.AccessHigh), nil); err != nil {
 		t.Fatal(err)
 	}
 	if card, err := db.Message(ctx, cards[0].ID); err != nil || !card.Card.PermissionGranted {
@@ -289,8 +297,7 @@ func TestAllowTurnedOffAgainAsksWithANewCard(t *testing.T) {
 	if err := e.answerCard(ctx, state, answer); err != nil || state.Wait.asks() || e.parked(ctx, state) {
 		t.Fatalf("Allow did not resume: %v", err)
 	}
-	off := false
-	if _, err := db.UpdateProjectSettings(ctx, state.ProjectID, nil, nil, &off, nil, nil); err != nil {
+	if _, err := db.UpdateProjectSettings(ctx, state.ProjectID, nil, nil, new(store.AccessLow), nil); err != nil {
 		t.Fatal(err)
 	}
 	if asked, err := e.pauseForPermission(ctx, state, need, ""); err != nil || !asked {
@@ -335,7 +342,7 @@ func TestAFailureBesideAnOpenCardWaitsForItsAnswer(t *testing.T) {
 	p, _ := initialPlan()
 	freshRun(t, e, s, p.Parts...)
 	handled(t, e.projectPlan(ctx, s))
-	if asked, err := e.pauseForPermission(ctx, s, &accessNeed{access: "outside_sandbox", what: "your 3D program"}, "p-main"); err != nil || !asked {
+	if asked, err := e.pauseForPermission(ctx, s, &accessNeed{access: "home_folder", what: "your 3D program"}, "p-main"); err != nil || !asked {
 		t.Fatalf("no card: %v", err)
 	}
 	if e.parked(ctx, s) {
@@ -359,7 +366,7 @@ func TestANewPlanClosesTheCardItDoesNotNeed(t *testing.T) {
 	p, _ := initialPlan()
 	freshRun(t, e, s, p.Parts...)
 	handled(t, e.projectPlan(ctx, s))
-	need := &accessNeed{access: "outside_sandbox", what: "your 3D program"}
+	need := &accessNeed{access: "home_folder", what: "your 3D program"}
 	s.Control = "pause" // the need is asked about then too
 	if asked, err := e.pauseForPermission(ctx, s, need, "p-main"); err != nil || !asked {
 		t.Fatalf("no card: %v", err)

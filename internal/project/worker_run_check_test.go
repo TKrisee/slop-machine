@@ -19,6 +19,7 @@ import (
 	"github.com/TKrisee/slop-machine/internal/mcpproxy"
 	"github.com/TKrisee/slop-machine/internal/runner"
 	"github.com/TKrisee/slop-machine/internal/shell"
+	"github.com/TKrisee/slop-machine/internal/store"
 	"github.com/TKrisee/slop-machine/internal/workspace"
 )
 
@@ -38,8 +39,7 @@ func TestRunCheckRunsInTheWorkersFolderAndLeavesItAsItWas(t *testing.T) {
 	if err := os.WriteFile(file, []byte("before"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	on := true
-	if _, err := e.cfg.Store.UpdateProjectSettings(ctx, state.ProjectID, nil, nil, nil, &on, nil); err != nil {
+	if _, err := e.cfg.Store.UpdateProjectSettings(ctx, state.ProjectID, nil, nil, new(store.AccessMedium), nil); err != nil {
 		t.Fatal(err)
 	}
 	c, err := e.workerCheckTool(state, part, tree)
@@ -170,14 +170,14 @@ func TestWorkerRunCheckEngineRequiresWorkerCall(t *testing.T) {
 			const endpoint = "http://127.0.0.1:8412/api/mcp/proxy"
 			e.cfg.MCPProxy, e.cfg.MCPProxyURL = proxy, endpoint
 			turns, checksRun, hostCalls := 0, 0, 0
-			setAccess := func(on bool) {
+			setAccess := func(access store.Access) {
 				t.Helper()
-				if _, err := e.cfg.Store.UpdateProjectSettings(ctx, state.ProjectID, nil, nil, nil, &on, nil); err != nil {
+				if _, err := e.cfg.Store.UpdateProjectSettings(ctx, state.ProjectID, nil, nil, &access, nil); err != nil {
 					t.Fatal(err)
 				}
 			}
 			if tc.outside {
-				setAccess(true)
+				setAccess(store.AccessMedium)
 			}
 			checker := retainedCheckFixture{run: func(req checks.Request) (checks.Result, error) {
 				checksRun++
@@ -236,7 +236,7 @@ func TestWorkerRunCheckEngineRequiresWorkerCall(t *testing.T) {
 						session = hello.Header().Get("Mcp-Session-Id")
 						request(`{"jsonrpc":"2.0","method":"notifications/initialized"}`)
 						list := request(`{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}`)
-						if !strings.Contains(list.Body.String(), "run_check") || strings.Contains(list.Body.String(), "run_host_command") != tc.outside {
+						if !strings.Contains(list.Body.String(), "run_check") || strings.Contains(list.Body.String(), "run_host_command") != (tc.outside || store.AccessLow.Programs()) {
 							t.Fatal("worker tools did not match project approval")
 						}
 						if tc.outside {
@@ -415,13 +415,13 @@ func TestCommandsUseTheAccessOfTheMoment(t *testing.T) {
 	t.Parallel()
 	e, state, _ := checkedDelivery(t)
 	ctx := t.Context()
-	set := func(home, outside bool) {
+	set := func(access store.Access) {
 		t.Helper()
-		if _, err := e.cfg.Store.UpdateProjectSettings(ctx, state.ProjectID, nil, nil, &home, &outside, nil); err != nil {
+		if _, err := e.cfg.Store.UpdateProjectSettings(ctx, state.ProjectID, nil, nil, &access, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
-	set(false, true)
+	set(store.AccessMedium)
 	tree, err := e.cfg.Workspaces.Prepare(ctx, state.Repository, "")
 	if err != nil {
 		t.Fatal(err)
@@ -439,11 +439,11 @@ func TestCommandsUseTheAccessOfTheMoment(t *testing.T) {
 	}
 	e.cfg.Checks = workerHostFixture{retainedCheckFixture{run: run}, func(_ context.Context, req checks.Request) (checks.Result, error) { return run(req) }}
 	command := func() error {
-		_, err := c.hostCommandTool().Handle(ctx, []byte(`{"command":"true","doing":"Trying"}`))
+		_, err := c.hostCommandTool(store.AccessMedium).Handle(ctx, []byte(`{"command":"true","doing":"Trying"}`))
 		return err
 	}
-	for _, home := range []bool{false, true} {
-		set(home, true)
+	for _, access := range []store.Access{store.AccessMedium, store.AccessHigh, store.AccessFull} {
+		set(access)
 		if err := command(); err != nil {
 			t.Fatal(err)
 		}
@@ -451,13 +451,16 @@ func TestCommandsUseTheAccessOfTheMoment(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, req := range got {
-			if req.UseHomeFolder != home || !req.ChecksOutsideSandbox {
-				t.Fatalf("home %v: ran with %+v", home, req)
+			if req.UseHomeFolder != (access >= store.AccessHigh) || !req.ChecksOutsideSandbox || req.Unfenced != (access == store.AccessFull) {
+				t.Fatalf("access %v: ran with %+v", access, req)
 			}
 		}
 		got = nil
 	}
-	set(true, false)
+	set(store.AccessLow)
+	if store.AccessLow.Programs() {
+		return
+	}
 	if err := command(); err == nil || len(got) != 0 {
 		t.Fatalf("a command ran outside the sandbox after that was turned off: %v", err)
 	}
