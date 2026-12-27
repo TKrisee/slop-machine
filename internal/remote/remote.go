@@ -92,12 +92,15 @@ type other struct {
 
 // here reports whether it can take work: from the moment a call is lost it
 // can't.
-func (o *other) here() bool {
-	if o.peer == nil {
+func (o *other) here() bool { return goesOn(o.peer) }
+
+// goesOn reports whether a conversation, if any, isn't over.
+func goesOn(peer *link.Peer) bool {
+	if peer == nil {
 		return false
 	}
 	select {
-	case <-o.peer.Done():
+	case <-peer.Done():
 		return false
 	default:
 		return true
@@ -469,7 +472,9 @@ func (c *Computers) now() (store.ComputersView, []bench.Computer) {
 		State: store.ComputerConnected, Version: c.cfg.Version, Busy: &busy, Work: c.work[store.MainComputer], Trying: c.trying[store.MainComputer]}
 	view := store.ComputersView{Adding: c.adding}
 	if c.helper != nil {
-		here.Work = c.helper.shown.Work
+		if goesOn(c.helper.by) { // after that its agents have stopped
+			here.Work = c.helper.shown.Work
+		}
 		view.Main = c.helper.main()
 	} else if c.mine != nil {
 		view.Main = &store.ComputerNow{Computer: *c.mine, State: store.ComputerConnecting, Version: c.cfg.Version}

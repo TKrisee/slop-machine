@@ -52,8 +52,9 @@ type helper struct {
 	making sync.RWMutex // folders, which cleaning up must not take for leftovers
 	noting sync.Mutex   // files for agents, one after the other
 	stamps map[string]string
-	shown  doing // as the pages have it, guarded by Computers.mu
-	gone   bool  // the main computer has removed this one; so is this
+	shown  doing      // as the pages have it, guarded by Computers.mu
+	by     *link.Peer // the conversation that said it; so is this
+	gone   bool       // the main computer has removed this one; and this
 
 	mu     sync.Mutex
 	open   map[string]*job
@@ -222,6 +223,7 @@ func (h *helper) tellAbout() {
 func (h *helper) watch(peer *link.Peer) {
 	<-peer.Done()
 	h.endAll(func(j *job) bool { return j.peer == peer })
+	h.c.update()
 }
 
 func (h *helper) close() {
@@ -379,10 +381,10 @@ func (h *helper) finish(ctx context.Context, _ *link.Peer, in attemptID) (none, 
 	return none{}, err
 }
 
-func (h *helper) doing(_ context.Context, _ *link.Peer, now doing) (none, error) {
+func (h *helper) doing(_ context.Context, from *link.Peer, now doing) (none, error) {
 	h.c.mu.Lock()
-	if now.Number == 1 || now.Number > h.shown.Number { // 1 is a new conversation's
-		h.shown = now
+	if from != h.by || now.Number > h.shown.Number {
+		h.shown, h.by = now, from
 	}
 	h.c.mu.Unlock()
 	h.c.update()

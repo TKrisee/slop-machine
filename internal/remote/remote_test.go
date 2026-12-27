@@ -977,6 +977,9 @@ func TestWhatThePagesShow(t *testing.T) {
 		found, err := o.main.bench.Store.ProjectReadiness(t.Context(), o.project)
 		return err == nil && len(found) == 0
 	})
+	// Its agents stop when the main computer is away for long.
+	o.cable.set(true)
+	eventually(t, "nothing is done there any more", func() bool { return len(o.helper.View().Computers[0].Work) == 0 })
 }
 
 // asking is a credential store that waits for the operator's answer.
