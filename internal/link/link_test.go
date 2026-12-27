@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -412,8 +413,12 @@ func held(ctx context.Context, peer *Peer) <-chan error {
 	go func() {
 		done <- peer.Call(ctx, "hold", nil, nil, func(json.RawMessage) { close(runs) })
 	}()
-	<-runs
-	return done
+	select {
+	case <-runs:
+		return done
+	case err := <-done:
+		panic(err) // it never ran
+	}
 }
 
 func TestALongBreakEndsTheCalls(t *testing.T) {
@@ -436,8 +441,12 @@ func TestALongBreakEndsTheCalls(t *testing.T) {
 			t.Fatal("the handler got", err)
 		}
 	}
-	if state := c.State(); state.Connected || state.Since.IsZero() || state.Problem == nil || m.Peer(fingerprint) != nil || c.Peer() != nil {
-		t.Fatalf("after a long break: %+v", state)
+	eventually(t, "both show the break", func() bool {
+		state := c.State()
+		return !state.Connected && !state.Since.IsZero() && state.Problem != nil && !m.Clients()[0].Connected
+	})
+	if m.Peer(fingerprint) != nil || c.Peer() != nil {
+		t.Fatal("the conversation goes on after a long break")
 	}
 	if err := first.Call(t.Context(), "hold", nil, nil, nil); !errors.Is(err, ErrLost) {
 		t.Fatal("a call of the old conversation got", err)
@@ -609,9 +618,10 @@ func TestAnotherVersionOnlyLearnsThat(t *testing.T) {
 	c := Connect(newer, main)
 	defer c.Close()
 	eventually(t, "both show it", func() bool {
-		return errors.As(c.State().Problem, &version) && m.Clients()[0].Version == "1.1.0"
+		state := m.Clients()[0]
+		return errors.As(c.State().Problem, &version) && state.Version == "1.1.0" && !state.Connected
 	})
-	if c.Peer() != nil || m.Peer(helperCfg.Identity.Fingerprint) != nil || m.Clients()[0].Connected {
+	if c.Peer() != nil || m.Peer(helperCfg.Identity.Fingerprint) != nil {
 		t.Fatal("two versions talk")
 	}
 	if _, err := (&http.Client{Transport: c}).Get("http://main/"); !errors.Is(err, ErrLost) {
@@ -629,7 +639,9 @@ func TestAnotherVersionOnlyLearnsThat(t *testing.T) {
 // A stolen client can say whatever it likes. It loses its conversation, and
 // the main computer goes on.
 func TestWhoBreaksTheRulesIsCutOff(t *testing.T) {
-	m := startMain(t, MainConfig{Config: config(t, "Mac", map[string]Handler{"hold": hold(make(chan error, 4*maxCalls))})})
+	cfg := config(t, "Mac", map[string]Handler{"hold": hold(make(chan error, 4*maxCalls))})
+	cfg.tempo.silence = time.Minute
+	m := startMain(t, MainConfig{Config: cfg})
 	shown, err := m.Pair()
 	if err != nil {
 		t.Fatal(err)
@@ -640,7 +652,7 @@ func TestWhoBreaksTheRulesIsCutOff(t *testing.T) {
 		t.Fatal(err)
 	}
 	var many strings.Builder
-	for i := range 2*maxCalls + 1 {
+	for i := range maxCalls + 1 {
 		line, _ := json.Marshal(frame{N: uint64(i + 1), Kind: kindCall, Call: uint64(i + 1), Method: "hold"})
 		many.Write(append(line, '\n'))
 	}
@@ -700,24 +712,30 @@ func TestWhoBreaksTheRulesIsCutOff(t *testing.T) {
 	}
 }
 
-// Too many calls take turns, and too much in them is refused. Neither ends
-// the conversation.
+// Too many calls at once fail, and so does too much in them. The conversation
+// goes on, also when many were given up during a break.
 func TestManyCallsAtOnce(t *testing.T) {
 	free := make(chan struct{})
-	m, c, _ := connect(t, MainConfig{Config: config(t, "Mac", nil)}, config(t, "PC", map[string]Handler{
-		"count": count,
-		"keep":  func(context.Context, *Peer, json.RawMessage, func(any) error) (any, error) { <-free; return nil, nil },
+	m, c, wire := connect(t, MainConfig{Config: config(t, "Mac", nil)}, config(t, "PC", map[string]Handler{
+		"keep": func(context.Context, *Peer, json.RawMessage, func(any) error) (any, error) { <-free; return nil, nil },
 	}))
 	peer := m.Peer(c.cfg.Identity.Fingerprint)
-	var all sync.WaitGroup
-	for range 3 * maxCalls {
-		all.Go(func() {
-			if err := peer.Call(t.Context(), "count", 5, nil, nil); err != nil {
-				t.Error(err)
-			}
-		})
+	wire.set(true)
+	for range 3 {
+		ctx, giveUp := context.WithCancel(t.Context())
+		var all sync.WaitGroup
+		for range maxCalls {
+			all.Go(func() { _ = peer.Call(ctx, "nothing", nil, nil, nil) })
+		}
+		eventually(t, "all are open", func() bool { peer.mu.Lock(); defer peer.mu.Unlock(); return len(peer.calls) == maxCalls })
+		if err := peer.Call(t.Context(), "nothing", nil, nil, nil); err != errTooMuch {
+			t.Fatal(err)
+		}
+		giveUp()
+		all.Wait()
 	}
-	all.Wait()
+	wire.set(false)
+	eventually(t, "the other side has ended them", func() bool { peer.mu.Lock(); defer peer.mu.Unlock(); return len(peer.calls) == 0 })
 	refused := make(chan error, 40)
 	for range 40 {
 		go func() { refused <- peer.Call(t.Context(), "keep", strings.Repeat("x", 1<<20), nil, nil) }()
@@ -741,7 +759,7 @@ func TestManyCallsAtOnce(t *testing.T) {
 func TestBreaksWhileTheReaderIsBusy(t *testing.T) {
 	m, c, wire := connect(t, MainConfig{Config: config(t, "Mac", nil)}, config(t, "PC", map[string]Handler{"count": count}))
 	peer := m.Peer(c.cfg.Identity.Fingerprint)
-	busy, next := make(chan struct{}), 0
+	busy, waits, next := make(chan struct{}), make(chan struct{}), 0
 	done := make(chan error, 1)
 	go func() {
 		done <- peer.Call(t.Context(), "count", 20, nil, func(event json.RawMessage) {
@@ -749,16 +767,19 @@ func TestBreaksWhileTheReaderIsBusy(t *testing.T) {
 				t.Errorf("got %s instead of %d", event, next)
 			}
 			if next == 3 {
+				close(waits)
 				<-busy
 			}
 			next++
 		})
 	}()
+	<-waits
 	before := runtime.NumGoroutine()
 	for range 30 {
+		wire.set(true)
+		eventually(t, "both notice", func() bool { return !c.State().Connected && !peer.connected() })
+		wire.set(false)
 		eventually(t, "it is connected", func() bool { return c.State().Connected && peer.connected() })
-		wire.set(false) // cuts what there is
-		eventually(t, "both notice", func() bool { return !c.State().Connected || !peer.connected() })
 	}
 	eventually(t, "the old readers are gone", func() bool { return runtime.NumGoroutine() < before+20 })
 	close(busy)
@@ -771,6 +792,7 @@ func TestBreaksWhileTheReaderIsBusy(t *testing.T) {
 func TestALateHello(t *testing.T) {
 	m, c, _ := connect(t, MainConfig{Config: config(t, "Mac", nil)}, config(t, "PC", nil))
 	peer := m.Peer(c.cfg.Identity.Fingerprint)
+	eventually(t, "it is connected", peer.connected)
 	for _, conversation := range []string{"", "an old one", peer.id} {
 		conn, err := c.cfg.dial(t.Context(), m.at(), talkProtocol, c.main.Fingerprint)
 		if err != nil {
@@ -780,18 +802,56 @@ func TestALateHello(t *testing.T) {
 		if err := errors.Join(writeLine(conn, hello{Version: "1.0.0", Conversation: conversation}), readLine(lines(conn, 4<<10), &said)); err != nil {
 			t.Fatal(err)
 		}
+		_ = conn.CloseWrite()
+		if _, err := conn.Read(make([]byte, 1)); err != io.EOF { // the main computer is done with it
+			t.Fatal(err)
+		}
 		conn.Close()
 	}
-	time.Sleep(20 * time.Millisecond)
 	if m.Peer(c.cfg.Identity.Fingerprint) != peer || !peer.connected() || c.Peer() == nil {
 		t.Fatal("a late hello ended a conversation")
+	}
+}
+
+// Of two connections that were greeted, the newer one counts, also when the
+// older one's next line is read last.
+func TestTheNewerConnectionCounts(t *testing.T) {
+	helper := config(t, "PC", nil)
+	m := startMain(t, MainConfig{Config: config(t, "Mac", nil), Clients: []Paired{{Fingerprint: helper.Identity.Fingerprint, Name: "PC"}}})
+	greet := func() (*tls.Conn, string) {
+		conn, err := helper.dial(t.Context(), m.at(), talkProtocol, m.cfg.Identity.Fingerprint)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { conn.Close() })
+		var said hello
+		if err := errors.Join(writeLine(conn, hello{Version: "1.0.0"}), readLine(lines(conn, 4<<10), &said)); err != nil {
+			t.Fatal(err)
+		}
+		return conn, said.Conversation
+	}
+	older, _ := greet()
+	newer, id := greet()
+	if err := writeLine(newer, frame{}); err != nil {
+		t.Fatal(err)
+	}
+	peer := m.talking(t, helper, id)
+	if err := writeLine(older, frame{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := older.Read(make([]byte, 1)); err != io.EOF {
+		t.Fatal("the older one goes on", err)
+	}
+	if m.Peer(helper.Identity.Fingerprint) != peer {
+		t.Fatal("the older one ended the newer one's conversation")
 	}
 }
 
 // Somebody who reads slowly slows the sender down, and nothing piles up.
 func TestTheSenderWaitsForTheReader(t *testing.T) {
 	block := strings.Repeat("x", 1<<20)
-	most := 0
+	var most atomic.Int64
+	full := make(chan struct{})
 	m, c, _ := connect(t, MainConfig{Config: config(t, "Mac", nil)}, config(t, "PC", map[string]Handler{
 		"flood": func(_ context.Context, to *Peer, _ json.RawMessage, send func(any) error) (any, error) {
 			for range 48 {
@@ -799,8 +859,11 @@ func TestTheSenderWaitsForTheReader(t *testing.T) {
 					return nil, err
 				}
 				to.mu.Lock()
-				most = max(most, to.held)
+				held := to.held
 				to.mu.Unlock()
+				if most.Swap(max(most.Load(), int64(held))) < maxHeld/2 && held >= maxHeld/2 {
+					close(full)
+				}
 			}
 			return nil, nil
 		},
@@ -808,10 +871,10 @@ func TestTheSenderWaitsForTheReader(t *testing.T) {
 	got := 0
 	err := m.Peer(c.cfg.Identity.Fingerprint).Call(t.Context(), "flood", nil, nil, func(json.RawMessage) {
 		if got++; got == 1 {
-			time.Sleep(300 * time.Millisecond) // the sender has all it may keep by then
+			<-full
 		}
 	})
-	if err != nil || got != 48 || most > maxHeld || most < maxHeld/2 {
-		t.Fatal(got, most, err)
+	if err != nil || got != 48 || most.Load() > maxHeld+maxMessage {
+		t.Fatal(got, most.Load(), err)
 	}
 }

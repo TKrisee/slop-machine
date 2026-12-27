@@ -46,6 +46,8 @@ type client struct {
 	peer    *Peer
 	version string // when it isn't this one's
 	seen    time.Time
+	greeted int // its connections so far, and the one that talks
+	talks   int
 }
 
 // ClientState is a paired computer as the owner sees it.
@@ -143,12 +145,19 @@ func (m *Main) talk(_ *http.Server, conn *tls.Conn, _ http.Handler) {
 	who := theirs(conn.ConnectionState())
 	said := hello{Version: m.cfg.Version}
 	p := m.Peer(who)
-	if asked.Version != m.cfg.Version {
-		m.mu.Lock()
-		if c := m.client(who); c != nil {
-			c.seen, c.version = time.Now(), plain(asked.Version)
-		}
+	m.mu.Lock()
+	c := m.client(who)
+	if c == nil {
 		m.mu.Unlock()
+		return
+	}
+	c.greeted++
+	turn := c.greeted
+	if asked.Version != m.cfg.Version {
+		c.seen, c.version = time.Now(), plain(asked.Version)
+	}
+	m.mu.Unlock()
+	if asked.Version != m.cfg.Version {
 		if p != nil {
 			p.end() // it is from before the update
 		}
@@ -169,12 +178,11 @@ func (m *Main) talk(_ *http.Server, conn *tls.Conn, _ http.Handler) {
 	first.line = len(in.Bytes())
 	line.met()
 	m.mu.Lock()
-	c := m.client(who)
-	if c == nil || m.closed {
+	if m.client(who) != c || m.closed || turn < c.talks { // a newer connection was faster
 		m.mu.Unlock()
 		return
 	}
-	c.seen, c.version = time.Now(), ""
+	c.seen, c.version, c.talks = time.Now(), "", turn
 	if fresh {
 		if c.peer != nil {
 			c.peer.end()

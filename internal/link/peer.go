@@ -48,11 +48,15 @@ type Peer struct {
 	out       []frame     // what the other side hasn't confirmed
 	held      int         // its size
 	room      chan struct{}
-	calls     map[uint64]*waiting // this side's
+	calls     map[uint64]*waiting // this side's, until the other has ended them
 	lastCall  uint64
-	serving   map[uint64]context.CancelFunc // the other side's
-	taken     int                           // the size of what those came with
-	slots     chan struct{}                 // for this side's
+	serving   map[uint64]serving // the other side's
+	taken     int                // the size of what those came with
+}
+
+type serving struct {
+	cancel context.CancelFunc
+	size   int
 }
 
 // waiting is a call that waits for what comes back.
@@ -91,19 +95,21 @@ const (
 
 func (f frame) size() int { return len(f.Data) + len(f.Error) + len(f.Method) + 100 }
 
-// maxCalls is how many calls of one side can be open. The other cuts off who
-// has twice that: some that their caller gave up may still be ending. maxHeld
-// is how much of what those said, and of what isn't confirmed, a side keeps.
-const maxCalls, maxHeld = 128, 32 << 20
+// maxCalls is how many calls of one side can be open, with those it has given
+// up and the other hasn't ended yet. maxHeld is about how much of what came
+// with calls, and of what isn't confirmed, a side keeps.
+const maxCalls, maxHeld = 256, 32 << 20
 
-var errTooMuch = errors.New("the other computer has too much to do at once")
+var errTooMuch = errors.New("too much goes on between the computers at once")
 
 var errTooLarge = fmt.Errorf("a message between computers can have %d MB", maxMessage>>20)
 
 func (c Config) newPeer(with Paired, id string) *Peer {
 	p := &Peer{Paired: with, id: id, methods: c.Methods, tempo: c.tempo, room: make(chan struct{}),
-		calls: map[uint64]*waiting{}, serving: map[uint64]context.CancelFunc{}, slots: make(chan struct{}, maxCalls), since: time.Now()}
+		calls: map[uint64]*waiting{}, serving: map[uint64]serving{}, since: time.Now()}
 	p.ctx, p.cancel = context.WithCancelCause(context.Background())
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	p.lost = time.AfterFunc(p.tempo.grace, func() {
 		p.mu.Lock()
 		defer p.mu.Unlock()
@@ -126,27 +132,21 @@ func (p *Peer) Call(ctx context.Context, method string, in, out any, each func(e
 	if err != nil {
 		return err
 	}
-	select {
-	case p.slots <- struct{}{}:
-		defer func() { <-p.slots }()
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-p.ctx.Done():
-		return ErrLost
-	}
 	mine := &waiting{back: make(chan frame), gone: make(chan struct{})}
+	defer close(mine.gone)
 	p.mu.Lock()
+	if len(p.calls) == maxCalls {
+		p.mu.Unlock()
+		return errTooMuch
+	}
 	p.lastCall++
 	id := p.lastCall
 	p.calls[id] = mine
 	p.mu.Unlock()
-	defer func() {
+	if err := p.say(ctx, frame{Kind: kindCall, Call: id, Method: method, Data: data}); err != nil {
 		p.mu.Lock()
 		delete(p.calls, id)
 		p.mu.Unlock()
-		close(mine.gone)
-	}()
-	if err := p.say(ctx, frame{Kind: kindCall, Call: id, Method: method, Data: data}); err != nil {
 		return err
 	}
 	for {
@@ -188,7 +188,15 @@ func (p *Peer) say(ctx context.Context, f frame) error {
 			p.mu.Unlock()
 			return ctx.Err()
 		}
-		if p.held+f.size() <= maxHeld || f.Kind == kindCancel {
+		// A large message goes over the limit rather than being passed by
+		// small ones for ever.
+		if p.held < maxHeld || f.Kind == kindCancel {
+			if f.Kind == kindResult || f.Kind == kindFailed {
+				call := p.serving[f.Call]
+				call.cancel()
+				delete(p.serving, f.Call) // before the other side can know
+				p.taken -= call.size
+			}
 			p.sent++
 			f.N = p.sent
 			p.out, p.held = append(p.out, f), p.held+f.size()
@@ -360,7 +368,7 @@ func (p *Peer) take(w *wire, f frame) bool {
 	}
 	switch f.Kind {
 	case kindCall:
-		if p.serving[f.Call] != nil || len(p.serving) == 2*maxCalls {
+		if _, twice := p.serving[f.Call]; twice || len(p.serving) == maxCalls {
 			return false
 		}
 		var refused error
@@ -368,12 +376,12 @@ func (p *Peer) take(w *wire, f frame) bool {
 			f, refused = frame{N: f.N, Call: f.Call}, errTooMuch
 		}
 		ctx, cancel := context.WithCancel(p.ctx)
-		p.serving[f.Call] = cancel
+		p.serving[f.Call] = serving{cancel, f.line}
 		p.taken += f.line
 		go p.serve(ctx, f, refused)
 	case kindCancel:
-		if cancel := p.serving[f.Call]; cancel != nil {
-			cancel()
+		if call, open := p.serving[f.Call]; open {
+			call.cancel()
 		}
 	case kindEvent, kindResult, kindFailed:
 		if call := p.calls[f.Call]; call != nil {
@@ -386,6 +394,9 @@ func (p *Peer) take(w *wire, f frame) bool {
 				return true
 			}
 			p.mu.Lock()
+			if f.Kind != kindEvent {
+				delete(p.calls, f.Call)
+			}
 		}
 	default:
 		return false
@@ -396,15 +407,9 @@ func (p *Peer) take(w *wire, f frame) bool {
 }
 
 // serve runs a call of the other side, unless it is refused, and sends back
-// what came of it. A caller that has given up gets nothing.
+// what came of it. The other side has to know that the call has ended, also
+// when it has given it up.
 func (p *Peer) serve(ctx context.Context, f frame, refused error) {
-	defer func() {
-		p.mu.Lock()
-		defer p.mu.Unlock()
-		p.serving[f.Call]()
-		delete(p.serving, f.Call)
-		p.taken -= f.line
-	}()
 	handler, known := p.methods[f.Method]
 	var result any
 	err := cmp.Or(refused, ctx.Err())
@@ -424,11 +429,11 @@ func (p *Peer) serve(ctx context.Context, f frame, refused error) {
 	if err == nil {
 		var data json.RawMessage
 		if data, err = json.Marshal(result); err == nil {
-			err = p.say(ctx, frame{Kind: kindResult, Call: f.Call, Data: data})
+			err = p.say(p.ctx, frame{Kind: kindResult, Call: f.Call, Data: data})
 		}
 	}
 	if err != nil {
 		text := err.Error()
-		_ = p.say(ctx, frame{Kind: kindFailed, Call: f.Call, Error: text[:min(len(text), 4<<10)]})
+		_ = p.say(p.ctx, frame{Kind: kindFailed, Call: f.Call, Error: text[:min(len(text), 4<<10)]})
 	}
 }
