@@ -951,13 +951,19 @@ func TestWhatThePagesShow(t *testing.T) {
 	if view := o.helper.View(); view.Main.State != store.ComputerConnected || len(view.Computers) != 1 || len(view.Computers[0].Work) != 1 || view.Computers[0].Work[0].Who != "Mia" || view.Computers[0].Work[0].Doing != "reading files" {
 		t.Errorf("%+v", view)
 	}
+	mia.Clear()
+	o.main.measure()
 	done := o.main.Trying(o.project, other.ID)
-	if trying := o.main.View().Computers[1].Trying; !slices.Equal(trying, []string{o.project}) {
-		t.Errorf("%q", trying)
+	if there := o.main.View().Computers[1]; !slices.Equal(there.Trying, []string{o.project}) || len(there.Work) != 1 {
+		t.Errorf("%+v", there)
 	}
+	eventually(t, "the other computer shows it too", func() bool {
+		work := o.helper.View().Computers[0].Work
+		return len(work) == 1 && work[0].Who == "an agent" && work[0].Project != ""
+	})
 	done()
-	if trying := o.main.View().Computers[1].Trying; len(trying) != 0 {
-		t.Errorf("%q", trying)
+	if there := o.main.View().Computers[1]; len(there.Trying)+len(there.Work) != 0 {
+		t.Errorf("%+v", there)
 	}
 	// What agents may use there is its owner's. What was found out before is void.
 	if err := o.main.bench.Store.SaveReadiness(t.Context(), o.project, other.ID, store.Readiness{Ready: true, At: time.Now()}); err != nil {

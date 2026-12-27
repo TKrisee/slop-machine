@@ -132,7 +132,7 @@ The launch link carries a one-time token in the `#t=` fragment. The app opens it
 | `POST /api/computers/leave` | `{}` | `{ok}` |
 
 - What a change did arrives as a `computers` event, and what is saved of it also as `settings.updated`.
-- `ComputerNow`: `id`, `name`, `system` (`darwin`, `linux`, `windows`), `state`, `since` (of being away), `version` of the app there, `busy` (`processor` and `memory` in percent, once measured), `work` (`{project, who, doing, since?}[]`, names for the operator) and `trying` (the IDs of the projects it is trying out now).
+- `ComputerNow`: `id`, `name`, `system` (`darwin`, `linux`, `windows`), `state`, `since` (of being away), `version` of the app there, `busy` (`processor` and `memory` in percent, once measured), `work` (`{project, who, doing, since?}[]`, names for the operator; trying out a project is work too) and `trying` (the IDs of the projects it is trying out now).
 - `state` is `connected`, `connecting`, `away`, `outdated` (it has another version of the app) or `removed` (only of `main`: it has removed this computer).
 - When something doesn't work the answer is `400` with a sentence for the operator: a wrong code, one that doesn't work any more, nothing at the address, an address in another network, or another version.
 - Removing a computer also removes its entries in `projectComputers` and `projectReadiness`.

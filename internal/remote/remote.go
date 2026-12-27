@@ -74,11 +74,11 @@ type Computers struct {
 	adding   *store.Invitation
 	busy     store.Busy
 	room     float64
-	disk     bool                    // there is enough space here
-	work     map[string][]store.Work // by computer
-	trying   map[string][]string     // the projects, by computer
-	view     store.ComputersView     // as the pages have it
-	list     []bench.Computer        // as the engine has it
+	disk     bool                             // there is enough space here
+	work     map[string][]store.Work          // by computer
+	trying   map[string]map[string]store.Work // that agents find out about, by computer and project
+	view     store.ComputersView              // as the pages have it
+	list     []bench.Computer                 // as the engine has it
 	viewed   chan struct{}
 	listed   chan struct{}
 }
@@ -111,7 +111,7 @@ func goesOn(peer *link.Peer) bool {
 // New connects this computer as it was when the app ran last.
 func New(ctx context.Context, cfg Config) (*Computers, error) {
 	c := &Computers{cfg: cfg, store: cfg.Bench.Store, room: 1, others: map[string]*other{}, attempts: map[string]*attempt{},
-		work: map[string][]store.Work{}, trying: map[string][]string{}, viewed: make(chan struct{}), listed: make(chan struct{}),
+		work: map[string][]store.Work{}, trying: map[string]map[string]store.Work{}, viewed: make(chan struct{}), listed: make(chan struct{}),
 		// 20 GB is more than a part should ever make, and less than would fill a disk.
 		files: transfer.Main{Root: filepath.Join(cfg.Data, "away"), Workspaces: cfg.Bench.Workspaces, Limit: 20 << 30}}
 	c.ctx, c.stop = context.WithCancel(ctx)
@@ -398,18 +398,29 @@ func (c *Computers) removed(h *helper) {
 // Trying shows that an agent finds out whether a computer can work on a
 // project, until done is called.
 func (c *Computers) Trying(project, computer string) (done func()) {
+	names, err := c.store.ProjectNames(c.ctx)
+	if err != nil {
+		slog.Warn("could not read the projects' names", "error", err)
+	}
 	c.mu.Lock()
-	c.trying[computer] = append(slices.Clone(c.trying[computer]), project)
+	if c.trying[computer] == nil {
+		c.trying[computer] = map[string]store.Work{}
+	}
+	c.trying[computer][project] = store.Work{Project: names[project], Who: "an agent", Doing: "finding out if it can work on this project", Since: time.Now()}
 	c.mu.Unlock()
 	c.update()
 	return func() {
 		c.mu.Lock()
-		if i := slices.Index(c.trying[computer], project); i >= 0 {
-			c.trying[computer] = slices.Delete(slices.Clone(c.trying[computer]), i, i+1)
-		}
+		delete(c.trying[computer], project)
 		c.mu.Unlock()
 		c.update()
 	}
+}
+
+// workOn is all that agents do on a computer now. The caller holds mu.
+func (c *Computers) workOn(id string) []store.Work {
+	trying := slices.SortedFunc(maps.Values(c.trying[id]), func(a, b store.Work) int { return a.Since.Compare(b.Since) })
+	return slices.Concat(c.work[id], trying)
 }
 
 func (c *Computers) View() store.ComputersView {
@@ -463,8 +474,8 @@ func (c *Computers) update() {
 		c.listed = make(chan struct{})
 	}
 	for id, there := range c.others {
-		if there.peer != nil && !reflect.DeepEqual(there.told.Work, c.work[id]) {
-			there.told = doing{there.told.Number + 1, c.work[id]}
+		if work := c.workOn(id); there.peer != nil && !reflect.DeepEqual(there.told.Work, work) {
+			there.told = doing{there.told.Number + 1, work}
 			go func(peer *link.Peer, told doing) { _, _ = ask[none](c.ctx, peer, "doing", told, nil) }(there.peer, there.told)
 		}
 	}
@@ -474,7 +485,7 @@ func (c *Computers) update() {
 func (c *Computers) now() (store.ComputersView, []bench.Computer) {
 	busy := c.busy
 	here := store.ComputerNow{Computer: store.Computer{ID: store.MainComputer, Name: hostName(), System: runtime.GOOS},
-		State: store.ComputerConnected, Version: c.cfg.Version, Busy: &busy, Work: c.work[store.MainComputer], Trying: c.trying[store.MainComputer]}
+		State: store.ComputerConnected, Version: c.cfg.Version, Busy: &busy, Work: c.workOn(store.MainComputer)}
 	view := store.ComputersView{Adding: c.adding}
 	if c.helper != nil {
 		if goesOn(c.helper.by) { // after that its agents have stopped
@@ -500,7 +511,7 @@ func (c *Computers) now() (store.ComputersView, []bench.Computer) {
 			there = &other{}
 		}
 		computer := store.ComputerNow{Computer: store.Computer{ID: id, Name: plain(client.Name, 80), System: there.System},
-			State: store.ComputerAway, Since: client.Seen, Version: c.cfg.Version, Work: c.work[id], Trying: c.trying[id]}
+			State: store.ComputerAway, Since: client.Seen, Version: c.cfg.Version, Work: c.workOn(id), Trying: slices.Sorted(maps.Keys(c.trying[id]))}
 		switch {
 		case client.Version != "":
 			computer.State, computer.Version = store.ComputerOutdated, plain(client.Version, 40)
