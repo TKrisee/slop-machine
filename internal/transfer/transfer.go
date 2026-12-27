@@ -87,7 +87,7 @@ func git(ctx context.Context, dir string, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, "git", append([]string{
 		"-c", "protocol.version=0", // from version 2 on, a server gives out any commit it is asked for
 		"-c", "core.hooksPath=" + platform.NoHooks, "-c", "core.fsmonitor=false", "-c", "core.longpaths=true", "-c", "gc.auto=0", "-c", "maintenance.auto=false",
-		"-c", "http.proxy=", "-c", "http.lowSpeedLimit=1", "-c", "http.lowSpeedTime=120"}, args...)...)
+		"-c", "http.followRedirects=false", "-c", "http.proxy=", "-c", "http.lowSpeedLimit=1", "-c", "http.lowSpeedTime=120"}, args...)...)
 	cmd.Dir, cmd.WaitDelay = dir, 5*time.Second
 	cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1", "GIT_TERMINAL_PROMPT=0")
 	cmd.Cancel = func() error { // Git clears up before it goes; Windows can only kill it
@@ -100,9 +100,14 @@ func git(ctx context.Context, dir string, args ...string) *exec.Cmd {
 }
 
 func gitLine(ctx context.Context, dir string, args ...string) (string, error) {
+	return gitWith(ctx, nil, dir, args...)
+}
+
+// gitWith is gitLine with more in Git's environment.
+func gitWith(ctx context.Context, env []string, dir string, args ...string) (string, error) {
 	var problem strings.Builder
 	cmd := git(ctx, dir, args...)
-	cmd.Stderr = &problem
+	cmd.Env, cmd.Stderr = append(cmd.Env, env...), &problem
 	out, err := cmd.Output()
 	if err != nil {
 		err = fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(problem.String()))

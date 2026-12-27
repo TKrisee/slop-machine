@@ -34,6 +34,10 @@ func (m *Manager) Adopt(ctx context.Context, p, from Project, base, commit, ref 
 		if !slices.Contains(writable, sub.Path) {
 			return readOnly(sub.Path, []string{"its commit"})
 		}
+		// One in it, which Commit can't make, would stop all work on the project.
+		if _, err := m.Links(ctx, sub.Repository, after); err != nil {
+			return fmt.Errorf("submodule %q: %w", sub.Path, err)
+		}
 		if err := m.refuseChanges(ctx, sub.Repository, before, after); err != nil {
 			return fmt.Errorf("submodule %q: %w", sub.Path, err)
 		}

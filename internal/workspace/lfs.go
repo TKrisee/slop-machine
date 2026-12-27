@@ -14,13 +14,14 @@ import (
 // usesLFS reports a commit whose tree uses Git LFS: a .gitattributes
 // anywhere in it names the lfs filter.
 func (m *Manager) usesLFS(ctx context.Context, folder, commit string) (bool, error) {
-	files, err := m.git(ctx, folder, nil, "ls-tree", "-r", "-z", "--name-only", commit)
-	if err != nil {
+	var attributes []string
+	err := m.readTree(ctx, folder, commit, func(_, name string) {
+		if path.Base(name) == ".gitattributes" {
+			attributes = append(attributes, name)
+		}
+	})
+	if err != nil || len(attributes) == 0 {
 		return false, err
-	}
-	attributes := slices.DeleteFunc(splitNUL(files), func(name string) bool { return path.Base(name) != ".gitattributes" })
-	if len(attributes) == 0 {
-		return false, nil
 	}
 	_, err = m.git(ctx, folder, nil, append([]string{"grep", "--quiet", "--fixed-strings", "filter=lfs", commit, "--"}, attributes...)...)
 	if exitCode(err, 1) {

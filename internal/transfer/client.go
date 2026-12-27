@@ -79,11 +79,11 @@ func (c *Client) Fetch(ctx context.Context, main Peer, a Assignment) ([]workspac
 		return nil, err
 	}
 	defer unlock()
-	address, stop, err := relay(main)
+	relay, err := startRelay(main)
 	if err != nil {
 		return nil, err
 	}
-	defer stop()
+	defer relay.stop()
 	var folders []workspace.Checkout
 	for _, folder := range a.Folders {
 		at, err := under(root, folder.Path) // laid out as there, so that a worker's folders are too
@@ -92,7 +92,7 @@ func (c *Client) Fetch(ctx context.Context, main Peer, a Assignment) ([]workspac
 		}
 		p, err := c.repository(ctx, at, a.Attempt, folder.Commit)
 		if err == nil {
-			err = c.fetch(ctx, main, address, folder.Repo, p, folder.Commit, folder.Begun)
+			err = c.fetch(ctx, relay, folder.Repo, p, folder.Commit, folder.Begun)
 		}
 		if err != nil {
 			return nil, err
@@ -121,7 +121,7 @@ func (c *Client) Fetch(ctx context.Context, main Peer, a Assignment) ([]workspac
 		}
 		for i, sub := range folder.Submodules {
 			if sub.Repo != "" {
-				if err := c.fetch(ctx, main, address, sub.Repo, p.Submodules[i].Repository, links[sub.Path], begun[sub.Path]); err != nil {
+				if err := c.fetch(ctx, relay, sub.Repo, p.Submodules[i].Repository, links[sub.Path], begun[sub.Path]); err != nil {
 					return nil, fmt.Errorf("submodule %q: %w", sub.Path, err)
 				}
 				checkout.Submodules = append(checkout.Submodules, sub.Path)
@@ -171,14 +171,14 @@ func (c *Client) lock(ctx context.Context, project string) (root string, unlock 
 
 // fetch brings the commit an attempt builds on, and the one an earlier attempt
 // got to unless that is "", into a repository, with their large files.
-func (c *Client) fetch(ctx context.Context, main Peer, address, repo string, p workspace.Project, commit, begun string) error {
+func (c *Client) fetch(ctx context.Context, relay relay, repo string, p workspace.Project, commit, begun string) error {
 	// Their history isn't there to fetch, which Git takes only when it's told.
-	args := []string{"fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--update-head-ok", "--update-shallow", address + "/git/" + repo, "+" + given + commit + ":" + p.IntegrationRef, "+" + given + commit + ":" + lastRef}
+	args := []string{"fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--update-head-ok", "--update-shallow", relay.address + "/git/" + repo, "+" + given + commit + ":" + p.IntegrationRef, "+" + given + commit + ":" + lastRef}
 	commits := []string{commit}
 	if begun != "" {
 		args, commits = append(args, "+"+given+begun+":"+p.IntegrationRef+"-begun"), append(commits, begun)
 	}
-	if _, err := gitLine(ctx, p.Folder, args...); err != nil {
+	if _, err := gitWith(ctx, relay.env, p.Folder, args...); err != nil {
 		return fmt.Errorf("get the project from the main computer: %w", err)
 	}
 	for _, commit := range commits {
@@ -195,7 +195,7 @@ func (c *Client) fetch(ctx context.Context, main Peer, address, repo string, p w
 		}
 		for _, hash := range files {
 			if path := largeFile(store, hash); !exists(path) {
-				answer, err := main.do(ctx, http.MethodGet, "/git/"+repo+"/lfs/"+hash, nil)
+				answer, err := relay.main.do(ctx, http.MethodGet, "/git/"+repo+"/lfs/"+hash, nil)
 				if err == nil {
 					_, err = save(path, hash, "", answer.Body)
 					err = errors.Join(err, answer.Body.Close())
@@ -217,11 +217,11 @@ func (c *Client) Send(ctx context.Context, main Peer, a Assignment, tree workspa
 	if err := errors.Join(oldErr, err); err != nil {
 		return err
 	}
-	address, stop, err := relay(main)
+	relay, err := startRelay(main)
 	if err != nil {
 		return err
 	}
-	defer stop()
+	defer relay.stop()
 	send := func(repo, folder, base, commit string) error {
 		files, err := c.Workspaces.LFSFiles(ctx, folder, base, commit)
 		if err != nil {
@@ -238,7 +238,7 @@ func (c *Client) Send(ctx context.Context, main Peer, a Assignment, tree workspa
 				return fmt.Errorf("large file %s: %w", hash, err)
 			}
 		}
-		_, err = gitLine(ctx, folder, "push", "--quiet", "--force", address+"/git/"+repo, commit+":"+workRef)
+		_, err = gitWith(ctx, relay.env, folder, "push", "--quiet", "--force", relay.address+"/git/"+repo, commit+":"+workRef)
 		return err
 	}
 	for i, sub := range a.Folders[0].Submodules {
@@ -375,7 +375,8 @@ func (p Peer) do(ctx context.Context, method, path string, body io.Reader) (*htt
 	if err != nil {
 		return nil, err
 	}
-	answer, err := (&http.Client{Transport: p.Transport}).Do(request)
+	alone := &http.Client{Transport: p.Transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	answer, err := alone.Do(request)
 	if err == nil && answer.StatusCode != http.StatusOK {
 		why, _ := io.ReadAll(io.LimitReader(answer.Body, 1<<10))
 		answer.Body.Close()
@@ -385,21 +386,49 @@ func (p Peer) do(ctx context.Context, method, path string, body io.Reader) (*htt
 }
 
 // relay lets Git reach the attempt through the connection between the two
-// computers, whose keys it can't use itself. The address has a secret, since
-// every program here can reach it.
-func relay(main Peer) (address string, stop func(), err error) {
+// computers, whose keys it can't use itself. Every program here can reach the
+// relay, so Git gets a secret for it, in its environment as other people here
+// can list a program's arguments.
+type relay struct {
+	main    Peer
+	address string
+	env     []string // for Git
+	stop    func()
+}
+
+func startRelay(main Peer) (relay, error) {
 	target, err := url.Parse(main.URL)
 	if err != nil {
-		return "", nil, err
+		return relay{}, err
 	}
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
-		return "", nil, err
+		return relay{}, err
 	}
-	secret := "/" + rand.Text()
-	server := &http.Server{Handler: http.StripPrefix(secret, &httputil.ReverseProxy{
-		Transport: main.Transport, Rewrite: func(r *httputil.ProxyRequest) { r.SetURL(target) },
+	const header = "Slop-Machine-Relay"
+	secret := rand.Text()
+	proxy := &httputil.ReverseProxy{
+		Transport: main.Transport,
+		Rewrite: func(r *httputil.ProxyRequest) {
+			r.SetURL(target)
+			r.Out.Header.Del(header)
+		},
+		// Git could follow any other answer to another server, or sign in for it.
+		ModifyResponse: func(answer *http.Response) error {
+			if answer.StatusCode != http.StatusOK {
+				return errors.New("the main computer says " + answer.Status)
+			}
+			return nil
+		},
+	}
+	server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get(header) != secret {
+			http.Error(w, "this is for the app's own Git", http.StatusForbidden)
+			return
+		}
+		proxy.ServeHTTP(w, r)
 	})}
 	go func() { _ = server.Serve(listener) }()
-	return "http://" + listener.Addr().String() + secret, func() { _ = server.Close() }, nil
+	return relay{main: main, address: "http://" + listener.Addr().String(), stop: func() { _ = server.Close() },
+		env: []string{"GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=http.extraHeader", "GIT_CONFIG_VALUE_0=" + header + ": " + secret}}, nil
 }

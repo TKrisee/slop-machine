@@ -93,3 +93,33 @@ func TestAStopWhileFilesAreCopiedGivesNothing(t *testing.T) {
 		t.Fatalf("left %v: %v", left, err)
 	}
 }
+
+// Git takes a folder for a repository without a .git too, and then does what
+// its settings say. The worker hears of it while it can still take it out.
+func TestARepositoryIsNotGivenToTheCustomer(t *testing.T) {
+	t.Parallel()
+	m, root := testManager(t)
+	folder := filepath.Join(root, "game")
+	gittest.Repo(t, folder, gittest.Files{"main.txt": "source\n"})
+	for _, files := range [][]string{
+		{"x/.git/config"}, {"x/.Git"}, {"HEAD", "objects/1", "refs/1"}, {"deep/in/x/head", "deep/in/x/Objects/1", "deep/in/x/REFS/1"}, {"x/HEAD", "x/commondir"},
+	} {
+		tree := prepare(t, m, attach(t, m, folder), "")
+		for _, name := range files {
+			gittest.Write(t, tree.Path, "Finished/"+name, "x")
+		}
+		if names, err := m.Finished(tree); err == nil {
+			t.Errorf("%q can be given, as %q", files, names)
+		}
+		if handed, err := m.HandOver(t.Context(), tree, "Pack"); err == nil {
+			t.Errorf("%q was given, as %+v", files, handed)
+		}
+	}
+	tree := prepare(t, m, attach(t, m, folder), "")
+	for _, name := range []string{"head/objects/1", "refs/1", "site.git/HEAD", ".gitignore"} {
+		gittest.Write(t, tree.Path, "Finished/"+name, "x")
+	}
+	if _, err := m.HandOver(t.Context(), tree, "Pack"); err != nil {
+		t.Error(err)
+	}
+}

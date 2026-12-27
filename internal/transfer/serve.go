@@ -14,14 +14,28 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/TKrisee/slop-machine/internal/checkscratch"
 	"github.com/TKrisee/slop-machine/internal/workspace"
 )
+
+// whileOpen ends a request when Close is called, also one whose sender has gone
+// quiet.
+func (a *Attempt) whileOpen(handler http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithCancel(r.Context())
+		defer cancel()
+		defer context.AfterFunc(a.open, func() {
+			cancel()
+			_ = http.NewResponseController(w).SetReadDeadline(time.Now())
+		})()
+		handler.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
 
 // paths are what the other computer can ask for.
 func (a *Attempt) paths() *http.ServeMux {
@@ -62,7 +76,7 @@ func (a *Attempt) paths() *http.ServeMux {
 			if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32<<20)).Decode(&files); err != nil {
 				return err
 			}
-			return a.layOut(files)
+			return a.layOut(r.Context(), files)
 		})
 	})
 	return mux
@@ -72,14 +86,16 @@ func (a *Attempt) paths() *http.ServeMux {
 // would.
 func (a *Attempt) git(w http.ResponseWriter, r *http.Request, service string, advertise bool) {
 	repo := a.repos[r.PathValue("repo")]
+	push := service == "git-receive-pack"
 	var folder string
 	var args []string
+	var left int64
 	switch {
 	case repo != nil && service == "git-upload-pack":
 		folder, args = repo.out, []string{"upload-pack", "--strict"}
-	case repo != nil && service == "git-receive-pack" && repo.writable:
-		left, err := a.left(r.Context())
-		if err != nil {
+	case repo != nil && push && repo.writable:
+		var err error
+		if left, err = a.left(r.Context()); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
@@ -102,13 +118,17 @@ func (a *Attempt) git(w http.ResponseWriter, r *http.Request, service string, ad
 			return
 		}
 	}
-	if service == "git-upload-pack" {
-		asked, err := io.ReadAll(http.MaxBytesReader(w, io.NopCloser(body), 16<<20))
-		if err != nil || deepen.Match(asked) {
-			http.Error(w, "the project's history isn't part of the work", http.StatusForbidden)
+	if !advertise {
+		asked, err := repo.asked(r.Context(), push, body)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusForbidden)
 			return
 		}
+		rest := body
 		body = bytes.NewReader(asked)
+		if push { // Git's own limit is for the packed files only
+			body = io.MultiReader(body, http.MaxBytesReader(w, io.NopCloser(rest), left))
+		}
 	}
 	w.Header().Set("Content-Type", "application/x-"+service+"-"+kind)
 	if advertise {
@@ -123,9 +143,52 @@ func (a *Attempt) git(w http.ResponseWriter, r *http.Request, service string, ad
 	}
 }
 
-// deepen is a request for more history. Asked for it by date, Git goes past
-// where the history given ends.
-var deepen = regexp.MustCompile(`[0-9a-fA-F]{4}deepen`)
+// asked reads what a request begins with: the commands of a push, or all of a
+// fetch. A push may have only a few, as Git holds them in memory. A fetch may
+// want the commits given and nothing about their history: Git itself would give
+// out everything of the operator's by its hash.
+func (r *repository) asked(ctx context.Context, push bool, body io.Reader) ([]byte, error) {
+	list, err := gitLine(ctx, r.out, "for-each-ref", "--format=%(objectname)", given)
+	if err != nil {
+		return nil, err
+	}
+	may := strings.Fields(list)
+	var all bytes.Buffer
+	from := io.TeeReader(http.MaxBytesReader(nil, io.NopCloser(body), 1<<20), &all)
+	for {
+		head := make([]byte, 4)
+		if _, err := io.ReadFull(from, head); err != nil {
+			if err == io.EOF {
+				err = nil
+			}
+			return all.Bytes(), err
+		}
+		size, err := strconv.ParseUint(string(head), 16, 16)
+		if err == nil && size == 0 { // the end of a part
+			if push {
+				return all.Bytes(), nil
+			}
+			continue
+		}
+		line := make([]byte, max(size, 4)-4)
+		if _, readErr := io.ReadFull(from, line); err != nil || size < 4 || readErr != nil {
+			return nil, errors.New("that isn't what Git sends")
+		}
+		if push {
+			continue // only one ref is there for it
+		}
+		words := append(strings.Fields(string(line)), "", "")
+		switch words[0] {
+		case "have", "shallow", "done":
+			continue
+		case "want":
+			if slices.Contains(may, words[1]) {
+				continue
+			}
+		}
+		return nil, errors.New("only the commits given are part of the work, without their history")
+	}
+}
 
 // flushing passes on at once what Git writes to keep a quiet connection alive.
 type flushing struct{ http.ResponseWriter }
@@ -214,10 +277,22 @@ func size(folder string) (sum int64, err error) {
 	return sum, err
 }
 
-// layOut makes the folder Take returns, with the files for the customer. Links
-// come last, when every folder is there: then no file goes through one, and a
-// name can't go on behind one.
-func (a *Attempt) layOut(files []File) error {
+// layOut makes the folder that Take takes, with the files for the customer.
+// Links come last, when every folder is there: then no file goes through one,
+// and a name can't go on behind one.
+func (a *Attempt) layOut(ctx context.Context, files []File) error {
+	all := map[string]bool{} // with the folders
+	for _, file := range files {
+		if strings.Count(file.Name, "/") > 60 {
+			return fmt.Errorf("the finished file %q is in too many folders", file.Name)
+		}
+		for name := file.Name; name != "." && name != "/" && !all[name]; name = path.Dir(name) {
+			all[name] = true
+		}
+		if len(all) > 200_000 {
+			return errors.New("there are too many finished files. Pack them into an archive")
+		}
+	}
 	next, whole := filepath.Join(a.dir, "next"), filepath.Join(a.dir, "files")
 	finished := filepath.Join(next, workspace.FinishedFolder)
 	if err := errors.Join(checkscratch.RemoveAll(next), os.MkdirAll(finished, 0o700)); err != nil {
@@ -226,8 +301,8 @@ func (a *Attempt) layOut(files []File) error {
 	links := map[string]string{}
 	for _, file := range files {
 		at, err := under(finished, file.Name)
-		if slices.ContainsFunc(strings.Split(file.Name, "/"), func(name string) bool { return strings.EqualFold(strings.TrimRight(name, " ."), ".git") }) {
-			err = errors.New("a Git repository can name programs to run")
+		if err == nil {
+			err = ctx.Err()
 		}
 		if err == nil {
 			err = os.MkdirAll(filepath.Dir(at), 0o700)
@@ -249,9 +324,15 @@ func (a *Attempt) layOut(files []File) error {
 		}
 	}
 	for at, to := range links {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if err := os.Symlink(to, at); err != nil {
 			return err
 		}
+	}
+	if _, err := a.main.Workspaces.Finished(workspace.Worktree{Path: next}); err != nil {
+		return err
 	}
 	if err := checkscratch.RemoveAll(whole); err != nil {
 		return err

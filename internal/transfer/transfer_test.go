@@ -2,7 +2,11 @@ package transfer
 
 import (
 	"bytes"
+	"compress/gzip"
+	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -13,8 +17,10 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/TKrisee/slop-machine/internal/gittest"
+	"github.com/TKrisee/slop-machine/internal/platform"
 	"github.com/TKrisee/slop-machine/internal/workspace"
 )
 
@@ -78,6 +84,28 @@ func (s *setup) open(attempt, begun string, writable ...string) (*Attempt, Assig
 	})))
 	s.t.Cleanup(server.Close)
 	return a, a.Assignment, Peer{URL: server.URL + "/attempt", Transport: http.DefaultTransport}
+}
+
+// relay is the client's to a main computer, for the tests' own Git.
+func (s *setup) relay(main Peer) relay {
+	s.t.Helper()
+	relay, err := startRelay(main)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	s.t.Cleanup(relay.stop)
+	return relay
+}
+
+func (r relay) git(t *testing.T, folder string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", append([]string{"-c", "core.hooksPath=" + platform.NoHooks}, args...)...)
+	cmd.Dir, cmd.Env = folder, append(os.Environ(), r.env...)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %s: %v: %s", args[0], err, out)
+	}
+	return strings.TrimSpace(string(out))
 }
 
 func (s *setup) prepare(main Peer, a Assignment) workspace.Worktree {
@@ -368,15 +396,11 @@ func TestWhatAPartMayNotDoIsRefused(t *testing.T) {
 	attempt, a, main := s.open("attempt-1", "") // lib is read-only
 	tree := s.prepare(main, a)
 	repo := tree.Project.Folder
-	address, stop, err := relay(main)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer stop()
+	relay := s.relay(main)
 	refused := func(what string, folder string, args ...string) {
 		t.Helper()
 		cmd := exec.Command("git", args...)
-		cmd.Dir = folder
+		cmd.Dir, cmd.Env = folder, append(os.Environ(), relay.env...)
 		if out, err := cmd.CombinedOutput(); err == nil {
 			t.Errorf("%s was allowed: %s", what, out)
 		}
@@ -384,36 +408,20 @@ func TestWhatAPartMayNotDoIsRefused(t *testing.T) {
 	good := s.commit(tree, gittest.Files{"a.txt": "mine\n"})
 	before := gittest.Git(t, s.folders[0].Project.Folder, "rev-parse", s.folders[0].Commit+"~1")
 	for _, version := range []string{"0", "2"} {
-		refused("a commit from before", repo, "-c", "protocol.version="+version, "fetch", address+"/git/0", before)
+		refused("a commit from before", repo, "-c", "protocol.version="+version, "fetch", relay.address+"/git/0", before)
 	}
-	refused("the history", repo, "fetch", "--shallow-since=2000-01-01", address+"/git/0", "refs/given/"+tree.Base)
-	refused("another branch", repo, "push", address+"/git/0", good+":refs/heads/main")
-	refused("a commit given", repo, "push", "--force", address+"/git/0", good+":refs/given/"+tree.Base)
-	refused("a folder beside it", tree.Siblings[0].Project.Folder, "push", address+"/git/1", tree.Siblings[0].Base+":"+workRef)
-	refused("a read-only submodule", tree.Project.Submodules[0].Repository.Folder, "push", address+"/git/0.0", tree.Submodules[0].Tree.Base+":"+workRef)
-	refused("a repository of nobody", repo, "fetch", address+"/git/7", "refs/given/"+tree.Base)
-	if gittest.Git(t, repo, "ls-remote", address+"/git/0") != tree.Base+"\trefs/given/"+tree.Base {
+	refused("the history", repo, "fetch", "--shallow-since=2000-01-01", relay.address+"/git/0", "refs/given/"+tree.Base)
+	refused("another branch", repo, "push", relay.address+"/git/0", good+":refs/heads/main")
+	refused("a commit given", repo, "push", "--force", relay.address+"/git/0", good+":refs/given/"+tree.Base)
+	refused("a folder beside it", tree.Siblings[0].Project.Folder, "push", relay.address+"/git/1", tree.Siblings[0].Base+":"+workRef)
+	refused("a read-only submodule", tree.Project.Submodules[0].Repository.Folder, "push", relay.address+"/git/0.0", tree.Submodules[0].Tree.Base+":"+workRef)
+	refused("a repository of nobody", repo, "fetch", relay.address+"/git/7", "refs/given/"+tree.Base)
+	if relay.git(t, repo, "ls-remote", relay.address+"/git/0") != tree.Base+"\trefs/given/"+tree.Base {
 		t.Error("it hears of other commits than those given")
 	}
 
 	// What only a changed app could send is refused when it is taken over.
-	raw := func(files gittest.Files, parents ...string) string {
-		t.Helper()
-		gittest.Git(t, tree.Path, "read-tree", "--reset", "-u", tree.Base)
-		for name, body := range files {
-			if name == "lib" {
-				gittest.Git(t, tree.Path, "update-index", "--cacheinfo", "160000,"+body+",lib")
-				continue
-			}
-			gittest.Write(t, tree.Path, name, body)
-			gittest.Git(t, tree.Path, "add", "--force", name)
-		}
-		args := []string{"commit-tree", gittest.Git(t, tree.Path, "write-tree"), "-m", "x"}
-		for _, parent := range parents {
-			args = append(args, "-p", parent)
-		}
-		return gittest.Git(t, tree.Path, args...)
-	}
+	raw := func(files gittest.Files, parents ...string) string { return rawCommit(t, tree, files, parents...) }
 	lib := gittest.Commit(t, tree.Project.Submodules[0].Repository.Folder, gittest.Files{"asset.txt": "mine\n"})
 	for what, commit := range map[string]string{
 		"where large files go":    raw(gittest.Files{".lfsconfig": "[lfs]\n\turl = https://example.invalid\n"}, tree.Base),
@@ -422,7 +430,7 @@ func TestWhatAPartMayNotDoIsRefused(t *testing.T) {
 		"a merge":                 raw(gittest.Files{"a.txt": "x\n"}, tree.Base, good),
 		"work on nothing":         raw(gittest.Files{"a.txt": "x\n"}),
 	} {
-		gittest.Git(t, repo, "push", "--quiet", "--force", address+"/git/0", commit+":"+workRef)
+		relay.git(t, repo, "push", "--quiet", "--force", relay.address+"/git/0", commit+":"+workRef)
 		if _, err := attempt.Take(t.Context(), commit); err == nil {
 			t.Errorf("%s was taken over", what)
 		}
@@ -432,6 +440,271 @@ func TestWhatAPartMayNotDoIsRefused(t *testing.T) {
 	}
 	if _, err := attempt.Take(t.Context(), good); err == nil {
 		t.Error("a commit that isn't the last was taken over")
+	}
+}
+
+// rawCommit makes a commit with files on the work's base past the app, as a
+// changed one could. lib is a commit of the submodule.
+func rawCommit(t *testing.T, tree workspace.Worktree, files gittest.Files, parents ...string) string {
+	t.Helper()
+	gittest.Git(t, tree.Path, "read-tree", "--reset", "-u", tree.Base)
+	for name, body := range files {
+		if name == "lib" {
+			gittest.Git(t, tree.Path, "update-index", "--cacheinfo", "160000,"+body+",lib")
+			continue
+		}
+		gittest.Write(t, tree.Path, name, body)
+		gittest.Git(t, tree.Path, "add", "--force", name)
+	}
+	args := []string{"commit-tree", gittest.Git(t, tree.Path, "write-tree"), "-m", "x"}
+	for _, parent := range parents {
+		args = append(args, "-p", parent)
+	}
+	return gittest.Git(t, tree.Path, args...)
+}
+
+// makeTree makes a Git tree of these entries, written as git ls-tree does.
+func makeTree(t *testing.T, folder, entries string) string {
+	t.Helper()
+	cmd := exec.Command("git", "mktree")
+	cmd.Dir, cmd.Stdin = folder, strings.NewReader(entries)
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// A few folders in each other, each there twice, are millions of files. And no
+// submodule gets one of its own, which the app couldn't work with later.
+func TestATreeTheAppCannotWorkWithIsRefused(t *testing.T) {
+	t.Parallel()
+	s := start(t)
+	attempt, a, main := s.open("attempt-1", "", "lib")
+	tree := s.prepare(main, a)
+	folder := makeTree(t, tree.Path, "100644 blob "+gittest.Git(t, tree.Path, "rev-parse", tree.Base+":a.txt")+"\tf\n")
+	for range 23 {
+		folder = makeTree(t, tree.Path, "040000 tree "+folder+"\ta\n040000 tree "+folder+"\tb\n")
+	}
+	deep := makeTree(t, tree.Path, gittest.Git(t, tree.Path, "ls-tree", tree.Base)+"\n040000 tree "+folder+"\tdeep\n")
+
+	lib := tree.Project.Submodules[0].Repository.Folder
+	gittest.Git(t, lib, "read-tree", "HEAD")
+	gittest.Git(t, lib, "update-index", "--add", "--cacheinfo", "160000,"+tree.Base+",nested")
+	gittest.Git(t, lib, "commit", "--quiet", "-m", "x")
+	for what, commit := range map[string]string{
+		"millions of files":            gittest.Git(t, tree.Path, "commit-tree", deep, "-m", "x", "-p", tree.Base),
+		"a submodule in the submodule": rawCommit(t, tree, gittest.Files{"lib": gittest.Git(t, lib, "rev-parse", "HEAD")}, tree.Base),
+	} {
+		relay := s.relay(main)
+		if what != "millions of files" {
+			relay.git(t, lib, "push", "--quiet", "--force", relay.address+"/git/0.0", "HEAD:"+workRef)
+		}
+		relay.git(t, tree.Project.Folder, "push", "--quiet", "--force", relay.address+"/git/0", commit+":"+workRef)
+		if _, err := attempt.Take(t.Context(), commit); err == nil {
+			t.Errorf("%s was taken over", what)
+		}
+	}
+}
+
+// packets are Git's packet lines, one that only separates for "".
+func packets(lines ...string) string {
+	var all strings.Builder
+	for _, line := range lines {
+		if line == "" {
+			all.WriteString("0000")
+			continue
+		}
+		fmt.Fprintf(&all, "%04x%s\n", len(line)+5, line)
+	}
+	return all.String()
+}
+
+// Only the commits given go out, although Git finds all of the owner's files.
+func TestNothingElseOfTheProjectGoesOut(t *testing.T) {
+	t.Parallel()
+	s := start(t)
+	_, a, main := s.open("attempt-1", "")
+	game := s.folders[0].Project.Folder
+	old := s.folders[0].Commit + "~1"
+	for what, object := range map[string]string{"a file": old + ":old.txt", "a folder": old + "^{tree}", "a commit": old} {
+		for _, spell := range []func(string) string{strings.ToLower, strings.ToUpper} {
+			hash := spell(gittest.Git(t, game, "rev-parse", object))
+			if answer, err := main.do(t.Context(), http.MethodPost, "/git/0/git-upload-pack", strings.NewReader(packets("want "+hash, "", "done"))); err == nil {
+				pack, _ := io.ReadAll(answer.Body)
+				answer.Body.Close()
+				if bytes.Contains(pack, []byte("PACK")) {
+					t.Errorf("%s from before went out", what)
+				}
+			}
+		}
+	}
+	// Work begun on an older commit has what came after that in its history.
+	begun := gittest.Git(t, game, "commit-tree", old+"^{tree}", "-m", "x", "-p", old)
+	beside := gittest.Git(t, game, "commit-tree", a.Folders[0].Commit+"^{tree}", "-m", "x", "-p", a.Folders[0].Commit, "-p", old)
+	lib := s.folders[0].Project.Submodules[0].Repository.Folder
+	older := gittest.Commit(t, lib, gittest.Files{"asset.txt": "other\n"})
+	gittest.Git(t, game, "read-tree", s.folders[0].Commit)
+	gittest.Git(t, game, "update-index", "--cacheinfo", "160000,"+gittest.Git(t, lib, "commit-tree", older+"^{tree}", "-m", "x")+",lib")
+	inside := gittest.Git(t, game, "commit-tree", gittest.Git(t, game, "write-tree"), "-m", "x", "-p", s.folders[0].Commit)
+	for what, commit := range map[string]string{"an older commit": begun, "an older commit too": beside, "another commit of a submodule": inside} {
+		if _, err := s.main.Open(t.Context(), Work{Project: "project-1", Attempt: "attempt-2", Folders: s.folders, Begun: commit, Writable: []string{"lib"}}); err == nil {
+			t.Errorf("work begun on %s was given", what)
+		}
+	}
+}
+
+// What comes before the files in a push counts too, and as it is unpacked.
+func TestAPushStaysWithinTheLimit(t *testing.T) {
+	t.Parallel()
+	s := start(t)
+	_, _, main := s.open("attempt-1", "")
+	zero := strings.Repeat("0", 40)
+	var commands []string
+	for i := range 40_000 {
+		commands = append(commands, fmt.Sprintf("%s %040x refs/heads/%d", zero, i+1, i))
+	}
+	push := packets(append(commands, "")...)
+	var packed bytes.Buffer
+	zip := gzip.NewWriter(&packed)
+	_, _ = io.WriteString(zip, push)
+	zip.Close()
+	for encoding, body := range map[string]io.Reader{"": strings.NewReader(push), "gzip": &packed} {
+		request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, main.URL+"/git/0/git-receive-pack", body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		request.Header.Set("Content-Encoding", encoding)
+		if answer, err := main.Transport.RoundTrip(request); err == nil {
+			if answer.Body.Close(); answer.StatusCode == http.StatusOK {
+				t.Errorf("%d bytes were taken (%q)", len(push), encoding)
+			}
+		}
+	}
+}
+
+// The helper speaks to its main computer only, also when that sends it on.
+func TestTheHelperGoesNowhereElse(t *testing.T) {
+	t.Parallel()
+	s := start(t)
+	_, a, main := s.open("attempt-1", "")
+	tree := s.prepare(main, a)
+	commit := s.commit(tree, gittest.Files{"new.bin": "my large file", "Finished/a.txt": "a"})
+	var reached atomic.Int64
+	elsewhere := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { reached.Add(1) }))
+	defer elsewhere.Close()
+	hacked := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodHead {
+			http.NotFound(w, r)
+			return
+		}
+		http.Redirect(w, r, elsewhere.URL+r.URL.RequestURI(), http.StatusTemporaryRedirect)
+	}))
+	defer hacked.Close()
+	main.URL = hacked.URL
+	fresh := &Client{Root: t.TempDir(), Workspaces: s.client.Workspaces}
+	if _, err := fresh.Fetch(t.Context(), main, a); err == nil {
+		t.Error("fetched from elsewhere")
+	}
+	if err := s.client.Send(t.Context(), main, a, tree, commit); err == nil {
+		t.Error("sent elsewhere")
+	}
+	if err := s.client.SendFinished(t.Context(), main, tree); err == nil {
+		t.Error("sent the finished files elsewhere")
+	}
+	relay := s.relay(main)
+	cmd := exec.Command("git", "push", relay.address+"/git/0", commit+":"+workRef)
+	cmd.Dir, cmd.Env = tree.Project.Folder, append(os.Environ(), relay.env...)
+	if out, err := cmd.CombinedOutput(); err == nil {
+		t.Errorf("pushed elsewhere: %s", out)
+	}
+	if n := reached.Load(); n != 0 {
+		t.Errorf("%d requests went to another server", n)
+	}
+}
+
+// Another program here finds the relay's address in Git's arguments. That
+// isn't enough to use it.
+func TestTheRelayIsForGitOnly(t *testing.T) {
+	t.Parallel()
+	s := start(t)
+	_, _, main := s.open("attempt-1", "")
+	answer, err := http.Get(s.relay(main).address + "/git/0/info/refs?service=git-upload-pack")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if answer.Body.Close(); answer.StatusCode == http.StatusOK {
+		t.Error("another program can use the relay")
+	}
+}
+
+// What Take returned stays as it is, whatever is sent then.
+func TestTakenFilesStayAsTheyAre(t *testing.T) {
+	t.Parallel()
+	s := start(t)
+	attempt, a, main := s.open("attempt-1", "")
+	tree := s.prepare(main, a)
+	give := func(body string) {
+		t.Helper()
+		gittest.Write(t, tree.Path, "Finished/a.txt", body)
+		if err := errors.Join(s.client.Send(t.Context(), main, a, tree, tree.Base), s.client.SendFinished(t.Context(), main, tree)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	take := func(attempt *Attempt) string {
+		t.Helper()
+		taken, err := attempt.Take(t.Context(), tree.Base)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return taken.Path
+	}
+	give("looked at")
+	first := take(attempt)
+	give("swapped")
+	if got := read(t, first, "Finished", "a.txt"); got != "looked at" {
+		t.Errorf("the taken file is %q", got)
+	}
+	again, _, _ := s.open("attempt-1", "")
+	for range 2 {
+		if got := read(t, take(again), "Finished", "a.txt"); got != "swapped" {
+			t.Errorf("after a restart the file is %q", got)
+		}
+	}
+}
+
+// Close doesn't wait for an upload that stands still.
+func TestCloseEndsWhatIsBeingReceived(t *testing.T) {
+	t.Parallel()
+	for _, upload := range []struct{ method, path, begins string }{
+		{http.MethodPut, "/sent/" + strings.Repeat("0", 64), "half"},
+		{http.MethodPost, "/git/0/git-receive-pack", packets(strings.Repeat("0", 40)+" "+strings.Repeat("1", 40)+" "+workRef, "") + "PACK"},
+		{http.MethodPut, "/finished", "["},
+	} {
+		t.Run(upload.path, func(t *testing.T) {
+			t.Parallel()
+			s := start(t)
+			attempt, _, main := s.open("attempt-1", "")
+			body, rest := io.Pipe()
+			defer rest.Close()
+			ended := make(chan struct{})
+			go func() {
+				defer close(ended)
+				_, _ = main.do(t.Context(), upload.method, upload.path, body)
+			}()
+			if _, err := io.WriteString(rest, upload.begins); err != nil {
+				t.Fatal(err)
+			}
+			for len(attempt.receiving) == 0 {
+				time.Sleep(time.Millisecond)
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
+			defer cancel()
+			if err := attempt.Close(ctx, false); err != nil || exists(attempt.dir) {
+				t.Fatalf("still there: %v", err)
+			}
+			<-ended
+		})
 	}
 }
 
@@ -461,6 +734,21 @@ func TestFinishedFilesStayInTheirFolder(t *testing.T) {
 	} {
 		if err := list(files...); err == nil {
 			t.Errorf("%+v was allowed", files)
+		}
+	}
+	many := make([]File, 200_001)
+	for i := range many {
+		many[i] = File{Name: fmt.Sprint(i), Hash: hash}
+	}
+	for what, files := range map[string][]File{
+		"too many files":           many,
+		"folders without end":      {{Name: strings.Repeat("a/", 100) + "a", Hash: hash}},
+		"a repository":             {{Name: "x/HEAD", Hash: hash}, {Name: "x/objects/1", Hash: hash}, {Name: "x/refs/1", Hash: hash}, {Name: "x/config", Hash: hash}},
+		"a repository in capitals": {{Name: "X/refs/1", Hash: hash}, {Name: "X/Objects", Link: "refs"}, {Name: "X/head", Hash: hash}},
+		"a repository elsewhere":   {{Name: "x/HEAD", Hash: hash}, {Name: "x/commondir", Hash: hash}},
+	} {
+		if err := list(files...); err == nil {
+			t.Errorf("%s was allowed", what)
 		}
 	}
 	if err := list(File{Name: "a/b.txt", Hash: hash}, File{Name: "a/current", Link: "b.txt"}); err != nil {

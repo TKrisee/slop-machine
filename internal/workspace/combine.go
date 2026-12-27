@@ -114,7 +114,8 @@ func (m *Manager) merge(ctx context.Context, folder, prefix, onto, base, next st
 			conflict.Paths = append(conflict.Paths, path.Join(prefix, name))
 		}
 	}
-	return entries[0], nil
+	// Two that the app can read can be one that it can't.
+	return entries[0], m.readTree(ctx, folder, entries[0], func(string, string) {})
 }
 
 // commitTree commits files, a tree, on parent as the operator, without a

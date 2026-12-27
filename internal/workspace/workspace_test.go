@@ -402,3 +402,23 @@ func TestAppCommitsSkipTheOperatorsCommitHooks(t *testing.T) {
 		t.Fatalf("the app's delivery commit ran the operator's hook: %v", err)
 	}
 }
+
+// Two parts the app can work with don't become a project it can't: every
+// later step would refuse that one.
+func TestPartsDoNotAddUpToMoreThanTheAppCanRead(t *testing.T) {
+	t.Parallel()
+	m, root := testManager(t)
+	folder := filepath.Join(root, "game")
+	base := gittest.Repo(t, folder, gittest.Files{"a.txt": "a\n"})
+	p := attach(t, m, folder)
+	first := gittest.Commit(t, folder, gittest.Files{"b.txt": "b\n"})
+	gittest.Git(t, folder, "reset", "--quiet", "--hard", base)
+	second := gittest.Commit(t, folder, gittest.Files{"c.txt": "c\n"})
+	m.treeLimit = len(gittest.Git(t, folder, "ls-tree", second)) + 1
+	if _, err := m.Combine(t.Context(), p, base, base, first, "First"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Combine(t.Context(), p, first, base, second, "Second"); err == nil {
+		t.Fatal("combined into more than the app can read")
+	}
+}

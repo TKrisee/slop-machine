@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"os"
@@ -15,23 +16,55 @@ func (m *Manager) gitlinks(ctx context.Context, folder, commit string) (map[stri
 	if commit != "HEAD" && !objectID.MatchString(commit) {
 		return nil, ErrUnsafe
 	}
-	out, err := m.git(ctx, folder, nil, "ls-tree", "-r", "-z", commit, "--")
-	if err != nil {
-		return nil, err
-	}
-	links := make(map[string]string)
-	for _, entry := range splitNUL(out) {
-		if !strings.HasPrefix(entry, "160000 ") {
-			continue
+	links, safe := make(map[string]string), true
+	err := m.readTree(ctx, folder, commit, func(kind, path string) {
+		if strings.HasPrefix(kind, "160000 ") {
+			oid, valid := strings.CutPrefix(kind, "160000 commit ")
+			safe = safe && valid && objectID.MatchString(oid) && store.RepoPath(path)
+			links[path] = oid
 		}
-		header, path, ok := strings.Cut(entry, "\t")
-		oid, valid := strings.CutPrefix(header, "160000 commit ")
-		if !ok || !valid || !objectID.MatchString(oid) || !store.RepoPath(path) {
-			return nil, ErrUnsafe
-		}
-		links[path] = oid
+	})
+	if err == nil && !safe {
+		err = ErrUnsafe
 	}
-	return links, nil
+	return links, err
+}
+
+// readTree calls each with everything in a commit or tree, folders too: its
+// mode, type and hash, and its path. A tree of a few kilobytes can have
+// millions of files, as folders with the same content are there only once. One
+// whose list is longer than treeLimit is refused, and nobody has to hold it.
+func (m *Manager) readTree(ctx context.Context, folder, tree string, each func(kind, path string)) error {
+	list := &treeList{left: m.treeLimit, each: each}
+	_, err := execGit(ctx, folder, gitRun{out: list}, "ls-tree", "-r", "-t", "-z", tree, "--")
+	if list.left < 0 {
+		return fmt.Errorf("%w: there are too many files for the app", ErrUnsafe)
+	}
+	return err
+}
+
+// treeList reads what git ls-tree -z writes.
+type treeList struct {
+	left int
+	rest []byte // of an entry whose end hasn't come yet
+	each func(kind, path string)
+}
+
+func (l *treeList) Write(p []byte) (int, error) {
+	if l.left -= len(p); l.left < 0 {
+		return 0, ErrUnsafe
+	}
+	size := len(p)
+	for {
+		part, after, whole := bytes.Cut(p, []byte{0})
+		l.rest = append(l.rest, part...)
+		if !whole {
+			return size, nil
+		}
+		kind, path, _ := strings.Cut(string(l.rest), "\t")
+		l.each(kind, path)
+		l.rest, p = l.rest[:0], after
+	}
 }
 
 // Links are the commits the project records for its submodules at revision, by

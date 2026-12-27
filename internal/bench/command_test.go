@@ -71,6 +71,26 @@ func TestRunCheckRunsInTheWorkersFolderAndLeavesItAsItWas(t *testing.T) {
 	}
 }
 
+// What the customer may not get, the worker hears from run_check, also when
+// only the check packs it: then it can still take it out.
+func TestAWorkerHearsOfARepositoryAmongItsPackedFiles(t *testing.T) {
+	t.Parallel()
+	b := newTestBench(t)
+	p := b.sit("make pack")
+	ctx, _ := inTurn(t, p.tree.Path)
+	b.cfg.Checks = testChecks(func(req checks.Request) (checks.Result, error) {
+		for _, name := range []string{"HEAD", "objects/1", "refs/1", "read me.txt"} {
+			gittest.Write(t, p.tree.Path, "Finished/site/"+name, "x")
+		}
+		return checks.Result{TreeID: req.TreeID, Command: req.Command, Passed: true}, nil
+	})
+	for range 2 {
+		if output, err := p.checkTool().Handle(ctx, []byte(`{}`)); err == nil || !strings.Contains(err.Error(), "Finished/site is a Git repository") {
+			t.Fatalf("the worker hears %q, %v", output, err)
+		}
+	}
+}
+
 // A check that passed counts no more once the worker brought in finished
 // work, also when that is only in a folder beside its own, where the worker's
 // commit stays the same.

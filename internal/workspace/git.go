@@ -36,6 +36,8 @@ type Manager struct {
 	listing sync.Mutex // held to change Git's list of worktrees
 	// Dropped, when set, hears of each folder that is removed.
 	Dropped func(folder string) error
+	// treeLimit is how long the list of a commit's files may be, in bytes.
+	treeLimit int
 }
 
 type Project struct {
@@ -94,7 +96,7 @@ func New(scratchRoot string) (*Manager, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Manager{root: root}, nil
+	return &Manager{root: root, treeLimit: 256 << 20}, nil // over a million files
 }
 
 type gitError struct {
@@ -122,7 +124,8 @@ func (m *Manager) git(ctx context.Context, dir string, stdin []byte, args ...str
 type gitRun struct {
 	env   []string // added to the operator's environment
 	stdin []byte
-	limit int // > 0 keeps only that much output, marked as truncated
+	limit int       // > 0 keeps only that much output, marked as truncated
+	out   io.Writer // gets the output instead
 }
 
 // unnamed reports whether the operator's account has no full name.
@@ -189,7 +192,12 @@ func execGit(ctx context.Context, dir string, run gitRun, args ...string) (out [
 		}
 		return capture.Bytes(), err
 	}
-	out, err = cmd.Output()
+	if run.out != nil {
+		cmd.Stdout = run.out
+		err = cmd.Run()
+	} else {
+		out, err = cmd.Output()
+	}
 	if errors.Is(err, exec.ErrWaitDelay) {
 		err = nil // Git is done; a helper it left running, such as a shared SSH connection, isn't
 	}

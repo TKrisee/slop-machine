@@ -30,6 +30,7 @@ type Work struct {
 	Folders          []workspace.Checkout // as for PrepareWork, the part's own first
 	Writable         []string             // the submodules of that one the part may change
 	// Begun is how far an earlier attempt came on it, as Take brought it here.
+	// It builds on the first folder's commit.
 	Begun string
 }
 
@@ -42,6 +43,8 @@ type Attempt struct {
 	work       Work
 	dir        string
 	repos      map[string]*repository
+	open       context.Context // until Close, which ends every request
+	end        context.CancelFunc
 	receiving  turn  // one at a time, so that together they stay within the limit
 	arrived    int64 // the size of the files sent, -1 before it is asked for
 }
@@ -58,13 +61,15 @@ type repository struct {
 }
 
 // Open makes the folders for an attempt, or finds those from before a restart.
+// It takes the same Work then, also when Update gave newer commits since.
 func (m *Main) Open(ctx context.Context, work Work) (*Attempt, error) {
 	dir, err := under(m.Root, work.Attempt)
 	if err != nil {
 		return nil, err
 	}
 	a := &Attempt{main: m, work: work, dir: dir, receiving: make(turn, 1), arrived: -1, repos: map[string]*repository{}, Assignment: Assignment{Project: work.Project, Attempt: work.Attempt}}
-	a.Handler = a.paths()
+	a.open, a.end = context.WithCancel(context.Background())
+	a.Handler = a.whileOpen(a.paths())
 	if err := os.MkdirAll(filepath.Join(dir, "sent"), 0o700); err != nil {
 		return nil, err
 	}
@@ -94,13 +99,29 @@ func (m *Main) Open(ctx context.Context, work Work) (*Attempt, error) {
 		commits = append(commits, folder.Commit)
 		a.Assignment.Folders = append(a.Assignment.Folders, f)
 	}
-	if work.Begun != "" {
-		a.Assignment.Folders[0].Begun = work.Begun
-		if err := a.give(ctx, 0, work.Begun, false); err != nil {
-			return nil, err
+	if err := a.Update(ctx, commits); err != nil || work.Begun == "" {
+		return a, err
+	}
+	if err := a.buildsOn(ctx, commits[0], work.Begun); err != nil {
+		return nil, err
+	}
+	a.Assignment.Folders[0].Begun = work.Begun
+	return a, a.give(ctx, 0, work.Begun, false)
+}
+
+// buildsOn refuses work whose history has more than the base, in a submodule
+// too: it would go out with it.
+func (a *Attempt) buildsOn(ctx context.Context, base, work string) error {
+	m, own := a.main.Workspaces, a.work.Folders[0].Project
+	old, oldErr := m.Links(ctx, own, base)
+	links, err := m.Links(ctx, own, work)
+	err = errors.Join(oldErr, err, a.repos["0"].buildsOn(ctx, base, work))
+	for _, sub := range a.Assignment.Folders[0].Submodules {
+		if err == nil && sub.Repo != "" {
+			err = a.repos[sub.Repo].buildsOn(ctx, old[sub.Path], links[sub.Path])
 		}
 	}
-	return a, a.Update(ctx, commits)
+	return err
 }
 
 // Update lets the attempt build on these commits, one for each folder, for what
@@ -184,20 +205,26 @@ func (a *Attempt) Last(ctx context.Context) string {
 // repositories, where a ref keeps it until Close. What it returns is for
 // combining as a folder here would be: its Base is what the work builds on, and
 // what was packed for the customer is in it, for workspace.HandOver. The
-// project's own files aren't.
+// project's own files aren't. It stays as it is until the next Take.
 func (a *Attempt) Take(ctx context.Context, commit string) (workspace.Worktree, error) {
 	if err := a.receiving.take(ctx); err != nil { // so that what is looked at doesn't change
 		return workspace.Worktree{}, err
 	}
 	defer a.receiving.end()
 	m, own, first := a.main.Workspaces, a.work.Folders[0].Project, a.repos["0"]
-	tree := workspace.Worktree{Path: filepath.Join(a.dir, "files"), Project: own}
+	tree := workspace.Worktree{Path: filepath.Join(a.dir, "taken"), Project: own}
 	if last := a.Last(ctx); commit == "" || last != commit {
 		return tree, fmt.Errorf("the work at %q isn't what the other computer sent last, %q", commit, last)
 	}
 	var err error
 	if tree.Base, err = first.base(ctx, commit); err != nil {
 		return tree, err
+	}
+	// Later uploads don't reach them there. Without new ones the last stay.
+	if sent := filepath.Join(a.dir, "files"); exists(sent) {
+		if err := errors.Join(checkscratch.RemoveAll(tree.Path), os.Rename(sent, tree.Path)); err != nil {
+			return tree, err
+		}
 	}
 	if err := os.MkdirAll(tree.Path, 0o700); err != nil || commit == tree.Base {
 		return tree, err
@@ -217,8 +244,8 @@ func (a *Attempt) Take(ctx context.Context, commit string) (workspace.Worktree, 
 			continue // Adopt refuses a change of one that isn't writable
 		}
 		r := a.repos[sub.Repo]
-		if base, err := r.base(ctx, links[sub.Path]); err != nil || base != old[sub.Path] {
-			return tree, errors.Join(fmt.Errorf("the work in the submodule %q doesn't build on the project's commit of it", sub.Path), err)
+		if err := r.buildsOn(ctx, old[sub.Path], links[sub.Path]); err != nil {
+			return tree, fmt.Errorf("submodule %q: %w", sub.Path, err)
 		}
 		if err := a.takeLarge(ctx, r, old[sub.Path], links[sub.Path]); err != nil {
 			return tree, err
@@ -242,6 +269,14 @@ func (r *repository) base(ctx context.Context, commit string) (string, error) {
 		err = errors.New("the work doesn't build on a commit the other computer was given")
 	}
 	return commit, err
+}
+
+func (r *repository) buildsOn(ctx context.Context, base, work string) error {
+	on, err := r.base(ctx, work)
+	if err == nil && on != base {
+		err = fmt.Errorf("the work builds on %s, not on the project's commit %s", on, base)
+	}
+	return err
 }
 
 // takeLarge puts the large files that changed into the operator's store.
@@ -281,9 +316,10 @@ func (a *Attempt) ref() string {
 	return "refs/agentchat/archives/" + a.work.Project + "/" + a.work.Attempt
 }
 
-// Close removes the attempt's folders. What Take brought stays in the
-// operator's repositories unless it is combined.
+// Close ends all requests and removes the attempt's folders. What Take brought
+// stays in the operator's repositories unless it is combined.
 func (a *Attempt) Close(ctx context.Context, combined bool) error {
+	a.end()
 	if err := a.receiving.take(ctx); err != nil {
 		return err
 	}

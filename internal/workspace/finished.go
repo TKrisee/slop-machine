@@ -3,8 +3,10 @@ package workspace
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -47,7 +49,10 @@ func hideFinished(commonDir string) error {
 	return errors.Join(err, file.Close())
 }
 
-// Finished names what a worker left for the customer in its copy.
+// Finished names what a worker left for the customer in its copy. Nothing is
+// given that Git takes for a repository, with or without a .git: its settings
+// name programs, and Git runs them wherever somebody opens that folder, for
+// example for the prompt of a shell.
 func (m *Manager) Finished(tree Worktree) ([]string, error) {
 	root, err := os.OpenRoot(tree.Path)
 	if err != nil {
@@ -64,7 +69,28 @@ func (m *Manager) Finished(tree Worktree) ([]string, error) {
 			names = append(names, entry.Name())
 		}
 	}
-	return names, err
+	if err != nil || len(entries) == 0 {
+		return names, err
+	}
+	parts := []string{".git", "HEAD", "objects", "refs", "commondir"}
+	has := map[string]*[5]bool{} // the parts by folder
+	return names, fs.WalkDir(root.FS(), FinishedFolder, func(name string, _ fs.DirEntry, err error) error {
+		// Some disks don't tell capitals apart, and Windows leaves out dots and
+		// spaces at the end.
+		part := slices.IndexFunc(parts, func(part string) bool { return strings.EqualFold(part, strings.TrimRight(path.Base(name), ". ")) })
+		if err != nil || part < 0 {
+			return err
+		}
+		folder := path.Dir(name)
+		if has[folder] == nil {
+			has[folder] = &[5]bool{}
+		}
+		there := has[folder]
+		if there[part] = true; there[0] || there[1] && (there[2] && there[3] || there[4]) {
+			return fmt.Errorf("%w: %s is a Git repository, whose settings can start programs on the customer's computer, so they can't get it. Take Git's files out of it, or pack it into an archive", ErrUnsafe, folder)
+		}
+		return nil
+	})
 }
 
 // HandOver copies what a worker left in its copy's FinishedFolder into the one
