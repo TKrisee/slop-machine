@@ -163,12 +163,12 @@ func (e *Engine) chatTools(projectID, member string) []mcpproxy.Internal {
 
 // chatGuidance is how a member with the chat tools writes, by the operator's
 // choice of how much agents talk.
-func (e *Engine) chatGuidance(ctx context.Context) string {
-	guidance := "\n\n"
+func (e *Engine) chatGuidance(ctx context.Context, s *projectState) string {
+	var raw []byte
 	if e.cfg.Prompts != nil {
-		raw, _ := fs.ReadFile(e.cfg.Prompts, "chat.md")
-		guidance += string(raw)
+		raw, _ = fs.ReadFile(e.cfg.Prompts, "chat.md")
 	}
+	guidance := "\n\n" + string(raw) + "\nThe customer's language is that of their request, whatever language the project itself is in: “" + strings.ToValidUTF8(s.Request[:min(len(s.Request), 300)], "") + "”"
 	if e.chatter(ctx) == "brief" {
 		guidance += "\nThe customer chose short updates: write to them only when something goes wrong, when the plan changes and when you answer them. Still write to another agent when your work needs it."
 	}

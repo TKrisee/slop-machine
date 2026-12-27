@@ -207,7 +207,7 @@ func (e *Engine) runPart(ctx context.Context, s *projectState, part partSpec, be
 		model, effort, role = "", "low", "narrow"
 	}
 	limited := s.known(part.ID).limited
-	who := bench.Seat{Role: role, Model: model, Effort: effort, Image: part.Image, Skills: part.Skills, Chat: e.chatGuidance(ctx),
+	who := bench.Seat{Role: role, Model: model, Effort: effort, Image: part.Image, Skills: part.Skills, Chat: e.chatGuidance(ctx, s),
 		Tools: append(e.chatTools(s.ProjectID, member), e.updateTool(s, part, place), e.historyTool(s))}
 	if limited != nil {
 		who.Avoid = limited.Provider

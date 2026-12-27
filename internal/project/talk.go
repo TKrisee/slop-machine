@@ -183,7 +183,7 @@ func (e *Engine) readChat(ctx context.Context, s *projectState, at *seat) (chang
 		return change, e.rejectSkillCommand(ctx, skill, err)
 	}
 	session := bench.Session{Project: s.ProjectID, Folder: filepath.Dir(packet), Reads: s.folders(), Servers: s.Repository.Folder, ReplyOnly: true,
-		Seat: bench.Seat{Role: "lead", Skills: picks, Chat: e.chatGuidance(ctx), Tools: e.leadTools(ctx, s)}}
+		Seat: bench.Seat{Role: "lead", Skills: picks, Chat: e.chatGuidance(ctx, s), Tools: e.leadTools(ctx, s)}}
 	if s.Starting {
 		session.Effort = "high"
 	}

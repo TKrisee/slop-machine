@@ -397,7 +397,7 @@ func (e *Engine) leadSession(ctx context.Context, s *projectState, path string, 
 
 func (e *Engine) openLead(ctx context.Context, s *projectState, path string, readRoots []string) (runner.Channel, error) {
 	return e.local.Open(ctx, bench.Session{Project: s.ProjectID, Folder: path, Reads: readRoots, Servers: s.Repository.Folder,
-		Seat: bench.Seat{Role: "lead", Effort: "high", Chat: e.chatGuidance(ctx), Tools: e.leadTools(ctx, s)}})
+		Seat: bench.Seat{Role: "lead", Effort: "high", Chat: e.chatGuidance(ctx, s), Tools: e.leadTools(ctx, s)}})
 }
 
 func (e *Engine) releaseLead(id string) {

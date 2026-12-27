@@ -1583,11 +1583,12 @@ func TestShortUpdatesAreOneLineOfGuidance(t *testing.T) {
 	t.Parallel()
 	e, _, _ := checkedDelivery(t)
 	brief := "brief"
-	before := e.chatGuidance(t.Context())
+	s := &projectState{Request: "Mach bitte einen Umrechner"}
+	before := e.chatGuidance(t.Context(), s)
 	if _, err := e.cfg.Store.UpdateSettingsWithCatalog(t.Context(), store.SettingsPatch{Chatter: &brief}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if after := e.chatGuidance(t.Context()); strings.Contains(before, "short updates") || !strings.Contains(after, "short updates") {
+	if after := e.chatGuidance(t.Context(), s); !strings.Contains(before, s.Request) || strings.Contains(before, "short updates") || !strings.Contains(after, "short updates") {
 		t.Fatalf("the setting doesn't reach the agents:\n%s", after)
 	}
 }
