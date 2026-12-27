@@ -154,7 +154,7 @@ func TestWorkGoesOnOnceTheAllowanceIsBackEarly(t *testing.T) {
 		workGoesOnOnceClaudeIsBack(t, nil, errors.Join(partExecutionError("p-main", &runner.LimitError{Provider: "codex"}), partExecutionError("p-tests", &runner.LimitError{Provider: "claude"})), 48*time.Hour)
 	})
 	t.Run("one took over from the other", func(t *testing.T) {
-		workGoesOnOnceClaudeIsBack(t, map[string]*modelOutcomeError{"p-main": {Outcome: runner.OutcomeLimited, Provider: "claude"}}, &runner.LimitError{Provider: "codex"}, 48*time.Hour)
+		workGoesOnOnceClaudeIsBack(t, &modelOutcomeError{Outcome: runner.OutcomeLimited, Provider: "claude"}, &runner.LimitError{Provider: "codex"}, 48*time.Hour)
 	})
 }
 
@@ -189,14 +189,14 @@ func TestAnOpenCardKeepsItsPartsOverALimit(t *testing.T) {
 	}
 }
 
-func workGoesOnOnceClaudeIsBack(t *testing.T, limited map[string]*modelOutcomeError, cause error, until time.Duration) {
+func workGoesOnOnceClaudeIsBack(t *testing.T, limited *modelOutcomeError, cause error, until time.Duration) {
 	ctx := t.Context()
 	engine, state, _ := checkedDelivery(t)
 	reset, back := time.Now().Add(until), false
 	engine.cfg.Runner = changedPlan{limitedLead{reset}, &back}
-	state.limited = limited
-	if waits, err := engine.waitForProvider(ctx, state, cause); !waits || err != nil || state.limited != nil || !slices.Equal(state.Wait.Payload.Providers, []string{"claude", "codex"}) {
-		t.Fatal(waits, err, state.limited, state.Wait)
+	state.known("p-one", func(f *partFacts) { f.limited = limited })
+	if waits, err := engine.waitForProvider(ctx, state, cause); !waits || err != nil || state.known("p-one").limited != nil || !slices.Equal(state.Wait.Payload.Providers, []string{"claude", "codex"}) {
+		t.Fatal(waits, err, state.known("p-one"), state.Wait)
 	}
 	for _, back = range []bool{false, true} {
 		resting := map[string]*leadRests{state.ChannelID: {state.ChannelID, []string{"codex", "claude"}, reset}, "other": {"other", []string{"codex"}, reset}}

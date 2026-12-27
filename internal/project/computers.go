@@ -31,6 +31,9 @@ const (
 	// nearlyEqual is a difference in room that matters less than having the
 	// project's files already.
 	nearlyEqual = 0.1
+	// mostLost is how often in a row a part's work is lost with its computer
+	// before another one gets it. The work itself may be what brings that down.
+	mostLost = 3
 )
 
 // demand is what a part or the Tester needs of the computer that does it.
@@ -173,13 +176,37 @@ func (s *projectState) demand(part partSpec) demand {
 			d.servers = append(d.servers, need.Server)
 		}
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	d.not = s.couldnt[part.ID]
-	if limited := s.limited[part.ID]; limited != nil {
-		d.provider, d.avoid = "", limited.Provider
+	known := s.known(part.ID)
+	d.not = known.not
+	if known.limited != nil {
+		d.provider, d.avoid = "", known.limited.Provider
 	}
 	return d
+}
+
+// partFacts is what turned out about a part since the app started.
+type partFacts struct {
+	limited  *modelOutcomeError // its usage limit, for its next attempt only
+	not      []string           // the computers that couldn't do it
+	lacked   []accessRequest    // what it needs, as it turned out there
+	lost     int                // how often in a row its computer went away
+	gone     string             // the path of its folder that isn't there any more
+	waitsFor string             // the ID of the computer it is shown to wait for
+}
+
+// known is what turned out about a part, after the changes.
+func (s *projectState) known(id string, changes ...func(*partFacts)) partFacts {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	facts := s.facts[id]
+	for _, change := range changes {
+		change(&facts)
+	}
+	if s.facts == nil {
+		s.facts = map[string]partFacts{}
+	}
+	s.facts[id] = facts
+	return facts
 }
 
 // computers lists the computers that share the work. The first is this one.
@@ -294,40 +321,26 @@ func (e *Engine) chooseFor(ctx context.Context, projectID string, d demand, file
 	}
 	e.activeMu.Lock()
 	defer e.activeMu.Unlock()
-	given := e.givenLately()
+	given := map[string]int{}
+	for id, times := range e.tasks { // those that the measured room can't show yet
+		e.tasks[id] = slices.DeleteFunc(times, func(at time.Time) bool { return time.Since(at) > taskShows })
+		given[id] = len(e.tasks[id])
+	}
 	c := choose(list, d, allocation{only: settings.ProjectComputers[projectID], ready: settings.ProjectReadiness[projectID], files: files, given: given, since: e.since}, time.Now())
 	if give {
 		if c.ID != "" {
-			e.tasks = append(e.tasks, givenTask{c.ID, time.Now()}) // under the same lock as the choice, for the next one
+			e.tasks[c.ID] = append(e.tasks[c.ID], time.Now()) // under the same lock as the choice, for the next one
 		}
 		slog.Debug("a computer for a task", "project", projectID, "taken", c.Name, "room", c.Room, "just given", given[c.ID], "waits for", c.awaited.Name, "not", c.why)
 	}
 	return c, nil
 }
 
-// givenTask is work that a computer got a moment ago.
-type givenTask struct {
-	computer string
-	at       time.Time
-}
-
 // gave counts work that goes on where it was before.
 func (e *Engine) gave(computer string) {
 	e.activeMu.Lock()
 	defer e.activeMu.Unlock()
-	e.givenLately()
-	e.tasks = append(e.tasks, givenTask{computer, time.Now()})
-}
-
-// givenLately counts the tasks that the measured room can't show yet, by
-// computer. The caller holds activeMu.
-func (e *Engine) givenLately() map[string]int {
-	given := map[string]int{}
-	e.tasks = slices.DeleteFunc(e.tasks, func(t givenTask) bool { return time.Since(t.at) > taskShows })
-	for _, task := range e.tasks {
-		given[task.computer]++
-	}
-	return given
+	e.tasks[computer] = append(e.tasks[computer], time.Now())
 }
 
 // partComputer chooses the computer for a part that begins, or that can't go
@@ -375,10 +388,9 @@ func (e *Engine) stays(ctx context.Context, s *projectState, part partSpec, tree
 		return false, err
 	}
 	on, _ := e.computer(tree.On)
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return tree.Path != "" && tree.Path != s.gone[part.ID] && (part.System == "" || part.System == on.System) &&
-		(settings.ProjectComputers[s.ProjectID] == on.ID || !slices.Contains(s.couldnt[part.ID], on.ID)), nil
+	known := s.known(part.ID)
+	return tree.Path != "" && tree.Path != known.gone && (part.System == "" || part.System == on.System) &&
+		(settings.ProjectComputers[s.ProjectID] == on.ID || !slices.Contains(known.not, on.ID)), nil
 }
 
 // awaitedParts counts the parts that wait for a computer. The Lead can't start
@@ -406,27 +418,20 @@ func (e *Engine) withoutAwaited(ctx context.Context, s *projectState, ready []pa
 		if err != nil {
 			return nil, next, err
 		}
+		note := "" // it may still wait for a worker's place
 		if until.IsZero() {
-			if s.waitsFor[part.ID] != "" { // it may still wait for a worker's place
-				delete(s.waitsFor, part.ID)
-				if err := e.partProgress(ctx, s, part, "queued", "", workspace.Worktree{}, "", ""); err != nil {
-					return nil, next, err
-				}
-			}
 			now = append(now, part)
+		} else {
+			note = "Waits for " + c.Name + ", which can’t be reached now"
+			if next.IsZero() || until.Before(next) {
+				next = until
+			}
+		}
+		if s.known(part.ID).waitsFor == c.ID {
 			continue
 		}
-		if next.IsZero() || until.Before(next) {
-			next = until
-		}
-		if s.waitsFor[part.ID] == c.ID {
-			continue
-		}
-		if s.waitsFor == nil {
-			s.waitsFor = map[string]string{}
-		}
-		s.waitsFor[part.ID] = c.ID
-		if err := e.partProgress(ctx, s, part, "queued", "Waits for "+c.Name+", which can’t be reached now", workspace.Worktree{}, "", ""); err != nil {
+		s.known(part.ID, func(f *partFacts) { f.waitsFor = c.ID })
+		if err := e.partProgress(ctx, s, part, "queued", note, workspace.Worktree{}, "", ""); err != nil {
 			return nil, next, err
 		}
 	}
@@ -447,18 +452,19 @@ func (e *Engine) notThere(ctx context.Context, s *projectState, item *startedPar
 	again := func() (bool, error) {
 		return true, e.partProgress(ctx, s, r.part, "queued", "", r.tree, r.provider, r.model)
 	}
-	if errors.Is(err, bench.ErrAway) || errors.Is(err, bench.ErrGone) || !c.Reachable && !errors.Is(err, errBlocked) {
-		return again()
-	}
 	settings, settingsErr := e.cfg.Store.Settings(ctx)
 	only := settings.ProjectComputers[s.ProjectID] == item.on
-	s.mu.Lock()
-	switched := s.limited[r.part.ID] != nil // but nobody of the other provider is signed in there
-	s.mu.Unlock()
-	missing := "An agent couldn't go on there."
+	limited := len(limitedProviders(err)) != 0
+	missing := "" // for the settings or the Lead
 	var need *accessNeed
 	switch {
+	case errors.Is(err, bench.ErrAway) || errors.Is(err, bench.ErrGone) || !c.Reachable && !errors.Is(err, errBlocked):
+		if s.known(r.part.ID, func(f *partFacts) { f.lost++ }).lost < mostLost {
+			return again()
+		}
+		missing = "It went away again and again during this work."
 	case errors.As(err, &need):
+		missing = "An agent couldn't go on there."
 		if need.what != "" {
 			missing = "The work there needs " + need.what + "."
 		}
@@ -467,26 +473,28 @@ func (e *Engine) notThere(ctx context.Context, s *projectState, item *startedPar
 		}
 	case e.switchProvider(ctx, s, *r):
 		return again()
-	case r.workerName != "": // its worker began, so this is about the work
-		return false, nil
-	case len(limitedProviders(err)) != 0 && !switched: // the allowance is the account's, on every computer
+	case r.workerName != "" && !limited: // its worker began, so this is about the work
 		return false, nil
 	}
-	if settingsErr != nil || only && need == nil {
+	if settingsErr != nil || only && missing == "" {
 		return false, settingsErr
 	}
-	s.mu.Lock()
-	if s.couldnt == nil {
-		s.couldnt, s.lacked = map[string][]string{}, map[string][]accessRequest{}
-	}
-	s.couldnt[r.part.ID] = append(s.couldnt[r.part.ID], item.on)
-	if need != nil && need.access != "program" {
-		s.lacked[r.part.ID] = append(s.lacked[r.part.ID], accessRequest{Access: need.access, What: need.what})
-	}
-	s.mu.Unlock()
+	before := s.known(r.part.ID)
+	s.known(r.part.ID, func(f *partFacts) {
+		f.not, f.lost, f.limited = append(f.not, item.on), 0, nil // other computers have accounts of their own
+		if need != nil && need.access != "program" {
+			f.lacked = append(f.lacked, accessRequest{Access: need.access, What: need.what})
+		}
+	})
 	if only { // no card on the main computer can change that
 		r.err = fmt.Errorf("%w on %s, the computer the customer chose for all of the project's work. %s They can change that computer, or in the project's settings which one does the work", errBlocked, c.Name, missing)
 		return false, nil
+	}
+	if limited {
+		if next, err := e.partComputer(ctx, s, r.part, false); err != nil || next.ID == "" { // the project waits for the allowance there
+			s.known(r.part.ID, func(f *partFacts) { *f = before })
+			return false, err
+		}
 	}
 	slog.Warn("A part goes to another computer", "project", s.ProjectID, "part", r.part.ID, "from", c.Name, "error", err)
 	return again()

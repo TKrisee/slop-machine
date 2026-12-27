@@ -116,7 +116,7 @@ The launch link carries a one-time token in the `#t=` fragment. The app opens it
 - `POST /api/returned` says that the operator is back at the page, so finished work that isn't online yet is tried again at once. It answers `{ok}`.
 - `POST /api/quit` answers `{ok}` and ends the app. The agents' work goes on at the next start.
 - A computer with projects, or that others belong to, can't become a `helper`, and one that belongs to another can't become `main`: `400` with the reason.
-- Read-only fields: `computers` (`Computer[]`, those that belong to this one), `mainComputer` (the one this computer belongs to, with its `address`), `projectReadiness` (per project ID and computer ID: `ready`, `missing` with what isn't there in an agent's words, and `at`; without an entry nobody has tried it), `providers` (CLI, version, sign-in state, models), `storage` (`appDataGB`, `freeGB`, `freeFloorGB`, `atFreeFloor`), `startPort`, `activePort`, `appVersion`, `appCommit`.
+- Read-only fields: `computers` (`Computer[]`, those that belong to this one), `mainComputer` (the one this computer belongs to, with its `address`), `projectReadiness` (per project ID and computer ID: `ready`, `missing` with what isn't there in an agent's words, about 300 characters at most, and `at`; without an entry nobody has tried it), `providers` (CLI, version, sign-in state, models), `storage` (`appDataGB`, `freeGB`, `freeFloorGB`, `atFreeFloor`), `startPort`, `activePort`, `appVersion`, `appCommit`.
 
 ## Computers
 

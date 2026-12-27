@@ -121,6 +121,27 @@ func TestCheckIsTheRuleForAModelAndEffort(t *testing.T) {
 	}
 }
 
+// Work that comes from another computer may have a model that this one hasn't.
+func TestAnotherModelTakesTheWork(t *testing.T) {
+	p := New("balanced", "project", store.CostProfile{}, []store.ProviderStatus{
+		{Provider: "codex", Models: []store.ProviderModel{{ID: "gpt-luna", Efforts: all}, {ID: "gpt-main", IsDefault: true, Efforts: []string{"low", "medium"}}}},
+		{Provider: "claude", SignInState: "signed_out", Models: []store.ProviderModel{{ID: "sonnet", Efforts: all}}}})
+	for _, c := range [][4]string{
+		{"codex:gpt-main", "medium", "codex:gpt-main", "medium"},
+		{"codex:gpt-luna", "high", "codex:gpt-luna", "high"},
+		{"claude:sonnet", "medium", "codex:gpt-main", "medium"},
+		{"claude:sonnet", "high", "codex:gpt-main", "medium"}, // the most it has
+		{"claude:gone", "low", "codex:gpt-main", "low"},
+	} {
+		if model, effort := p.InPlaceOf("project", c[0], c[1]); model != c[2] || effort != c[3] {
+			t.Errorf("%s at %s became %s at %s", c[0], c[1], model, effort)
+		}
+	}
+	if model, _ := New("balanced", "project", store.CostProfile{}, nil).InPlaceOf("project", "claude:sonnet", "low"); model != "claude:sonnet" {
+		t.Errorf("without any model it became %q", model)
+	}
+}
+
 func TestMergeKeepsWhatAChangeLeavesOut(t *testing.T) {
 	settings := store.Settings{Profiles: map[string]store.CostProfile{}}
 	change := func(profile, fields string) error {

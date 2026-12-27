@@ -219,8 +219,7 @@ func applyRevision(s *projectState, next plan) {
 	}
 	for _, part := range s.Plan.Parts {
 		if !slices.Contains(next.Changes.Keep, part.ID) { // the new one may need something else
-			delete(s.couldnt, part.ID)
-			delete(s.lacked, part.ID)
+			delete(s.facts, part.ID)
 		}
 	}
 	s.Completed = kept

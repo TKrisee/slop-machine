@@ -145,6 +145,21 @@ func (p Policy) Check(model, effort string) error {
 	return fmt.Errorf("%s at %s effort is not available in the %s cost profile. Check the provider's sign-in and the profile in Settings", model, effort, p.Name)
 }
 
+// InPlaceOf is model at effort where a worker may use that here. Otherwise it is
+// another model, a small one last, at the most effort up to that.
+func (p Policy) InPlaceOf(seed, model, effort string) (string, string) {
+	if p.Check(model, effort) == nil {
+		return model, effort
+	}
+	others := slices.DeleteFunc(Neutral(seed, p.Models), func(other string) bool { return slices.Contains(p.Small, other) })
+	for _, other := range append(others, p.Small...) {
+		if efforts := p.upTo(other, Lower(effort, p.MaxEffort)); len(efforts) != 0 {
+			return other, efforts[len(efforts)-1]
+		}
+	}
+	return model, effort
+}
+
 // LeadAt is the highest effort up to limit that the Lead may use model at, or
 // "" when the Lead can't run on it.
 func (p Policy) LeadAt(model, limit string) string {

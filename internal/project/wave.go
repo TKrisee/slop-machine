@@ -156,7 +156,7 @@ func (e *Engine) nextParts(ctx context.Context, s *projectState, running map[str
 		return running[part.ID] != nil || slices.Contains(held, part.ID)
 	})
 	for i, part := range ready { // what turned out on another computer
-		ready[i].AccessNeeds = slices.Concat(part.AccessNeeds, s.lacked[part.ID])
+		ready[i].AccessNeeds = slices.Concat(part.AccessNeeds, s.known(part.ID).lacked)
 	}
 	if ready, awaited, err = e.withoutAwaited(ctx, s, ready); err != nil || len(ready) == 0 {
 		return nil, awaited, err

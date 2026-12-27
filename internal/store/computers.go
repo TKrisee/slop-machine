@@ -6,7 +6,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"slices"
-	"strings"
 	"time"
 )
 
@@ -175,7 +174,7 @@ func (s *Store) ProjectReadiness(ctx context.Context, projectID string) (map[str
 // SaveReadiness remembers whether a computer can work on a project.
 func (s *Store) SaveReadiness(ctx context.Context, projectID, computerID string, found Readiness) error {
 	return s.changeComputers(ctx, func(settings *Settings) error {
-		found.Missing = strings.TrimSpace(found.Missing)
+		found.Missing = excerpt(found.Missing, 300)
 		if settings.computer(computerID) < 0 || found.Ready != (found.Missing == "") {
 			return ErrInvalid
 		}

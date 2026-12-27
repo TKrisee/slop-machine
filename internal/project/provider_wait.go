@@ -40,10 +40,13 @@ func (e *Engine) waitForProvider(ctx context.Context, s *projectState, cause err
 	}
 	message := "The AI allowance is used up for now. Press Resume when you have more."
 	s.mu.Lock()
-	for _, before := range s.limited { // whose work another provider took over
-		providers = append(providers, before.Provider)
+	for id, known := range s.facts {
+		if known.limited != nil { // another provider took over its work
+			providers = append(providers, known.limited.Provider)
+			known.limited = nil // after the wait each part takes whoever is back
+			s.facts[id] = known
+		}
 	}
-	s.limited = nil // after the wait each part takes whoever is back
 	s.mu.Unlock()
 	slices.Sort(providers)
 	providers = slices.Compact(providers)

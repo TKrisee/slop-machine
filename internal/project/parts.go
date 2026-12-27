@@ -109,17 +109,12 @@ func (e *Engine) prepareWavePart(ctx context.Context, s *projectState, part part
 		waits := listed && givenUp(there, e.since).After(time.Now())
 		switch {
 		case err == nil:
-			e.gave(cmp.Or(old.On, store.MainComputer))
+			e.gave(there.ID)
 			return b, nil
 		case old.On == "", errors.Is(err, bench.ErrAway) && waits, !errors.Is(err, bench.ErrAway) && !errors.Is(err, bench.ErrGone):
 			return b, err
 		case errors.Is(err, bench.ErrGone):
-			s.mu.Lock()
-			if s.gone == nil {
-				s.gone = map[string]string{}
-			}
-			s.gone[part.ID] = old.Path
-			s.mu.Unlock()
+			s.known(part.ID, func(f *partFacts) { f.gone = old.Path })
 		}
 	}
 	var begun earlier
@@ -213,9 +208,7 @@ func (e *Engine) runPart(ctx context.Context, s *projectState, part partSpec, be
 	if part.Narrow {
 		model, effort, role = "", "low", "narrow"
 	}
-	s.mu.Lock()
-	limited := s.limited[part.ID]
-	s.mu.Unlock()
+	limited := s.known(part.ID).limited
 	who := bench.Seat{Role: role, Model: model, Effort: effort, Image: part.Image, Skills: part.Skills, Chat: e.chatGuidance(ctx),
 		Tools: append(e.chatTools(s.ProjectID, member), e.updateTool(s, part, place), e.historyTool(s))}
 	if limited != nil {
@@ -293,6 +286,7 @@ func (e *Engine) runPart(ctx context.Context, s *projectState, part partSpec, be
 		if err := e.askValid(turnCtx, channel, s, "WorkerReport", input, &report, func() error { return validateReport(report) }); err != nil {
 			return err
 		}
+		s.known(part.ID, func(f *partFacts) { f.lost = 0 })
 		result.summary = strings.TrimSpace(result.summary + "\n" + report.Summary)
 		if err := e.partReport(ctx, s, partID, report.runID, report.Summary, author); err != nil {
 			return err
@@ -355,19 +349,14 @@ func (e *Engine) finishedBefore(ctx context.Context, s *projectState, r *partRes
 func (e *Engine) switchProvider(ctx context.Context, s *projectState, r partResult) bool {
 	var outcome *modelOutcomeError
 	if !errors.As(r.err, &outcome) || outcome.Outcome != runner.OutcomeLimited || outcome.Provider == "" ||
-		r.part.Image || s.limited[r.part.ID] != nil {
+		r.part.Image || s.known(r.part.ID).limited != nil {
 		return false
 	}
 	settings, err := e.cfg.Store.Settings(ctx)
 	if err != nil || !settings.SwitchWorkersOnLimit {
 		return false
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.limited == nil {
-		s.limited = make(map[string]*modelOutcomeError)
-	}
-	s.limited[r.part.ID] = outcome
+	s.known(r.part.ID, func(f *partFacts) { f.limited = outcome })
 	return true
 }
 
@@ -388,19 +377,18 @@ func (e *Engine) combine(ctx context.Context, s *projectState, r partResult, pac
 		if err != nil {
 			return err
 		}
-		repairModel, repairEffort := "", ""
-		if r.provider != "" && r.model != "" {
-			repairModel = r.provider + ":" + r.model
+		seat := bench.Seat{Model: r.provider + ":" + r.model, Effort: "low", Skills: r.part.Skills}
+		if r.part.Model != nil && r.part.Effort != nil && *r.part.Model == seat.Model { // one that took over works at low effort
+			seat.Effort = *r.part.Effort
 		}
-		if r.part.Effort != nil {
-			repairEffort = *r.part.Effort
-			if r.part.Model != nil && repairModel != *r.part.Model {
-				// Worker failover uses the fallback model at low effort.
-				repairEffort = "low"
-			}
+		policy, costErr := e.local.Cost(ctx, s.ProjectID)
+		if costErr != nil {
+			return costErr
 		}
-		channel, openErr := e.local.Conflict(ctx, integration.Worktree, bench.Session{Project: s.ProjectID, Reads: []string{filepath.Dir(packet)}, Narrow: r.part.Narrow,
-			Seat: bench.Seat{Model: repairModel, Effort: repairEffort, Skills: r.part.Skills}})
+		if policy != nil { // the worker's computer may have had other models
+			seat.Model, seat.Effort = policy.InPlaceOf(s.ProjectID, seat.Model, seat.Effort)
+		}
+		channel, openErr := e.local.Conflict(ctx, integration.Worktree, bench.Session{Project: s.ProjectID, Reads: []string{filepath.Dir(packet)}, Narrow: r.part.Narrow, Seat: seat})
 		if openErr != nil {
 			return openErr
 		}

@@ -59,7 +59,7 @@ type Engine struct {
 	settling  time.Duration                   // how long GitHub gets to start a new commit's checks
 	publishAt map[string]time.Time            // when finished work that isn't online yet is tried again, by channel
 	behind    map[string]int                  // finished changes the customer's folder doesn't have, by project
-	tasks     []givenTask                     // what the computers were given lately
+	tasks     map[string][]time.Time          // when each computer was given work lately
 	askLater  map[string]time.Time            // when an agent whose allowance was used up looks at a project again, by trialKey
 }
 
@@ -83,21 +83,17 @@ type projectState struct {
 	LearningCorrections  []string
 	Delivery             *deliveryIntent
 	Turns, Allowance     int
-	Starting             bool                          `json:",omitempty"` // the customer hasn't pressed Start yet
-	Done                 bool                          // nothing is left to do; before the start, the customer wants nothing yet
-	Control              string                        // "stop" or "pause", as the customer pressed
-	ControlSeq           int64                         // where in the chat they did
-	Repairs              int                           // failures of the milestone as a whole
-	Failures             int                           // parts that failed since the last one finished
-	limited              map[string]*modelOutcomeError // a part's usage limit, for its next attempt only
-	couldnt              map[string][]string           // the computers that couldn't do a part
-	lacked               map[string][]accessRequest    // what the part needs, as it turned out there
-	gone                 map[string]string             // the path of a part's folder that isn't there any more
-	waitsFor             map[string]string             // the computer a part is shown to wait for
-	held                 []string                      // the parts that waited for an answer or the Lead when this was loaded
-	allHeld              bool                          // all of them did
-	left                 []partReceipt                 // whose folders the plan has no use for any more
-	dropping             sync.RWMutex                  // read-locked while a folder is being removed
+	Starting             bool                 `json:",omitempty"` // the customer hasn't pressed Start yet
+	Done                 bool                 // nothing is left to do; before the start, the customer wants nothing yet
+	Control              string               // "stop" or "pause", as the customer pressed
+	ControlSeq           int64                // where in the chat they did
+	Repairs              int                  // failures of the milestone as a whole
+	Failures             int                  // parts that failed since the last one finished
+	facts                map[string]partFacts // what turned out about each part, see known
+	held                 []string             // the parts that waited for an answer or the Lead when this was loaded
+	allHeld              bool                 // all of them did
+	left                 []partReceipt        // whose folders the plan has no use for any more
+	dropping             sync.RWMutex         // read-locked while a folder is being removed
 }
 
 // operatorWait is the one thing a project waits for besides Stop and Pause:
@@ -240,7 +236,7 @@ func newEngine(cfg Config) *Engine {
 		leads: map[string]runner.Channel{}, leadMCP: map[string]string{}, active: map[string]func(string){},
 		live: map[string]*liveTurn{}, given: map[string]bool{}, unheard: map[string]bool{}, patience: 20 * time.Second, seats: map[string]bool{},
 		handed: map[string][]stateChange{}, builds: map[string]chan struct{}{}, reviews: map[string]int{}, idle: map[string]idling{},
-		settling: 15 * time.Second, publishAt: map[string]time.Time{}, behind: map[string]int{}, askLater: map[string]time.Time{}, since: time.Now(),
+		settling: 15 * time.Second, publishAt: map[string]time.Time{}, behind: map[string]int{}, tasks: map[string][]time.Time{}, askLater: map[string]time.Time{}, since: time.Now(),
 	}
 	engine.local = bench.New(&engine.cfg.Config)
 	return engine

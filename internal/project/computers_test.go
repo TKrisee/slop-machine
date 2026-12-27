@@ -15,6 +15,7 @@ import (
 
 	"github.com/TKrisee/slop-machine/internal/bench"
 	"github.com/TKrisee/slop-machine/internal/checks"
+	"github.com/TKrisee/slop-machine/internal/costprofile"
 	"github.com/TKrisee/slop-machine/internal/gittest"
 	"github.com/TKrisee/slop-machine/internal/runner"
 	"github.com/TKrisee/slop-machine/internal/store"
@@ -369,6 +370,9 @@ func sharedParts(t *testing.T, workers int, work func(ctx context.Context, w at)
 }
 
 func answered(report *workerReport, err error) (*runner.Turn, error) {
+	if limit := (*runner.LimitError)(nil); errors.As(err, &limit) { // during the turn
+		return scriptedTurn(runner.Event{Kind: runner.EventEnd, Outcome: runner.OutcomeLimited, Text: limit.Reason}), nil
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -710,18 +714,216 @@ func TestAnotherChoiceTakesABlockedPartAlong(t *testing.T) {
 	start("")
 }
 
+// The allowance is an account's, and each computer has its own. So a part that
+// runs into the limit elsewhere goes to another computer. The project waits
+// once nobody else has an allowance or can do the part.
+func TestALimitElsewhereGivesThePartToAnotherComputer(t *testing.T) {
+	t.Parallel()
+	const there, here = true, false
+	for _, c := range []struct {
+		name          string
+		stays         bool // no other provider takes over
+		system, only  string
+		usedUp, waits bool // the main computer's allowance too, so the project waits
+		turns         []bool
+	}{
+		{name: "nobody of another provider there", turns: []bool{there, here}},
+		{name: "without switching", stays: true, turns: []bool{there, here}},
+		{name: "the main computer's is used up too", usedUp: true, waits: true, turns: []bool{there, here}},
+		{name: "the customer chose it", only: "pc", waits: true, turns: []bool{there}},
+		{name: "nobody else has the system", system: "plan9", waits: true, turns: []bool{there}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			turns := make(chan bool, 8)
+			limit := &runner.LimitError{Provider: "codex", Reason: "reached its usage limit"}
+			p, pc := sharedParts(t, 1, func(_ context.Context, w at) (*workerReport, error) {
+				turns <- w.there
+				if w.there || c.usedUp {
+					return nil, limit
+				}
+				return nil, nil
+			}, "p-one")
+			p.engine.cfg.Runner.(*runner.Router).Resolve = func(_ context.Context, opts runner.SessionOptions) (runner.SessionOptions, error) {
+				if opts.Provider = "codex"; opts.AvoidProvider == "codex" {
+					return opts, limit
+				}
+				return opts, nil
+			}
+			patch := store.SettingsPatch{SwitchWorkersOnLimit: new(!c.stays), ProjectComputers: map[string]string{p.state.ProjectID: c.only}}
+			if _, err := p.db.UpdateSettingsWithCatalog(t.Context(), patch, nil); err != nil {
+				t.Fatal(err)
+			}
+			if c.system != "" {
+				pc.change(func(on *bench.Computer) { on.System = c.system })
+				p.state.Plan.Parts[0].System = c.system
+				if err := p.engine.save(t.Context(), p.state); err != nil {
+					t.Fatal(err)
+				}
+			}
+			runEngine(t, p.engine)
+			if !c.waits {
+				delivered(t, p)
+			} else {
+				waitFor(t, "the pause", func() bool { return loadState(t, p.engine, p.state.ChannelID).Wait != nil })
+				if s := loadState(t, p.engine, p.state.ChannelID); s.Wait.Kind != waitPaused || !slices.Equal(s.Wait.Payload.Providers, []string{"codex"}) || s.Failures != 0 {
+					t.Fatalf("it waits for %+v after %d failures", s.Wait, s.Failures)
+				}
+			}
+			var got []bool
+			for len(turns) != 0 {
+				got = append(got, <-turns)
+			}
+			if !slices.Equal(got, c.turns) {
+				t.Fatalf("its workers were there: %v", got)
+			}
+		})
+	}
+}
+
+// The work itself may be what brings a computer down. So after the third time
+// in a row without a finished turn another one gets the part.
+func TestAComputerThatKeepsGoingAwayLosesThePart(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"away", "its folder gone"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			turns := make(chan bool, 8)
+			p, pc := sharedParts(t, 1, func(ctx context.Context, w at) (*workerReport, error) {
+				turns <- w.there
+				if w.there && name == "away" {
+					<-ctx.Done()
+					return nil, ctx.Err()
+				} else if w.there {
+					return nil, bench.ErrGone
+				}
+				return nil, nil
+			}, "p-one")
+			runEngine(t, p.engine)
+			for range 3 {
+				if !next(t, turns) {
+					t.Fatal("another computer has it too early")
+				}
+				if name == "away" {
+					pc.leave(0)
+					pc.comeBack()
+				}
+			}
+			if next(t, turns) {
+				t.Fatal("it starts there again")
+			}
+			delivered(t, p)
+		})
+	}
+}
+
+// Only what is lost in a row counts, and not what happened before a turn that
+// finished.
+func TestAFinishedTurnShowsThatAComputerCanDoIt(t *testing.T) {
+	t.Parallel()
+	turns, left := make(chan bool, 8), make(chan struct{})
+	began := 0
+	p, pc := sharedParts(t, 1, func(ctx context.Context, w at) (*workerReport, error) {
+		turns <- w.there
+		if began++; began < 3 {
+			<-ctx.Done()
+			return nil, ctx.Err()
+		}
+		return nil, nil
+	}, "p-one")
+	pc.beforeFiles = func() { pc.leave(0); close(left) }
+	runEngine(t, p.engine)
+	for range 2 {
+		next(t, turns)
+		pc.leave(0)
+		pc.comeBack()
+	}
+	<-left
+	pc.comeBack()
+	delivered(t, p)
+	if !next(t, turns) || len(turns) != 0 {
+		t.Fatal("another computer did it again")
+	}
+}
+
+// With the computer that the customer chose, the Lead hears that it doesn't
+// work there. Otherwise it would start there without an end.
+func TestTheLeadHearsOfAChosenComputerThatKeepsGoingAway(t *testing.T) {
+	t.Parallel()
+	p := pausableParts(t, 1, nil, "p-one")
+	withPC(t, p.engine, p.state)
+	if _, err := p.db.UpdateSettingsWithCatalog(t.Context(), store.SettingsPatch{ProjectComputers: map[string]string{p.state.ProjectID: "pc"}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 6 {
+		item := startedPart{result: partResult{part: p.state.Plan.Parts[0], workerName: "Ada", err: bench.ErrAway}, on: "pc"}
+		again, err := p.engine.notThere(t.Context(), p.state, &item)
+		if third := i%3 == 2; err != nil || again == third || errors.Is(item.result.err, errBlocked) != third {
+			t.Fatalf("time %d: it starts again: %v, %v, %v", i+1, again, item.result.err, err)
+		}
+	}
+}
+
+// Conflicts are resolved on the main computer, where maybe nobody is signed in
+// with the provider that did the part.
+func TestAConflictTakesAModelOfTheMainComputer(t *testing.T) {
+	t.Parallel()
+	repaired := make(chan string, 1)
+	offered := []store.ProviderStatus{{Provider: "codex", Models: []store.ProviderModel{{ID: "gpt-main", IsDefault: true, Efforts: []string{"low", "medium", "high"}}}}}
+	p, pc := sharedParts(t, 2, func(_ context.Context, w at) (*workerReport, error) {
+		body := w.id + "\n"
+		if w.opts.As == "conflict" {
+			repaired <- w.opts.Provider + ":" + w.opts.Model + " at " + w.opts.Effort
+			body = "both\n"
+		}
+		if err := os.WriteFile(filepath.Join(w.folder, "shared.txt"), []byte(body), 0o600); err != nil || w.id != "" {
+			return nil, err
+		}
+		return &workerReport{Status: "done", Summary: "Kept both"}, nil
+	}, "p-one", "p-two")
+	policy := costprofile.New("balanced", "", store.CostProfile{}, offered)
+	p.engine.cfg.CostPolicy = func(context.Context, string) (costprofile.Policy, error) { return policy, nil }
+	router := p.engine.cfg.Runner.(*runner.Router)
+	router.Providers["claude"] = router.Providers["codex"]
+	router.Resolve = func(_ context.Context, opts runner.SessionOptions) (runner.SessionOptions, error) {
+		switch {
+		case strings.HasPrefix(opts.CWD, filepath.Dir(pc.there.Folder)):
+			opts.Provider, opts.Model = "claude", "opus"
+		case opts.Role != "worker":
+			opts.Provider = "codex"
+		default:
+			return opts, policy.Check(opts.Provider+":"+opts.Model, opts.Effort)
+		}
+		return opts, nil
+	}
+	for i := range p.state.Plan.Parts {
+		part := &p.state.Plan.Parts[i]
+		part.Narrow, part.Model, part.Effort = false, new("claude:opus"), new("medium")
+	}
+	pc.change(func(c *bench.Computer) { c.Providers = []string{"claude"} })
+	if err := p.engine.save(t.Context(), p.state); err != nil {
+		t.Fatal(err)
+	}
+	runEngine(t, p.engine)
+	if who := next(t, repaired); who != "codex:gpt-main at medium" {
+		t.Fatalf("it was %s", who)
+	}
+	delivered(t, p)
+}
+
 // What a part lacked elsewhere says nothing about the part the Lead makes of it.
 func TestARevisedPartForgetsWhatItLacked(t *testing.T) {
 	t.Parallel()
 	p := pausableParts(t, 1, nil, "p-one", "p-two")
 	s := p.state
-	s.couldnt = map[string][]string{"p-one": {"pc"}, "p-two": {"pc"}}
-	s.lacked = map[string][]accessRequest{"p-one": {{Access: "home_folder"}}, "p-two": {{Access: "home_folder"}}}
+	for _, id := range []string{"p-one", "p-two"} {
+		s.known(id, func(f *partFacts) { f.not, f.lacked = []string{"pc"}, []accessRequest{{Access: "home_folder"}} })
+	}
 	next := s.Plan
 	next.Changes = planChanges{Keep: []string{"p-two"}, Cancel: []string{"p-one"}}
 	applyRevision(s, next)
-	if len(s.couldnt) != 1 || len(s.lacked) != 1 || s.couldnt["p-two"] == nil || s.lacked["p-two"] == nil {
-		t.Fatalf("it knows %v and %v", s.couldnt, s.lacked)
+	if one, two := s.known("p-one"), s.known("p-two"); len(one.not)+len(one.lacked) != 0 || len(two.not) != 1 || len(two.lacked) != 1 {
+		t.Fatalf("it knows %+v and %+v", one, two)
 	}
 }
 

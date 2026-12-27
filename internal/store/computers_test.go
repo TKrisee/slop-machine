@@ -2,8 +2,10 @@ package store
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 func TestProjectOnAComputerGoesWithEither(t *testing.T) {
@@ -52,6 +54,14 @@ func TestProjectOnAComputerGoesWithEither(t *testing.T) {
 	}
 	if found, err := s.ProjectReadiness(ctx, second); err != nil || found["pc"].Missing != "PHP isn't there." {
 		t.Fatalf("asking about one project changed the other: %v, %v", found, err)
+	}
+
+	// An agent elsewhere writes this text, and the settings show it.
+	if err := s.SaveReadiness(ctx, first, "pc", Readiness{Missing: strings.Repeat("ő ", 5000), At: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	if found, err := s.ProjectReadiness(ctx, first); err != nil || utf8.RuneCountInString(found["pc"].Missing) != 301 || !strings.HasSuffix(found["pc"].Missing, " …") {
+		t.Fatalf("a long text became %q, %v", found["pc"].Missing, err)
 	}
 
 	if err := s.DeleteProject(ctx, second); err != nil {
