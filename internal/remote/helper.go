@@ -221,7 +221,9 @@ func (h *helper) tellAbout() {
 // watch ends the work of a conversation when that is over: the main computer
 // takes it up again, or has it done elsewhere.
 func (h *helper) watch(peer *link.Peer) {
+	slog.Info("connected to the main computer")
 	<-peer.Done()
+	slog.Info("the connection to the main computer has ended")
 	h.endAll(func(j *job) bool { return j.peer == peer })
 	h.c.update()
 }

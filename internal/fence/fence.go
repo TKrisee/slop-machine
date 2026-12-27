@@ -7,6 +7,7 @@ package fence
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -46,7 +47,9 @@ func Apply(cmd *exec.Cmd, writable ...string) error {
 		roots[i] = real
 	}
 	if err := apply(cmd, roots); err != nil {
-		return fmt.Errorf("this computer can't limit where commands write: %w", err)
+		err = fmt.Errorf("this computer can't limit where commands write: %w", err)
+		slog.Warn("a command wasn't started", "error", err, "folders", roots) // no agent's command starts then
+		return err
 	}
 	return nil
 }

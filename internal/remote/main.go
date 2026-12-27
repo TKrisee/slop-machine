@@ -70,6 +70,7 @@ func (c *Computers) begin(peer *link.Peer) {
 		said, err := c.greet(peer)
 		if err == nil {
 			c.note(peer, said, true)
+			slog.Info("another computer has connected", "computer", peer.Fingerprint, "system", said.System)
 			break
 		}
 		slog.Warn("could not begin with another computer", "error", err)
@@ -80,6 +81,7 @@ func (c *Computers) begin(peer *link.Peer) {
 		}
 	}
 	<-peer.Done()
+	slog.Info("the connection to another computer has ended", "computer", peer.Fingerprint)
 	c.mu.Lock()
 	if there := c.others[peer.Fingerprint]; there != nil && there.peer == peer {
 		there.peer = nil
