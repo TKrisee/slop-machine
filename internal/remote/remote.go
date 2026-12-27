@@ -198,7 +198,7 @@ func (c *Computers) listening(ctx context.Context) (*link.Main, error) {
 	}
 	main, err := link.NewMain(cfg)
 	c.mu.Lock()
-	c.main = main // also when it can't listen now: adding a computer tries again
+	c.main = main // also when it can't listen now: it tries that again
 	c.mu.Unlock()
 	return main, err
 }

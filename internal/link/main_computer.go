@@ -33,6 +33,7 @@ type Main struct {
 	cfg      MainConfig
 	saving   sync.Mutex
 	settling sync.Mutex
+	again    *time.Timer // after it couldn't listen
 
 	mu      sync.Mutex
 	clients []*client
@@ -60,7 +61,7 @@ type ClientState struct {
 }
 
 // NewMain starts the main computer's end. With an error it can't listen, and
-// Pair tries that again.
+// tries that again until it can.
 func NewMain(cfg MainConfig) (*Main, error) {
 	cfg.Config = cfg.ready()
 	m := &Main{cfg: cfg, port: cfg.Port}
@@ -88,7 +89,11 @@ func (m *Main) settle() error {
 		return server.Close() // it says goodbye to everybody, which can take a while
 	}
 	listener, err := net.Listen("tcp4", net.JoinHostPort(m.cfg.Host, fmt.Sprint(port)))
-	if err != nil {
+	if m.again != nil {
+		m.again.Stop()
+	}
+	if err != nil { // another program has the port, or this app's last run still does
+		m.again = time.AfterFunc(m.cfg.tempo.longest, func() { _ = m.settle() })
 		return fmt.Errorf("listen for other computers: %w", err)
 	}
 	server = &http.Server{

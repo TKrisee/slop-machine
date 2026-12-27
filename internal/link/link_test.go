@@ -463,6 +463,26 @@ func TestALongBreakEndsTheCalls(t *testing.T) {
 	}
 }
 
+func TestItListensOnceThePortIsFree(t *testing.T) {
+	mainCfg := MainConfig{Config: config(t, "Mac", nil)}
+	helperCfg := config(t, "PC", nil)
+	m, _, _ := connect(t, mainCfg, helperCfg)
+	mainCfg.Port, mainCfg.Clients = m.port, []Paired{{Fingerprint: helperCfg.Identity.Fingerprint, Name: "PC"}}
+	mainCfg.Save = func([]Paired) error { return nil }
+	_ = m.Close()
+	other, err := net.Listen("tcp4", fmt.Sprintf(":%d", mainCfg.Port))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err = NewMain(mainCfg)
+	if err == nil {
+		t.Fatal("two programs listen on one port")
+	}
+	defer m.Close()
+	other.Close()
+	eventually(t, "the client is back", func() bool { return m.Peer(helperCfg.Identity.Fingerprint) != nil })
+}
+
 func TestARestartBeginsANewConversation(t *testing.T) {
 	ended := make(chan error, 1)
 	mainCfg := MainConfig{Config: config(t, "Mac", nil)}
