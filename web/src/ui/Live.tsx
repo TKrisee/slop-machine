@@ -7,6 +7,7 @@ import { RulesTab } from './Rules';
 import { FirstPicture } from './FirstPicture';
 import { fmt, projectDot } from './format';
 import { plain } from './Markdown';
+import { Mark } from './Message';
 import { milestoneOf, partGroups, partsAtWork, partsDone } from './plan';
 import { byProviderName, modelLine, modelShort, providerName } from './providers';
 
@@ -201,7 +202,7 @@ function Now({ s, project: p, engine, go, onOpenPart, onPlan }: {
     {others.length + working.length === 0 && <p class="pm">Nobody is at work right now.</p>}
     {others.map(m => {
       const doing = activity();
-      return <div key={m.id} class="now-row" title={modelLine(m, s.settings.providers)}><div class={`av ${m.kind === 'lead' ? 'lead' : 'in'}`}>{m.name[0]}</div>
+      return <div key={m.id} class="now-row" title={modelLine(m, s.settings.providers)}><Mark look={m.kind === 'lead' ? 'lead' : 'in'} text={m.name[0]} />
         <div><b>{m.name}</b><div class="now-doing">{doing?.text.startsWith(m.name) ? <Doing activity={{ ...doing, others: undefined }} beside={m.name} /> : <span class="doing-now">Working</span>}{model(m)}</div></div></div>;
     })}
     {working.map(x => {
@@ -209,7 +210,7 @@ function Now({ s, project: p, engine, go, onOpenPart, onPlan }: {
       const reviewed = reviewer && doing?.text.startsWith(reviewer.name);
       const on = reviewed ? reviewer : x;
       return <button type="button" key={x.id} class="now-row" title={`${x.title}\n${modelLine(on, s.settings.providers)}\nClick to open its thread`} onClick={() => onOpenPart(x.id)}>
-        <div class={`av ${reviewed ? 'in' : 'w'}`}>{reviewed ? 'R' : `W${x.worker?.replace(/\D/g, '') ?? ''}`}</div>
+        <Mark look={reviewed ? 'in' : 'w'} text={reviewed ? 'R' : `W${x.worker?.replace(/\D/g, '') ?? ''}`} />
         <div><b>{fmt(x.title)}</b><div class="now-doing">{doing ? <Doing activity={doing} beside={x.worker} /> : <span class="doing-now">Working</span>}{model(on)}</div></div></button>;
     })}
   </>;

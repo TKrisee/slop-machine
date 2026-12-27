@@ -12,6 +12,9 @@ import { withDay } from './when';
 const avClass = (k: M['author']['kind']) => k === 'operator' ? 'op' : k === 'lead' ? 'lead' : k === 'intake' ? 'in' : k === 'worker' ? 'w' : 'sysav';
 const avText = (m: M, me: string) => m.author.kind === 'operator' ? me : m.author.kind === 'intake' ? 'IN' : m.author.kind === 'worker' ? 'W' + m.author.name.replace(/\D/g, '') : m.author.kind === 'app' ? 'A' : m.author.name[0];
 
+/** The round mark beside a name. Its text gets smaller the longer it is, so that `W1234` fits too. */
+export const Mark = ({ look, text }: { look: string; text: string }) => <div class={`av ${look}`} style={{ '--n': text.length }}>{text}</div>;
+
 export const isGrant = (m: M) => grantCard(m.card);
 
 export const presses: Record<string, string> = { stop: 'Stopping…', pause: 'Pausing…', resume: 'Resuming…', remove: 'Removing the project…' };
@@ -294,7 +297,7 @@ export function PinnedMessage({ m, me, actions, onChannel, onOpenPart, onJump }:
 }) {
   const [jumping, setJumping] = useState(false);
   return <article class="pin">
-    <div class={`av ${avClass(m.author.kind)}`}>{avText(m, me)}</div>
+    <Mark look={avClass(m.author.kind)} text={avText(m, me)} />
     <div class="mb">
       <div class="mh"><span class="n">{m.author.name}</span><span class="tm">{withDay(m.at)}</span></div>
       <MessageText m={m} onChannel={onChannel} />
@@ -326,7 +329,7 @@ export function MessageView({ m, me, onChannel, onOpenChannel, linkedKind, onOpe
       <span class="tm">{time(m.at)}</span></div>
   );
   if (m.deleted) return (
-    <div class="m deleted" id={`msg-${m.id}`}><div class={`av ${avClass(m.author.kind)}`}>{avText(m, me)}</div>
+    <div class="m deleted" id={`msg-${m.id}`}><Mark look={avClass(m.author.kind)} text={avText(m, me)} />
       <div class="mb"><div class="mh"><span class="n">{m.author.name}</span><span class="tm">{time(m.at)}</span></div>
         <div class="tx gone">Message deleted{m.edited?.consumedBefore ? ' (An agent had already read it. Anything already done stays done.)' : ''}</div></div></div>
   );
@@ -348,7 +351,7 @@ export function MessageView({ m, me, onChannel, onOpenChannel, linkedKind, onOpe
   };
   return (
     <div class={cls} id={`msg-${m.id}`} data-message-kind={m.kind}>
-      <div class={`av ${avClass(m.author.kind)}`}>{avText(m, me)}</div>
+      <Mark look={avClass(m.author.kind)} text={avText(m, me)} />
       <div class="mb">
         {m.replyTo && (
           <div class="rp" onClick={() => onJump(m.replyTo!.messageId)}>
