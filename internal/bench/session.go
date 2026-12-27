@@ -61,20 +61,21 @@ func (s *session) Start(ctx context.Context, options runner.TurnOptions) (*runne
 		defer s.commands.Message()()
 		return inner.Steer(ctx, input)
 	}, func(ctx context.Context) error {
-		err := inner.Interrupt(ctx)
+		go func() { _ = inner.Interrupt(ctx) }() // it can hang too
 		select {
 		case <-over:
+			return nil
 		case <-ctx.Done():
 			select {
 			case late <- struct{}{}:
 			default:
 			}
+			return ctx.Err()
 		}
-		return err
 	})
 	go func() {
 		defer close(over)
-		last := runner.Event{Kind: runner.EventEnd, Outcome: runner.OutcomeFailed, Text: "model channel closed without a terminal event"}
+		last := noEnd
 		for {
 			select {
 			case event, ok := <-inner.Events:
@@ -115,9 +116,10 @@ func (s *session) closeMCP() error {
 	return nil
 }
 
-func (s *session) Close(ctx context.Context) error {
+// Close gives the provider its own time, however long the servers took.
+func (s *session) Close(context.Context) error {
 	err := s.closeMCP()
-	return errors.Join(err, s.Channel.Close(ctx))
+	return errors.Join(err, Close(s.Channel))
 }
 
 // workplaceKey carries the workplace of the agent that calls an app tool.

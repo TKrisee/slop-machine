@@ -222,12 +222,13 @@ func TestATurnTakesItsCommandsAlong(t *testing.T) {
 	}
 }
 
-// A provider that doesn't confirm that it stopped holds nobody up for good.
+// A provider that doesn't confirm that it stopped holds nobody up for good,
+// also when it doesn't even answer.
 func TestATurnThatDoesNotStopEndsUnconfirmed(t *testing.T) {
 	t.Parallel()
 	b := newTestBench(t)
 	b.turn = func(context.Context, runner.SessionOptions, string) (*runner.Turn, error) {
-		inner, _ := runner.NewTurn(nil, func(context.Context) error { return nil })
+		inner, _ := runner.NewTurn(nil, func(context.Context) error { select {} })
 		return inner, nil
 	}
 	channel, err := b.Local.Open(t.Context(), Session{Folder: t.TempDir(), Seat: Seat{Role: "intake"}})
@@ -243,6 +244,20 @@ func TestATurnThatDoesNotStopEndsUnconfirmed(t *testing.T) {
 	_ = turn.Interrupt(soon)
 	if event := <-turn.Events; event.Outcome != runner.OutcomeFailed || event.Text != unconfirmed {
 		t.Fatalf("ended with %+v", event)
+	}
+}
+
+// An answer counts when the time ran out while the turn's commands ended.
+func TestAnAnswerAtTheLastMomentCounts(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithCancel(t.Context())
+	var out struct{ Answer string }
+	err := Turn(ctx, testChannel(func(context.Context, runner.TurnOptions) (*runner.Turn, error) {
+		cancel()
+		return answers(map[string]string{"answer": "It works."}, "")
+	}), runner.TurnOptions{}, &out, nil)
+	if err != nil || out.Answer != "It works." {
+		t.Fatalf("%q, %v", out.Answer, err)
 	}
 }
 

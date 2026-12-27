@@ -257,6 +257,7 @@ type place struct {
 	request checks.Request // how commands and the check run here
 	notes   string         // the project's folder of files for its agents
 	access  store.Access
+	looked  string        // the commit someone tries out
 	last    checks.Result // of the check; its TreeID is the commit it ran on
 	packed  bool          // whether there were packed files after it, which Git doesn't see
 	took    string        // how long it took
@@ -320,19 +321,24 @@ func (p *place) Update(ctx context.Context) (files, conflicts []string, err erro
 	if conflict := (*workspace.ConflictError)(nil); errors.As(err, &conflict) {
 		return nil, conflict.Paths, nil
 	}
-	if err != nil || len(files) == 0 {
+	if err == nil && len(files) == 0 {
+		return nil, nil, nil
+	}
+	// The last check ran without them, also when they are only in a folder
+	// beside the work's, or when an error kept some of them out.
+	p.last = checks.Result{}
+	if err != nil {
 		return nil, nil, err
 	}
-	// The last check ran without them, also when they are only in a folder beside the work's.
-	p.tree, p.last = tree, checks.Result{}
+	p.tree = tree
 	return files, nil, nil
 }
 
 func (p *place) Look(ctx context.Context) error {
-	if err := p.cfg.Workspaces.PointGit(p.tree); err != nil {
-		return err
+	err := p.cfg.Workspaces.PointGit(p.tree)
+	if err == nil {
+		p.looked, err = p.cfg.Workspaces.BeginCheck(ctx, p.tree, p.job.Subject)
 	}
-	_, err := p.cfg.Workspaces.BeginCheck(ctx, p.tree, p.job.Subject)
 	return err
 }
 
@@ -341,7 +347,7 @@ func (p *place) changesFile() string {
 }
 
 func (p *place) Changes(ctx context.Context) (string, error) {
-	changes, err := p.cfg.Workspaces.Diff(ctx, p.tree, "HEAD")
+	changes, err := p.cfg.Workspaces.Diff(ctx, p.tree, p.looked)
 	return p.changesFile(), errors.Join(err, os.WriteFile(p.changesFile(), changes, 0o600))
 }
 

@@ -120,6 +120,33 @@ func TestFinishedWorkBesideTheWorkersVoidsItsCheck(t *testing.T) {
 	}
 }
 
+// The Reviewer reads what the work changed, whatever its files are called,
+// and what it does in the folder is undone.
+func TestALookShowsTheWorkAndLeavesItAsItWas(t *testing.T) {
+	t.Parallel()
+	b := newTestBench(t)
+	p := b.sit("true")
+	gittest.Write(t, p.tree.Path, "HEAD", "the head of the list\n")
+	if err := p.Look(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	file, err := p.Changes(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text, err := os.ReadFile(file); err != nil || !strings.Contains(string(text), "+the head of the list") {
+		t.Fatalf("the Reviewer reads %q, %v", text, err)
+	}
+	gittest.Write(t, p.tree.Path, "HEAD", "tried\n")
+	gittest.Write(t, p.tree.Path, "left.txt", "tried\n")
+	if err := p.PutBack(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if status := gittest.Git(t, p.tree.Path, "status", "--porcelain"); status != "" {
+		t.Fatalf("left behind: %s", status)
+	}
+}
+
 // A check that fails while its worker reads a message is not run once more to
 // tell the worker so. The call after that runs it again.
 func TestACheckThatEndedDuringAMessageIsToldNotRepeated(t *testing.T) {

@@ -39,6 +39,9 @@ func (e *OutcomeError) Error() string {
 
 func (e *OutcomeError) Unwrap() error { return e.Cause }
 
+// noEnd stands for the end of a turn whose channel closed without one.
+var noEnd = runner.Event{Kind: runner.EventEnd, Outcome: runner.OutcomeFailed, Text: "model channel closed without a terminal event"}
+
 // Turn runs a turn of a session and puts its answer into out. began, unless
 // nil, gets the running turn and returns what to do once it is over.
 func Turn(ctx context.Context, channel runner.Channel, options runner.TurnOptions, out any, began func(*runner.Turn) func()) error {
@@ -67,7 +70,10 @@ func Turn(ctx context.Context, channel runner.Channel, options runner.TurnOption
 			drain, cancel := context.WithTimeout(context.Background(), 7*time.Second)
 			defer cancel()
 			go func() { _ = turn.Interrupt(drain) }()
-		case event := <-turn.Events:
+		case event, ok := <-turn.Events:
+			if !ok {
+				event = noEnd
+			}
 			switch event.Kind {
 			case runner.EventActivity:
 				showStep(ctx, steps, event)
@@ -79,10 +85,10 @@ func Turn(ctx context.Context, channel runner.Channel, options runner.TurnOption
 				}
 				provider, _, _ := Choice(channel, "")
 				outcome := &OutcomeError{Outcome: event.Outcome, Detail: event.Text, Provider: provider, Cause: ctx.Err()}
-				if ctx.Err() != nil && event.Text != unconfirmed {
-					return ctx.Err()
-				}
 				if event.Outcome != runner.OutcomeCompleted {
+					if ctx.Err() != nil && event.Text != unconfirmed {
+						return ctx.Err()
+					}
 					if event.Outcome == runner.OutcomeFailed && event.Text == runner.ErrFinalSchema.Error() {
 						return fmt.Errorf("%w: %s", ErrInvalid, event.Text)
 					}

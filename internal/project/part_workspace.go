@@ -17,7 +17,7 @@ import (
 
 // preparePartAttempt gives a part its own folder and saves it.
 func (e *Engine) preparePartAttempt(ctx context.Context, s *projectState, part partSpec) (workspace.Worktree, error) {
-	tree, err := e.partFolder(ctx, s, part)
+	tree, err := e.partFolder(ctx, s, part, e.bench)
 	if err == nil && ctx.Err() != nil { // the plan may have dropped the part meanwhile
 		e.dropCopy(ctx, s, tree)
 		err = ctx.Err()
@@ -34,7 +34,7 @@ func (e *Engine) preparePartAttempt(ctx context.Context, s *projectState, part p
 // partFolder makes a folder of the project a part changes, with the part's
 // submodules. In a multi-folder project the other folders come along beside
 // it, read-only, at their combined tips.
-func (e *Engine) partFolder(ctx context.Context, s *projectState, part partSpec) (workspace.Worktree, error) {
+func (e *Engine) partFolder(ctx context.Context, s *projectState, part partSpec, on bench.Bench) (workspace.Worktree, error) {
 	member, err := s.member(part.Folder)
 	if err != nil {
 		return workspace.Worktree{}, err
@@ -64,7 +64,7 @@ func (e *Engine) partFolder(ctx context.Context, s *projectState, part partSpec)
 	}
 	job := s.job(part)
 	job.Folders = folders
-	return e.bench.Folder(ctx, job)
+	return on.Folder(ctx, job)
 }
 
 // job is what the part's bench knows about it.
@@ -115,7 +115,7 @@ func (e *Engine) checkAgain(ctx context.Context, s *projectState, part partSpec,
 	if !errors.Is(err, bench.ErrGone) {
 		return result, err
 	}
-	if receipt.Attempt, err = e.partFolder(ctx, s, part); err != nil {
+	if receipt.Attempt, err = e.partFolder(ctx, s, part, e.local); err != nil {
 		return checks.Result{}, err
 	}
 	s.mu.Lock()
