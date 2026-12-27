@@ -3,7 +3,7 @@ import type { FolderListing, SkillFile, Attachment, ControlAction, EngineEvent, 
 const eventTypes = [
   'message.created', 'message.updated', 'project.updated', 'channel.updated',
   'part.updated', 'milestone.updated', 'member.updated', 'inbox.updated',
-  'settings.updated', 'activity', 'usage',
+  'settings.updated', 'activity', 'usage', 'computers',
 ] as const;
 
 async function responseData<T>(response: Response): Promise<T> {
@@ -113,7 +113,7 @@ export function httpEngine() {
       };
       const take = (type: typeof eventTypes[number], event: MessageEvent<string>) => {
         heard = Date.now();
-        if (type === 'activity' || type === 'usage') { // unsequenced: never moves the cursor
+        if (type === 'activity' || type === 'usage' || type === 'computers') { // unsequenced: never moves the cursor
           try { on(latest, { type, data: JSON.parse(event.data) } as EngineEvent); } catch { /* the next reading replaces it */ }
           return;
         }
@@ -198,6 +198,27 @@ export function httpEngine() {
     },
     async updateSettings(patch: SettingsPatch) {
       await post('/api/settings', patch);
+    },
+    /** Shows a code for one more computer. */
+    async addComputer() {
+      await post('/api/computers/add', {});
+    },
+    async stopAdding() {
+      await post('/api/computers/stop', {});
+    },
+    async removeComputer(id: string) {
+      await post('/api/computers/remove', { id });
+    },
+    /** Has an agent there look again whether it can work on the project. */
+    async checkComputer(projectId: string, computerId: string) {
+      await post('/api/computers/check', { projectId, computerId });
+    },
+    /** Makes this computer belong to the one at the address. */
+    async joinComputer(address: string, code: string) {
+      await post('/api/computers/join', { address, code });
+    },
+    async leaveComputer() {
+      await post('/api/computers/leave', {});
     },
     /** The last release check, without contacting GitHub. */
     async updateStatus() {

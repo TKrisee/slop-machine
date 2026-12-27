@@ -20,7 +20,11 @@ const shown = (s: McpServer) => s.transport === 'http' ? s.url
   : [(s.command ?? '').split(/[\\/]/).pop() ?? '', ...(s.args ?? []).map(tildeHome)].map(quote).join(' ');
 
 /** Settings › MCP servers: one list for the whole app; projects switch servers on for their lead and workers. */
-export function McpSection({ engine }: { engine: Engine }) {
+export function McpSection({ engine, everywhere = false }: {
+  engine: Engine;
+  /** Every project can use them, as on a computer that belongs to another one. */
+  everywhere?: boolean;
+}) {
   const [servers, setServers] = useState<McpServer[] | null>(null);
   const [text, setText] = useState('');
   const [editing, setEditing] = useState<string | null>(null);
@@ -90,7 +94,7 @@ export function McpSection({ engine }: { engine: Engine }) {
     try { await engine.removeMcpServer(s.id); await load(); } catch (e) { setProblem(e instanceof Error ? e.message : 'Could not remove'); }
   };
   return <section class="sectionbox mcp"><h2>MCP servers</h2>
-    <p>Tools agents can use. Switch each one on in a project's Settings.</p>
+    <p>{everywhere ? 'Extra tools for the agents, in every project that runs here. You can leave this empty.' : 'Tools agents can use. Switch each one on in a project\'s Settings.'}</p>
     {servers === null ? <p class="d">{problem || 'Loading…'}</p> : <>
       {servers.length === 0 && <p class="d">No MCP servers yet.</p>}
       {servers.map(s => <div class="setting mcp-row">
@@ -119,7 +123,7 @@ export function McpSection({ engine }: { engine: Engine }) {
       <div class="mcp-paste">
         <h2>{editing ? `Edit ${servers.find(s => s.id === editing)?.name ?? 'server'}` : 'Add servers'}</h2>
         <p class="d">{editing
-          ? 'Secrets you leave out stay as they are; null removes one. A new command or address needs every secret again and switches the server off in every project.'
+          ? `Secrets you leave out stay as they are; null removes one. A new command or address needs every secret again${everywhere ? '' : ' and switches the server off in every project'}.`
           : 'Paste the mcpServers text from the tool\'s own instructions. Secrets go only in env or headers. If it needs a sign-in, a button appears here.'}</p>
         <textarea class="field mcp-json" rows={editing ? Math.min(24, Math.max(12, text.split('\n').length + 2)) : 7} spellcheck={false} placeholder={EXAMPLE} value={text} onInput={e => setText((e.target as HTMLTextAreaElement).value)} />
         {text.trim() && !config && <p class="send-error">That isn't an {'{ "mcpServers": { … } }'} object with at least one server.</p>}

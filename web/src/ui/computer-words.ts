@@ -1,0 +1,54 @@
+// What the pages say of the computers that work together.
+import type { Computers, ComputerNow, Project, Settings, Snapshot } from '../contract';
+import { withDay } from './when.ts';
+
+/** Whether to ask what this computer is: on an installation without projects, once. */
+export const asksRole = (s: Pick<Snapshot, 'computers' | 'settings' | 'projects'>) => Boolean(s.computers) && !s.settings.role && !s.projects.length;
+
+const SYSTEMS: Record<string, string> = { darwin: 'Mac', windows: 'Windows', linux: 'Linux' };
+export const systemName = (system: string) => SYSTEMS[system] ?? system;
+
+/** A computer's state in a word or two, and the pill's look. */
+export const STATES: Record<ComputerNow['state'], { label: string; look: string }> = {
+  connected: { label: 'Connected', look: 'ok' },
+  connecting: { label: 'Connecting…', look: '' },
+  away: { label: 'Not reachable', look: 'men' },
+  outdated: { label: 'Needs the same version', look: 'men' },
+  removed: { label: 'Removed', look: 'bad' },
+};
+
+/** What to do about a computer that isn't connected, or nothing. `here` is the version of the app on this one. */
+export function stateHelp(c: ComputerNow, here = '', now = new Date()): string {
+  if (c.state === 'away') return `${c.since ? `Not reachable since ${withDay(c.since, now)}. ` : ''}It connects again by itself once it is on and Slop Machine is open there.`;
+  if (c.state === 'outdated') return `${c.name} has ${c.version || 'another version'}, this computer has ${here || 'another one'}. Put the newer one on both. Until then they don’t share any work.`;
+  if (c.state === 'removed') return 'Press Disconnect to finish. Then you can connect it again with a new code, or make it your main computer.';
+  return '';
+}
+
+/** What the access level Low means on a computer that belongs to another one. */
+export const lowHere = (system: string) => (system === 'windows'
+  ? 'Agents can only change their own copy of the project. On Windows they can also start your programs and read your files.'
+  : 'Agents work in a sandbox with the project.') + ' A task that needs more goes to another computer.';
+
+export const busyLine = (c: ComputerNow) => c.busy ? `Processor ${c.busy.processor}%, memory ${c.busy.memory}%` : '';
+
+/** Where a project can run. The first choice leaves it to the app. */
+export const runsOnChoices = (view: Computers) => [{ value: '', label: 'Automatic' }, ...view.computers.map(c => ({ value: c.id, label: c.name }))];
+
+/** Whether another computer can work on a project, as a sentence that goes on after its name. `again` offers to try once more. */
+export function readiness(st: Pick<Settings, 'projectReadiness'>, projectId: string, c: ComputerNow): { text: string; again: boolean } {
+  if (c.trying?.includes(projectId)) return { text: 'is trying it out now.', again: false };
+  const found = st.projectReadiness[projectId]?.[c.id];
+  if (found) {
+    if (!found.ready) return { text: `can’t yet. ${found.missing}`, again: true };
+    return { text: `can work on this project${c.state === 'connected' ? '' : ', but isn’t connected now'}.`, again: false };
+  }
+  return { text: 'hasn’t tried it yet. It does that in a copy, once the project has work.', again: false };
+}
+
+/** The names of the projects that run only on this computer. */
+export const projectsOnlyOn = (st: Pick<Settings, 'projectComputers'>, projects: Project[], id: string) =>
+  projects.filter(p => st.projectComputers[p.id] === id).map(p => p.name);
+
+/** "A", "A and B", "A, B and C". */
+export const listed = (names: string[]) => names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;

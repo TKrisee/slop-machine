@@ -44,6 +44,7 @@ type Config struct {
 	StartPort int
 	Updates   UpdateChecker
 	Launches  LaunchController
+	Computers Computers // nil while the app works on this computer alone
 	MCPOAuth  *MCPOAuth
 	MCPProxy  http.Handler
 	// RuntimeView is a read-only snapshot of observed process state;
@@ -207,6 +208,12 @@ func (s *Server) routes() *http.ServeMux {
 		"POST /api/project/folder":            s.projectFolder,
 		"POST /api/project/folders":           s.projectFolders,
 		"POST /api/project/folders/remove":    s.projectFolders,
+		"POST /api/computers/add":             jsonRoute(s, s.addComputer),
+		"POST /api/computers/stop":            jsonRoute(s, s.stopAdding),
+		"POST /api/computers/remove":          jsonRoute(s, s.removeComputer),
+		"POST /api/computers/check":           jsonRoute(s, s.checkComputer),
+		"POST /api/computers/join":            jsonRoute(s, s.joinComputer),
+		"POST /api/computers/leave":           jsonRoute(s, s.leaveComputer),
 		"POST /api/inbox":                     jsonRoute(s, s.inbox),
 		"POST /api/read":                      jsonRoute(s, s.read),
 		"GET /api/skills":                     s.skillLibrary,
@@ -374,10 +381,11 @@ func (s *Server) snapshot(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, struct {
 		store.Snapshot
-		AgentRuns    bool   `json:"agentRuns"`
-		AgentProblem string `json:"agentProblem,omitempty"`
-		SessionKey   string `json:"sessionKey"`
-	}{snapshot, s.SubmitProjectInput != nil, s.AgentProblem, key})
+		AgentRuns    bool                 `json:"agentRuns"`
+		AgentProblem string               `json:"agentProblem,omitempty"`
+		SessionKey   string               `json:"sessionKey"`
+		Computers    *store.ComputersView `json:"computers,omitempty"`
+	}{snapshot, s.SubmitProjectInput != nil, s.AgentProblem, key, s.computersView()})
 }
 
 func (s *Server) messages(w http.ResponseWriter, r *http.Request) {
@@ -443,7 +451,10 @@ func writeError(w http.ResponseWriter, status int, message string) {
 
 func (s *Server) writeStoreError(w http.ResponseWriter, err error) {
 	var refused skills.Refused
+	var computer store.ComputerError
 	switch {
+	case errors.As(err, &computer):
+		writeError(w, http.StatusBadRequest, computer.Error())
 	case errors.As(err, &refused):
 		writeError(w, http.StatusBadRequest, refused.Error())
 	case errors.Is(err, context.Canceled):
@@ -536,6 +547,15 @@ func (s *Server) streamEvents(w http.ResponseWriter, r *http.Request, heartbeat 
 	if !writeUsage() {
 		return
 	}
+	var computersChanged <-chan struct{} // never, without other computers
+	writeComputers := func() bool {
+		computersChanged = s.Computers.Changed()
+		payload, err := json.Marshal(s.Computers.View())
+		return err == nil && writeFrame("event: computers\ndata: "+string(payload)+"\n\n")
+	}
+	if s.Computers != nil && !writeComputers() {
+		return
+	}
 	for {
 		changed := s.Store.EventsChanged()
 		active, activityChanged, err := s.Store.VisibleActivity(r.Context())
@@ -604,6 +624,10 @@ func (s *Server) streamEvents(w http.ResponseWriter, r *http.Request, heartbeat 
 			return
 		case <-changed:
 		case <-activityChanged:
+		case <-computersChanged:
+			if !writeComputers() {
+				return
+			}
 		case <-heartbeat:
 			s.authenticated(r) // an open page is in use
 			if !writeUsage() || !writeFrame("event: keepalive\ndata: {}\n\n") {

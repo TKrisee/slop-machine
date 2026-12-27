@@ -1,13 +1,15 @@
 import { useState } from 'preact/hooks';
 import type { Engine, Project, ProfileName, Snapshot } from '../contract';
+import { levelName } from './AccessLevel';
 import { Icon } from './icons';
 import { ProjectMcp } from './Mcp';
+import { RunsOn } from './Computers';
 import { workerLimits } from './plan';
 import { ProjectFolders } from './ProjectFolders';
 import { ProjectIcon, ProjectLook } from './ProjectLook';
 import { ProjectRemove } from './ProjectRemove';
 import { ProjectWorkers } from './ProjectWorkers';
-import { ProjectWorkspace, levelName } from './ProjectWorkspace';
+import { ProjectWorkspace } from './ProjectWorkspace';
 import { PROFILES } from './providers';
 import { Select } from './Select';
 
@@ -42,6 +44,7 @@ export function ProjectPage({ s, engine, project, back, go }: { s: Snapshot; eng
       <div class="setting"><div><h2>Worker limit</h2><p>All projects together have {s.settings.workerLimit} {s.settings.workerLimit === 1 ? 'worker' : 'workers'}. Those without their own limit share what the others leave.</p></div>
         <ProjectWorkers settings={s.settings} project={project}
           save={projectWorkers => void save(engine.updateSettings({ projectWorkers }), 'Saved. It holds for the next worker that starts.')} /></div>
+      {s.computers && s.computers.computers.length > 1 && <RunsOn s={s} view={s.computers} engine={engine} project={project} />}
       {note && <p class="muted pop-note" role="status">{note}</p>}
     </section>
     <ProjectWorkspace engine={engine} project={project} pushDefault={s.settings.allowPush} />

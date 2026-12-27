@@ -372,6 +372,7 @@ type Member struct {
 	Effort    string `json:"effort,omitempty"`
 	State     string `json:"state"`
 	Doing     string `json:"doing,omitempty"`
+	Computer  string `json:"computer,omitempty"` // the name of the one it works on, when that isn't the main one
 	Clock            // a worker's time on its part
 }
 
@@ -495,6 +496,17 @@ type Settings struct {
 	CheckUpdates         bool                   `json:"checkUpdates"`
 	Providers            []ProviderStatus       `json:"providers"`
 	Storage              Storage                `json:"storage"`
+
+	Role         string     `json:"role,omitempty"`         // "" until the operator has chosen; one with projects is a main computer
+	Computers    []Computer `json:"computers"`              // those that belong to this one
+	MainComputer *Computer  `json:"mainComputer,omitempty"` // that this one belongs to
+	WorkAccess   Access     `json:"workAccess"`             // what agents may use here while it belongs to another
+	// ProjectComputers names the one computer that does a project's tasks.
+	// Without one the app chooses.
+	ProjectComputers map[string]string `json:"projectComputers"`
+	// ProjectReadiness is whether a project can be worked on, by project and
+	// computer.
+	ProjectReadiness map[string]map[string]Readiness `json:"projectReadiness"`
 }
 
 // WorkersAtOnce is how many workers of a project can work at once: its own
@@ -543,6 +555,9 @@ func defaultSettings() Settings {
 		KeepAwake:            true,
 		CheckUpdates:         true,
 		Providers:            []ProviderStatus{},
+		Computers:            []Computer{},
+		ProjectComputers:     map[string]string{},
+		ProjectReadiness:     map[string]map[string]Readiness{},
 	}
 }
 
@@ -559,6 +574,8 @@ type ProviderUsage struct {
 	AtReserve  bool          `json:"atReserve"`
 	Fresh      bool          `json:"fresh"`
 	ObservedAt string        `json:"observedAt,omitempty"`
+	// SignInState is the ProviderStatus's, which open pages get no other way.
+	SignInState string `json:"signInState,omitempty"`
 }
 
 type RuntimeView struct {

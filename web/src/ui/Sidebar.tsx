@@ -9,7 +9,7 @@ import { ProjectIcon } from './ProjectLook';
 export function Sidebar({ s, sel, go, onSearch, updateReady }: { s: Snapshot; sel: string; go: (channelId: string) => void; onSearch: () => void; updateReady?: boolean }) {
   const inboxWaits = waitsForYou(s.inbox);
   const item = (id: string, ic: any, nm: string, st: any, unread: number, mentions: number) => (
-    <div class={`item${sel === id ? ' sel' : ''}${unread && sel !== id ? ' unread' : ''}`} onClick={() => go(id)}>
+    <div class={`item${sel === id ? ' sel' : ''}${unread && sel !== id ? ' unread' : ''}`} title={nm} onClick={() => go(id)}>
       {ic}
       <div class="meta"><div class="nm">{nm}</div><div class="st">{st}</div></div>
       {sel !== id && (mentions ? <span class="badge men">{mentions}</span> : unread ? <span class="badge">{unread}</span> : null)}

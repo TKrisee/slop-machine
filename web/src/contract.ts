@@ -129,10 +129,12 @@ export interface Part {
 export interface Activity { text: string; since?: string; others?: number }
 export interface Milestone { id: string; projectId: string; index: number; name?: string; title: string; state: 'done' | 'current' | 'next' | 'dropped'; worked?: number; since?: string }
 export interface Member { id: string; projectId: string; name: string; kind: 'lead' | 'worker' | 'tester' | 'reviewer'; provider: Provider; model: string; effort?: Effort; state: 'idle' | 'running' | 'waiting' | 'offline'; doing?: string;
+  /** The name of the computer it works on, when that isn't the main one. */
+  computer?: string;
   /** Seconds a worker took for its part in the runs that ended, and when the one that goes on began. */
   worked?: number; since?: string }
 export interface InboxItem { id: string; projectId?: string; channelId: string; messageId: string; seq: number; kind: 'question' | 'delivery' | 'mention'; /** Who wrote it. */ from: string; title: string; preview: string; /** What the operator answered. */ answer?: string; at: string; unread: boolean; resolved: boolean }
-export interface ProviderUsage { provider: Provider; windows: { name: string; usedPct: number; resetsAt?: string }[]; reservePct: number; atReserve: boolean; fresh: boolean;
+export interface ProviderUsage { provider: Provider; signInState?: ProviderStatus['signInState']; windows: { name: string; usedPct: number; resetsAt?: string }[]; reservePct: number; atReserve: boolean; fresh: boolean;
   /** When the windows were last read; with fresh=false they are the last known values. */
   observedAt?: string }
 export type Effort = 'low' | 'medium' | 'high' | 'xhigh';
@@ -179,14 +181,47 @@ export interface Settings {
   chatter: Chatter;
   providers: ProviderStatus[];
   storage: { appDataGB: number; freeGB: number; freeFloorGB?: number; atFreeFloor?: boolean };
+  /** What this computer is: the one with the projects, or one that belongs to it. Absent until the operator has chosen; one with projects is a main one. */
+  role?: ComputerRole;
+  /** The computers that belong to this one. */
+  computers: Computer[];
+  /** The one this computer belongs to. */
+  mainComputer?: Computer;
+  /** The one computer that does all of a project's tasks, by project: a computer's id, or `main`. A project without one runs wherever it can. */
+  projectComputers: Record<string, string>;
+  /** Whether a project can be worked on, by project and computer. Without an entry nobody has tried it there yet. */
+  projectReadiness: Record<string, Record<string, Readiness>>;
+  /** What agents may use here while this computer belongs to another. */
+  workAccess: Access;
+}
+export type ComputerRole = 'main' | 'helper';
+export interface Computer { id: string; name: string; /** windows, darwin or linux. */ system: string; /** Where this computer reaches it, on the main computer of this one. */ address?: string }
+/** What an agent on a computer found out about working on a project there. */
+export interface Readiness { ready: boolean; /** What isn't there, in the agent's words. */ missing?: string; at: string }
+/** A computer and what it does at this moment. */
+export interface ComputerNow extends Computer {
+  state: 'connected' | 'connecting' | 'away' | 'outdated' | 'removed'; /** Of being away. */ since?: string; version: string;
+  /** How much of it is in use, in percent. */
+  busy?: { processor: number; memory: number };
+  work?: { project: string; who: string; doing: string; since?: string }[];
+  /** The projects, by id, that it is trying out now. */
+  trying?: string[];
+}
+export interface Computers {
+  /** This one first; on a main computer the others follow. */
+  computers: ComputerNow[];
+  /** What to type on one more computer to add it. */
+  adding?: { addresses: string[]; code: string; until: string };
+  /** The computer that this one belongs to. */
+  main?: ComputerNow;
 }
 export interface ProviderStatus {
   provider: Provider; installed: boolean; version: string; note: string;
   signInState: 'signed_in' | 'signed_out' | 'unknown';
   models?: { id: string; label: string; isDefault?: boolean; efforts?: string[] }[];
 }
-export type EditableSettings = Pick<Settings, 'switchWorkersOnLimit' | 'reservePct' | 'workerLimit' | 'projectWorkers' | 'notifications' | 'startOnLogin' | 'keepAwake' | 'debugLogs' | 'projectsDir' | 'profile' | 'freeFloorGB' | 'port' | 'chatter' | 'checkUpdates' | 'allowPush'>;
-/** In `projectWorkers`, 0 takes a project's own limit away. In `profiles`, an empty cheapModel or leadModel is automatic; an omitted field is kept. */
+export type EditableSettings = Pick<Settings, 'switchWorkersOnLimit' | 'reservePct' | 'workerLimit' | 'projectWorkers' | 'notifications' | 'startOnLogin' | 'keepAwake' | 'debugLogs' | 'projectsDir' | 'profile' | 'freeFloorGB' | 'port' | 'chatter' | 'checkUpdates' | 'allowPush' | 'role' | 'workAccess' | 'projectComputers'>;
+/** In `projectWorkers`, 0 takes a project's own limit away. In `projectComputers`, an empty one lets the app choose. In `profiles`, an empty cheapModel or leadModel is automatic; an omitted field is kept. */
 export type SettingsPatch = Partial<Omit<EditableSettings, 'reservePct'>> & { reservePct?: Partial<Record<Provider, number>>; profiles?: Partial<Record<ProfileName, Partial<CostProfile>>> };
 export interface SearchHit {
   messageId: string; channelId: string; projectId?: string; threadOf?: string; kind: MessageKind | 'file' | 'commit';
@@ -219,6 +254,8 @@ export interface Snapshot {
   activity: Record<string, Activity>;
   /** The operator's own emojis, most used first. */
   reactions: string[];
+  /** The computers that work together; absent when the app can't connect any. */
+  computers?: Computers;
 }
 export type EngineEvent =
   | { type: 'message.created' | 'message.updated'; data: Message }
@@ -230,8 +267,10 @@ export type EngineEvent =
   | { type: 'inbox.updated'; data: InboxItem }
   | { type: 'settings.updated'; data: Settings }
   | { type: 'activity'; data: Activity & { channelId: string } }
-  /** Unsequenced: the whole current usage list, sent when a reading changes. */
+  /** Unsequenced: the whole current usage list with the sign-ins, sent when a reading changes. */
   | { type: 'usage'; data: { usage: ProviderUsage[] } }
+  /** Unsequenced: the computers as they are now, sent when something about them changes. */
+  | { type: 'computers'; data: Computers }
   | { type: 'resync'; data: Record<string, never> };
 export interface SendCommand { clientId: string; channelId: string; text: string; replyTo?: string; ping: boolean; attachmentIds: string[]; targetMemberId?: string;
   /** Library skill name when the message is a `/skill` command; `text` is what follows it. */

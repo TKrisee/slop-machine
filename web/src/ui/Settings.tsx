@@ -7,7 +7,8 @@ import { NumberField } from './NumberField';
 import { FolderBrowser } from './FolderBrowser';
 import { usageWindowNotes, withDay, windowName } from './when';
 import type { UpdateState } from './useUpdate';
-import { SETTINGS_TABS, TAB_KEY, initialSettingsTab, type SettingsTab } from './settings-tabs';
+import { TAB_KEY, initialSettingsTab, settingsTabs, type SettingsTab } from './settings-tabs';
+import { ComputersSection, ThisComputer } from './Computers';
 import { McpSection } from './Mcp';
 import { ProjectList, ProjectPage } from './ProjectSettings';
 import { Switch } from './Switch';
@@ -68,11 +69,13 @@ export function SettingsView({ s, engine, update, projectId, openProject, go }: 
   projectId: string; openProject: (projectId: string) => void;
 }) {
   const st = s.settings;
+  const tabs = settingsTabs(s);
+  const helper = st.role === 'helper';
   const [saved, setSaved] = useState('');
   const [problem, setProblem] = useState('');
   const [browsing, setBrowsing] = useState(false);
   const [quit, setQuit] = useState(false);
-  const [tab, setTab] = useState<SettingsTab>(() => initialSettingsTab(location.hash, safeStorage()?.getItem(TAB_KEY) ?? null, projectId));
+  const [tab, setTab] = useState<SettingsTab>(() => initialSettingsTab(tabs, location.hash, safeStorage()?.getItem(TAB_KEY) ?? null, projectId));
   const choose = (next: SettingsTab) => { setTab(next); safeStorage()?.setItem(TAB_KEY, next); if (projectId) openProject(''); };
   const project = tab === 'projects' ? s.projects.find(p => p.id === projectId) : undefined;
   useEffect(() => { if (location.hash === '#settings') history.replaceState(null, '', '?c=settings'); }, []);
@@ -111,6 +114,7 @@ export function SettingsView({ s, engine, update, projectId, openProject, go }: 
       <p>{[p.installed ? `Installed, version ${p.version}.` : 'Not installed.', p.note && `${p.note[0].toUpperCase()}${p.note.slice(1)}${/[.!?]$/.test(p.note) ? '' : '.'}`].filter(Boolean).join(' ')}</p></div>
       <span class={`pill ${!p.installed || signed === 'signed_out' ? 'bad' : signed === 'signed_in' ? 'ok' : ''}`}>{!p.installed ? 'Missing' : signed === 'signed_in' ? 'Signed in' : signed === 'signed_out' ? 'Signed out' : 'Unknown'}</span></div>;
   };
+  const providerRows = [...st.providers].sort((a, b) => byProviderName(a.provider, b.provider)).map(provider);
   const providerAlert = st.providers.some(p => !p.installed || p.signInState === 'signed_out')
     || s.usage.some(u => u.atReserve);
   const alerts: Partial<Record<SettingsTab, boolean>> = { providers: providerAlert, app: st.storage.atFreeFloor, about: update.status?.state === 'available' };
@@ -126,7 +130,7 @@ export function SettingsView({ s, engine, update, projectId, openProject, go }: 
   const panels: Record<SettingsTab, preact.JSX.Element> = {
     general: <>
       <section class="sectionbox"><h2>Work</h2>
-        <div class="setting"><div><h2>Worker limit</h2><p>How many workers can work at once, in all projects together.{given > 0 && ` The projects’ own limits take ${given} of them.`}</p></div>
+        <div class="setting"><div><h2>Worker limit</h2><p>How many workers can work at once, in all projects{(s.computers?.computers.length ?? 0) > 1 && ' and on all computers'} together.{given > 0 && ` The projects’ own limits take ${given} of them.`}</p></div>
           <NumberField label="Worker limit" value={st.workerLimit} min={Math.max(1, given)} max={64} unit={n => n === 1 ? 'worker' : 'workers'}
             onChange={n => save({ workerLimit: n }, 'Worker limit')} /></div>
         <div class="setting"><div><h2>Agent chatter</h2><p>How much the agents write on their own. They always answer you.</p></div>
@@ -156,9 +160,11 @@ export function SettingsView({ s, engine, update, projectId, openProject, go }: 
       </section>
     </>,
     projects: project ? <ProjectPage key={project.id} s={s} engine={engine} project={project} back={() => choose('projects')} go={go} /> : <ProjectList s={s} open={openProject} />,
+    computers: !s.computers ? <></> : helper ? <ThisComputer s={s} view={s.computers} engine={engine} signIns={providerRows} />
+      : <ComputersSection s={s} view={s.computers} engine={engine} openProjects={() => choose('projects')} />,
     models: <ProfileSection st={st} save={(patch, what) => void save(patch, what)} />,
     providers: <>
-      <section class="sectionbox"><h2>Provider CLIs</h2>{[...st.providers].sort((a, b) => byProviderName(a.provider, b.provider)).map(provider)}
+      <section class="sectionbox"><h2>Provider CLIs</h2>{providerRows}
         {st.providers.length === 0 && <p class="muted">No provider status yet.</p>}</section>
       <section class="sectionbox"><h2>Usage limits</h2><p>What happens when a provider runs out.</p>
         <div class="setting"><div><h2>Switch workers on limit</h2><p>New work goes to the other provider.</p></div>
@@ -224,27 +230,27 @@ export function SettingsView({ s, engine, update, projectId, openProject, go }: 
         <Switch on={st.checkUpdates} label="Check for updates" set={v => { void save({ checkUpdates: v }, 'Update checks'); if (v) void update.check(); }} /></div>
     </section></>,
   };
-  const current = SETTINGS_TABS.find(t => t.id === tab) ?? SETTINGS_TABS[0];
+  const current = tabs.find(t => t.id === tab) ?? tabs[0];
   const onKey = (e: KeyboardEvent) => {
-    const i = SETTINGS_TABS.findIndex(t => t.id === tab);
-    const next = e.key === 'ArrowDown' ? i + 1 : e.key === 'ArrowUp' ? i - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? SETTINGS_TABS.length - 1 : -2;
+    const i = tabs.indexOf(current);
+    const next = e.key === 'ArrowDown' ? i + 1 : e.key === 'ArrowUp' ? i - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1 : -2;
     if (next === -2) return;
     e.preventDefault();
-    const target = SETTINGS_TABS[(next + SETTINGS_TABS.length) % SETTINGS_TABS.length];
+    const target = tabs[(next + tabs.length) % tabs.length];
     choose(target.id);
     (e.currentTarget as HTMLElement).querySelector<HTMLElement>(`#set-tab-${target.id}`)?.focus();
   };
   return <main class="main">
-    <div class="head"><span class="t">Settings</span><span class="sub">{project ? `${current.label}, ${project.name}` : current.label}</span></div>
+    <div class="head"><span class="t">{helper ? 'Slop Machine' : 'Settings'}</span><span class="sub">{project ? `${current.label}, ${project.name}` : current.label}</span></div>
     <div class="pane">
-      <h1>Settings{saved && <span class="saved">✓ {saved} saved</span>}</h1>
-      <p>Everything here can be changed at any time.</p>
+      <h1>{helper ? s.computers?.computers[0].name ?? 'Slop Machine' : 'Settings'}{saved && <span class="saved">✓ {saved} saved</span>}</h1>
+      {!helper && <p>Everything here can be changed at any time.</p>}
       {problem && <p class="send-error" role="alert">{problem}</p>}
       <div class="set-layout">
         <nav class="set-nav" aria-label="Settings sections">
           <div role="tablist" aria-orientation="vertical" onKeyDown={onKey}>
-            {SETTINGS_TABS.map(t => <button type="button" role="tab" id={`set-tab-${t.id}`} aria-selected={t.id === tab} aria-controls="set-panel"
-              tabIndex={t.id === tab ? 0 : -1} class={t.id === tab ? 'on' : ''} onClick={() => choose(t.id)}>
+            {tabs.map(t => <button type="button" role="tab" id={`set-tab-${t.id}`} aria-selected={t === current} aria-controls="set-panel"
+              tabIndex={t === current ? 0 : -1} class={t === current ? 'on' : ''} onClick={() => choose(t.id)}>
               <span>{t.label}</span>{alerts[t.id] && <i class="set-dot" title="Needs attention" aria-label="needs attention" />}</button>)}
           </div>
         </nav>

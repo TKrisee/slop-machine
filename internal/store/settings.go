@@ -52,6 +52,9 @@ type SettingsPatch struct {
 	ReservePct           map[string]int             `json:"reservePct"`
 	WorkerLimit          *int                       `json:"workerLimit"`
 	ProjectWorkers       map[string]int             `json:"projectWorkers"` // 0 takes a project's own limit away
+	Role                 *string                    `json:"role"`
+	WorkAccess           *Access                    `json:"workAccess"`
+	ProjectComputers     map[string]string          `json:"projectComputers"` // "" lets the app choose
 	Notifications        *string                    `json:"notifications"`
 	StartOnLogin         *bool                      `json:"startOnLogin"`
 	KeepAwake            *bool                      `json:"keepAwake"`
@@ -113,6 +116,15 @@ func (s *Store) UpdateSettingsWithCatalog(ctx context.Context, patch SettingsPat
 		if err := setProjectWorkers(ctx, tx, &settings, patch.ProjectWorkers); err != nil {
 			return Settings{}, err
 		}
+		if patch.Role != nil {
+			if err := setRole(ctx, tx, &settings, *patch.Role); err != nil {
+				return Settings{}, err
+			}
+		}
+		setPreference(&settings.WorkAccess, patch.WorkAccess)
+		if err := setProjectComputers(ctx, tx, &settings, patch.ProjectComputers); err != nil {
+			return Settings{}, err
+		}
 		if patch.ProjectsDir != nil {
 			path, err := AbsoluteFolder(*patch.ProjectsDir)
 			if err != nil {
@@ -145,7 +157,7 @@ func (s *Store) UpdateSettingsWithCatalog(ctx context.Context, patch SettingsPat
 		}
 		return settings, nil
 	})
-	if err == nil && (patch.WorkerLimit != nil || len(patch.ProjectWorkers) != 0) {
+	if err == nil && (patch.WorkerLimit != nil || len(patch.ProjectWorkers) != 0 || len(patch.ProjectComputers) != 0) {
 		s.wakeForAccess()
 	}
 	return settings, err

@@ -205,15 +205,17 @@ function Now({ s, project: p, engine, go, onOpenPart, onPlan }: {
     {others.map(m => {
       const doing = activity();
       return <div key={m.id} class="now-row" title={modelLine(m, s.settings.providers)}><Mark look={m.kind === 'lead' ? 'lead' : 'in'} text={m.name[0]} />
-        <div><b>{m.name}</b><div class="now-doing">{doing?.text.startsWith(m.name) ? <Doing activity={{ ...doing, others: undefined }} beside={m.name} /> : <span class="doing-now">Working</span>}{model(m)}</div></div></div>;
+        <div><b>{m.name}{m.computer && ` · on ${m.computer}`}</b><div class="now-doing">{doing?.text.startsWith(m.name) ? <Doing activity={{ ...doing, others: undefined }} beside={m.name} /> : <span class="doing-now">Working</span>}{model(m)}</div></div></div>;
     })}
     {working.map(x => {
       const doing = activity(x.id);
       const reviewed = reviewer && doing?.text.startsWith(reviewer.name);
       const on = reviewed ? reviewer : x;
+      const computer = members.find(m => m.id === `worker:${x.id}`)?.computer; // a part stays on one, with its review
       return <button type="button" key={x.id} class="now-row" title={`${x.title}\n${modelLine(on, s.settings.providers)}\nClick to open its thread`} onClick={() => onOpenPart(x.id)}>
         <Mark look={reviewed ? 'in' : 'w'} text={reviewed ? 'R' : `W${x.worker?.replace(/\D/g, '') ?? ''}`} />
-        <div><b>{fmt(x.title)}</b><div class="now-doing">{doing ? <Doing activity={doing} beside={x.worker} /> : <span class="doing-now">Working</span>}{model(on)}</div></div></button>;
+        <div><b>{fmt(x.title)}</b><div class="now-doing">{doing ? <Doing activity={doing} beside={x.worker} /> : <span class="doing-now">Working</span>}{model(on)}</div>
+          {computer && <span class="now-on">{reviewed ? reviewer.name : x.worker} · on {computer}</span>}</div></button>;
     })}
   </>;
 }

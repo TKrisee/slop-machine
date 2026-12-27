@@ -15,7 +15,12 @@ export function reduce(s: Snapshot, seq: number, ev: EngineEvent): Snapshot {
     return { ...s, activity };
   }
   // Fresh usage readings replace the whole list, including an empty one; they carry no sequence.
-  if (ev.type === 'usage') return { ...s, usage: ev.data.usage };
+  if (ev.type === 'usage') {
+    const { usage } = ev.data;
+    const providers = s.settings.providers.map(p => ({ ...p, signInState: usage.find(u => u.provider === p.provider)?.signInState ?? p.signInState }));
+    return { ...s, usage, settings: { ...s.settings, providers } };
+  }
+  if (ev.type === 'computers') return { ...s, computers: ev.data };
   if (seq <= s.seq) return s; // duplicate
   const n: Snapshot = { ...s, seq };
   switch (ev.type) {

@@ -531,10 +531,18 @@ Every route checks the host and the session, and every write checks `Origin`. Ro
 Store writes append to the `events` table with a sequence number and wake the readers (`EventsChanged`).
 
 - `GET /api/snapshot` returns everything at one sequence.
-- `GET /api/events` streams sequenced events from there over SSE, plus `activity` lines and `usage`, which aren't sequenced (`streamEvents`). The page (`App.tsx`) draws once for everything that arrives together, and marks an open chat as read once for each new message, not for each event: being read is an event too.
+- `GET /api/events` streams sequenced events from there over SSE, plus `activity` lines, `usage` and `computers`, which aren't sequenced (`streamEvents`). The page (`App.tsx`) draws once for everything that arrives together, and marks an open chat as read once for each new message, not for each event: being read is an event too.
 - A cursor ahead of the log, or with a gap, gets `resync`.
 - A page that connects again looks whether the app now serves another build of it (`renewPage` in `http-engine.ts`). If so it reloads itself, once no text is typed, no file attached and no picture open.
 - The line under a chat (`store/activity.go`) is in memory only. Each agent at work has one `ActivityHandle` for the project chat and its part's thread. It shows the step that has run longest and since when: what the agent says a `run_host_command` does (`doing`), the check, a connected tool, or what the provider reports (`showStep`). Of several agents, the project chat shows the one that has been at the same step the longest, and how many more are at work; the **Now** tab shows each part's own.
+
+### Several computers
+
+One installation is the main one, with the projects, and others can belong to it (`store/computers.go`). The settings record remembers the role, the other computers, the computer an operator chose for a project (`ProjectComputers`; none lets the app choose) and what an agent found out about working on a project there (`ProjectReadiness`).
+
+The server reaches the connection through `server.Computers`. `View` is everything the pages show at this moment, and `Changed` makes the event stream send it again. The connection saves what must last with the store: `SaveComputer`, `RemoveComputer`, `SetMainComputer`, `SaveReadiness`. Its errors for the operator are `store.ComputerError`, which the API passes on as they are.
+
+A computer that belongs to another one shows only `ThisComputer`, **App & storage** and **About** (`settingsTabs`). An installation without projects asks for its role first (`asksRole`).
 
 ### Where the UI code lives
 
@@ -542,7 +550,7 @@ Store writes append to the `events` table with a sequence number and wake the re
 - `web/src/http-engine.ts` handles the session, the API calls and the event stream.
 - `web/src/store.ts` reduces events into state.
 - `web/src/contract.ts` holds the wire types. Keep it in step with `contract/api.md` and the Go types.
-- The screens are in `web/src/ui`: `Sidebar`, `Chat`, `Message`, `Composer`, `Thread`, `Live` (the right panel), `Settings`, `Mcp`, the `Project*` settings panels, `FolderBrowser` and `Overlays`.
+- The screens are in `web/src/ui`: `Sidebar`, `Chat`, `Message`, `Composer`, `Thread`, `Live` (the right panel), `Settings`, `Computers`, `Mcp`, the `Project*` settings panels, `FolderBrowser` and `Overlays`.
 - Pure helpers (`cards.ts`, `draft.ts` and others) are tested in `web/src/test` with `node --test`.
 - Styles are in `web/src/styles`.
 

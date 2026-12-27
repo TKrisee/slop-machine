@@ -2,7 +2,7 @@
 
 # Slop Machine
 
-Slop Machine is a local app for macOS, Linux and Windows. You say in a chat what you want built. Codex and Claude agents plan the work, build it in your project folders, check it, and commit it to your local Git. One program serves the app in your browser. It listens only on your own computer.
+Slop Machine is a local app for macOS, Linux and Windows. You say in a chat what you want built. Codex and Claude agents plan the work, build it in your project folders, check it, and commit it to your local Git. One program serves the app in your browser. It listens only on your own computer, unless you add [more of your computers](#several-computers).
 
 ## Requirements
 
@@ -26,7 +26,7 @@ make build
 ./bin/slop-machine
 ```
 
-The app opens in your browser with a one-time sign-in link. Starting it a second time makes the copy that is already running open your browser with a new link. When you start another version, or the same one from another folder, the running one stops and the one you opened takes over. **Settings** > **App & storage** > **Stop Slop Machine** ends it.
+The app opens in your browser with a one-time sign-in link. A new installation first asks whether this is your main computer or works along with [another one](#several-computers). Starting it a second time makes the copy that is already running open your browser with a new link. When you start another version, or the same one from another folder, the running one stops and the one you opened takes over. **Settings** > **App & storage** > **Stop Slop Machine** ends it.
 
 On a Mac, `make app` then packs that build as `bin/Slop Machine.app`. Move it to your Applications folder and open it like any other app. It runs in the background, without a window or an icon in the Dock, and writes what it has to say to `~/Library/Logs/Slop Machine.log`. `make app SIGN="Developer ID Application: …"` signs it with your own certificate.
 
@@ -273,6 +273,7 @@ When Git can't put a folder back, for example because a merge or rebase is in pr
 - **Name and icon**: how the project appears in the sidebar. The icon is an emoji, a picture of yours or the first letters of the name. The folder keeps its name.
 - **Cost profile**: follow Settings, or choose one for this project.
 - **Worker limit**: share what the other projects leave, or give this one its own.
+- **Runs on**: which of your computers do its tasks, once you have [more than one](#several-computers).
 - **Folders**: add or remove the project's repositories.
 - **MCP servers**: switch each server on for the lead, the workers, or both.
 - **Access level**: what agents may use on your computer. Each level adds to the one before:
@@ -288,6 +289,38 @@ The access level is Low and all switches are off by default. They apply only to 
 When work needs a setting that is off, the chat shows one card, such as "This project needs Unity on your computer. Allow it?", with **Allow** and **Deny**. It says what allowing means for you. Only a button answers it. **Allow** turns the setting on at once, or sets the access level the card names, and the settings show it too. Changing it there yourself also settles the card. Only the parts that need it wait; the rest keep running. With **Deny**, the lead plans without it. A **Deny** on uploading during a delivery delivers on your computer only.
 
 The same kind of card asks before an agent uses one of your own skills: "An agent wants to use your own skill X. Allow it?", with **Allow** and **Deny**. **Allow** copies the skill into Slop Machine. After **Deny**, the work goes on without it.
+
+## Several computers
+
+Your computers can share the work on your projects, as many as you like. One is the main computer. The chat, the plan and your project folders are there, and all finished work comes together there. Tasks run on every computer, the main one too.
+
+### Add a computer
+
+1. On the other computer, install the same version of Slop Machine, and Codex or Claude Code (see [Requirements](#requirements)). Sign in to the CLI there: each computer uses its own sign-ins.
+2. On the main computer, press **Add a computer** in **Settings** > **Computers**. It shows an address and a code, which works for ten minutes and for one computer.
+3. Open Slop Machine on the other computer, choose **This computer works along with another one**, and type in the address and the code. If it was set up before, first press **Change** in its **Settings** > **Computers**. That works as long as it has no projects.
+
+Both computers have to be in the same home or office network. The main computer answers there only while it shows a code or other computers belong to it, and only to those. The connection is encrypted. No computer can start a command on another one: they pass on tasks and files, and the agents on each computer decide which commands to run there.
+
+### What runs where
+
+A task runs on one computer from start to end, with its checks and its Reviewer, in a copy of the project there. The app gives it to the computer with the most free processor time and memory. The **Worker limit** counts the workers on all computers together.
+
+Another computer only gets tasks of projects that can be worked on there. You don't have to set that up: the first time a project has work, an agent on the other computer tries it out in a copy, with what is installed there. Until it says yes, the project's tasks run on the main computer. **Runs on**, in the project's settings, shows for each computer whether it can work on the project and what is missing. When you have installed that, press **Check again**. **Runs on** can also name one computer, and then all of the project's tasks run there. That is for a project so heavy that it slows down the computer you work on.
+
+So the other computer needs the programs that your projects need, such as a game engine or a database. It has its own MCP servers and its own access level, and a task that needs more goes to another computer.
+
+**Settings** > **Computers** lists all of them with what they do now and how busy they are. In a project's **Now** tab, the computer stands behind the name of a worker that isn't on the main one. When a computer is switched off or can't be reached, another one takes over its tasks after ten minutes. While the main computer is off, the others wait for it. **Remove** ends its connection for good.
+
+### The page on the other computer
+
+The other computer has no Shop and no projects. Its page shows which computer it belongs to, what it does now and how busy it is. There you set:
+
+- its **Access level**, which counts for everything agents do on this computer, whatever the project's own level is. The levels are [the same as a project's](#access-cards-and-project-settings), and it starts at Low;
+- its **MCP servers**. Every project that runs there can use them;
+- **Disconnect**. After that you can connect it again with a new code, or make it a main computer of its own.
+
+It also shows whether Codex and Claude are signed in there. **App & storage** and **About** are the same as on the main computer. Both need the same version of Slop Machine: with different ones no tasks go there, and both pages say which version each has.
 
 ## Missing programs
 
@@ -419,7 +452,7 @@ Slop Machine never handles your provider logins: Codex and Claude use their own 
 
 ## Safety
 
-- The app listens only on your own computer, and only your browser session can use it.
+- The app's page is only on your own computer, and only your browser session can use it. When you [add a computer](#several-computers), the main one also answers in your home or office network, only to the computers you added.
 - Agents work in their own copies, never in your folder. Only delivery writes there, with plain Git.
 - Copies and temporary folders left by a crash are removed at the next start. A copy's unsaved work is saved first on an archive ref in your repository, where it outlives the copy. A copy whose repository Git can't reach, such as one on a drive that isn't plugged in, stays, and the log names it. Your own worktrees and branches are never touched.
 - Your uncommitted work is committed, stashed or left alone. It is thrown away only when you press **Throw them away**.
@@ -429,7 +462,7 @@ Slop Machine never handles your provider logins: Codex and Claude use their own 
 - Agents can't change `.lfsconfig`.
 - Agents' GitHub tools are read-only.
 - MCP secrets stay in the credential store. Anything that would show one to an agent is withheld.
-- MCP servers, a higher access level and pushing stay off per project until you allow them.
+- MCP servers, a higher access level and pushing stay off per project until you allow them. What you set up on the [page of another computer](#the-page-on-the-other-computer) counts for every project that runs there.
 - Below the access level Full, commands outside the sandbox can write only in the copy and their own folders. Your operating system enforces it.
 - Checks run in the worker's copy with a private home folder and their own temporary folder.
 - Remove saves an added folder's state on a backup branch before resetting it.

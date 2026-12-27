@@ -16,9 +16,9 @@ The launch link carries a one-time token in the `#t=` fragment. The app opens it
 
 ## Snapshot and events
 
-`GET /api/snapshot` returns a `Snapshot`: `seq`, `me`, `projects`, `channels`, `messages` (by channel), `parts`, `milestones`, `members`, `inbox`, `usage`, `settings`, `activity` (per channel, what is being done there: `{text, since?, others?}`), `reactions` (up to six of the operator's own emojis, most used first), `agentRuns`, `agentProblem` and `sessionKey` (see Session; the UI keeps it in memory only).
+`GET /api/snapshot` returns a `Snapshot`: `seq`, `me`, `projects`, `channels`, `messages` (by channel), `parts`, `milestones`, `members`, `inbox`, `usage`, `settings`, `activity` (per channel, what is being done there: `{text, since?, others?}`), `reactions` (up to six of the operator's own emojis, most used first), `agentRuns`, `agentProblem`, `sessionKey` (see Session; the UI keeps it in memory only) and `computers` (see Computers).
 
-`GET /api/events?since=<seq>` streams server-sent events. A reconnect uses `Last-Event-ID` when present. The stream starts with `: connected`, an activity reset and one `usage` event. Sequenced events carry `id: <seq>`; apply them in order and ignore duplicates. A `keepalive` event comes every 15 seconds with the current usage: a client that hears nothing for longer has lost the connection, also when its browser doesn't say so, and connects again. `resync` means the cursor is ahead or has a gap: load a new snapshot.
+`GET /api/events?since=<seq>` streams server-sent events. A reconnect uses `Last-Event-ID` when present. The stream starts with `: connected`, an activity reset, one `usage` event and, when the app can connect computers, one `computers` event. Sequenced events carry `id: <seq>`; apply them in order and ignore duplicates. A `keepalive` event comes every 15 seconds with the current usage: a client that hears nothing for longer has lost the connection, also when its browser doesn't say so, and connects again. `resync` means the cursor is ahead or has a gap: load a new snapshot.
 
 | Event | Data | Sequenced |
 | --- | --- | --- |
@@ -33,6 +33,7 @@ The launch link carries a one-time token in the `#t=` fragment. The app opens it
 | `resync` | `{}` | yes (also sent when a project is removed) |
 | `activity` | `{channelId, text, since?, others?}`: `since` is when that began, and `others` how many more are at work there; an empty `text` clears it | no |
 | `usage` | `{usage: ProviderUsage[]}` | no |
+| `computers` | `Computers`, whole, each time something about them changes | no |
 
 ## Messages and chat
 
@@ -96,6 +97,9 @@ The launch link carries a one-time token in the `#t=` fragment. The app opens it
 | `notifications` | `mentions_deliveries`, `off` |
 | `workerLimit` | 1–64 (4), for all projects together |
 | `projectWorkers` | per project ID: its own worker limit, 0 takes it away (none) |
+| `role` | `main`, or `helper` for a computer that belongs to another (none: not chosen yet) |
+| `projectComputers` | per project ID: the ID of the one computer that does its tasks, `main` for the main one, or an empty one to let the app choose (none) |
+| `workAccess` | `low`, `medium`, `high`, `full` (`low`): what agents may use here while this computer belongs to another |
 | `reservePct` | per provider `codex`, `claude`: 0–100 (5) |
 | `switchWorkersOnLimit` | boolean (true) |
 | `startOnLogin`, `keepAwake`, `checkUpdates` | boolean (true) |
@@ -111,7 +115,27 @@ The launch link carries a one-time token in the `#t=` fragment. The app opens it
 - If `startOnLogin` is saved but the system refuses the login entry, the response is `503` "Preference saved. The system change could not be applied.".
 - `POST /api/returned` says that the operator is back at the page, so finished work that isn't online yet is tried again at once. It answers `{ok}`.
 - `POST /api/quit` answers `{ok}` and ends the app. The agents' work goes on at the next start.
-- Read-only fields: `providers` (CLI, version, sign-in state, models), `storage` (`appDataGB`, `freeGB`, `freeFloorGB`, `atFreeFloor`), `startPort`, `activePort`, `appVersion`, `appCommit`.
+- A computer with projects, or that others belong to, can't become a `helper`, and one that belongs to another can't become `main`: `400` with the reason.
+- Read-only fields: `computers` (`Computer[]`, those that belong to this one), `mainComputer` (the one this computer belongs to, with its `address`), `projectReadiness` (per project ID and computer ID: `ready`, `missing` with what isn't there in an agent's words, and `at`; without an entry nobody has tried it), `providers` (CLI, version, sign-in state, models), `storage` (`appDataGB`, `freeGB`, `freeFloorGB`, `atFreeFloor`), `startPort`, `activePort`, `appVersion`, `appCommit`.
+
+## Computers
+
+`Computers` is what is known of the computers that work together: `computers` (`ComputerNow[]`, this one first, with the ID `main`), `adding` while a code is shown (`addresses`, `code`, `until`), and on a computer that belongs to another `main`, that one as a `ComputerNow`. The snapshot has no `computers` when the app can't connect any.
+
+| Route | Request | Response |
+| --- | --- | --- |
+| `POST /api/computers/add` | `{}`. Shows a code for one more computer | `{ok}` |
+| `POST /api/computers/stop` | `{}`. Takes the code away | `{ok}` |
+| `POST /api/computers/remove` | `id` | `{ok}` |
+| `POST /api/computers/check` | `projectId`, `computerId`. An agent there looks again whether it can work on the project | `{ok}` |
+| `POST /api/computers/join` | `address`, `code`. This computer then belongs to the one at the address | `{ok}` |
+| `POST /api/computers/leave` | `{}` | `{ok}` |
+
+- What a change did arrives as a `computers` event, and what is saved of it also as `settings.updated`.
+- `ComputerNow`: `id`, `name`, `system` (`darwin`, `linux`, `windows`), `state`, `since` (of being away), `version` of the app there, `busy` (`processor` and `memory` in percent, once measured), `work` (`{project, who, doing, since?}[]`, names for the operator) and `trying` (the IDs of the projects it is trying out now).
+- `state` is `connected`, `connecting`, `away`, `outdated` (it has another version of the app) or `removed` (only of `main`: it has removed this computer).
+- When something doesn't work the answer is `400` with a sentence for the operator: a wrong code, one that doesn't work any more, nothing at the address, an address in another network, or another version.
+- Removing a computer also removes its entries in `projectComputers` and `projectReadiness`.
 
 ## Updates
 
@@ -174,9 +198,9 @@ The full types are in `web/src/contract.ts`. The parts other code relies on:
   - `check`: `part`, `cmd`, `exit`, `ok`, `outputTail`, `treeId`.
 - `Part.status`: `queued`, `running`, `merged`, `cancelled`, `blocked`. In a multi-folder project `Part.folder` names the folder the part changes. `Part.provider`, `model` and `effort` are the planned ones until its worker starts, then the ones it runs on.
 - `Milestone`: `name` is a few words for lists, `title` says what it delivers.
-- `Member`: `provider`, `model` and `effort` are those of its latest session. `Member.state`: `idle`, `running`, `waiting` (a worker between turns or not started), `offline` (finished). `worked` on a worker's `Member` and on a `Milestone` is how many seconds it took in the runs that ended, and `since` when the one that goes on began. `Milestone.state`: `done`, `current`, `next`.
+- `Member`: `provider`, `model` and `effort` are those of its latest session. `computer` is the name of the computer it works on, when that isn't the main one. `Member.state`: `idle`, `running`, `waiting` (a worker between turns or not started), `offline` (finished). `worked` on a worker's `Member` and on a `Milestone` is how many seconds it took in the runs that ended, and `since` when the one that goes on began. `Milestone.state`: `done`, `current`, `next`.
 - `InboxItem.kind`: `question`, `delivery`, `mention`. `seq` is the message's own, `from` who wrote it, and `answer` what the operator answered, absent before that and when the app closed the question.
-- `ProviderUsage`: `windows` (`name`, `usedPct`, `resetsAt`), `reservePct`, `atReserve`, `fresh`, `observedAt`.
+- `ProviderUsage`: `windows` (`name`, `usedPct`, `resetsAt`), `reservePct`, `atReserve`, `fresh`, `observedAt`, `signInState` (as in `ProviderStatus`, so that a sign-in shows on open pages).
 - `SearchHit.kind`: a message kind, `file` or `commit`.
 - `Effort`: `low`, `medium`, `high`, `xhigh`.
 

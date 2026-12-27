@@ -8,6 +8,8 @@ import { InboxView } from './Inbox';
 import { ShopLive, ProjectPanel } from './Live';
 import { PartInfo, PartThread } from './Thread';
 import { SettingsView } from './Settings';
+import { ChooseRole } from './Computers';
+import { asksRole } from './computer-words';
 import { SearchOverlay, Viewer, type ViewerItem, type ViewerList } from './Overlays';
 import { slug } from './format';
 import { plain } from './Markdown';
@@ -149,6 +151,10 @@ export function App({ engine }: { engine: Engine }) {
       {problem && <button class="btn" type="button" onClick={() => { setProblem(''); setReload(v => v + 1); }}>Try again</button>}
     </main>;
   }
+
+  if (asksRole(s)) return <ChooseRole engine={engine} />;
+  // A computer that belongs to another one has no projects and no chat, only its settings.
+  if (s.settings.role === 'helper') return <div class="app alone"><SettingsView s={s} engine={engine} update={update} projectId="" openProject={openSettings} go={go} /></div>;
 
   /** Opens the chat with that name or the message with that number. */
   const goSlug = async (name: string) => {

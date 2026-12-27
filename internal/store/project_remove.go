@@ -53,10 +53,12 @@ func (s *Store) DeleteProject(ctx context.Context, projectID string) error {
 			}
 		}
 		settings, err := readSettings(ctx, tx)
-		if err != nil || settings.ProjectWorkers[projectID] == 0 {
+		if err != nil {
 			return err
 		}
 		delete(settings.ProjectWorkers, projectID)
+		delete(settings.ProjectComputers, projectID)
+		delete(settings.ProjectReadiness, projectID)
 		return writeSettings(ctx, tx, settings)
 	})
 	if err == nil {

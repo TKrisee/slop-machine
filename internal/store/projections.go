@@ -303,7 +303,7 @@ func writeWorkerPresence(ctx context.Context, tx *sql.Tx, channelID string, part
 	err = writeMember(ctx, tx, channelID, Member{
 		ID: "worker:" + part.ID, ProjectID: part.ProjectID, Name: part.Worker, Kind: "worker",
 		Provider: part.Provider, Model: part.Model, Effort: part.Effort, State: state, Doing: doing,
-		Clock: was.run(state == "running"),
+		Computer: was.Computer, Clock: was.run(state == "running"),
 	})
 	return errors.Join(err, runMilestone(ctx, tx, part))
 }

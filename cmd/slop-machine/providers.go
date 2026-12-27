@@ -199,7 +199,7 @@ func (p *providerRuntime) usageView(ctx context.Context) []store.ProviderUsage {
 	for _, provider := range p.providers {
 		account, reserve := p.account(provider.name), settings.ReservePct[provider.name]
 		view := store.ProviderUsage{Provider: provider.name, Windows: []store.UsageWindow{}, ReservePct: reserve,
-			Fresh: account.fresh(), AtReserve: account.atReserve(reserve)}
+			Fresh: account.fresh(), AtReserve: account.atReserve(reserve), SignInState: account.status.SignInState}
 		if !account.at.IsZero() {
 			view.Windows = append(view.Windows, account.windows...)
 			view.ObservedAt = account.at.UTC().Format(time.RFC3339)

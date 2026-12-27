@@ -178,6 +178,7 @@ button.now-row:hover{background:var(--bg2)}
 .now-doing{display:flex;justify-content:space-between;gap:8px;font-size:12px}
 .now-row .doing-now{color:var(--tx2)}
 .now-row small{flex:none;font-size:12px;color:var(--tx3)}
+.now-on{display:block;font-size:12px;color:var(--tx3);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 /* Plan: the milestones, and in each its parts by state */
 .mile{border-top:1px solid var(--line);font-size:13px}
 .mile:first-child{border-top:0}
@@ -474,3 +475,36 @@ button.now-row:hover{background:var(--bg2)}
 .mcp-device p{margin:4px 0}
 .mcp-code-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .mcp-code{font:600 20px var(--mono);letter-spacing:2px;color:var(--tx0)}
+/* The computers that work together */
+.app.alone{grid-template-columns:minmax(0,1fr)}
+.choose-role{display:grid;grid-template-columns:minmax(0,560px);place-content:start center;height:100vh;overflow:auto;padding-top:14vh}
+.choose-role h1{display:flex;align-items:center;gap:10px;color:var(--tx0);font-size:22px}
+.choose-role .record:hover:not(:disabled),.choose-role .record:focus-visible{border-color:var(--acc);outline:0}
+.choose-role .record p{margin:4px 0 0;color:var(--tx2);font-size:13px}
+.sectionbox .setting.computer{align-items:flex-start;margin-top:0}
+.computer .pill{margin-left:4px}
+.pane .send-error{color:var(--bad)}
+.computer-work{margin:4px 0 6px;padding-left:18px;font-size:13px;overflow-wrap:anywhere}
+.link-btn.accent{color:var(--acc);display:inline}
+.link-btn:focus-visible{outline:2px solid var(--acc);outline-offset:2px;border-radius:3px}
+.join-code{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 14px;align-items:baseline;margin:10px 0}
+.join-code dd{display:flex;flex-wrap:wrap;gap:4px 18px}
+.join-form{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px;margin:12px 0}
+.join-form label{display:grid;gap:4px;flex:1 1 250px;font-size:13px}
+.join-form .field{width:100%;min-width:0;font:600 16px var(--mono)}
+.join-form .btn{height:36px}
+.readiness{list-style:none;margin:0 0 10px;font-size:13px;color:var(--tx2)}
+.readiness li{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:3px 0}
+.readiness b{color:var(--tx1);font-weight:600}
+.readiness .bt{flex:none}
+/* A narrow window: the sidebar keeps its pictures, and a setting's control goes under its text. */
+@media (max-width:760px){
+  .app.no-right{grid-template-columns:56px minmax(0,1fr)}
+  .no-right .brand{font-size:0;padding:0 14px}
+  .no-right .search,.no-right .sec,.no-right .item .meta,.no-right .item .badge,.no-right .me>:not(.gear){display:none}
+  .no-right .item{padding:7px 4px}
+  .pane{padding:18px 14px}
+  .setting{flex-wrap:wrap;gap:8px 16px}
+  .join-code{grid-template-columns:minmax(0,1fr)}
+  .join-code .mcp-code{font-size:18px;letter-spacing:1px}
+}
