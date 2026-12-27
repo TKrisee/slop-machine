@@ -168,6 +168,7 @@ func runWithOptions(ctx context.Context, dataDirectory string, noBrowser, enable
 			config.FolderRemoved = agents.engine.FolderRemoved
 			config.UpdateFolder = agents.engine.UpdateFolder
 			config.FolderBehind = agents.engine.FolderBehind
+			config.Returned = agents.engine.LookOnline
 			config.InspectFolder = func(inspectCtx context.Context, path string) (string, string, error) {
 				repo, err := agents.workspaces.InspectExisting(inspectCtx, path)
 				return repo.Folder, repo.CommonDir, err

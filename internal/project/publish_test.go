@@ -358,10 +358,10 @@ func TestWhatCannotBeMergedIsSaidOnceAndTriedAgain(t *testing.T) {
 			p.github.mu.Lock()
 			p.github.refuse, p.github.barred, p.github.unread, p.github.checks = nil, nil, nil, ""
 			p.github.mu.Unlock()
-			p.engine.publishAgain(p.state, 0)
 			ctx, stop := context.WithCancel(t.Context())
 			done := make(chan error, 1)
 			go func() { done <- p.engine.Run(ctx) }()
+			p.engine.LookOnline() // the operator comes back from GitHub
 			p.waitOnline(t, "p-two.txt")
 			for end := time.Now().Add(20 * time.Second); loadState(t, p.engine, p.state.ChannelID).BranchMode.Left; time.Sleep(20 * time.Millisecond) {
 				if time.Now().After(end) {

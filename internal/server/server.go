@@ -64,6 +64,8 @@ type Config struct {
 	// FolderBehind counts what isn't in there yet.
 	UpdateFolder func(ctx context.Context, projectID string, anyway bool, seen []string) (store.FolderUpdate, error)
 	FolderBehind func(projectID string) int
+	// Returned hears that the operator is back at the page.
+	Returned func()
 	// OpenFolder shows a folder on the operator's screen.
 	OpenFolder func(context.Context, string) error
 	// Quit ends the app.
@@ -176,6 +178,7 @@ func (s *Server) routes() *http.ServeMux {
 		"GET /api/folders":                    s.folders,
 		"GET /api/update":                     func(w http.ResponseWriter, r *http.Request) { s.updateStatus(w, r, false) },
 		"POST /api/quit":                      s.quit,
+		"POST /api/returned":                  s.returned,
 		"POST /api/update/check":              func(w http.ResponseWriter, r *http.Request) { s.updateStatus(w, r, true) },
 		"POST /api/send":                      jsonRoute(s, s.send),
 		"POST /api/answer":                    jsonRoute(s, s.answer),
@@ -236,6 +239,13 @@ func (s *Server) quit(w http.ResponseWriter, _ *http.Request) {
 	s.Quit()
 }
 
+func (s *Server) returned(w http.ResponseWriter, _ *http.Request) {
+	if s.Returned != nil {
+		s.Returned()
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
 // jsonErrors turns the mux's plain-text 404 and 405 into API errors.
 type jsonErrors struct{ http.ResponseWriter }
 
@@ -286,8 +296,15 @@ func (s *Server) originAllowed(r *http.Request) bool {
 	return r.Method == http.MethodGet || r.Method == http.MethodHead
 }
 
+// startSession exchanges a launch link's token for a session. An open page
+// whose browser dropped the cookie gets it back for its session key.
 func (s *Server) startSession(w http.ResponseWriter, r *http.Request) {
 	token, supplied := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if supplied && s.signedIn(r.Context(), token) {
+		setSessionCookie(w, token)
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+		return
+	}
 	s.mu.Lock()
 	expires, found := s.bootstrap[token]
 	accepted := supplied && found && expires.After(time.Now())
@@ -310,22 +327,29 @@ func (s *Server) startSession(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusInternalServerError, "Could not start the browser session")
 			return
 		}
-		http.SetCookie(w, &http.Cookie{
-			Name: sessionCookie, Value: value, Path: "/api", HttpOnly: true, SameSite: http.SameSiteStrictMode,
-		})
+		setSessionCookie(w, value)
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
-// authenticated also counts as use of the session, which keeps it signed in.
+// setSessionCookie gives the cookie no end date, because the browser would
+// keep it on disk then, where an agent's command could read it.
+func setSessionCookie(w http.ResponseWriter, value string) {
+	http.SetCookie(w, &http.Cookie{
+		Name: sessionCookie, Value: value, Path: "/api", HttpOnly: true, SameSite: http.SameSiteStrictMode,
+	})
+}
+
 func (s *Server) authenticated(r *http.Request) bool {
 	cookie, err := r.Cookie(sessionCookie)
-	if err != nil {
-		return false
-	}
+	return err == nil && s.signedIn(r.Context(), cookie.Value)
+}
+
+// signedIn also counts as use of the session, which keeps it signed in.
+func (s *Server) signedIn(ctx context.Context, session string) bool {
 	now := time.Now()
-	valid, err := s.Store.UseBrowserSession(r.Context(), sha256.Sum256([]byte(cookie.Value)), now, now.Add(sessionIdle))
-	if err != nil && r.Context().Err() == nil {
+	valid, err := s.Store.UseBrowserSession(ctx, sha256.Sum256([]byte(session)), now, now.Add(sessionIdle))
+	if err != nil && ctx.Err() == nil {
 		s.Logger.Error("could not check or renew the browser session", "error", err)
 	}
 	return valid
@@ -341,11 +365,16 @@ func (s *Server) snapshot(w http.ResponseWriter, r *http.Request) {
 	for i := range snapshot.Projects {
 		s.applyLive(r.Context(), &snapshot.Projects[i])
 	}
+	var key string
+	if session, err := r.Cookie(sessionCookie); err == nil {
+		key = session.Value
+	}
 	writeJSON(w, http.StatusOK, struct {
 		store.Snapshot
 		AgentRuns    bool   `json:"agentRuns"`
 		AgentProblem string `json:"agentProblem,omitempty"`
-	}{snapshot, s.SubmitProjectInput != nil, s.AgentProblem})
+		SessionKey   string `json:"sessionKey"`
+	}{snapshot, s.SubmitProjectInput != nil, s.AgentProblem, key})
 }
 
 func (s *Server) messages(w http.ResponseWriter, r *http.Request) {

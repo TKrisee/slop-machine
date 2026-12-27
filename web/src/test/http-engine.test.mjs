@@ -28,3 +28,42 @@ it('connects again from the last change when the app has gone silent', t => {
   assert.equal(opened.length, 2);
   assert.equal(opened[1].closed, true);
 });
+
+it('signs the open page in again when the browser drops the cookie', async t => {
+  let cookie = true, valid = true;
+  const asked = [], opened = [];
+  t.after(() => { delete globalThis.fetch; delete globalThis.location; delete globalThis.EventSource; });
+  globalThis.location = { hash: '' };
+  globalThis.fetch = async (url, init) => {
+    asked.push(url);
+    if (url === '/api/session') {
+      if (valid && init.headers.Authorization === 'Bearer the-key') cookie = true;
+      return Response.json({}, { status: cookie ? 200 : 401 });
+    }
+    if (!cookie) return Response.json({ error: 'You are signed out.' }, { status: 401 });
+    return Response.json(url === '/api/snapshot' ? { seq: 3, sessionKey: 'the-key' } : { message: { id: 'sent' } });
+  };
+  globalThis.EventSource = class extends EventTarget {
+    static CLOSED = 2;
+    constructor() { super(); opened.push(this); }
+    close() { this.readyState = 2; }
+  };
+  const engine = httpEngine();
+  assert.deepEqual(await engine.snapshot(), { seq: 3 }); // the key goes no further
+
+  cookie = false;
+  assert.deepEqual(await engine.send({ text: 'hello' }), { id: 'sent' });
+  assert.deepEqual(asked.splice(0), ['/api/snapshot', '/api/send', '/api/session', '/api/send']);
+
+  cookie = false;
+  let stop;
+  const again = new Promise(resolve => { stop = engine.subscribe(3, (_, event) => resolve(event.type)); });
+  opened[0].close();
+  opened[0].dispatchEvent(new Event('error'));
+  assert.equal(await again, 'resync');
+  stop();
+  assert.equal(cookie, true);
+
+  cookie = valid = false; // the app has ended the sign-in itself
+  await assert.rejects(engine.send({ text: 'hello' }), /You are signed out/);
+});

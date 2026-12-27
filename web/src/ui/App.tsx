@@ -62,6 +62,18 @@ export function App({ engine }: { engine: Engine }) {
     return () => window.removeEventListener('keydown', key);
   }, []);
 
+  useEffect(() => {
+    let told = 0;
+    const back = () => {
+      if (document.visibilityState !== 'visible' || Date.now() - told < 5000) return;
+      told = Date.now();
+      void engine.returned().catch(() => undefined);
+    };
+    document.addEventListener('visibilitychange', back);
+    window.addEventListener('focus', back);
+    return () => { document.removeEventListener('visibilitychange', back); window.removeEventListener('focus', back); };
+  }, [engine]);
+
   const selected = s?.channels.find(c => c.id === sel);
   // A channel can disappear while it's open, for example when its project is
   // removed. Go back to the Shop and drop the stale address and thread.

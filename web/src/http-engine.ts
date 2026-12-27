@@ -27,14 +27,14 @@ async function renewPage() {
 export function httpEngine() {
   let connected = false;
   let bootstrap: Promise<void> | undefined;
+  // Signs this page in again when the browser drops the cookie. It stays in memory: on disk an agent's command could read it.
+  let sessionKey = '';
+  const exchange = (key: string) => fetch('/api/session', { method: 'POST', headers: { Authorization: `Bearer ${key}` } });
   async function establishSession(): Promise<void> {
     const fragment = new URLSearchParams(location.hash.slice(1));
     const token = fragment.get('t');
     if (!token) return;
-    await fetch('/api/session', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token}` },
-    });
+    await exchange(token);
     // A refused token is left to the snapshot request: with a session cookie it still loads.
     fragment.delete('t');
     const remainder = fragment.toString();
@@ -46,41 +46,47 @@ export function httpEngine() {
     await bootstrap;
   }
 
-  async function post<T>(endpoint: string, command: object): Promise<T> {
+  async function signedIn<T extends { status: number }>(request: () => Promise<T>): Promise<T> {
     await session();
-    const response = await fetch(endpoint, {
+    const answer = await request();
+    if (answer.status !== 401 || !sessionKey) return answer;
+    await exchange(sessionKey);
+    return request();
+  }
+
+  async function post<T>(endpoint: string, command: object): Promise<T> {
+    return responseData<T>(await signedIn(() => fetch(endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(command),
-    });
-    return responseData<T>(response);
+    })));
   }
 
   async function get<T>(endpoint: string): Promise<T> {
-    await session();
-    return responseData<T>(await fetch(endpoint));
+    return responseData<T>(await signedIn(() => fetch(endpoint)));
   }
 
-  function uploadFile(endpoint: string, form: FormData, onProgress?: (fraction: number) => void): Promise<unknown> {
+  async function uploadFile(endpoint: string, form: FormData, onProgress?: (fraction: number) => void): Promise<unknown> {
     // XMLHttpRequest because fetch has no upload progress. Same-origin cookie auth.
-    return session().then(() => new Promise((resolve, reject) => {
+    const { status, responseText } = await signedIn(() => new Promise<XMLHttpRequest>((resolve, reject) => {
       const request = new XMLHttpRequest();
       request.open('POST', endpoint);
       request.upload.onprogress = event => { if (event.lengthComputable) onProgress?.(event.loaded / event.total); };
-      request.onload = () => {
-        let body: { ok?: boolean; error?: string } | null = null;
-        try { body = JSON.parse(request.responseText); } catch { /* handled below */ }
-        if (request.status >= 200 && request.status < 300 && body) resolve(body);
-        else reject(new Error(body?.error || `Upload failed (${request.status})`));
-      };
+      request.onload = () => resolve(request);
       request.onerror = () => reject(new Error('Upload failed: the app is not reachable'));
       request.send(form);
     }));
+    let body: { ok?: boolean; error?: string } | null = null;
+    try { body = JSON.parse(responseText); } catch { /* handled below */ }
+    if (status >= 200 && status < 300 && body) return body;
+    throw new Error(body?.error || `Upload failed (${status})`);
   }
 
   return {
     async snapshot() {
-      return get<Snapshot>('/api/snapshot');
+      const { sessionKey: key, ...snapshot } = await get<Snapshot & { sessionKey: string }>('/api/snapshot');
+      sessionKey = key;
+      return snapshot;
     },
     subscribe(since: number, on: (seq: number, ev: EngineEvent) => void) {
       let connection: EventSource;
@@ -98,6 +104,10 @@ export function httpEngine() {
         connection = new EventSource(`/api/events?since=${latest}`);
         connection.addEventListener('keepalive', () => { heard = Date.now(); });
         connection.addEventListener('resync', resync);
+        // Closed for good means refused, mostly for a dropped cookie. When the app can't be reached, the watch below tries.
+        connection.addEventListener('error', event => {
+          if ((event.target as EventSource).readyState === EventSource.CLOSED) void signedIn(() => fetch('/api/update')).then(resync, () => undefined);
+        });
         connection.addEventListener('open', () => { if (connected) void renewPage(); connected = true; });
         for (const type of eventTypes) connection.addEventListener(type, raw => take(type, raw as MessageEvent<string>));
       };
@@ -129,6 +139,10 @@ export function httpEngine() {
         open();
       }, 5000);
       return () => { clearInterval(watch); connection.close(); };
+    },
+    /** Tells the app that the operator is back at the page, so it sees at once what they did elsewhere. */
+    async returned() {
+      await post('/api/returned', {});
     },
     async send(command: SendCommand) {
       return (await post<{ message: Message }>('/api/send', command)).message;

@@ -193,6 +193,18 @@ func (e *Engine) publish(ctx context.Context, s *projectState, turn inTurn) {
 	})
 }
 
+// LookOnline has every project with work left look now, because the operator
+// may just have allowed or merged it on GitHub.
+func (e *Engine) LookOnline() {
+	e.activeMu.Lock()
+	clear(e.publishAt)
+	for channel := range e.builds {
+		e.wakeBuild(channel)
+	}
+	e.activeMu.Unlock()
+	e.signal()
+}
+
 func (e *Engine) publishAgain(s *projectState, wait time.Duration) {
 	e.activeMu.Lock()
 	defer e.activeMu.Unlock()
@@ -338,7 +350,10 @@ func (e *Engine) upload(ctx context.Context, s *projectState, pub workspace.Publ
 	return moved, nil
 }
 
-const allowOnGitHub = "Open the app's settings with the gear at the bottom left, then MCP servers, and press Choose repos next to GitHub. There, add this project's repository, and accept new permissions if GitHub shows any. The app tries again by itself."
+const (
+	triesAgain    = "The app tries again when you come back to this page, and every ten minutes."
+	allowOnGitHub = "Open the app's settings with the gear at the bottom left, then MCP servers, and press Choose repos next to GitHub. There, add this project's repository, and accept new permissions if GitHub shows any. " + triesAgain
+)
 
 // mergePull pushes the work and merges its pull request on GitHub.
 func (e *Engine) mergePull(ctx context.Context, s *projectState, pub workspace.Publication, branch, child string, turn inTurn) (link string, wait time.Duration, err error) {
@@ -354,9 +369,9 @@ func (e *Engine) mergePull(ctx context.Context, s *projectState, pub workspace.P
 	pr, err := github.Ensure(ctx, githubpr.Request{Repository: repo, Base: pub.Upstream, Head: branch, Title: title, Body: body})
 	switch {
 	case errors.Is(err, githubpr.ErrNoProgram):
-		return "", 0, &notOnline{text: "The finished tasks are uploaded, but the app can't merge them because GitHub's program gh isn't installed on this computer. Get it from https://cli.github.com. The app tries again by itself.", cause: err}
+		return "", 0, &notOnline{text: "The finished tasks are uploaded, but the app can't merge them because GitHub's program gh isn't installed on this computer. Get it from https://cli.github.com. " + triesAgain, cause: err}
 	case errors.Is(err, githubpr.ErrSignedOut):
-		return "", 0, &notOnline{text: "The finished tasks are uploaded, but the app can't merge them because it isn't signed in to GitHub. Open the app's settings with the gear at the bottom left, then MCP servers, and sign in to GitHub. The app tries again by itself.", cause: err}
+		return "", 0, &notOnline{text: "The finished tasks are uploaded, but the app can't merge them because it isn't signed in to GitHub. Open the app's settings with the gear at the bottom left, then MCP servers, and sign in to GitHub. " + triesAgain, cause: err}
 	case err != nil:
 		return "", 0, &notOnline{text: fmt.Sprintf("The finished tasks are uploaded, but GitHub didn't let the app open a pull request in %s/%s. ", pub.Owner, pub.Repo) + allowOnGitHub, cause: err}
 	}

@@ -382,9 +382,9 @@ func (e *Engine) Run(stop context.Context) (runErr error) {
 				return err
 			}
 		case <-e.cfg.Store.ProjectAccessChanges():
+			e.LookOnline()
 			e.activeMu.Lock()
 			building := slices.Collect(maps.Keys(e.builds))
-			clear(e.publishAt)
 			e.activeMu.Unlock()
 			for _, channel := range building { // the others look below
 				e.hand(channel, e.reconcileManualAccessQuestions)

@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -56,12 +57,21 @@ func TestBrowserSessionSurvivesRestartWithoutReusingBootstrap(t *testing.T) {
 		t.Fatal("independent exchanges shared a cookie")
 	}
 	do(server, "GET", "/api/snapshot", "", first, 200)
-	do(server, "GET", "/api/snapshot", "", second, 200)
+	// A page whose browser dropped the cookie gets the same one for its key.
+	var page struct{ SessionKey string }
+	if err := json.Unmarshal(do(server, "GET", "/api/snapshot", "", second, 200).Body.Bytes(), &page); err != nil {
+		t.Fatal(err)
+	}
+	do(server, "GET", "/api/snapshot", "", nil, 401)
+	if again := do(server, "POST", "/api/session", page.SessionKey, nil, 200).Result().Cookies()[0]; again.String() != second.String() {
+		t.Fatalf("got %v back for %v", again, second)
+	}
 	expired := &http.Cookie{Name: sessionCookie, Value: strings.Repeat("a", 64)}
 	if err := db.SaveBrowserSession(t.Context(), sha256.Sum256([]byte(expired.Value)), time.Now().Add(-time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	do(server, "GET", "/api/snapshot", "", expired, 401)
+	do(server, "POST", "/api/session", expired.Value, nil, 401)
 }
 
 // A sign-in ends after a time without use, never under a page that is open.

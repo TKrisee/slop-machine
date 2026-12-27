@@ -12,11 +12,11 @@ Slop Machine serves the UI and this API on IPv4 loopback. The handlers are in `i
 
 ## Session
 
-The launch link carries a one-time token in the `#t=` fragment. The app opens it in the browser, or prints it at start with `--no-browser`; a second start never receives it. The client sends it as `Authorization: Bearer <token>` to `POST /api/session` and removes the fragment. A token is single-use and valid for 2 minutes. The response is `{ok:true}` and sets the HttpOnly, SameSite=Strict cookie `agentchat_session` with `Path=/api`. A browser session ends after 30 days without use: every request and an open event stream keep it going. The browser may drop the cookie when it quits. Every route below needs it, except `/api/session`, `/api/mcp/proxy` and `/api/mcp/oauth/callback`.
+The launch link carries a one-time token in the `#t=` fragment. The app opens it in the browser, or prints it at start with `--no-browser`; a second start never receives it. The client sends it as `Authorization: Bearer <token>` to `POST /api/session` and removes the fragment. A token is single-use and valid for 2 minutes. The response is `{ok:true}` and sets the HttpOnly, SameSite=Strict cookie `agentchat_session` with `Path=/api`. A browser session ends after 30 days without use: every request and an open event stream keep it going. The browser may drop the cookie at any time. `POST /api/session` with the snapshot's `sessionKey` as the bearer token sets the same cookie again while the session lasts. Every route below needs it, except `/api/session`, `/api/mcp/proxy` and `/api/mcp/oauth/callback`.
 
 ## Snapshot and events
 
-`GET /api/snapshot` returns a `Snapshot`: `seq`, `me`, `projects`, `channels`, `messages` (by channel), `parts`, `milestones`, `members`, `inbox`, `usage`, `settings`, `activity` (per channel, what is being done there: `{text, since?, others?}`), `reactions` (up to six of the operator's own emojis, most used first), `agentRuns` and `agentProblem`.
+`GET /api/snapshot` returns a `Snapshot`: `seq`, `me`, `projects`, `channels`, `messages` (by channel), `parts`, `milestones`, `members`, `inbox`, `usage`, `settings`, `activity` (per channel, what is being done there: `{text, since?, others?}`), `reactions` (up to six of the operator's own emojis, most used first), `agentRuns`, `agentProblem` and `sessionKey` (see Session; the UI keeps it in memory only).
 
 `GET /api/events?since=<seq>` streams server-sent events. A reconnect uses `Last-Event-ID` when present. The stream starts with `: connected`, an activity reset and one `usage` event. Sequenced events carry `id: <seq>`; apply them in order and ignore duplicates. A `keepalive` event comes every 15 seconds with the current usage: a client that hears nothing for longer has lost the connection, also when its browser doesn't say so, and connects again. `resync` means the cursor is ahead or has a gap: load a new snapshot.
 
@@ -106,6 +106,7 @@ The launch link carries a one-time token in the `#t=` fragment. The app opens it
 
 - Model IDs are `provider:model`. In `profiles`, an empty `leadModel` or `cheapModel` is automatic. A patch that removes the selected lead model from `models` returns `400` "Switch the Lead model before removing it from the profile.".
 - If `startOnLogin` is saved but the system refuses the login entry, the response is `503` "Preference saved. The system change could not be applied.".
+- `POST /api/returned` says that the operator is back at the page, so finished work that isn't online yet is tried again at once. It answers `{ok}`.
 - `POST /api/quit` answers `{ok}` and ends the app. The agents' work goes on at the next start.
 - Read-only fields: `providers` (CLI, version, sign-in state, models), `storage` (`appDataGB`, `freeGB`, `freeFloorGB`, `atFreeFloor`), `startPort`, `activePort`, `appVersion`, `appCommit`.
 
