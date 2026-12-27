@@ -1261,3 +1261,11 @@ func TestAHostileComputer(t *testing.T) {
 	body.Close()
 	<-uploaded
 }
+
+func TestAComputersNameIsItsOwn(t *testing.T) {
+	for host, want := range map[string]string{"Studio.local": "Studio", "studio.fritz.box": "studio", "DESKTOP-4": "DESKTOP-4", "": "This computer"} {
+		if got := ownName(host); got != want {
+			t.Errorf("%q is called %q", host, got)
+		}
+	}
+}

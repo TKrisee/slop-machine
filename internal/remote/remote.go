@@ -11,6 +11,7 @@
 package remote
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log/slog"
@@ -171,11 +172,15 @@ func (c *Computers) link(ctx context.Context, methods map[string]link.Handler, b
 }
 
 func hostName() string {
-	name, err := os.Hostname()
-	if name = strings.TrimSuffix(name, ".local"); err != nil || name == "" {
-		return "This computer"
-	}
-	return name
+	name, _ := os.Hostname()
+	return ownName(name)
+}
+
+// ownName leaves out what the network adds to a computer's name, such as .local
+// or .lan.
+func ownName(host string) string {
+	name, _, _ := strings.Cut(host, ".")
+	return cmp.Or(name, "This computer")
 }
 
 // listening is this one's end as a main computer, which begins here if it is
