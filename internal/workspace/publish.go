@@ -127,7 +127,7 @@ func (m *Manager) Upstream(ctx context.Context, p Project) (Publication, error) 
 }
 
 func (m *Manager) fetchLinks(ctx context.Context, p Project, commit string) error {
-	links, err := m.boundLinks(ctx, p, commit)
+	links, err := m.Links(ctx, p, commit)
 	if err != nil {
 		return err
 	}
@@ -153,11 +153,11 @@ func (m *Manager) Publications(ctx context.Context, p Project, tip, branch strin
 	if err != nil || own.In || len(p.Submodules) == 0 {
 		return []Publication{own}, err
 	}
-	links, err := m.boundLinks(ctx, p, tip)
+	links, err := m.Links(ctx, p, tip)
 	if err != nil {
 		return nil, err
 	}
-	there, err := m.boundLinks(ctx, p, own.Main)
+	there, err := m.Links(ctx, p, own.Main)
 	if err != nil {
 		return nil, err
 	}
@@ -260,7 +260,7 @@ func (m *Manager) JoinResolved(ctx context.Context, p Project, tip, other, merge
 	if len(p.Submodules) != 0 {
 		var links [3]map[string]string
 		for i, commit := range []string{tip, other, merged} {
-			if links[i], err = m.boundLinks(ctx, p, commit); err != nil {
+			if links[i], err = m.Links(ctx, p, commit); err != nil {
 				return "", err
 			}
 		}

@@ -32,11 +32,11 @@ func (m *Manager) DeliverAsIs(ctx context.Context, project Project, anchor, tip,
 	if err := m.verifyAttachedSubmodules(ctx, project); err != nil {
 		return delivery, err
 	}
-	old, err := m.boundLinks(ctx, project, "HEAD")
+	old, err := m.Links(ctx, project, "HEAD")
 	if err != nil {
 		return delivery, err
 	}
-	links, err := m.boundLinks(ctx, project, candidate)
+	links, err := m.Links(ctx, project, candidate)
 	for _, s := range project.Submodules {
 		delivery.Children = append(delivery.Children, ChildDelivery{Path: s.Path, Repository: s.Repository, Parent: old[s.Path], Candidate: links[s.Path]})
 	}

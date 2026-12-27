@@ -1,0 +1,88 @@
+package workspace
+
+import (
+	"context"
+	"fmt"
+	"slices"
+)
+
+// Adopt takes over what another computer committed on a project's commit base.
+// from is the project with the repositories the work is in now: a submodule's
+// is another one only when the work may change it (writable), and none of them
+// is one of the operator's. Everything Commit refuses in a folder here is
+// refused before anything reaches the operator's repositories. There ref holds
+// the work, in the submodules first, since the project records their commits.
+func (m *Manager) Adopt(ctx context.Context, p, from Project, base, commit, ref string, writable []string) error {
+	old, err := m.Links(ctx, from, base)
+	if err != nil {
+		return err
+	}
+	links, err := m.Links(ctx, from, commit)
+	if err != nil {
+		return err
+	}
+	if err := m.refuseChanges(ctx, from, base, commit); err != nil {
+		return err
+	}
+	var changed []int
+	for i, sub := range from.Submodules {
+		before, after := old[sub.Path], links[sub.Path]
+		if before == after {
+			continue
+		}
+		changed = append(changed, i)
+		if !slices.Contains(writable, sub.Path) {
+			return readOnly(sub.Path, []string{"its commit"})
+		}
+		if err := m.refuseChanges(ctx, sub.Repository, before, after); err != nil {
+			return fmt.Errorf("submodule %q: %w", sub.Path, err)
+		}
+	}
+	for _, i := range changed {
+		sub := from.Submodules[i]
+		if err := m.takeOver(ctx, p.Submodules[i].Repository.Folder, sub.Repository.Folder, links[sub.Path], ref); err != nil {
+			return fmt.Errorf("submodule %q: %w", sub.Path, err)
+		}
+	}
+	return m.takeOver(ctx, p.Folder, from.Folder, commit, ref)
+}
+
+// refuseChanges refuses what Commit refuses in the files that differ between
+// two commits.
+func (m *Manager) refuseChanges(ctx context.Context, p Project, base, commit string) error {
+	out, err := m.git(ctx, p.Folder, nil, "diff-tree", "--no-commit-id", "--name-status", "--no-renames", "--no-ext-diff", "-r", "-z", base, commit, "--")
+	if err != nil {
+		return err
+	}
+	var there []string
+	for change := range slices.Chunk(splitNUL(out), 2) {
+		if err := refusePath(p, change[1], change[0] != "D"); err != nil {
+			return err
+		}
+		if change[0] != "D" {
+			there = append(there, change[1])
+		}
+	}
+	return privateKeys(there, func(args ...string) ([]byte, error) {
+		return m.git(ctx, p.Folder, nil, slices.Concat(grepKeys, []string{commit}, args)...)
+	})
+}
+
+// takeOver copies exactly this commit from the app's own repository in from
+// into the one in folder, on ref. No ref has it any more there when more was
+// sent since.
+func (m *Manager) takeOver(ctx context.Context, folder, from, commit, ref string) error {
+	run := gitRun{env: ownPrograms}
+	_, err := execGit(ctx, folder, run, "fetch", "--quiet", "--no-tags", "--no-recurse-submodules", "--no-auto-maintenance", "--no-write-fetch-head", from, "+"+commit+":"+ref)
+	return err
+}
+
+// Release lets go of what Adopt keeps on ref, once it is combined.
+func (m *Manager) Release(ctx context.Context, p Project, ref string) error {
+	for _, repo := range repos(p) {
+		if _, err := m.line(ctx, repo.Repository.Folder, "update-ref", "-d", ref); err != nil {
+			return err
+		}
+	}
+	return nil
+}

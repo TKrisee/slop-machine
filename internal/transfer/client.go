@@ -1,0 +1,405 @@
+package transfer
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"net"
+	"net/http"
+	"net/http/httputil"
+	"net/url"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+
+	"github.com/TKrisee/slop-machine/internal/checkscratch"
+	"github.com/TKrisee/slop-machine/internal/workspace"
+)
+
+// Client is the helping computer's side.
+type Client struct {
+	Root       string // a folder of its own, with one for each project's repositories
+	Workspaces *workspace.Manager
+	turns      sync.Map // for each project, whose repositories take one change at a time
+}
+
+// Peer is how a client reaches an Attempt on the main computer: its address,
+// and a connection that ends at that computer and no other.
+type Peer struct {
+	URL       string
+	Transport http.RoundTripper
+}
+
+// Prepare sets up a worker's folder for an attempt, with the project's other
+// folders beside it as on the main computer. Work that was begun before is in
+// it, and its Base is still what that builds on. A folder that comes with an
+// error is for the caller to drop. An attempt has one folder: when it is lost,
+// a new attempt goes on from what was sent.
+func (c *Client) Prepare(ctx context.Context, main Peer, a Assignment) (workspace.Worktree, error) {
+	folders, err := c.Fetch(ctx, main, a)
+	if err != nil {
+		return workspace.Worktree{}, err
+	}
+	tree, err := c.Workspaces.PrepareWork(ctx, folders)
+	if err != nil {
+		return tree, err
+	}
+	for i, child := range tree.Submodules {
+		tree.Submodules[i].ReadOnly = !slices.ContainsFunc(a.Folders[0].Submodules, func(sub Submodule) bool { return sub.Path == child.Path && sub.Writable })
+	}
+	if a.Folders[0].Begun == "" {
+		return tree, nil
+	}
+	// On another base the work would undo what the others did since.
+	if _, err := gitLine(ctx, tree.Project.Folder, "merge-base", "--is-ancestor", a.Folders[0].Commit, a.Folders[0].Begun); err != nil {
+		return tree, fmt.Errorf("the work begun doesn't build on the commit given with it: %w", err)
+	}
+	commits := map[string]string{tree.Project.CommonDir: a.Folders[0].Begun}
+	for _, sibling := range tree.Siblings {
+		commits[sibling.Project.CommonDir] = sibling.Base
+	}
+	return tree, c.Workspaces.Place(ctx, tree, commits)
+}
+
+// Fetch brings the assignment's commits into this computer's own repositories
+// of the project. With the assignment after an Attempt.Update it moves the
+// project's tip there, for workspace.Update.
+func (c *Client) Fetch(ctx context.Context, main Peer, a Assignment) ([]workspace.Checkout, error) {
+	root, unlock, err := c.lock(ctx, a.Project)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	address, stop, err := relay(main)
+	if err != nil {
+		return nil, err
+	}
+	defer stop()
+	var folders []workspace.Checkout
+	for _, folder := range a.Folders {
+		at, err := under(root, folder.Path) // laid out as there, so that a worker's folders are too
+		if err != nil {
+			return nil, err
+		}
+		p, err := c.repository(ctx, at, a.Attempt, folder.Commit)
+		if err == nil {
+			err = c.fetch(ctx, main, address, folder.Repo, p, folder.Commit, folder.Begun)
+		}
+		if err != nil {
+			return nil, err
+		}
+		checkout := workspace.Checkout{Commit: folder.Commit}
+		for _, sub := range folder.Submodules {
+			child := workspace.Submodule{Path: sub.Path, Name: sub.Name}
+			if sub.Repo != "" {
+				at, err := under(at, sub.Path)
+				if err != nil {
+					return nil, err
+				}
+				if child.Repository, err = c.repository(ctx, at, a.Attempt, folder.Commit); err != nil {
+					return nil, err
+				}
+			}
+			p.Submodules = append(p.Submodules, child)
+		}
+		links, err := c.Workspaces.Links(ctx, p, folder.Commit)
+		begun := map[string]string{}
+		if err == nil && folder.Begun != "" {
+			begun, err = c.Workspaces.Links(ctx, p, folder.Begun)
+		}
+		if err != nil {
+			return nil, err
+		}
+		for i, sub := range folder.Submodules {
+			if sub.Repo != "" {
+				if err := c.fetch(ctx, main, address, sub.Repo, p.Submodules[i].Repository, links[sub.Path], begun[sub.Path]); err != nil {
+					return nil, fmt.Errorf("submodule %q: %w", sub.Path, err)
+				}
+				checkout.Submodules = append(checkout.Submodules, sub.Path)
+			}
+		}
+		checkout.Project = p
+		folders = append(folders, checkout)
+	}
+	return folders, nil
+}
+
+// repository finds or makes this computer's repository of a folder. Its tip is
+// the attempt's own, as others can work on the project here at the same time.
+func (c *Client) repository(ctx context.Context, at, attempt, commit string) (workspace.Project, error) {
+	if err := create(ctx, at, commit); err != nil {
+		return workspace.Project{}, err
+	}
+	// Files are here as Git has them, and a program that ends lines the way
+	// Windows does changes nothing in what goes back.
+	if _, err := gitLine(ctx, at, "config", "core.autocrlf", "input"); err != nil {
+		return workspace.Project{}, err
+	}
+	// Also where nobody has set up Git LFS, large files are to stay large files,
+	// the project's first one too. Without the program only a project that has
+	// some can't be worked on, and LFSFiles says so.
+	_, _ = gitLine(ctx, at, "lfs", "install", "--local", "--skip-repo")
+	p, err := c.Workspaces.InspectExisting(ctx, at)
+	p.AttachmentID, p.InitialTip, p.IntegrationRef = attempt, commit, attempts+attempt
+	return p, err
+}
+
+const (
+	attempts = "refs/slop-machine/attempts/"
+	// lastRef has the commit fetched last, so that the next fetch gets only what
+	// is new since. HEAD is on it, as Git LFS doesn't clear up without one.
+	lastRef = "refs/heads/main"
+)
+
+// lock waits for the project's repositories, which are in the folder root.
+func (c *Client) lock(ctx context.Context, project string) (root string, unlock func(), err error) {
+	if root, err = under(c.Root, project); err != nil {
+		return "", nil, err
+	}
+	mine, _ := c.turns.LoadOrStore(root, make(turn, 1))
+	return root, mine.(turn).end, mine.(turn).take(ctx)
+}
+
+// fetch brings the commit an attempt builds on, and the one an earlier attempt
+// got to unless that is "", into a repository, with their large files.
+func (c *Client) fetch(ctx context.Context, main Peer, address, repo string, p workspace.Project, commit, begun string) error {
+	// Their history isn't there to fetch, which Git takes only when it's told.
+	args := []string{"fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--update-head-ok", "--update-shallow", address + "/git/" + repo, "+" + given + commit + ":" + p.IntegrationRef, "+" + given + commit + ":" + lastRef}
+	commits := []string{commit}
+	if begun != "" {
+		args, commits = append(args, "+"+given+begun+":"+p.IntegrationRef+"-begun"), append(commits, begun)
+	}
+	if _, err := gitLine(ctx, p.Folder, args...); err != nil {
+		return fmt.Errorf("get the project from the main computer: %w", err)
+	}
+	for _, commit := range commits {
+		files, err := c.Workspaces.LFSFiles(ctx, p.Folder, "", commit)
+		if err != nil {
+			return err
+		}
+		if len(files) == 0 {
+			continue
+		}
+		store, err := c.Workspaces.LFSStore(ctx, p.Folder)
+		if err != nil {
+			return err
+		}
+		for _, hash := range files {
+			if path := largeFile(store, hash); !exists(path) {
+				answer, err := main.do(ctx, http.MethodGet, "/git/"+repo+"/lfs/"+hash, nil)
+				if err == nil {
+					_, err = save(path, hash, "", answer.Body)
+					err = errors.Join(err, answer.Body.Close())
+				}
+				if err != nil {
+					return fmt.Errorf("large file %s: %w", hash, err)
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// Send sends the work in the folder at commit, its last one, to the main
+// computer. The project's own commit goes last, so what is there is whole.
+func (c *Client) Send(ctx context.Context, main Peer, a Assignment, tree workspace.Worktree, commit string) error {
+	old, oldErr := c.Workspaces.Links(ctx, tree.Project, tree.Base)
+	links, err := c.Workspaces.Links(ctx, tree.Project, commit)
+	if err := errors.Join(oldErr, err); err != nil {
+		return err
+	}
+	address, stop, err := relay(main)
+	if err != nil {
+		return err
+	}
+	defer stop()
+	send := func(repo, folder, base, commit string) error {
+		files, err := c.Workspaces.LFSFiles(ctx, folder, base, commit)
+		if err != nil {
+			return err
+		}
+		store := ""
+		for _, hash := range files {
+			if store == "" {
+				if store, err = c.Workspaces.LFSStore(ctx, folder); err != nil {
+					return err
+				}
+			}
+			if err := main.send(ctx, "/git/"+repo+"/lfs/", hash, func() (io.ReadCloser, error) { return os.Open(largeFile(store, hash)) }); err != nil {
+				return fmt.Errorf("large file %s: %w", hash, err)
+			}
+		}
+		_, err = gitLine(ctx, folder, "push", "--quiet", "--force", address+"/git/"+repo, commit+":"+workRef)
+		return err
+	}
+	for i, sub := range a.Folders[0].Submodules {
+		if sub.Writable && old[sub.Path] != links[sub.Path] {
+			if err := send(sub.Repo, tree.Project.Submodules[i].Repository.Folder, old[sub.Path], links[sub.Path]); err != nil {
+				return fmt.Errorf("submodule %q: %w", sub.Path, err)
+			}
+		}
+	}
+	return send(a.Folders[0].Repo, tree.Project.Folder, tree.Base, commit)
+}
+
+// SendFinished sends what the worker packed for the customer, also when that is
+// nothing: it replaces what was sent before. Files that are there aren't sent
+// again.
+func (c *Client) SendFinished(ctx context.Context, main Peer, tree workspace.Worktree) error {
+	root, err := os.OpenRoot(tree.Path)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	files := []File{}
+	err = fs.WalkDir(root.FS(), workspace.FinishedFolder, func(path string, entry fs.DirEntry, err error) error {
+		if entry == nil && errors.Is(err, fs.ErrNotExist) { // the worker packed nothing
+			return nil
+		}
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		file := File{Name: strings.TrimPrefix(path, workspace.FinishedFolder+"/")}
+		if entry.Type() == fs.ModeSymlink {
+			link, err := root.Readlink(path)
+			file.Link = filepath.ToSlash(link)
+			files = append(files, file)
+			return err
+		}
+		info, err := entry.Info()
+		if err != nil || !info.Mode().IsRegular() {
+			return err
+		}
+		open := func() (io.ReadCloser, error) { return root.Open(path) }
+		body, err := open()
+		if err != nil {
+			return err
+		}
+		sum := sha256.New()
+		_, err = io.Copy(sum, body)
+		if err = errors.Join(err, body.Close()); err != nil {
+			return err
+		}
+		file.Hash, file.Program = hex.EncodeToString(sum.Sum(nil)), info.Mode().Perm()&0o111 != 0
+		files = append(files, file)
+		return main.send(ctx, "/sent/", file.Hash, open)
+	})
+	if err != nil {
+		return fmt.Errorf("send the finished files: %w", err)
+	}
+	list, err := json.Marshal(files)
+	if err != nil {
+		return err
+	}
+	return main.put(ctx, "/finished", bytes.NewReader(list))
+}
+
+// Forget lets go of an attempt whose folder is dropped, with the large files
+// that only it needed.
+func (c *Client) Forget(ctx context.Context, a Assignment) error {
+	root, unlock, err := c.lock(ctx, a.Project)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	for _, folder := range a.Folders {
+		paths := []string{folder.Path}
+		for _, sub := range folder.Submodules {
+			if sub.Repo != "" {
+				paths = append(paths, folder.Path+"/"+sub.Path)
+			}
+		}
+		for _, path := range paths {
+			at, err := under(root, path)
+			if err != nil {
+				return err
+			}
+			for _, ref := range []string{attempts + a.Attempt, attempts + a.Attempt + "-begun"} {
+				if _, err := gitLine(ctx, at, "update-ref", "-d", ref); err != nil {
+					return err
+				}
+			}
+			if exists(filepath.Join(at, ".git", "lfs", "objects")) {
+				if _, err := gitLine(ctx, at, "lfs", "prune"); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// Remove deletes this computer's repositories of a project. The workers'
+// folders are dropped by then.
+func (c *Client) Remove(ctx context.Context, project string) error {
+	root, unlock, err := c.lock(ctx, project)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	return checkscratch.RemoveAll(root)
+}
+
+// send sends a file by its hash unless the main computer has it in that place.
+func (p Peer) send(ctx context.Context, place, hash string, open func() (io.ReadCloser, error)) error {
+	if answer, err := p.do(ctx, http.MethodHead, place+hash, nil); err == nil {
+		return answer.Body.Close()
+	}
+	body, err := open()
+	if err != nil {
+		return err
+	}
+	defer body.Close()
+	return p.put(ctx, "/sent/"+hash, body)
+}
+
+func (p Peer) put(ctx context.Context, path string, body io.Reader) error {
+	answer, err := p.do(ctx, http.MethodPut, path, body)
+	if err != nil {
+		return err
+	}
+	return answer.Body.Close()
+}
+
+func (p Peer) do(ctx context.Context, method, path string, body io.Reader) (*http.Response, error) {
+	request, err := http.NewRequestWithContext(ctx, method, p.URL+path, body)
+	if err != nil {
+		return nil, err
+	}
+	answer, err := (&http.Client{Transport: p.Transport}).Do(request)
+	if err == nil && answer.StatusCode != http.StatusOK {
+		why, _ := io.ReadAll(io.LimitReader(answer.Body, 1<<10))
+		answer.Body.Close()
+		err = fmt.Errorf("the main computer says %s: %s", answer.Status, strings.TrimSpace(string(why)))
+	}
+	return answer, err
+}
+
+// relay lets Git reach the attempt through the connection between the two
+// computers, whose keys it can't use itself. The address has a secret, since
+// every program here can reach it.
+func relay(main Peer) (address string, stop func(), err error) {
+	target, err := url.Parse(main.URL)
+	if err != nil {
+		return "", nil, err
+	}
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return "", nil, err
+	}
+	secret := "/" + rand.Text()
+	server := &http.Server{Handler: http.StripPrefix(secret, &httputil.ReverseProxy{
+		Transport: main.Transport, Rewrite: func(r *httputil.ProxyRequest) { r.SetURL(target) },
+	})}
+	go func() { _ = server.Serve(listener) }()
+	return "http://" + listener.Addr().String() + secret, func() { _ = server.Close() }, nil
+}

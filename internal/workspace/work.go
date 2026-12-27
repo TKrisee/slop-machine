@@ -132,16 +132,12 @@ func (m *Manager) Commit(ctx context.Context, tree Worktree, subject string) (st
 		return "", err
 	}
 	for _, path := range paths {
-		_, gone := os.Lstat(filepath.Join(tree.Path, path))
-		switch {
-		case ownRepository(path):
+		if ownRepository(path) {
 			return "", fmt.Errorf("%w: %s is a Git repository of its own, so its files can't be committed. The project already has its repository. Remove that folder and set it up again without Git: with the tool's own option for that, such as --disable-git, or by hand", ErrUnsafe, path)
-		case len(tree.Project.Submodules) != 0 && strings.EqualFold(path, ".gitmodules"):
-			return "", fmt.Errorf("%w: changing submodule definitions is not supported", ErrUnsafe)
-		case strings.EqualFold(path, ".lfsconfig"): // agents can't change where Git LFS sends large files
-			return "", fmt.Errorf("%w: .lfsconfig says where Git LFS sends large files, and agents can't change that, so it wasn't committed. Leave it out of the change", ErrUnsafe)
-		case gone == nil && secretFileName(path):
-			return "", fmt.Errorf("%w: %q looks like a file with passwords or keys, so it wasn't committed. Leave it out of the change, or commit a template such as .env.example instead", ErrUnsafe, path)
+		}
+		_, gone := os.Lstat(filepath.Join(tree.Path, path))
+		if err := refusePath(tree.Project, path, gone == nil); err != nil {
+			return "", err
 		}
 	}
 	for _, sub := range tree.Project.Submodules {
@@ -159,7 +155,7 @@ func (m *Manager) Commit(ctx context.Context, tree Worktree, subject string) (st
 				return "", err
 			}
 			if len(files) != 0 {
-				return "", fmt.Errorf("%w: submodule %q is read-only in this work, but files in it changed. Put them back: %s", ErrUnsafe, sub.Path, strings.Join(files, ", "))
+				return "", readOnly(sub.Path, files)
 			}
 			continue
 		}
@@ -194,6 +190,42 @@ func (m *Manager) Commit(ctx context.Context, tree Worktree, subject string) (st
 	return m.resolveIn(ctx, tree, "HEAD")
 }
 
+// refusePath refuses a changed file that no agent's commit may have. there
+// says that the change leaves the file there.
+func refusePath(p Project, path string, there bool) error {
+	switch {
+	case len(p.Submodules) != 0 && strings.EqualFold(path, ".gitmodules"):
+		return fmt.Errorf("%w: changing submodule definitions is not supported", ErrUnsafe)
+	case strings.EqualFold(path, ".lfsconfig"): // agents can't change where Git LFS sends large files
+		return fmt.Errorf("%w: .lfsconfig says where Git LFS sends large files, and agents can't change that, so it wasn't committed. Leave it out of the change", ErrUnsafe)
+	case there && secretFileName(path):
+		return fmt.Errorf("%w: %q looks like a file with passwords or keys, so it wasn't committed. Leave it out of the change, or commit a template such as .env.example instead", ErrUnsafe, path)
+	}
+	return nil
+}
+
+func readOnly(submodule string, files []string) error {
+	return fmt.Errorf("%w: submodule %q is read-only in this work, but files in it changed. Put them back: %s", ErrUnsafe, submodule, strings.Join(files, ", "))
+}
+
+// privateKeys refuses files that hold a private key. grep runs git grep on
+// them with these arguments.
+func privateKeys(names []string, grep func(args ...string) ([]byte, error)) error {
+	for names := range slices.Chunk(names, 100) { // Windows takes 32,767 characters, and paths are long
+		found, err := grep(append([]string{"--"}, names...)...)
+		if err != nil && !exitCode(err, 1) {
+			return err
+		}
+		if len(found) != 0 {
+			return fmt.Errorf("%w: these files hold a private key, so nothing was committed: %s", ErrUnsafe, strings.Join(splitNUL(found), ", "))
+		}
+	}
+	return nil
+}
+
+// grepKeys is the git grep that finds private keys.
+var grepKeys = []string{"grep", "-I", "-l", "-z", "-e", "^-----BEGIN .*PRIVATE KEY-----[[:space:]]*$"}
+
 // refuseKeys finds a private key among the staged files. They don't stay
 // staged then, so the worker can put it right.
 func (m *Manager) refuseKeys(ctx context.Context, tree Worktree) error {
@@ -202,17 +234,13 @@ func (m *Manager) refuseKeys(ctx context.Context, tree Worktree) error {
 		return err
 	}
 	staged := splitNUL(out)
-	for names := range slices.Chunk(staged, 500) {
-		found, err := m.gitIn(ctx, tree, nil, append([]string{"grep", "--cached", "-I", "-l", "-z", "-e", "^-----BEGIN .*PRIVATE KEY-----[[:space:]]*$", "--"}, names...)...)
-		if err != nil && !exitCode(err, 1) {
-			return err
-		}
-		if len(found) != 0 {
-			return errors.Join(fmt.Errorf("%w: these files hold a private key, so nothing was committed: %s", ErrUnsafe, strings.Join(splitNUL(found), ", ")),
-				m.onPaths(ctx, tree, staged, "reset", "--quiet"))
-		}
+	err = privateKeys(staged, func(args ...string) ([]byte, error) {
+		return m.gitIn(ctx, tree, nil, slices.Concat(grepKeys, []string{"--cached"}, args)...)
+	})
+	if errors.Is(err, ErrUnsafe) {
+		err = errors.Join(err, m.onPaths(ctx, tree, staged, "reset", "--quiet"))
 	}
-	return nil
+	return err
 }
 
 // onPaths runs a Git command in the folder on exactly these paths.
@@ -263,16 +291,17 @@ func (m *Manager) ChangedFiles(ctx context.Context, p Project, from, to string) 
 	if len(p.Submodules) == 0 {
 		return paths, nil
 	}
-	old, err := m.boundLinks(ctx, p, from)
+	old, err := m.Links(ctx, p, from)
 	if err != nil {
 		return nil, err
 	}
-	next, err := m.boundLinks(ctx, p, to)
+	next, err := m.Links(ctx, p, to)
 	if err != nil {
 		return nil, err
 	}
 	for _, sub := range p.Submodules {
-		if old[sub.Path] == next[sub.Path] {
+		// A computer that helps has only the submodules its part gets.
+		if old[sub.Path] == next[sub.Path] || sub.Repository.Folder == "" {
 			continue
 		}
 		files, err := m.ChangedFiles(ctx, sub.Repository, old[sub.Path], next[sub.Path])

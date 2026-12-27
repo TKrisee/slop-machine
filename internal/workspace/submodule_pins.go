@@ -9,11 +9,11 @@ func (m *Manager) syncChildPins(ctx context.Context, parent Project, before, aft
 	if len(parent.Submodules) == 0 {
 		return nil
 	}
-	old, err := m.boundLinks(ctx, parent, before)
+	old, err := m.Links(ctx, parent, before)
 	if err != nil {
 		return err
 	}
-	next, err := m.boundLinks(ctx, parent, after)
+	next, err := m.Links(ctx, parent, after)
 	if err != nil {
 		return err
 	}

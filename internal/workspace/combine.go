@@ -42,15 +42,15 @@ func (m *Manager) put(ctx context.Context, p Project, onto, base, next string, o
 	var children []ChildDelivery
 	changed := map[string]string{}
 	if len(p.Submodules) != 0 {
-		old, err := m.boundLinks(ctx, p, base)
+		old, err := m.Links(ctx, p, base)
 		if err != nil {
 			return "", nil, err
 		}
-		links, err := m.boundLinks(ctx, p, next)
+		links, err := m.Links(ctx, p, next)
 		if err != nil {
 			return "", nil, err
 		}
-		current, err := m.boundLinks(ctx, p, onto)
+		current, err := m.Links(ctx, p, onto)
 		if err != nil {
 			return "", nil, err
 		}

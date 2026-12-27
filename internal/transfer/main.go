@@ -1,0 +1,310 @@
+package transfer
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+
+	"github.com/TKrisee/slop-machine/internal/checkscratch"
+	"github.com/TKrisee/slop-machine/internal/platform"
+	"github.com/TKrisee/slop-machine/internal/workspace"
+)
+
+// Main is the main computer's side.
+type Main struct {
+	Root       string // a folder of its own, one folder in it for each attempt
+	Workspaces *workspace.Manager
+	Limit      int64 // the most one attempt may send, in bytes
+}
+
+// Work is an attempt at a part on another computer.
+type Work struct {
+	Project, Attempt string
+	Folders          []workspace.Checkout // as for PrepareWork, the part's own first
+	Writable         []string             // the submodules of that one the part may change
+	// Begun is how far an earlier attempt came on it, as Take brought it here.
+	Begun string
+}
+
+// Attempt serves the files of one attempt and takes its work back. Its handler
+// is for the other computer's Client, and its methods for one caller at a time.
+type Attempt struct {
+	http.Handler
+	Assignment Assignment // to send to the other computer, again after Update
+	main       *Main
+	work       Work
+	dir        string
+	repos      map[string]*repository
+	receiving  turn  // one at a time, so that together they stay within the limit
+	arrived    int64 // the size of the files sent, -1 before it is asked for
+}
+
+// repository is a folder of the project or a submodule. The other computer
+// reads from out, which it can't write to and which has only the commits it is
+// given. It writes to in, which borrows from out.
+type repository struct {
+	source   workspace.Project // the operator's
+	out, in  string
+	writable bool
+	mu       sync.Mutex
+	store    string // where Git LFS keeps the operator's large files, once asked for
+}
+
+// Open makes the folders for an attempt, or finds those from before a restart.
+func (m *Main) Open(ctx context.Context, work Work) (*Attempt, error) {
+	dir, err := under(m.Root, work.Attempt)
+	if err != nil {
+		return nil, err
+	}
+	a := &Attempt{main: m, work: work, dir: dir, receiving: make(turn, 1), arrived: -1, repos: map[string]*repository{}, Assignment: Assignment{Project: work.Project, Attempt: work.Attempt}}
+	a.Handler = a.paths()
+	if err := os.MkdirAll(filepath.Join(dir, "sent"), 0o700); err != nil {
+		return nil, err
+	}
+	var paths, commits []string
+	for _, folder := range work.Folders {
+		paths = append(paths, folder.Project.Folder)
+	}
+	layout, err := workspace.CompositeLayout(paths)
+	if err != nil {
+		return nil, err
+	}
+	for i, folder := range work.Folders {
+		f := Folder{Path: filepath.ToSlash(layout[i]), Repo: fmt.Sprint(i)}
+		if err := a.add(ctx, f.Repo, folder.Project, folder.Commit, i == 0); err != nil {
+			return nil, err
+		}
+		for at, sub := range folder.Project.Submodules {
+			s := Submodule{Path: sub.Path, Name: sub.Name}
+			if slices.Contains(folder.Submodules, sub.Path) {
+				s.Repo, s.Writable = fmt.Sprintf("%d.%d", i, at), i == 0 && slices.Contains(work.Writable, sub.Path)
+				if err := a.add(ctx, s.Repo, sub.Repository, folder.Commit, s.Writable); err != nil {
+					return nil, err
+				}
+			}
+			f.Submodules = append(f.Submodules, s)
+		}
+		commits = append(commits, folder.Commit)
+		a.Assignment.Folders = append(a.Assignment.Folders, f)
+	}
+	if work.Begun != "" {
+		a.Assignment.Folders[0].Begun = work.Begun
+		if err := a.give(ctx, 0, work.Begun, false); err != nil {
+			return nil, err
+		}
+	}
+	return a, a.Update(ctx, commits)
+}
+
+// Update lets the attempt build on these commits, one for each folder, for what
+// the others finished meanwhile. With the new Assignment, Client.Fetch gets
+// them, and workspace.Update brings them into the worker's folder there.
+func (a *Attempt) Update(ctx context.Context, commits []string) error {
+	for i, commit := range commits {
+		if err := a.give(ctx, i, commit, true); err != nil {
+			return err
+		}
+		a.Assignment.Folders[i].Commit = commit
+	}
+	return nil
+}
+
+// give lets the other computer have a commit of folder i, with those it
+// records for the submodules.
+func (a *Attempt) give(ctx context.Context, i int, commit string, base bool) error {
+	folder := a.Assignment.Folders[i]
+	links, err := a.main.Workspaces.Links(ctx, a.work.Folders[i].Project, commit)
+	for _, sub := range folder.Submodules {
+		if err == nil && sub.Repo != "" {
+			err = a.repos[sub.Repo].give(ctx, links[sub.Path], base)
+		}
+	}
+	if err != nil {
+		return err
+	}
+	return a.repos[folder.Repo].give(ctx, commit, base)
+}
+
+func (a *Attempt) add(ctx context.Context, name string, source workspace.Project, like string, writable bool) error {
+	r := &repository{source: source, out: filepath.Join(a.dir, name, "out"), in: filepath.Join(a.dir, name, "in"), writable: writable}
+	a.repos[name] = r
+	// in names both, as Git LFS doesn't follow what out borrows itself.
+	theirs := filepath.ToSlash(filepath.Join(source.CommonDir, "objects")) + "\n"
+	for folder, borrowed := range map[string]string{r.out: theirs, r.in: filepath.ToSlash(filepath.Join(r.out, ".git", "objects")) + "\n" + theirs} {
+		if err := create(ctx, folder, like); err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(folder, ".git", "objects", "info", "alternates"), []byte(borrowed), 0o600); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+const (
+	given = "refs/given/"
+	// workRef has what the other computer sent last.
+	workRef = "refs/slop-machine/work"
+)
+
+// give lets the other computer have a commit. It gets nothing from before a
+// base it builds on: Git counts that as the first commit there is.
+func (r *repository) give(ctx context.Context, commit string, base bool) error {
+	for _, folder := range []string{r.out, r.in} { // in refuses work on a commit it has no ref for
+		if _, err := gitLine(ctx, folder, "update-ref", given+commit, commit); err != nil {
+			return err
+		}
+	}
+	bases := r.bases()
+	if !base || slices.Contains(bases, commit) {
+		return nil
+	}
+	return platform.Replace(filepath.Join(r.out, ".git", "shallow"), []byte(strings.Join(append(bases, commit), "\n")+"\n"))
+}
+
+func (r *repository) bases() []string {
+	list, _ := os.ReadFile(filepath.Join(r.out, ".git", "shallow"))
+	return strings.Fields(string(list))
+}
+
+// Last is the commit the other computer sent last, "" before that.
+func (a *Attempt) Last(ctx context.Context) string {
+	commit, _ := gitLine(ctx, a.repos["0"].in, "rev-parse", "--verify", "--quiet", workRef)
+	return commit
+}
+
+// Take brings the work at commit, the last one sent, into the operator's
+// repositories, where a ref keeps it until Close. What it returns is for
+// combining as a folder here would be: its Base is what the work builds on, and
+// what was packed for the customer is in it, for workspace.HandOver. The
+// project's own files aren't.
+func (a *Attempt) Take(ctx context.Context, commit string) (workspace.Worktree, error) {
+	if err := a.receiving.take(ctx); err != nil { // so that what is looked at doesn't change
+		return workspace.Worktree{}, err
+	}
+	defer a.receiving.end()
+	m, own, first := a.main.Workspaces, a.work.Folders[0].Project, a.repos["0"]
+	tree := workspace.Worktree{Path: filepath.Join(a.dir, "files"), Project: own}
+	if last := a.Last(ctx); commit == "" || last != commit {
+		return tree, fmt.Errorf("the work at %q isn't what the other computer sent last, %q", commit, last)
+	}
+	var err error
+	if tree.Base, err = first.base(ctx, commit); err != nil {
+		return tree, err
+	}
+	if err := os.MkdirAll(tree.Path, 0o700); err != nil || commit == tree.Base {
+		return tree, err
+	}
+	if err := a.takeLarge(ctx, first, tree.Base, commit); err != nil {
+		return tree, err
+	}
+	from := own
+	from.Folder, from.CommonDir, from.Submodules = first.in, first.in, slices.Clone(own.Submodules)
+	old, oldErr := m.Links(ctx, from, tree.Base)
+	links, err := m.Links(ctx, from, commit)
+	if err := errors.Join(oldErr, err); err != nil {
+		return tree, err
+	}
+	for i, sub := range a.Assignment.Folders[0].Submodules {
+		if !sub.Writable || old[sub.Path] == links[sub.Path] {
+			continue // Adopt refuses a change of one that isn't writable
+		}
+		r := a.repos[sub.Repo]
+		if base, err := r.base(ctx, links[sub.Path]); err != nil || base != old[sub.Path] {
+			return tree, errors.Join(fmt.Errorf("the work in the submodule %q doesn't build on the project's commit of it", sub.Path), err)
+		}
+		if err := a.takeLarge(ctx, r, old[sub.Path], links[sub.Path]); err != nil {
+			return tree, err
+		}
+		from.Submodules[i].Repository.Folder = r.in
+	}
+	return tree, m.Adopt(ctx, own, from, tree.Base, commit, a.ref(), a.work.Writable)
+}
+
+// base is the commit given to the other computer that its work at commit
+// builds on, with none, one or several commits, each on the one before.
+func (r *repository) base(ctx context.Context, commit string) (string, error) {
+	bases := r.bases()
+	list, err := gitLine(ctx, r.in, slices.Concat([]string{"rev-list", "--parents", "--max-count=1000", commit, "--not"}, bases)...)
+	for line := range strings.Lines(list) {
+		if commits := strings.Fields(line); len(commits) == 2 && commits[0] == commit {
+			commit = commits[1]
+		}
+	}
+	if err == nil && !slices.Contains(bases, commit) {
+		err = errors.New("the work doesn't build on a commit the other computer was given")
+	}
+	return commit, err
+}
+
+// takeLarge puts the large files that changed into the operator's store.
+func (a *Attempt) takeLarge(ctx context.Context, r *repository, from, commit string) error {
+	files, err := a.main.Workspaces.LFSFiles(ctx, r.in, from, commit)
+	for _, hash := range files {
+		path, storeErr := r.large(ctx, a.main.Workspaces, hash)
+		if storeErr != nil || exists(path) {
+			err = errors.Join(err, storeErr)
+			continue
+		}
+		sent, openErr := os.Open(a.sent(hash))
+		if openErr != nil {
+			return fmt.Errorf("the large file %s of the work hasn't arrived", hash)
+		}
+		_, saveErr := save(path, hash, a.work.Attempt, sent)
+		err = errors.Join(err, saveErr, sent.Close())
+	}
+	return err
+}
+
+// large is where a large file is in the operator's store, or would be.
+func (r *repository) large(ctx context.Context, m *workspace.Manager, hash string) (path string, err error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.store == "" {
+		if r.store, err = m.LFSStore(ctx, r.source.Folder); err != nil {
+			return "", err
+		}
+	}
+	return largeFile(r.store, hash), nil
+}
+
+// ref keeps what Take brought in the operator's repositories, among the
+// unfinished work of copies here.
+func (a *Attempt) ref() string {
+	return "refs/agentchat/archives/" + a.work.Project + "/" + a.work.Attempt
+}
+
+// Close removes the attempt's folders. What Take brought stays in the
+// operator's repositories unless it is combined.
+func (a *Attempt) Close(ctx context.Context, combined bool) error {
+	if err := a.receiving.take(ctx); err != nil {
+		return err
+	}
+	defer a.receiving.end()
+	var err error
+	if combined {
+		err = a.main.Workspaces.Release(ctx, a.work.Folders[0].Project, a.ref())
+	}
+	return errors.Join(err, checkscratch.RemoveAll(a.dir))
+}
+
+// Clean removes the folders of all attempts but these.
+func (m *Main) Clean(attempts []string) error {
+	entries, err := os.ReadDir(m.Root)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	for _, entry := range entries {
+		if !slices.Contains(attempts, entry.Name()) {
+			err = errors.Join(err, checkscratch.RemoveAll(filepath.Join(m.Root, entry.Name())))
+		}
+	}
+	return err
+}

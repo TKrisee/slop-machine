@@ -571,6 +571,7 @@ A computer that belongs to another one shows only `ThisComputer`, **App & storag
 ### Other packages
 
 - `internal/launch` runs **Open project** and **Run project**.
+- `internal/transfer` moves a part's files between the main computer and one that helps it. Nothing uses it yet. The main computer keeps repositories of its own for each attempt at a part, apart from the operator's, and serves only those: `out` has the commits the other computer may read, without their history, and `in` takes its work on one ref. `Attempt.Take` brings that into the operator's repositories after `workspace.Adopt` has checked it as `Commit` checks a copy here. Large files and those for the customer go by their hash, so a broken transfer goes on where it was.
 - `internal/update` reads the public release list and never installs anything.
 - `internal/platform` covers start on login, keep awake, free disk space (`AdmitWork`), file locks and process groups, for each OS.
 - `packaging/macos` is the Mac app around the program (`make app`). The Finder starts its script `open`, which gives the program the `PATH` of the operator's shell and ends. The program runs on its own then, so opening the app again is a second start. The login entry starts the program itself and names the app's bundle ID, which `Info.plist` and `login_darwin.go` share, so macOS can show the app's name and icon.

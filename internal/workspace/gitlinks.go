@@ -34,7 +34,9 @@ func (m *Manager) gitlinks(ctx context.Context, folder, commit string) (map[stri
 	return links, nil
 }
 
-func (m *Manager) boundLinks(ctx context.Context, project Project, revision string) (map[string]string, error) {
+// Links are the commits the project records for its submodules at revision, by
+// path. A submodule added or removed since the project was attached is refused.
+func (m *Manager) Links(ctx context.Context, project Project, revision string) (map[string]string, error) {
 	links, err := m.gitlinks(ctx, project.Folder, revision)
 	if err != nil {
 		return nil, err
