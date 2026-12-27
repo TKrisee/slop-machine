@@ -79,9 +79,15 @@ func (e *Engine) newTrials(ctx context.Context, s *projectState, busy map[string
 			continue
 		}
 		run := trial{on: c, projectID: s.ProjectID, key: key,
-			about: "What the customer asked for, also to see which language they write:\n" + s.Request + "\n\nAbout the project:\n" + s.Brief + "\n\nWhat is being built now:"}
-		for _, part := range s.Plan.Parts {
-			run.about += fmt.Sprintf("\n- %s: %s Its check on the main computer: `%s`", part.Title, part.Goal, part.Check.Command)
+			about: "What the customer asked for, also to see which language they write:\n" + s.Request + "\n\nAbout the project:\n" + s.Brief}
+		planned := ""
+		for _, part := range s.Plan.Parts { // one that can't go there says nothing about the project
+			if d := s.demand(part); !d.installs && d.lacks(c) == "" {
+				planned += fmt.Sprintf("\n- %s: %s Its check on the main computer: `%s`", part.Title, part.Goal, part.Check.Command)
+			}
+		}
+		if planned != "" {
+			run.about += "\n\nWhat is being built now:" + planned
 		}
 		for _, member := range s.Members {
 			run.members = append(run.members, member.Repository)

@@ -1090,6 +1090,38 @@ func TestAProjectIsTriedOnAnotherComputer(t *testing.T) {
 	}
 }
 
+// A task that can't go to a computer says nothing about the project there.
+func TestATrialIsAboutWorkThatCanGoThere(t *testing.T) {
+	t.Parallel()
+	p := pausableParts(t, 1, nil, "p-any", "p-docs", "p-files", "p-program")
+	withPC(t, p.engine, p.state)
+	if err := p.db.AskAllAgain(t.Context(), "pc"); err != nil {
+		t.Fatal(err)
+	}
+	parts := p.state.Plan.Parts
+	for i := range parts {
+		parts[i].Title = "Make " + parts[i].ID
+	}
+	parts[1].Needs = []connectorNeed{{Server: "docs", Role: "worker"}}
+	parts[2].AccessNeeds = []accessRequest{{Access: "home_folder"}}
+	parts[3].AccessNeeds = []accessRequest{{Access: "program", Program: "blender"}}
+	about := func() string {
+		t.Helper()
+		trials := p.engine.newTrials(t.Context(), p.state, nil, nil)
+		if len(trials) != 1 {
+			t.Fatalf("%d trials", len(trials))
+		}
+		return trials[0].about
+	}
+	if text := about(); !strings.Contains(text, "Make p-any") || strings.Contains(text, "p-docs") || strings.Contains(text, "p-files") || strings.Contains(text, "p-program") {
+		t.Errorf("it is asked about %s", text)
+	}
+	p.state.Plan.Parts = parts[1:]
+	if text := about(); strings.Contains(text, "being built now") {
+		t.Errorf("nothing of it can go there, and it is asked about %s", text)
+	}
+}
+
 // A small model often says at once that something isn't there, or that it can't
 // work, without a look. Nobody can know that.
 func TestAnAnswerWithoutALookIsRefusedOnce(t *testing.T) {
