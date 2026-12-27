@@ -2,5 +2,5 @@
 
 package shell
 
-// LimitedTools is empty here: the system has the Unix tools.
-func LimitedTools(string) (string, error) { return "", nil }
+// CopyGitTools does nothing here: the system has the Unix tools.
+func CopyGitTools(string) (from, to string, err error) { return "", "", nil }

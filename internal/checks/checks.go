@@ -19,6 +19,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -46,6 +47,9 @@ type Config struct {
 	Programs string
 	// Private is an existing folder no sandboxed run can read.
 	Private string
+	// GitTools becomes a copy of Git's Unix tools on Windows, once a limited
+	// command needs them.
+	GitTools string
 }
 
 type Request struct {
@@ -81,6 +85,7 @@ type Result struct {
 
 type Executor struct {
 	codex, dataDir, temp, programs, private string
+	gitTools                                func() [2]string // where Git has them, and the copy
 }
 
 func New(config Config) (*Executor, error) {
@@ -105,7 +110,17 @@ func New(config Config) (*Executor, error) {
 	if _, err := shell.Argv(""); err != nil {
 		return nil, fmt.Errorf("checks run with a POSIX shell: %w", err)
 	}
-	return &Executor{codex: codex, dataDir: data, temp: config.TempOwner, programs: config.Programs, private: config.Private}, nil
+	gitTools := sync.OnceValue(func() [2]string {
+		if config.GitTools == "" {
+			return [2]string{}
+		}
+		from, to, err := shell.CopyGitTools(config.GitTools)
+		if err != nil {
+			slog.Warn("Git's tools could not be copied for limited commands", "error", err)
+		}
+		return [2]string{from, to}
+	})
+	return &Executor{codex: codex, dataDir: data, temp: config.TempOwner, programs: config.Programs, private: config.Private, gitTools: gitTools}, nil
 }
 
 // Run runs a planned check in a worker's folder: in the sandbox, or on the
@@ -161,6 +176,14 @@ func (e *Executor) launch(ctx context.Context, timeout time.Duration, command, t
 	if timeout <= 0 || strings.TrimSpace(command) == "" || len(command) > 128<<10 || strings.ContainsRune(command, 0) {
 		return result, errors.New("a check needs a bounded command and a positive timeout")
 	}
+	// On Windows Codex's sandbox can't close a folder to reads without an
+	// administrator's setup, so there a sandboxed run gets the fence instead.
+	sandboxed := run.sandbox != nil && runtime.GOOS != "windows"
+	fenced := !sandboxed && !run.unfenced
+	var tools [2]string
+	if fenced {
+		tools = e.gitTools()
+	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	dir, err := fence.Folder(run.dir)
@@ -201,16 +224,6 @@ func (e *Executor) launch(ctx context.Context, timeout time.Duration, command, t
 	}
 	if cache, err = fence.Folder(cache); err != nil {
 		return result, err
-	}
-	// On Windows Codex's sandbox can't close a folder to reads without an
-	// administrator's setup, so there a sandboxed run gets the fence instead.
-	sandboxed := run.sandbox != nil && runtime.GOOS != "windows"
-	fenced := !sandboxed && !run.unfenced
-	tools := ""
-	if fenced {
-		if tools, err = shell.LimitedTools(e.programs); err != nil {
-			slog.Warn("Git's tools could not be copied for limited commands", "error", err)
-		}
 	}
 	env := environment(home, cache, temp, tools)
 	// Of the operator's home folder a run can write only the caches.
@@ -294,10 +307,14 @@ func (e *Executor) launch(ctx context.Context, timeout time.Duration, command, t
 
 // environment is what a run sees: its own home (unless the project uses the
 // operator's), its own TMPDIR, and the operator's PATH and locale. Nothing
-// else from the app's environment is passed on.
-func environment(home, cache, temp, tools string) []string {
+// else from the app's environment is passed on. The second of tools takes the
+// place of the first in PATH, or comes last.
+func environment(home, cache, temp string, tools [2]string) []string {
 	var path []string
-	for _, dir := range append(filepath.SplitList(os.Getenv("PATH")), tools) {
+	for _, dir := range append(filepath.SplitList(os.Getenv("PATH")), tools[1]) {
+		if tools[0] != "" && strings.EqualFold(filepath.Clean(dir), tools[0]) {
+			dir = tools[1]
+		}
 		// A relative entry would resolve inside the project's copy.
 		if filepath.IsAbs(dir) {
 			path = append(path, dir)

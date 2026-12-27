@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -395,8 +396,12 @@ func TestAPartOnAnotherComputer(t *testing.T) {
 	place := o.sit(there, tree)
 	// The texts name files by their paths on the main computer.
 	files := o.main.bench.Store.ProjectDir(o.project)
-	gittest.Write(t, files, "files/7/my plan: v2.txt", "the plan")
-	packet, _ := json.Marshal(map[string]string{"plan": filepath.Join(files, "files/7/my plan: v2.txt")})
+	plan := "files/7/my plan: v2.txt"
+	if runtime.GOOS == "windows" { // no file there has a name that Windows doesn't take
+		plan = "files/7/my plan v2.txt"
+	}
+	gittest.Write(t, files, plan, "the plan")
+	packet, _ := json.Marshal(map[string]string{"plan": filepath.Join(files, plan)})
 	gittest.Write(t, files, "context.json", string(packet))
 	var posted []store.WorkerAttachment
 	post := mcpproxy.Internal{Name: "post", InputSchema: map[string]any{"type": "object"}, Timeout: time.Minute, Handle: func(ctx context.Context, args json.RawMessage) (string, error) {

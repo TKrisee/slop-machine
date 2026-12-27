@@ -3,6 +3,7 @@ package fence
 import (
 	"errors"
 	"os/exec"
+	"runtime"
 	"sync"
 	"syscall"
 	"unsafe"
@@ -53,17 +54,17 @@ func label(dir string) error {
 		return windows.SetNamedSecurityInfo(dir, windows.SE_FILE_OBJECT, windows.LABEL_SECURITY_INFORMATION, nil, nil, nil, sacl)
 	}
 	if err = set(); errors.Is(err, windows.ERROR_ACCESS_DENIED) {
-		if err = takeFull(dir); err == nil {
+		if err = mayLabel(dir); err == nil {
 			err = set()
 		}
 	}
 	return err
 }
 
-// takeFull gives the user full access to dir and everything below it, which a
-// label takes. In a folder of theirs outside their home folder, such as one
+// mayLabel gives the user the right that a label takes, for dir and everything
+// below it. In a folder of theirs outside their home folder, such as one
 // directly in C:\, they often may only change files, but its owner may do this.
-func takeFull(dir string) error {
+func mayLabel(dir string) error {
 	user, err := windows.GetCurrentProcessToken().GetTokenUser()
 	if err != nil {
 		return err
@@ -77,9 +78,10 @@ func takeFull(dir string) error {
 		return err
 	}
 	access, err = windows.ACLFromEntries([]windows.EXPLICIT_ACCESS{{
-		AccessPermissions: windows.GENERIC_ALL, AccessMode: windows.GRANT_ACCESS, Inheritance: windows.SUB_CONTAINERS_AND_OBJECTS_INHERIT,
+		AccessPermissions: windows.WRITE_OWNER, AccessMode: windows.GRANT_ACCESS, Inheritance: windows.SUB_CONTAINERS_AND_OBJECTS_INHERIT,
 		Trustee: windows.TRUSTEE{TrusteeForm: windows.TRUSTEE_IS_SID, TrusteeType: windows.TRUSTEE_IS_USER, TrusteeValue: windows.TrusteeValueFromSID(user.User.Sid)},
 	}}, access)
+	runtime.KeepAlive(user) // the entry has only its address
 	if err != nil {
 		return err
 	}

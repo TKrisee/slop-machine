@@ -9,8 +9,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"sync"
-	"time"
 
 	"github.com/TKrisee/slop-machine/internal/platform"
 	"mvdan.cc/sh/moreinterp/coreutils"
@@ -102,8 +100,10 @@ func run(args []string) error {
 // last there: some have the name of a tool a build needs, such as link. A
 // limited command brings its own.
 func addGitTools() {
-	if _, err := exec.LookPath("tail"); err == nil {
-		return
+	if tail, err := exec.LookPath("tail"); err == nil {
+		if _, err := os.Stat(filepath.Join(filepath.Dir(tail), "msys-2.0.dll")); err == nil {
+			return
+		}
 	}
 	if tools := gitTools(); tools != "" {
 		_ = os.Setenv("PATH", os.Getenv("PATH")+string(os.PathListSeparator)+tools)
@@ -126,41 +126,23 @@ func gitTools() string {
 	return ""
 }
 
-var copying sync.Mutex
-
-// LimitedTools is a folder with a copy of Git's Unix tools, made in dir, for
-// commands that the fence limits. Those tools share an object with all others
-// from the same folder. When one that isn't limited has made it, such as an open
-// Git Bash, limited ones may not use it and crash.
-func LimitedTools(dir string) (string, error) {
-	tools := gitTools()
-	if tools == "" || dir == "" {
-		return "", nil
+// CopyGitTools makes dir a copy of Git's Unix tools for commands that the fence
+// limits, and returns where Git has them and where the copy does. Those tools
+// share an object with all others from the same folder. When one that isn't
+// limited has made it, such as an open Git Bash, limited ones may not use it and
+// crash.
+func CopyGitTools(dir string) (from, to string, err error) {
+	if from = gitTools(); from == "" {
+		return "", "", nil
 	}
-	is, err := os.Stat(filepath.Join(tools, "tail.exe"))
+	to = filepath.Join(dir, "usr", "bin")
+	if err = os.RemoveAll(dir); err == nil {
+		err = errors.Join(os.MkdirAll(filepath.Join(dir, "tmp"), 0o700), os.CopyFS(to, os.DirFS(from))) // bash looks for a /tmp
+	}
 	if err != nil {
-		return "", err
+		return "", "", errors.Join(err, os.RemoveAll(dir))
 	}
-	copying.Lock()
-	defer copying.Unlock()
-	root := filepath.Join(dir, "unix-tools")
-	bin := filepath.Join(root, "usr", "bin")
-	if have, err := os.Stat(filepath.Join(bin, "tail.exe")); err == nil && have.Size() == is.Size() && have.ModTime().Equal(is.ModTime()) {
-		return bin, nil
-	}
-	// The first time, or Git is another one now.
-	next := root + ".new"
-	if err := errors.Join(os.RemoveAll(next), os.MkdirAll(filepath.Join(next, "tmp"), 0o700)); err != nil { // bash looks for a /tmp
-		return "", err
-	}
-	copied := filepath.Join(next, "usr", "bin")
-	if err := errors.Join(os.CopyFS(copied, os.DirFS(tools)), os.Chtimes(filepath.Join(copied, "tail.exe"), time.Time{}, is.ModTime())); err != nil {
-		return "", err
-	}
-	if err := errors.Join(os.RemoveAll(root), os.Rename(next, root)); err != nil {
-		return "", err // a command uses the old ones now
-	}
-	return bin, nil
+	return from, to, nil
 }
 
 // nested runs sh and bash with this shell too.

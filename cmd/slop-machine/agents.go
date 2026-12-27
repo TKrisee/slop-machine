@@ -82,7 +82,8 @@ func openAgentRuns(ctx context.Context, providers *providerRuntime, platformRunt
 	if err != nil {
 		return nil, err
 	}
-	executor, err := checks.New(checks.Config{DataDir: filepath.Join(dataDirectory, "checks"), TempOwner: temp, Programs: filepath.Join(dataDirectory, "tools"), Private: private})
+	executor, err := checks.New(checks.Config{DataDir: filepath.Join(dataDirectory, "checks"), TempOwner: temp, Programs: filepath.Join(dataDirectory, "tools"), Private: private,
+		GitTools: filepath.Join(dataDirectory, "unix-tools")})
 	if err != nil {
 		return nil, err
 	}
