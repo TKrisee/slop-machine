@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/TKrisee/slop-machine/internal/credential"
@@ -53,6 +54,21 @@ func (s *Store) saveMCPValues(ctx context.Context, id string, values mcpValues) 
 
 func (s *Store) removeMCPValues(ctx context.Context, id string) error {
 	return lockedMCP(ctx, s.vault.Remove(ctx, id))
+}
+
+// TakeOverMCPSecrets moves every server's secrets to where the app keeps them
+// now, before an agent runs that could read them at the old place.
+func (s *Store) TakeOverMCPSecrets(ctx context.Context) error {
+	rows, err := s.mcpRows(ctx, "")
+	if err != nil {
+		return err
+	}
+	for _, row := range rows {
+		if row.meta.static() || row.meta.signedIn() {
+			err = errors.Join(err, s.vault.TakeOver(ctx, row.id))
+		}
+	}
+	return err
 }
 
 func lockedMCP(ctx context.Context, err error) error {

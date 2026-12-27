@@ -387,3 +387,58 @@ func TestTheSetupStepsFollowTheConnection(t *testing.T) {
 	must(st.RemoveMCPServer(ctx, levels))
 	after("This project can't use levels any more.", false, false, false)
 }
+
+type movedBackend struct {
+	*credentialtest.Backend
+	former *credentialtest.Backend
+}
+
+func (b movedBackend) Former() credential.Backend { return b.former }
+
+// The secrets an earlier version saved move to the app's own place, and a
+// value that can't be read holds none of the others up.
+func TestMCPSecretsMoveToTheAppsOwnPlace(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "registry.sqlite")
+	backend := movedBackend{credentialtest.New(), credentialtest.New()}
+	secret := "synthetic-secret"
+	st := openMCPStore(t, path, backend.former)
+	list, err := st.SaveMCPServers(ctx, "", map[string]MCPEdit{
+		"a-damaged": {Command: "fixture", Env: map[string]*string{"TOKEN": &secret}},
+		"b-env":     {Command: "fixture", Env: map[string]*string{"TOKEN": &secret}},
+		"c-oauth":   {URL: "https://example.test/mcp"},
+		"d-public":  {Command: "public"},
+	})
+	if err != nil || len(list) != 4 {
+		t.Fatalf("register: %v", err)
+	}
+	if err := st.SaveMCPOAuth(ctx, list[2].ID, "https://example.test/mcp", &MCPOAuthCredentials{Token: oauth2.Token{AccessToken: secret}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	backend.former.Before = func(_, account string, _ []byte) error {
+		if strings.Contains(account, list[0].ID) {
+			return credential.ErrUnavailable
+		}
+		return nil
+	}
+	st, err = Open(path, credential.New(backend, filepath.Dir(path)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if err := st.TakeOverMCPSecrets(ctx); !errors.Is(err, credential.ErrUnavailable) {
+		t.Fatalf("the damaged value isn't reported: %v", err)
+	}
+	if backend.former.Count() != 1 || backend.Count() != 2 {
+		t.Fatalf("%d values left behind, %d moved", backend.former.Count(), backend.Count())
+	}
+	if values, err := st.loadMCPValues(ctx, list[1].ID); err != nil || values.Env["TOKEN"] != secret {
+		t.Fatalf("the moved secret doesn't load: %v", err)
+	}
+	if got, err := st.MCPOAuthCredentials(ctx, list[2].ID, "https://example.test/mcp"); err != nil || got.Token.AccessToken != secret {
+		t.Fatalf("the moved sign-in doesn't load: %v", err)
+	}
+}

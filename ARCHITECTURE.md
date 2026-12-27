@@ -46,7 +46,7 @@ What is older than three days goes when the app starts or an agent does. The fil
 
 The data folder is `<user config dir>/SlopMachine`, or the folder `--data-dir` names. It holds:
 
-- `agentchat.sqlite3`: the store. The app was called Agent Chat before, and names that existing data or running agents depend on stay: this file, `refs/agentchat/`, `.agentchat-work`, `.agentchat.json`, the `Agent-Chat-Change` trailer, the credential store's service, the login item, the session cookie and the name of the tool server;
+- `agentchat.sqlite3`: the store. The app was called Agent Chat before, and names that existing data or running agents depend on stay: this file, `refs/agentchat/`, `.agentchat-work`, `.agentchat.json`, the `Agent-Chat-Change` trailer, the credential store's service on Linux and Windows, the login item, the session cookie and the name of the tool server;
 - `context/`: a folder for each project (`Store.ProjectDir`) with what the app writes for agent turns, such as the `context.json` packet and operator-changes inputs, and with the files from its chat under `files/`. It goes with the project;
 - `worktrees/`: the worker copies, the copies for reviews and conflicts, and each project's package cache (`cache-<project>`). On macOS their names end in `.noindex`, so Spotlight leaves these many files alone;
 - `checks/`: the scratch folder of each check run;
@@ -504,8 +504,12 @@ The library folder is a read root, and the agent opens the files with its own re
 
 ### Credentials
 
-MCP secrets and OAuth tokens, including the GitHub App sign-in, live in the system credential store through `zalando/go-keyring` (`internal/credential`: `system.go`, `vault.go`). Each server has one fixed name there, made from the data folder and the server's ID. A new value overwrites the old one, and it goes with the server. A long value is split into pieces, because Windows limits their length. The database keeps only which keys a server has and whether it is signed in.
+MCP secrets and OAuth tokens, including the GitHub App sign-in, live in the system credential store (`internal/credential`: `system.go`, `system_darwin.go`, `vault.go`): on Linux and Windows through `zalando/go-keyring`, on macOS through `keybase/go-keychain`. Each server has one fixed name there, made from the data folder and the server's ID. A new value overwrites the old one, and it goes with the server. A long value is split into pieces, because Windows limits their length. The database keeps only which keys a server has and whether it is signed in.
 
+- On macOS the app makes and reads its Keychain items in its own process. macOS then ties them to the app's signature (the signing team, and the program's identifier), so an update still reads them and another program can't without the operator's password. `go-keyring` uses Apple's `security` program there, and an item made with it is open to every command that runs `security`, also inside our fence, Claude's sandbox and, with network access, Codex's. Don't close this in the fence: at Low the CLIs' own sandboxes apply, and refusing the Keychain would break the operator's own sign-ins at High.
+- A build nobody signed (`go build`, or `make app` without `SIGN`) is known only by its exact content, so macOS asks for the password after each new build. Give a trial build a data folder of its own.
+- What versions up to 0.4.0 saved through `security` moves at the start, before any agent runs (`Vault.TakeOver`). The old value goes only once the new one has been read back. One that couldn't be moved, because the Keychain was locked, shows as locked until the next start, and saving or removing it clears the old place too.
+- The Secret Service and the Windows Credential Manager usually answer every program of the operator, so there a command may read the values. README "Commands outside the sandbox" says so.
 - Secrets are written before the row that names them, so a refused write changes nothing.
 - When the credential store is locked, the MCP routes return 503, also for removing a server with a secret.
 - Where there is no credential store, saving secrets fails.

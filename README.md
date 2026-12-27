@@ -314,6 +314,8 @@ Every other write is refused. That includes the rest of your home folder, also w
 This limits writing only:
 
 - Commands can read every file you can, and use the network.
+- On Linux and Windows, commands may be able to read the MCP secrets and sign-ins Slop Machine saved, because the credential stores there usually answer every program you run. On macOS they can't.
+- A command-line MCP server gets its secrets as environment variables. While it runs, a command can read them there.
 - Agents are told never to run Git. A command can't commit or change your repository, and its `git push` to a server fails.
 - A command can ask a program that is already running, such as Docker or systemd, to do something for it.
 - Slop Machine runs Git in a copy without this limit. Git settings a command left there don't count, but a Git filter of yours that runs a script from the project runs the copy's version of it.
@@ -341,7 +343,9 @@ A new server is off in every project. Switching it on for the lead or the worker
 
 A server that doesn't answer within 15 seconds when an agent starts is left out for that agent, which works on with its other tools.
 
-Slop Machine is the only MCP server agents talk to. It calls your servers for them and keeps the secrets and sign-ins itself, in your system's credential store (the macOS Keychain, the Linux Secret Service or the Windows Credential Manager). A tool whose description or answer contains a stored secret is withheld. Where no credential store is available, the app refuses to save secrets. When it can't read the store, the servers show as locked. macOS may ask for Keychain access; choose **Always Allow**.
+Slop Machine is the only MCP server agents talk to. It calls your servers for them and keeps the secrets and sign-ins itself, in your system's credential store (the macOS Keychain, the Linux Secret Service or the Windows Credential Manager). A tool whose description or answer contains a stored secret is withheld. Where no credential store is available, the app refuses to save secrets. When it can't read the store, the servers show as locked.
+
+On macOS only Slop Machine itself can read what it saved. When any other program tries, an agent's command too, macOS asks you for your password first. If it asks whether another program, such as `security`, may use "Slop Machine" from your keychain, choose **Deny**. If you built Slop Machine yourself without signing it, macOS takes each new build for another program and asks about `slop-machine`; then choose **Always Allow**. At the access level Full nothing stops a command from changing your other programs and settings, so there it could still find a way around this.
 
 ### A browser for the agents
 
@@ -409,7 +413,7 @@ The models and their efforts are the ones your CLIs offer. The lead model **Auto
 
 ## Credentials
 
-Slop Machine never handles your provider logins: Codex and Claude use their own CLI sign-ins. Git uses your own SSH agent and credential helpers. MCP secrets and sign-ins, including the GitHub sign-in, live in your system's credential store and are never given to agents.
+Slop Machine never handles your provider logins: Codex and Claude use their own CLI sign-ins. Git uses your own SSH agent and credential helpers. MCP secrets and sign-ins, including the GitHub sign-in, live in your system's credential store and are never given to agents. What an agent's command could still find out is under [Commands outside the sandbox](#commands-outside-the-sandbox).
 
 ## Safety
 

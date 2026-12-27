@@ -97,6 +97,13 @@ func runWithOptions(ctx context.Context, dataDirectory string, noBrowser, enable
 		return fmt.Errorf("open database: %w", err)
 	}
 	defer database.Close()
+	// A locked store can hold this up with a question to the operator. What
+	// isn't moved stays where it is until the next start.
+	moving, stop := context.WithTimeout(ctx, 15*time.Second)
+	if err := database.TakeOverMCPSecrets(moving); err != nil {
+		slog.Warn("could not move the MCP secrets to the app's own place in the credential store", "error", err)
+	}
+	stop()
 
 	prefs, err := database.Settings(ctx)
 	if err != nil {

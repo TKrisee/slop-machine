@@ -4,6 +4,7 @@ package credential
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
@@ -53,6 +54,14 @@ func (v *Vault) Save(ctx context.Context, name string, data []byte) error {
 	if v == nil {
 		return ErrUnavailable
 	}
+	if err := v.write(ctx, name, data); err != nil {
+		return err
+	}
+	v.remember(name, data)
+	return v.removeFormer(ctx, name)
+}
+
+func (v *Vault) write(ctx context.Context, name string, data []byte) error {
 	n := 0
 	for piece := range slices.Chunk(base64.RawStdEncoding.AppendEncode(nil, data), pieceSize) {
 		if err := v.backend.Put(ctx, v.account(name, n), piece); err != nil {
@@ -60,11 +69,7 @@ func (v *Vault) Save(ctx context.Context, name string, data []byte) error {
 		}
 		n++
 	}
-	if err := v.removeFrom(ctx, name, n); err != nil { // of a longer value before
-		return err
-	}
-	v.remember(name, data)
-	return nil
+	return v.removeFrom(ctx, name, n) // of a longer value before
 }
 
 func (v *Vault) Load(ctx context.Context, name string) ([]byte, error) {
@@ -104,7 +109,56 @@ func (v *Vault) Remove(ctx context.Context, name string) error {
 	v.mu.Lock()
 	delete(v.cache, name)
 	v.mu.Unlock()
-	return v.removeFrom(ctx, name, 0)
+	return errors.Join(v.removeFrom(ctx, name, 0), v.removeFormer(ctx, name))
+}
+
+// TakeOver moves the value under name from where an earlier version of the app
+// kept it, if there is one. An interrupted move starts over: the old value goes
+// only once the new one has been read back.
+func (v *Vault) TakeOver(ctx context.Context, name string) error {
+	if v == nil {
+		return ErrUnavailable
+	}
+	former := v.former()
+	if former == nil {
+		return nil
+	}
+	data, err := former.Load(ctx, name)
+	if errors.Is(err, ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if err := v.write(ctx, name, data); err != nil {
+		return err
+	}
+	if saved, err := v.on(v.backend).Load(ctx, name); err != nil || !bytes.Equal(saved, data) {
+		return cmp.Or(err, ErrUnavailable)
+	}
+	return v.removeFormer(context.WithoutCancel(ctx), name)
+}
+
+// on is a vault of the same data folder on backend that has loaded nothing.
+func (v *Vault) on(backend Backend) *Vault {
+	return &Vault{backend: backend, scope: v.scope, cache: map[string][]byte{}}
+}
+
+// former is where an earlier version of the app kept the values, or nil.
+func (v *Vault) former() *Vault {
+	if moved, ok := v.backend.(interface{ Former() Backend }); ok {
+		return v.on(moved.Former())
+	}
+	return nil
+}
+
+// removeFormer deletes what an earlier version kept under name, so a value
+// that was saved or removed since doesn't come back.
+func (v *Vault) removeFormer(ctx context.Context, name string) error {
+	if former := v.former(); former != nil {
+		return former.removeFrom(ctx, name, 0)
+	}
+	return nil
 }
 
 func (v *Vault) removeFrom(ctx context.Context, name string, n int) error {
