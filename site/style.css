@@ -1,0 +1,75 @@
+@font-face { font-family: "Gasoek One"; src: url("gasoek-one.woff2") format("woff2"); font-display: block; } /* only the letters of the name */
+
+:root { --ink: #0f1722; --slime: #b6f36b; --chat: #171b24; --side: 5.5vw;
+  --u: min(1vw, 1.65vh); /* the size of the name and the machine: the slime shows in a low window too */
+}
+
+* { box-sizing: border-box; margin: 0; }
+body { background: #fff; color: var(--ink); font: 18px/1.55 system-ui, sans-serif; -webkit-text-size-adjust: 100%; }
+h2 { font-size: 34px; line-height: 1.15; letter-spacing: -.02em; text-wrap: balance; }
+p { text-wrap: pretty; }
+p + p { margin-top: .7em; }
+a { color: inherit; text-decoration-thickness: 2px; text-underline-offset: 3px; }
+a:hover { text-decoration-thickness: 4px; }
+a:focus-visible { outline: 3px solid var(--ink); outline-offset: 4px; }
+code { font: .9em ui-monospace, Menlo, Consolas, monospace; }
+img { display: block; width: 100%; height: auto; }
+
+header { position: relative; padding: calc(2.8 * var(--u)) var(--side) 0; background: var(--slime); }
+h1 { width: min-content; margin-left: -.02em; font: 400 calc(14.6 * var(--u))/.84 "Gasoek One", system-ui, sans-serif; letter-spacing: -.01em; }
+.machine { position: absolute; right: calc(21.8vw - 14.8 * var(--u)); bottom: -1px; width: calc(27 * var(--u)); } /* its mouth is above the longest drip */
+.say { width: 50vw; max-width: 760px; min-height: calc(25 * var(--u)); padding: 44px 0 72px; } /* never lower than the machine beside it */
+.lead { font-size: clamp(21px, 2vw, 32px); line-height: 1.35; }
+.button { display: inline-block; margin-bottom: 14px; padding: 17px 26px; background: var(--ink); color: #fff; font-size: 22px; font-weight: 700; line-height: 1.2; text-decoration: none; }
+.button:hover { background: #fff; color: var(--ink); }
+#download { margin-top: 28px; }
+#download p { font-size: 16px; }
+#download p + p { margin-top: .4em; }
+#others a { margin-right: 1.1em; }
+
+.app { position: relative; overflow: hidden; background: var(--chat); }
+.slime { position: absolute; top: 0; left: 0; width: 100%; fill: var(--slime); }
+.narrow { display: none; }
+figcaption { padding: 14px var(--side); background: #fff; font-size: 16px; }
+
+section, footer { padding: 72px var(--side) 0; }
+.start, .facts { display: grid; grid-template-columns: 5fr 8fr; column-gap: 5vw; }
+.start { grid-template-rows: auto 1fr; row-gap: 18px; }
+.start picture { grid-area: 1 / 2 / 3 / 3; }
+.start img { border-radius: 12px; } /* as the card itself has */
+.team p { max-width: 36em; font-size: 21px; line-height: 1.5; }
+.facts ul { padding: 0 0 0 1.1em; }
+.facts li + li { margin-top: .5em; }
+.facts ul, dd { max-width: 40em; }
+dl div { display: grid; grid-template-columns: 7em 1fr; }
+dl div + div { margin-top: 32px; }
+dt { font-weight: 700; }
+footer { padding-bottom: 72px; }
+
+/* Only the chat of the app's window, so that it can still be read */
+@media (max-width: 1200px) {
+  .app img { width: 165.7%; max-width: none; margin-left: -31.3%; }
+  .wide { display: none; }
+  .narrow { display: block; }
+  .start, .facts { display: block; }
+  .start p { max-width: 40em; margin: 14px 0 26px; }
+  .start img { max-width: 760px; }
+  .facts h2 { margin-bottom: 20px; }
+}
+
+@media (max-width: 700px) {
+  body { font-size: 17px; }
+  header { padding-top: 24px; }
+  h1 { font-size: 20vw; }
+  .machine { right: 3.4vw; width: 34vw; }
+  .say { width: auto; min-height: 0; padding: 24px 0 28px; }
+  #download { min-height: 28vw; margin-top: 22px; }
+  #download p { max-width: calc(100% - 36vw); }
+  .app { padding-top: 13vw; }
+  .app img { width: 100%; margin: 0; }
+  figcaption { padding-top: 12px; }
+  section, footer { padding-top: 56px; }
+  .team p { font-size: 19px; }
+  h2 { font-size: 28px; }
+  dl div { display: block; }
+}

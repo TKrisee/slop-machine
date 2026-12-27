@@ -4,6 +4,8 @@
 
 Slop Machine is a local app for macOS, Linux and Windows. You say in a chat what you want built. Codex and Claude agents plan the work, build it in your project folders, check it, and commit it to your local Git. One program serves the app in your browser. It listens only on your own computer, unless you add [more of your computers](#several-computers).
 
+**[Download it for Mac, Windows or Linux](https://tkrisee.github.io/slop-machine/)**
+
 ## Requirements
 
 - Git 2.40 or newer. Every project is a local Git repository. A remote is optional, and any host works: GitHub, GitLab, Bitbucket or another. Slop Machine runs Git with your own Git setup: your name and email, your hooks, your SSH agent and your credential helpers. Without a name or an email address in Git, its commits get your account's name, or "Slop Machine", and `slop-machine@localhost`.

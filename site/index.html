@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Slop Machine: download for Mac, Windows and Linux</title>
+<meta name="description" content="Write in a chat what you want built. Codex and Claude agents plan it, build it and try it out, on your own computer.">
+<meta name="theme-color" content="#b6f36b">
+<meta property="og:title" content="Slop Machine">
+<meta property="og:description" content="Write in a chat what you want built. Codex and Claude agents build it on your own computer.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://tkrisee.github.io/slop-machine/">
+<meta property="og:image" content="https://tkrisee.github.io/slop-machine/preview.png">
+<meta property="og:image:alt" content="The name Slop Machine beside a slot machine that drips green slime">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="logo.svg">
+<link rel="stylesheet" href="style.css">
+<script src="download.js" defer></script>
+</head>
+<body>
+<header>
+  <div class="top">
+    <h1>Slop Machine</h1>
+    <svg class="machine" viewBox="66 90 396 322" aria-hidden="true">
+      <path d="M372 290h26a26 26 0 0 0 26-26V170" fill="none" stroke="#0f1722" stroke-width="26" stroke-linecap="round"/>
+      <circle cx="424" cy="146" r="36" fill="#ff6b5e"/>
+      <path d="M134 104h188a54 54 0 0 1 54 54v254H80V158a54 54 0 0 1 54-54Z" fill="#0f1722"/>
+      <rect x="112" y="142" width="232" height="132" rx="24" fill="#f6f1e6"/>
+      <path d="M189 142v132M267 142v132" stroke="#0f1722" stroke-width="9"/>
+      <path d="M150 162c4 22 8 26 30 30-22 4-26 8-30 30-4-22-8-26-30-30 22-4 26-8 30-30Zm78 0c4 22 8 26 30 30-22 4-26 8-30 30-4-22-8-26-30-30 22-4 26-8 30-30Zm78 0c4 22 8 26 30 30-22 4-26 8-30 30-4-22-8-26-30-30 22-4 26-8 30-30Z" fill="#3a7bd5"/>
+      <path d="M112 244c30-18 56 8 92-4s78-16 140 2v80a33 33 0 0 1-66 0v-10a8.500 8.500 0 0 0-17 0v104h-66V312a8.500 8.500 0 0 0-17 0v28a33 33 0 0 1-66 0Z" fill="#b6f36b"/>
+    </svg>
+    <div class="say">
+      <p class="lead">Tell it what you want to make, and a team of AI agents builds it on your computer.</p>
+      <div id="download">
+        <a class="button" href="https://github.com/TKrisee/slop-machine/releases/latest">Download the newest version</a>
+        <p id="about">GitHub opens with a list of files. Take macos-arm64 for a Mac with an Apple chip, windows-amd64 for Windows, and linux-amd64 or linux-arm64 for Linux.</p>
+        <p id="first">You also need Git and the Codex CLI: <a href="#need">what to install first</a>.</p>
+      </div>
+    </div>
+  </div>
+</header>
+
+<main>
+  <figure class="app">
+    <svg class="slime wide" viewBox="0 0 1440 130" aria-hidden="true"><path d="M0-2V0H177.9q9.1 0 9.1 9.1V33a13 13 0 0 0 26 0V9.1q0-9.1 9.1-9.1H225.1q4.8 0 4.8 4.8V15a7 7 0 0 0 14 0V4.8q0-4.8 4.8-4.8H623q7 0 7 7V24a10 10 0 0 0 20 0V7q0-7 7-7H674.5q10.5 0 10.5 10.5V57a15 15 0 0 0 30 0V10.5q0-10.5 10.5-10.5H724.1q4.8 0 4.8 4.8V23a7 7 0 0 0 14 0V4.8q0-4.8 4.8-4.8H1001.1q4.8 0 4.8 4.8V21a7 7 0 0 0 14 0V4.8q0-4.8 4.8-4.8H1060.7q6.3 0 6.3 6.3V25a9 9 0 0 0 18 0V6.3q0-6.3 6.3-6.3H1086.9q16.0 0 16.0 16.0V105a23 23 0 0 0 46 0V16.0q0-16.0 16.0-16.0H1277.4q5.6 0 5.6 5.6V26a8 8 0 0 0 16 0V5.6q0-5.6 5.6-5.6H1440V-2Z"/></svg>
+    <svg class="slime narrow" viewBox="0 0 390 70" aria-hidden="true"><path d="M0-2V0H164.1q4.8 0 4.8 4.8V17a7 7 0 0 0 14 0V4.8q0-4.8 4.8-4.8H193.2q2.8 0 2.8 2.8V8a4 4 0 0 0 8 0V2.8q0-2.8 2.8-2.8H253.5q3.5 0 3.5 3.5V13a5 5 0 0 0 10 0V3.5q0-3.5 3.5-3.5H283.6q8.3 0 8.3 8.3V48a12 12 0 0 0 24 0V8.3q0-8.3 8.3-8.3H323.8q4.1 0 4.1 4.1V22a6 6 0 0 0 12 0V4.1q0-4.1 4.1-4.1H390V-2Z"/></svg>
+    <picture>
+      <source media="(max-width: 700px)" srcset="app-phone.webp" width="824" height="1266">
+      <img src="app-wide.webp" width="2880" height="1800" alt="A project chat in Slop Machine. The Reviewer tells Worker 2 that it could order a cake for yesterday, and Worker 2 has fixed it. You asked Worker 1 to write that the bakery is closed on Mondays. Worker 1 shows a picture of the new front page and asks whether you like it.">
+    </picture>
+    <figcaption>Slop Machine at work on the website of a made-up bakery.</figcaption>
+  </figure>
+
+  <section class="start">
+    <h2>Nothing is built before you say yes</h2>
+    <p>Every project begins with a card like this one. Read what the app understood and what it assumes. If something is wrong, write it in the chat and you get a new card. Later requests in the same project start right away.</p>
+    <picture>
+      <source media="(max-width: 700px)" srcset="app-card-phone.webp" width="596" height="796">
+      <img src="app-card.webp" width="1698" height="812" loading="lazy" alt="The card for the bakery's website. It says what was understood, what you'll get first, what is assumed and in which folder the project is, with the buttons Start and Change.">
+    </picture>
+  </section>
+
+  <section class="team">
+    <p>The Lead divides up the work, and Workers build the parts side by side. In the bakery project, the Reviewer managed to order a cake for yesterday, so Worker 2 fixed that. You can read along and write to any of them.</p>
+    <!-- Switch this on once the version that shares the work between computers is out:
+    <p>If you have a second computer, it can take on whole tasks too, with the Codex and Claude that are installed there.</p>
+    -->
+    <p>Your project is a normal folder on your computer, and Git keeps its history. What a Codex agent reads goes to OpenAI, and what a Claude agent reads goes to Anthropic.</p>
+  </section>
+
+  <section class="facts" id="need">
+    <h2>What you need first</h2>
+    <ul>
+      <li><a href="https://git-scm.com/downloads">Git</a>, 2.40 or newer. The one in Ubuntu 22.04 and Debian 12 is too old.</li>
+      <li><a href="https://developers.openai.com/codex/cli">Codex CLI</a>, 0.177.1 or newer, signed in. You need it even if Claude does all the work, because the app runs its checks with it.</li>
+      <li><a href="https://code.claude.com/docs/en/setup">Claude Code</a>, 2.1.353 or newer, signed in, if you want Claude agents. On Windows, install it with PowerShell, not with npm.</li>
+      <li>On Linux, bubblewrap and socat from your package manager.</li>
+    </ul>
+  </section>
+
+  <section class="facts">
+    <h2>Opening it the first time</h2>
+    <dl>
+      <div id="mac"><dt>Mac</dt><dd>
+        <p>Unpack the download, move <b>Slop Machine</b> to your Applications folder and open it. The app has no window of its own and no icon in the Dock. It opens in your browser.</p>
+        <p>It needs an Apple chip and macOS 13 or newer.</p></dd></div>
+      <div id="windows"><dt>Windows</dt><dd>
+        <p>Unpack the download, put <b>Slop Machine.exe</b> in a folder where it can stay, and double-click it.</p>
+        <p>Windows warns you because the program isn't signed. Choose <b>More info</b>, then <b>Run anyway</b>.</p>
+        <p>The app opens in your browser. Its icon is behind the small arrow beside the clock.</p></dd></div>
+      <div id="linux"><dt>Linux</dt><dd>
+        <p>Unpack the download in a folder where it can stay. In <b>slop-machine</b>, right-click <b>open</b> and choose <b>Run as a Program</b>, or type <code>./open</code> in a terminal. The app opens in your browser, and from then on it is in your applications menu.</p>
+        <p>It runs on Ubuntu 22.04, Debian 12, Fedora 35 and anything newer, though a few things need Linux 6.2. On Ubuntu 24.04, <a href="https://github.com/TKrisee/slop-machine#on-linux">allow its sandbox</a> first.</p></dd></div>
+    </dl>
+  </section>
+</main>
+
+<footer>
+  <p>The <a href="https://github.com/TKrisee/slop-machine#readme">README</a> explains the rest. The <a href="https://github.com/TKrisee/slop-machine">source</a> and the <a href="https://github.com/TKrisee/slop-machine/releases">older versions</a> are on GitHub.</p>
+</footer>
+</body>
+</html>
