@@ -453,6 +453,10 @@ func TestWhoGetsWork(t *testing.T) {
 		{name: "Windows has the command tool", demand: demand{access: store.AccessMedium}, given: map[string]int{"box": 3}, want: "pc"},
 		{name: "access nobody allows gives the card", demand: demand{access: store.AccessFull}, want: "main"},
 		{name: "a connection", demand: demand{servers: []string{"docs"}}, want: "box"},
+		{name: "a connection where no agent has tried the project", demand: demand{servers: []string{"docs"}}, ready: map[string]store.Readiness{}, awaited: "box"},
+		{name: "a connection whose computer is away", demand: demand{servers: []string{"docs"}}, change: func(l []bench.Computer) { l[2].Reachable = false }, awaited: "box"},
+		{name: "a connection whose computer is away for long", demand: demand{servers: []string{"docs"}}, change: func(l []bench.Computer) { l[2].Reachable, l[2].Seen = false, now.Add(-time.Hour) }, want: "main"},
+		{name: "a connection where the project isn't ready", demand: demand{servers: []string{"docs"}}, ready: map[string]store.Readiness{"box": no}, want: "main"},
 		{name: "a provider", demand: demand{provider: "claude"}, want: "box"},
 		{name: "a provider without allowance", demand: demand{avoid: "codex"}, want: "box"},
 		{name: "a program the app installs", demand: demand{installs: true}, want: "main"},
@@ -1088,6 +1092,39 @@ func TestAProjectIsTriedOnAnotherComputer(t *testing.T) {
 			})
 		})
 	}
+}
+
+// A part that only the other computer can do doesn't begin on the main one
+// while an agent still finds out whether the project can be worked on there.
+func TestAPartWaitsForTheTrialOfTheOnlyComputerThatCanDoIt(t *testing.T) {
+	t.Parallel()
+	where, tell := make(chan bool, 4), make(chan struct{})
+	p, pc := sharedParts(t, 1, func(_ context.Context, w at) (*workerReport, error) {
+		where <- w.there
+		return nil, nil
+	}, "p-docs")
+	p.state.Plan.Parts[0].Needs = []connectorNeed{{Server: "docs", Role: "worker"}}
+	pc.change(func(c *bench.Computer) { c.Servers = []string{"docs"} })
+	pc.try = func(string) readyReport {
+		select {
+		case <-tell:
+		case <-t.Context().Done():
+		}
+		return readyReport{Ready: true}
+	}
+	if err := errors.Join(p.engine.save(t.Context(), p.state), p.db.AskAllAgain(t.Context(), "pc")); err != nil {
+		t.Fatal(err)
+	}
+	runEngine(t, p.engine)
+	waitFor(t, "At work to say what it waits for", func() bool {
+		part, _ := workerOf(t, p, "p-docs")
+		return part.Note == "Waits for Studio PC, where an agent finds out if it can work on this project"
+	})
+	close(tell)
+	if there := next(t, where); !there {
+		t.Fatal("it began on the main computer")
+	}
+	delivered(t, p)
 }
 
 // A task that can't go to a computer says nothing about the project there.

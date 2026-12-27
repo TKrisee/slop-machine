@@ -524,6 +524,7 @@ func (c *Computers) now() (store.ComputersView, []bench.Computer) {
 			computer.State, computer.Version = store.ComputerOutdated, plain(client.Version, 40)
 		case client.Connected && there.here():
 			busy := there.Busy
+			client.Seen = time.Now()
 			computer.State, computer.Since, computer.Busy = store.ComputerConnected, time.Time{}, &busy
 		case client.Connected:
 			computer.State, computer.Since = store.ComputerConnecting, time.Time{}

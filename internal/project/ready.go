@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -37,11 +38,11 @@ type readyReport struct {
 
 // trial is that question for one computer.
 type trial struct {
-	on        bench.Computer
-	projectID string
-	members   []workspace.Project // the main folder first
-	about     string
-	key       string
+	on                   bench.Computer
+	projectID, channelID string
+	members              []workspace.Project // the main folder first
+	about                string
+	key                  string
 }
 
 func trialKey(computerID, channelID string) string {
@@ -67,10 +68,9 @@ func (e *Engine) newTrials(ctx context.Context, s *projectState, busy map[string
 		e.activeMu.Lock()
 		later := e.askLater[key]
 		e.activeMu.Unlock()
-		working := false
-		for other := range busy {
-			working = working || busy[other] && strings.HasPrefix(other, trialKey(c.ID, ""))
-		}
+		working := slices.ContainsFunc(slices.Collect(maps.Keys(busy)), func(other string) bool {
+			return busy[other] && strings.HasPrefix(other, trialKey(c.ID, ""))
+		})
 		if tried || working || !c.Reachable || !c.Disk {
 			continue
 		}
@@ -78,7 +78,7 @@ func (e *Engine) newTrials(ctx context.Context, s *projectState, busy map[string
 			wakeAt(later)
 			continue
 		}
-		run := trial{on: c, projectID: s.ProjectID, key: key,
+		run := trial{on: c, projectID: s.ProjectID, channelID: s.ChannelID, key: key,
 			about: "What the customer asked for, also to see which language they write:\n" + s.Request + "\n\nAbout the project:\n" + s.Brief}
 		planned := ""
 		for _, part := range s.Plan.Parts { // one that can't go there says nothing about the project
@@ -97,8 +97,9 @@ func (e *Engine) newTrials(ctx context.Context, s *projectState, busy map[string
 	return trials
 }
 
-// tryThere asks, and keeps the answer.
+// tryThere asks, and keeps the answer, which a part may wait for.
 func (e *Engine) tryThere(ctx context.Context, t trial) error {
+	defer func() { e.activeMu.Lock(); e.wakeBuild(t.channelID); e.activeMu.Unlock() }()
 	var folders []workspace.Checkout
 	for _, project := range t.members {
 		tip, err := e.cfg.Workspaces.InternalTip(ctx, project)

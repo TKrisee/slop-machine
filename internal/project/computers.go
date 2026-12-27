@@ -68,8 +68,10 @@ type chosen struct {
 // computer for the project; when that can't be reached for a while, the main
 // one does the work until it is back. Otherwise everyone who can do it counts,
 // the main computer too, and the one with the most room gets it, however full
-// they are. What nobody can do as things are goes to the main computer, where a
-// card asks the operator for what is missing, unless it needs another system.
+// they are. What only one can do that is away, or where an agent still tries
+// the project out, waits for it. What nobody can do as things are goes to the
+// main computer, where a card asks the operator for what is missing, unless it
+// needs another system.
 func choose(list []bench.Computer, d demand, a allocation, now time.Time) (c chosen) {
 	only := slices.IndexFunc(list, func(c bench.Computer) bool { return c.ID == a.only })
 	if only > 0 && !list[only].Reachable {
@@ -111,14 +113,16 @@ func choose(list []bench.Computer, d demand, a allocation, now time.Time) (c cho
 	if c.ID != "" {
 		return c
 	}
-	if only <= 0 && (d.system == "" || d.system == list[0].System) {
-		c.Computer = list[0]
-		return c
-	}
-	for _, computer := range list[1:] {
-		if until := givenUp(computer, a.since); only < 0 && !computer.Reachable && computer.System == d.system && until.After(now) && until.After(c.until) {
+	for _, computer := range list[1:] { // the only one that can may be away, or still tried out
+		there, until := computer, givenUp(computer, a.since)
+		there.Reachable = true
+		found, tried := a.ready[computer.ID]
+		if only < 0 && !d.installs && d.lacks(there) == "" && found.Ready == tried && until.After(now) && until.After(c.until) {
 			c.awaited, c.until = computer, until
 		}
+	}
+	if c.until.IsZero() && only <= 0 && (d.system == "" || d.system == list[0].System) {
+		c.Computer = list[0]
 	}
 	return c
 }
@@ -191,7 +195,7 @@ type partFacts struct {
 	lacked   []accessRequest    // what it needs, as it turned out there
 	lost     int                // how often in a row its computer went away
 	gone     string             // the path of its folder that isn't there any more
-	waitsFor string             // the ID of the computer it is shown to wait for
+	waitsFor string             // what it is shown to wait for
 }
 
 // known is what turned out about a part, after the changes.
@@ -396,9 +400,6 @@ func (e *Engine) stays(ctx context.Context, s *projectState, part partSpec, tree
 // awaitedParts counts the parts that wait for a computer. The Lead can't start
 // anything in their place.
 func (e *Engine) awaitedParts(ctx context.Context, s *projectState) (count int) {
-	if len(e.computers()) == 1 {
-		return 0
-	}
 	for _, part := range readyParts(s.Plan, s.Completed) {
 		if _, until, err := e.awaited(ctx, s, part); err == nil && !until.IsZero() {
 			count++
@@ -410,9 +411,6 @@ func (e *Engine) awaitedParts(ctx context.Context, s *projectState) (count int) 
 // withoutAwaited takes out the parts that wait for a computer, and says so in
 // "At work". next is when the first of them stops waiting.
 func (e *Engine) withoutAwaited(ctx context.Context, s *projectState, ready []partSpec) (now []partSpec, next time.Time, err error) {
-	if len(e.computers()) == 1 {
-		return ready, next, nil
-	}
 	for _, part := range ready {
 		c, until, err := e.awaited(ctx, s, part)
 		if err != nil {
@@ -423,14 +421,17 @@ func (e *Engine) withoutAwaited(ctx context.Context, s *projectState, ready []pa
 			now = append(now, part)
 		} else {
 			note = "Waits for " + c.Name + ", which can’t be reached now"
+			if c.Reachable {
+				note = "Waits for " + c.Name + ", where an agent finds out if it can work on this project"
+			}
 			if next.IsZero() || until.Before(next) {
 				next = until
 			}
 		}
-		if s.known(part.ID).waitsFor == c.ID {
+		if s.known(part.ID).waitsFor == note {
 			continue
 		}
-		s.known(part.ID, func(f *partFacts) { f.waitsFor = c.ID })
+		s.known(part.ID, func(f *partFacts) { f.waitsFor = note })
 		if err := e.partProgress(ctx, s, part, "queued", note, workspace.Worktree{}, "", ""); err != nil {
 			return nil, next, err
 		}
