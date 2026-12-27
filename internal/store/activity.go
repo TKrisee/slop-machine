@@ -24,7 +24,7 @@ type liveActivity struct {
 }
 
 type activityChannel struct {
-	work  map[*ActivityHandle]bool
+	work  []*ActivityHandle // by their start
 	shown Activity
 	at    time.Time
 	timer *time.Timer
@@ -51,10 +51,10 @@ func (s *Store) BeginActivity(text string, channels ...string) *ActivityHandle {
 	for _, id := range channels {
 		c := a.channels[id]
 		if c == nil {
-			c = &activityChannel{work: map[*ActivityHandle]bool{}}
+			c = &activityChannel{}
 			a.channels[id] = c
 		}
-		c.work[h] = true
+		c.work = append(c.work, h)
 		a.publish(id, c, true)
 	}
 	return h
@@ -67,7 +67,7 @@ func (h *ActivityHandle) change(update func()) {
 	defer a.mu.Unlock()
 	update()
 	for _, id := range h.channels {
-		if c := a.channels[id]; c != nil && c.work[h] {
+		if c := a.channels[id]; c != nil && slices.Contains(c.work, h) {
 			a.publish(id, c, false)
 		}
 	}
@@ -113,8 +113,8 @@ func (h *ActivityHandle) Clear() {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	for _, id := range h.channels {
-		if c := a.channels[id]; c != nil && c.work[h] {
-			delete(c.work, h)
+		if c := a.channels[id]; c != nil && slices.Contains(c.work, h) {
+			c.work = slices.DeleteFunc(c.work, func(other *ActivityHandle) bool { return other == h })
 			a.publish(id, c, true)
 		}
 	}
@@ -123,7 +123,7 @@ func (h *ActivityHandle) Clear() {
 // line is that of the one who has been at the same step the longest.
 func (c *activityChannel) line() Activity {
 	var longest Activity
-	for h := range c.work {
+	for _, h := range c.work {
 		if line := h.line(); longest.Text == "" || line.Since.Before(longest.Since) {
 			longest = line
 		}
@@ -200,7 +200,7 @@ func (s *Store) AtWork(ctx context.Context) (map[string][]Work, error) {
 	s.activity.mu.Lock()
 	defer s.activity.mu.Unlock()
 	for id, c := range s.activity.channels {
-		for h := range c.work {
+		for _, h := range c.work {
 			if name := names[id]; name != "" && h.who != "" && !seen[h] {
 				seen[h] = true
 				line := h.line()
