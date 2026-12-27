@@ -19,6 +19,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -77,6 +78,7 @@ type Session struct {
 	upstreams  map[string]*upstream
 	refreshMu  sync.Mutex
 	tools      map[string]advertised
+	retries    int // of servers that didn't answer
 	closeOnce  sync.Once
 	closeErr   error
 }
@@ -165,7 +167,8 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // refresh lists the tools of every upstream the agent may use now and
 // advertises them as server__tool. A server that can't be reached contributes
 // no tools this time, and holds up neither the other servers nor the app's own
-// tools for long.
+// tools for long. It is asked again a few times, as the agent wouldn't: the
+// first start of one can take long, when it is downloaded.
 func (s *Session) refresh(ctx context.Context) {
 	s.refreshMu.Lock()
 	defer s.refreshMu.Unlock()
@@ -173,6 +176,7 @@ func (s *Session) refresh(ctx context.Context) {
 	defer cancel()
 	var servers sync.WaitGroup
 	var mu sync.Mutex
+	var missing atomic.Bool
 	seen := make(map[string]advertised)
 	for server, u := range s.upstreams {
 		servers.Go(func() {
@@ -181,6 +185,7 @@ func (s *Session) refresh(ctx context.Context) {
 			}
 			client, err := u.connect(ctx, s)
 			if err != nil {
+				missing.Store(true)
 				return
 			}
 			for tool, err := range client.Tools(ctx, nil) {
@@ -210,6 +215,14 @@ func (s *Session) refresh(ctx context.Context) {
 		}
 	}
 	s.tools = seen
+	if missing.Load() && s.retries < 3 {
+		s.retries++
+		time.AfterFunc(connectTime, func() {
+			if s.ctx.Err() == nil {
+				s.refresh(s.ctx)
+			}
+		})
+	}
 }
 
 // drop takes a server's tools off the agent's list, without asking the others.

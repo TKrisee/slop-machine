@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -126,5 +127,52 @@ func TestASilentServerLeavesTheOtherTools(t *testing.T) {
 	}
 	if result, err := agent.CallTool(ctx, &mcp.CallToolParams{Name: "remote__check"}); err != nil || result.IsError {
 		t.Fatalf("a connection must outlast the time for starting: %+v %v", result, err)
+	}
+}
+
+// The first start of a server can take longer than an agent's listing waits,
+// and the agent doesn't ask again by itself.
+func TestAServerThatStartsSlowlyComesLater(t *testing.T) {
+	was := connectTime
+	connectTime = 100 * time.Millisecond
+	defer func() { connectTime = was }()
+	upstream := mcp.NewServer(&mcp.Implementation{Name: "slow", Version: "1"}, nil)
+	upstream.AddTool(&mcp.Tool{Name: "check", InputSchema: map[string]any{"type": "object"}}, func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		return &mcp.CallToolResult{}, nil
+	})
+	var started atomic.Bool
+	serve := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return upstream }, nil)
+	fixture := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !started.Load() {
+			http.Error(w, "still starting", http.StatusServiceUnavailable)
+			return
+		}
+		serve.ServeHTTP(w, r)
+	}))
+	defer fixture.Close()
+	proxy := New(Config{})
+	defer proxy.Close()
+	downstream := httptest.NewServer(proxy)
+	defer downstream.Close()
+	session, err := proxy.Open(Scope{CWD: t.TempDir(), Servers: map[string]Upstream{"slow": {URL: fixture.URL}}, Allowed: allowed})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	changed := make(chan struct{}, 9)
+	client := agentClientWith(t, downstream.URL, session, &mcp.ClientOptions{ToolListChangedHandler: func(context.Context, *mcp.ToolListChangedRequest) {
+		changed <- struct{}{}
+	}})
+	if catalog, err := client.ListTools(t.Context(), nil); err != nil || len(catalog.Tools) != 0 {
+		t.Fatalf("catalog of a server that is starting = %v, %v", catalog, err)
+	}
+	started.Store(true)
+	select {
+	case <-changed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the agent never heard of the server's tools")
+	}
+	if catalog, err := client.ListTools(t.Context(), nil); err != nil || len(catalog.Tools) != 1 {
+		t.Fatalf("catalog once it has started = %v, %v", catalog, err)
 	}
 }
