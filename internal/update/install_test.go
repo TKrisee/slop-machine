@@ -123,12 +123,12 @@ func TestAHelpingComputerGetsItsMainOnesVersion(t *testing.T) {
 	})}
 	i := &Installer{Checker: c}
 	for _, main := range []string{"v1.1.0", ""} { // off at the second try
-		i.Main = func() string { return main }
+		i.Main = func() (string, bool) { return main, true }
 		if err := i.install(t.Context()); err == nil {
 			t.Fatal("it installed something")
 		}
 	}
-	if !slices.Equal(asked, []string{"v1.1.0", "v1.1.0"}) {
+	if !slices.Equal(asked, []string{"v1.1.0"}) {
 		t.Fatalf("asked for %q", asked)
 	}
 }

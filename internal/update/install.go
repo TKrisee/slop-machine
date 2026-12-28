@@ -40,7 +40,9 @@ type Installer struct {
 	Working func() []string // the agents at work, without those that wait at the gate
 	Calm    time.Duration   // how long nobody may work before the app ends, so that all they did is saved
 	Quit    func()          // ends the app
-	Main    func() string   // the version of the computer this one helps, or "": both need the same
+	// Main says whether this computer helps another one, and that one's version
+	// if it is there and newer: both need the same.
+	Main func() (version string, helps bool)
 
 	mu     sync.Mutex
 	now    *Install
@@ -126,12 +128,14 @@ func (i *Installer) Problem() string {
 }
 
 func (i *Installer) install(ctx context.Context) error {
-	if main := i.Main(); main != "" {
-		i.Checker.mu.Lock()
-		i.follow = main // also when that computer is off at the next try
-		i.Checker.mu.Unlock()
+	var status Status
+	if main, helps := i.Main(); !helps {
+		status = i.Check(ctx)
+	} else if main != "" {
+		status = i.fetch(ctx, "tags/"+main)
+	} else {
+		return errors.New("This computer needs the same version as its main computer, which isn’t connected now or has no newer one.")
 	}
-	status := i.Check(ctx)
 	if status.State != "available" {
 		if status.Problem != "" {
 			return errors.New(status.Problem)

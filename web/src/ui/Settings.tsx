@@ -122,6 +122,8 @@ export function SettingsView({ s, engine, update, projectId, openProject, go }: 
     computers: s.computers?.computers.some(c => c.state === 'outdated') };
   const u = update.status;
   const failed = u?.install?.step === 'failed';
+  // A computer that helps needs its main one's version.
+  const main = s.computers?.main, download = !main ? u?.url ?? RELEASES : main.state === 'outdated' && RELEASES.replace('latest', `tag/${main.version}`);
   const [headline, detail] = updateWords(u, s.computers?.main?.name, (s.computers?.computers.length ?? 0) > 1);
   const panels: Record<SettingsTab, preact.JSX.Element> = {
     general: <>
@@ -220,7 +222,7 @@ export function SettingsView({ s, engine, update, projectId, openProject, go }: 
     <section class="sectionbox"><h2>Updates</h2>
       <div class="setting"><div><h2>{headline}</h2><p>{detail}</p></div>
         <div class="about-update">
-          {failed && <a class="bt" href={u.url ?? RELEASES} target="_blank" rel="noreferrer">Download</a>}
+          {failed && download && <a class="bt" href={download} target="_blank" rel="noreferrer">Download</a>}
           {(failed || u?.state === 'available' && !u.install && !s.computers?.main) && <button type="button" class="bt pri" onClick={() => void update.install()}>{failed ? 'Try again' : 'Update now'}</button>}
           {!updating(u) ? !failed && <button type="button" class="bt" disabled={u?.state === 'checking'} onClick={() => void update.check()}>{u?.state === 'checking' ? 'Checking…' : 'Check now'}</button>
             : u?.install?.step !== 'restarting' && !s.computers?.main && <button type="button" class="bt" onClick={() => void update.cancel()}>Cancel</button>}

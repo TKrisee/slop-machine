@@ -156,7 +156,7 @@ func runWithOptions(ctx context.Context, dataDirectory string, noBrowser, enable
 	if err != nil {
 		return fmt.Errorf("resolve app executable: %w", err)
 	}
-	updates = &update.Installer{Context: ctx, Program: place, Gate: &update.Gate{Step: bench.Step}, Calm: 3 * time.Second, Quit: quit, Main: func() string { return "" },
+	updates = &update.Installer{Context: ctx, Program: place, Gate: &update.Gate{Step: bench.Step}, Calm: 3 * time.Second, Quit: quit, Main: func() (string, bool) { return "", false },
 		Working: func() []string { return database.Working(update.Held) },
 		Checker: update.New(server.Version, func(checkCtx context.Context) bool {
 			settings, err := database.Settings(checkCtx)
@@ -235,7 +235,7 @@ func runWithOptions(ctx context.Context, dataDirectory string, noBrowser, enable
 			}
 			runtimeDone := make(chan struct{})
 			go func() { defer close(runtimeDone); providers.monitor(serviceContext) }()
-			updates.Main = func() string { return newerMain(agents.computers, updates.Current) }
+			updates.Main = func() (string, bool) { return mainVersion(agents.computers, updates.Current) }
 			go keepUp(serviceContext, agents.computers, updates)
 
 			done := make(chan error, 1)

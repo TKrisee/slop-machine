@@ -108,13 +108,13 @@ func comesUp(directory string, child *exec.Cmd, ended <-chan struct{}) (string, 
 	}
 }
 
-// newerMain is the version of the main computer that this one helps, if it is
-// newer than this one's, or "".
-func newerMain(computers *remote.Computers, current string) string {
-	if main := computers.View().Main; main != nil && main.State == store.ComputerOutdated && update.Newer(main.Version, current) {
-		return main.Version
+// mainVersion is Installer.Main.
+func mainVersion(computers *remote.Computers, current string) (version string, helps bool) {
+	main := computers.View().Main
+	if main != nil && main.State == store.ComputerOutdated && update.Newer(main.Version, current) {
+		version = main.Version
 	}
-	return ""
+	return version, main != nil
 }
 
 // keepUp has a computer that helps get its main one's version, and a main one
@@ -126,7 +126,8 @@ func keepUp(ctx context.Context, computers *remote.Computers, updates *update.In
 		last = time.Now()
 	}
 	ahead := func() (main, helping bool) {
-		return updates.Main() != "", slices.ContainsFunc(computers.View().Computers, func(c store.ComputerNow) bool {
+		newer, _ := updates.Main()
+		return newer != "", slices.ContainsFunc(computers.View().Computers, func(c store.ComputerNow) bool {
 			return c.State == store.ComputerOutdated && update.Newer(c.Version, updates.Current)
 		})
 	}
