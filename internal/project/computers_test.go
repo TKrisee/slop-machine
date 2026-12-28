@@ -1046,19 +1046,30 @@ func TestFilesThatDidNotArriveAreMadeAgain(t *testing.T) {
 	}
 }
 
-// What a part turns out to lack elsewhere is kept for the project, and the
-// main computer asks with its card.
+// What one part turns out to lack elsewhere says nothing about the project, and
+// the main computer asks with its card. When three in a row can't go on there,
+// the project isn't for that computer.
 func TestAPartThatLacksSomethingThereGoesToTheMainComputer(t *testing.T) {
 	t.Parallel()
-	for _, access := range []string{"home_folder", "program"} {
-		t.Run(access, func(t *testing.T) {
+	for name, c := range map[string]struct {
+		access string
+		parts  []string
+		ready  bool
+	}{
+		"a card":                {"home_folder", []string{"p-game"}, true},
+		"a program":             {"program", []string{"p-game"}, true},
+		"three":                 {"program", []string{"p-game", "p-sound after p-game", "p-end after p-sound"}, false},
+		"one between them went": {"program", []string{"p-game", "p-sound after p-game", "p-fine after p-sound", "p-end after p-fine"}, true},
+	} {
+		access := c.access
+		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			p, _ := sharedParts(t, 1, func(_ context.Context, w at) (*workerReport, error) {
-				if w.there {
+				if w.there && w.id != "p-fine" {
 					return &workerReport{Status: "blocked", Summary: "No engine", Blocker: &blocker{Detail: "The engine isn't there", Access: access, What: "a game engine"}}, nil
 				}
 				return nil, nil
-			}, "p-game")
+			}, c.parts...)
 			ctx := runEngine(t, p.engine)
 			if access == "home_folder" {
 				waitFor(t, "the card", func() bool {
@@ -1070,7 +1081,7 @@ func TestAPartThatLacksSomethingThereGoesToTheMainComputer(t *testing.T) {
 				}
 			}
 			delivered(t, p)
-			if found, err := p.db.ProjectReadiness(ctx, p.state.ProjectID); err != nil || found["pc"].Ready || found["pc"].Missing != "The work there needs a game engine." {
+			if found, err := p.db.ProjectReadiness(ctx, p.state.ProjectID); err != nil || found["pc"].Ready != c.ready || !c.ready && found["pc"].Missing != "The work there needs a game engine." {
 				t.Fatalf("the project's settings say %+v, %v", found, err)
 			}
 		})

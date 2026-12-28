@@ -473,6 +473,7 @@ func (e *Engine) finishPart(ctx context.Context, s *projectState, item partRecei
 	if err == nil {
 		err = at.Finish(ctx, item.Attempt)
 	}
+	s.known(item.Attempt.On, func(f *partFacts) { f.lost = 0 })
 	if on := item.Attempt.On; err == nil && slices.Contains(s.known(item.ID).not, on) { // what it lacked there was there after all
 		err = e.cfg.Store.SaveReadiness(ctx, s.ProjectID, on, store.Readiness{Ready: true, At: time.Now()})
 	}

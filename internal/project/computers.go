@@ -188,12 +188,12 @@ func (s *projectState) demand(part partSpec) demand {
 	return d
 }
 
-// partFacts is what turned out about a part since the app started.
+// partFacts is what turned out about a part, or a computer, since the app started.
 type partFacts struct {
 	limited  *modelOutcomeError // its usage limit, for its next attempt only
 	not      []string           // the computers that couldn't do it
 	lacked   []accessRequest    // what it needs, as it turned out there
-	lost     int                // how often in a row its computer went away
+	lost     int                // how often in a row its computer went away, or parts couldn't go on there
 	gone     string             // the path of its folder that isn't there any more
 	waitsFor string             // what it is shown to wait for
 }
@@ -465,12 +465,10 @@ func (e *Engine) notThere(ctx context.Context, s *projectState, item *startedPar
 		}
 		missing = "It went away again and again during this work."
 	case errors.As(err, &need):
-		missing = "An agent couldn't go on there."
-		if need.what != "" {
-			missing = "The work there needs " + need.what + "."
-		}
-		if err := e.cfg.Store.SaveReadiness(ctx, s.ProjectID, item.on, store.Readiness{Missing: missing, At: time.Now()}); err != nil {
-			slog.Warn("Could not note what a computer lacks for a project", "computer", c.Name, "error", err) // it may have been removed
+		missing = "The work there needs " + cmp.Or(need.what, "something that isn't there") + "."
+		// One part's tool says nothing about the project, but the third part in a row does.
+		if s.known(item.on, func(f *partFacts) { f.lost++ }).lost >= mostLost || only {
+			_ = e.cfg.Store.SaveReadiness(ctx, s.ProjectID, item.on, store.Readiness{Missing: missing, At: time.Now()}) // the computer may have been removed
 		}
 	case e.switchProvider(ctx, s, *r):
 		return again()

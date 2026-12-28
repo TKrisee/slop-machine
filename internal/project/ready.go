@@ -18,8 +18,8 @@ import (
 // Nobody says which project needs what. The first time a project has work, an
 // agent on each of the other computers finds out in a copy whether it can be
 // worked on there. Until it says yes, the main computer does the work. The
-// settings keep the answer, and what that computer can use or a part that
-// couldn't go on there changes it.
+// settings keep the answer, and what that computer can use or several parts that
+// couldn't go on there change it.
 
 const (
 	// readyLimit is long enough for the first import or build of a large
