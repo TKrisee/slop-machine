@@ -30,8 +30,11 @@ type QuestionInput struct {
 	CommitMessage                                         string
 }
 
+// replacedCard is what an open card shows once a newer one takes its place.
+const replacedCard = "Replaced by the newer version below."
+
 func (s *Store) SaveQuestion(ctx context.Context, input QuestionInput) (Message, error) {
-	if strings.TrimSpace(input.Question) == "" {
+	if strings.TrimSpace(input.Question) == "" || input.ChannelID == "" || input.ClientID == "" {
 		return Message{}, ErrInvalid
 	}
 	card := &MessageCard{Type: "question", QuestionCard: &QuestionCard{
@@ -44,26 +47,15 @@ func (s *Store) SaveQuestion(ctx context.Context, input QuestionInput) (Message,
 	if input.Start != nil {
 		title = "Ready to start"
 	}
-	return s.saveInteractionCard(ctx, title, Message{ChannelID: input.ChannelID, ClientID: input.ClientID, Text: input.Question, Card: card}, input.ReplyTo, input.Replaces)
-}
-
-// replacedCard is what an open card shows once a newer one takes its place.
-const replacedCard = "Replaced by the newer version below."
-
-func (s *Store) saveInteractionCard(ctx context.Context, title string, message Message, about string, replaces bool) (Message, error) {
-	channelID, card := message.ChannelID, message.Card
-	if channelID == "" || message.ClientID == "" {
-		return Message{}, ErrInvalid
-	}
 	return writeValue(ctx, s, func(tx *sql.Tx) (Message, error) {
-		if _, err := lookupChannel(ctx, tx, channelID); err != nil {
+		if _, err := lookupChannel(ctx, tx, input.ChannelID); err != nil {
 			return Message{}, err
 		}
-		if existing, err := messageByClient(ctx, tx, channelID, appAuthor.ID, message.ClientID); !errors.Is(err, ErrNotFound) {
+		if existing, err := messageByClient(ctx, tx, input.ChannelID, appAuthor.ID, input.ClientID); !errors.Is(err, ErrNotFound) {
 			return existing, err
 		}
-		if card.QuestionCard != nil && card.Permission != nil {
-			project, err := permissionTarget(ctx, tx, channelID, *card.Permission)
+		if card.Permission != nil {
+			project, err := permissionTarget(ctx, tx, input.ChannelID, *card.Permission)
 			if err != nil {
 				return Message{}, err
 			}
@@ -71,15 +63,16 @@ func (s *Store) saveInteractionCard(ctx context.Context, title string, message M
 				return Message{}, ErrNotFound
 			}
 		}
-		if about != "" {
-			source, err := queryMessage(ctx, tx, "WHERE m.id=? AND m.channel_id=?", about, channelID)
+		message := Message{ChannelID: input.ChannelID, ClientID: input.ClientID, Author: appAuthor, Kind: card.Type, Text: input.Question, Card: card, MentionsMe: true}
+		if input.ReplyTo != "" {
+			source, err := queryMessage(ctx, tx, "WHERE m.id=? AND m.channel_id=?", input.ReplyTo, input.ChannelID)
 			if err != nil {
 				return Message{}, err
 			}
 			message.ReplyTo = replyTo(source)
 		}
-		if replaces {
-			open, err := openQuestions(ctx, tx, channelID)
+		if input.Replaces {
+			open, err := openQuestions(ctx, tx, input.ChannelID)
 			if err != nil {
 				return Message{}, err
 			}
@@ -93,13 +86,12 @@ func (s *Store) saveInteractionCard(ctx context.Context, title string, message M
 				}
 			}
 		}
-		message.Author, message.Kind, message.MentionsMe = appAuthor, card.Type, true
 		message, err := insertMessage(ctx, tx, message)
 		if err != nil {
 			return Message{}, err
 		}
 		err = insertInbox(ctx, tx, message, card.Type, title)
-		if card.QuestionCard != nil && card.toolCall() {
+		if card.toolCall() {
 			err = errors.Join(err, projectUpdated(ctx, tx, card.Permission.ProjectID))
 		}
 		return message, err

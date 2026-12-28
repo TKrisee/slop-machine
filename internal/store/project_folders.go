@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/TKrisee/slop-machine/internal/platform"
@@ -70,17 +71,21 @@ func folderName(path string) string {
 	return name
 }
 
-func memberBusy(status string) bool { return status == "running" || status == "blocked" }
-
-func folderChangeBusy(ctx context.Context, tx *sql.Tx, project Project) (bool, error) {
-	if memberBusy(project.Status) || project.Status == "paused" {
-		return true, nil
+// idleProject is the project for a change of its folders, which can't be made
+// while it is busy.
+func idleProject(ctx context.Context, tx *sql.Tx, id string) (Project, error) {
+	project, _, err := lookupProjectChannel(ctx, tx, id)
+	if err != nil {
+		return Project{}, err
 	}
 	var busy bool
-	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM project_states WHERE project_id=? AND (
+	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM project_states WHERE project_id=? AND (
  COALESCE(json_extract(CAST(state AS TEXT),'$.Done'),0)=0 OR
- json_type(CAST(state AS TEXT),'$.Delivery')='object'))`, project.ID).Scan(&busy)
-	return busy, err
+ json_type(CAST(state AS TEXT),'$.Delivery')='object'))`, id).Scan(&busy)
+	if err == nil && (busy || slices.Contains([]string{"running", "blocked", "paused"}, project.Status)) {
+		err = ErrFolderBusy
+	}
+	return project, err
 }
 
 // AddProjectFolder adds an inspected repository root as a project member,
@@ -92,14 +97,9 @@ func (s *Store) AddProjectFolder(ctx context.Context, projectID, path, commonDir
 		return Project{}, ErrInvalid
 	}
 	return writeValue(ctx, s, func(tx *sql.Tx) (Project, error) {
-		project, _, err := lookupProjectChannel(ctx, tx, projectID)
+		project, err := idleProject(ctx, tx, projectID)
 		if err != nil {
 			return Project{}, err
-		}
-		if busy, err := folderChangeBusy(ctx, tx, project); err != nil {
-			return Project{}, err
-		} else if busy {
-			return Project{}, ErrFolderBusy
 		}
 		if _, err := insertProjectFolder(ctx, tx, project, path, commonDir, mainCommonDir); err != nil {
 			return Project{}, err
@@ -172,14 +172,8 @@ func (s *Store) RemoveProjectFolder(ctx context.Context, projectID, folderID str
 		return Project{}, &FolderRefusal{"the main folder cannot be removed"}
 	}
 	return writeValue(ctx, s, func(tx *sql.Tx) (Project, error) {
-		project, _, err := lookupProjectChannel(ctx, tx, projectID)
-		if err != nil {
+		if _, err := idleProject(ctx, tx, projectID); err != nil {
 			return Project{}, err
-		}
-		if busy, err := folderChangeBusy(ctx, tx, project); err != nil {
-			return Project{}, err
-		} else if busy {
-			return Project{}, ErrFolderBusy
 		}
 		result, err := tx.ExecContext(ctx, "DELETE FROM project_folders WHERE project_id=? AND id=?", projectID, folderID)
 		if err != nil {
@@ -188,7 +182,7 @@ func (s *Store) RemoveProjectFolder(ctx context.Context, projectID, folderID str
 		if n, _ := result.RowsAffected(); n == 0 {
 			return Project{}, ErrNotFound
 		}
-		project, _, err = publishProject(ctx, tx, projectID)
+		project, _, err := publishProject(ctx, tx, projectID)
 		return project, err
 	})
 }
