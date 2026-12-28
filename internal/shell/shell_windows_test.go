@@ -52,7 +52,9 @@ func TestGitsUnixToolsAreFound(t *testing.T) {
 		`printf '%s\n' "it's {a,b} \"c\" d\\e" | grep -F "it's {a,b} \"c\" d\\e"`: `it's {a,b} "c" d\e`,
 		`printf 'x y\n' | awk '{print$2}' | sed 's/y/\\\\/'`:                      `\\`,
 		`printenv GIVEN; unset GIVEN; printenv GIVEN || echo unset`:               "1\nunset",
-		`cp -a 'two words.txt' c && mv -f c d && ls -1 | tr '\n' ,`:               "d,two words.txt,",
+		// Their runtime can't write to a file that Go opened for appending.
+		"echo 1 > log; cat >> log <<'E'\n2\nE\necho 3 | sed s/3/4/ >> log; { grep -c 1 log; } >> log; ls missing 2>> log; cat log | tr '\\n' ,; rm log": "1,2,4,1,ls: cannot access 'missing': No such file or directory,",
+		`cp -a 'two words.txt' c && mv -f c d && ls -1 | tr '\n' ,`:                                                                                     "d,two words.txt,",
 	} {
 		argv, err := Argv(line)
 		if err != nil {

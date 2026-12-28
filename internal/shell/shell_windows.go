@@ -179,7 +179,7 @@ func unix(next interp.ExecHandlerFunc) interp.ExecHandlerFunc {
 		}
 		cmd := exec.CommandContext(ctx, path)
 		cmd.SysProcAttr = &syscall.SysProcAttr{CmdLine: line}
-		cmd.Dir, cmd.Stdin, cmd.Stdout, cmd.Stderr = at.Dir, at.Stdin, at.Stdout, at.Stderr
+		cmd.Dir, cmd.Stdin, cmd.Stdout, cmd.Stderr = at.Dir, at.Stdin, written(at.Stdout), written(at.Stderr)
 		env := map[string]string{}
 		for name, value := range at.Env.Each { // the newest value of one comes last
 			delete(env, name)
@@ -196,6 +196,18 @@ func unix(next interp.ExecHandlerFunc) interp.ExecHandlerFunc {
 		}
 		return err
 	}
+}
+
+// written has this process write to a file for the program. Git's tools take
+// one that Go has opened with >> for one they may not write to, and sed doesn't
+// even say so.
+func written(to io.Writer) io.Writer {
+	if file, ok := to.(*os.File); ok {
+		if info, err := file.Stat(); err == nil && info.Mode().IsRegular() {
+			return struct{ io.Writer }{file}
+		}
+	}
+	return to
 }
 
 // gitTools is the folder that Git has them in.
