@@ -425,5 +425,8 @@ func TestALeadOpensAgainWhenASubscriptionTakesTheKeysPlace(t *testing.T) {
 		if turn != nil {
 			collect(t, turn, OutcomeCompleted)
 		}
+		if err := channel.Close(t.Context()); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
