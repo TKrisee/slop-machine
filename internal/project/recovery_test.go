@@ -121,6 +121,14 @@ func waitFor(t *testing.T, what string, done func() bool) {
 	}
 }
 
+// oneChannel is a provider whose sessions all answer alike.
+type oneChannel scriptedChannel
+
+func (c oneChannel) Open(context.Context, runner.SessionOptions) (runner.Channel, error) {
+	return scriptedChannel(c), nil
+}
+func (oneChannel) Close() error { return nil }
+
 // limitedLead is a Lead whose provider allowance is exhausted until reset.
 type limitedLead struct{ reset time.Time }
 
@@ -291,6 +299,53 @@ func TestQueuedInputOrPausedTargetCannotPublishCheckedDelivery(t *testing.T) {
 	}
 	if got, err := engine.cfg.Workspaces.DeliveryState(ctx, state.Repository, *candidateOf(state)); err != nil || got != workspace.Ready {
 		t.Fatalf("candidate moved despite the delivery gate: %q %v", got, err)
+	}
+}
+
+// A customer who has all work stopped during the Lead's review doesn't wait
+// for the review, however often. Resume has it made then.
+func TestAPauseDoesNotWaitForTheReview(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	engine, state, _ := checkedDelivery(t)
+	accepts := state.Delivery.Review
+	state.Delivery.Review, state.Allowance = leadTurn{}, 9
+	agents := &scriptedAgents{t: t, answers: map[string][]any{"lead": {accepts}}}
+	asked := 0
+	engine.cfg.Runner = oneChannel(func(context.Context, runner.TurnOptions) (*runner.Turn, error) {
+		asked++
+		message, events := say(t, engine, state.ChannelID, fmt.Sprintf("Stop all work, %d.", asked)), make(chan runner.Event)
+		answer, err := jsonTurn(leadTurn{Pause: "pause-now", Replies: []reply{{Text: "Everything stops."}}})
+		go func() {
+			defer close(events)
+			waitFor(t, "the turn to take messages", func() bool {
+				engine.activeMu.Lock()
+				defer engine.activeMu.Unlock()
+				live := engine.live[leadID(state.ProjectID)]
+				if live != nil {
+					engine.given[message.ID], live.heard = true, append(live.heard, message)
+				}
+				return live != nil
+			})
+			for event := range answer.Events {
+				events <- event
+			}
+		}()
+		return &runner.Turn{Events: events}, err
+	})
+	for range 2 {
+		if err := engine.deliver(ctx, state); !errors.Is(err, errInputPending) || state.Done {
+			t.Fatalf("delivered: %v, %v", state.Done, err)
+		}
+		pending, err := engine.cfg.Store.PendingProjectInputs(ctx)
+		if err != nil || len(pending) != 1 || messageControl(pending[0]) != "pause-now" {
+			t.Fatalf("no pause: %+v %v", pending, err)
+		}
+		handled(t, engine.cfg.Store.MarkProjectInput(ctx, pending[0].ID))
+	}
+	engine.cfg.Runner = agents
+	if err := engine.deliver(ctx, state); err != nil || !state.Done {
+		t.Fatalf("no review after Resume: %v, %v", state.Done, err)
 	}
 }
 

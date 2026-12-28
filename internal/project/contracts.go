@@ -176,8 +176,11 @@ type leadTurn struct {
 	Waiting     []partWait     `json:"waiting"`
 }
 
-// pauses reports that the customer wants all work to stop or pause.
-func (t *leadTurn) pauses() bool { return t.Pause == "pause" || t.Pause == "pause-now" }
+// pauses reports that the customer wrote, in the messages the turn heard, that
+// all work should stop or pause. What else the turn was for waits for Resume.
+func (t *leadTurn) pauses(heard []store.Message) bool {
+	return (t.Pause == "pause" || t.Pause == "pause-now") && operatorMessage(heard).ID != ""
+}
 
 // partWait is a stopped part that goes on with another part or with the answer
 // to an open question, whose ID on is.

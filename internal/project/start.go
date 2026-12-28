@@ -69,8 +69,7 @@ func (s *projectState) startPrompt() string {
 	return prompt + " The plan is revision 1 with based_on_revision null and empty changes lists. When they want nothing done for now, return done true and a reply instead of a card or a question."
 }
 
-// validateStartTurn checks a Lead's turn before the start. When the customer
-// wrote meanwhile that all work should stop, Resume has the card written.
+// validateStartTurn checks a Lead's turn before the start.
 func (e *Engine) validateStartTurn(ctx context.Context, s *projectState, out leadTurn, heard []store.Message) error {
 	open, err := e.openQuestions(ctx, s)
 	if err != nil {
@@ -96,7 +95,7 @@ func (e *Engine) validateStartTurn(ctx context.Context, s *projectState, out lea
 	case out.Start != nil:
 		return validateStart(*out.Start, out.Plan)
 	case len(out.Questions) > 1 || len(out.Questions) == 1 && !out.Questions[0].Blocking ||
-		len(out.Questions) == 0 && !waits && !s.Done && !(out.pauses() && operatorMessage(heard).ID != ""):
+		len(out.Questions) == 0 && !waits && !s.Done && !out.pauses(heard):
 		return errors.New("return the start card, one blocking question, or done when there is nothing to do for now")
 	}
 	return nil

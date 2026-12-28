@@ -1,7 +1,9 @@
 package project
 
 import (
+	"cmp"
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -374,6 +376,9 @@ func (e *Engine) reviewDelivery(ctx context.Context, s *projectState) error {
 	var output leadTurn
 	key := fmt.Sprintf("review:%d:%s", s.Plan.Revision, intent.Members[0].Candidate.Candidate)
 	if err := e.askLead(ctx, channel, s, at, "Reviewing milestone", prompt, &output, func() error {
+		if output.Review == nil && output.Plan == nil && output.pauses(at.heard) {
+			return nil
+		}
 		if err := validateReview(s, output); err != nil {
 			return err
 		}
@@ -381,9 +386,14 @@ func (e *Engine) reviewDelivery(ctx context.Context, s *projectState) error {
 	}); err != nil {
 		return err
 	}
+	source := leadSource{key: key, messages: at.heard}
+	if output.Review == nil {
+		source.key = "pause:" + rand.Text()                                 // the same review can be paused again
+		return cmp.Or(e.applyLead(ctx, s, output, source), errInputPending) // Resume has it reviewed
+	}
 	// The review is saved with the delivery, which a rework drops.
 	intent.Review = output
-	if err := e.applyLead(ctx, s, output, leadSource{key: key, messages: at.heard}); err != nil {
+	if err := e.applyLead(ctx, s, output, source); err != nil {
 		return err
 	}
 	if s.Delivery == nil {

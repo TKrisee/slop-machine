@@ -355,7 +355,7 @@ func (e *Engine) speak(ctx context.Context, s *projectState, out *leadTurn, key 
 	if err := e.letWait(ctx, s, out.Waiting, heard); err != nil {
 		return err
 	}
-	if out.pauses() {
+	if out.pauses(heard) {
 		// The Lead took its time, so what counts is how the project is now.
 		now, err := e.copyOf(ctx, s.ChannelID)
 		if now != nil && operatorMessage(heard).Seq > now.ControlSeq && (now.Starting || !now.Done || out.Plan != nil) {
