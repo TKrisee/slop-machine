@@ -24,7 +24,7 @@ func TestPartThreadAndVerifiedDeliveryReplayAfterRestart(t *testing.T) {
 	}
 	plan := ProjectPlan{
 		Revision: 1, Milestone: 1, Parts: []Part{part},
-		Milestones: []Milestone{{Index: 1, Title: "Plan the week", State: "current"}},
+		Milestones: []Milestone{{Index: 1, Title: "Plan the week", Goal: "You see seven days.", State: "current"}},
 	}
 	if err := st.SaveProjectPlan(ctx, project.ID, plan); err != nil {
 		t.Fatal(err)
@@ -93,7 +93,7 @@ func TestPartThreadAndVerifiedDeliveryReplayAfterRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	workerAt = slices.IndexFunc(snapshot.Members, func(m Member) bool { return m.ID == worker.ID })
-	if len(snapshot.Parts) != 1 || snapshot.Parts[0].Status != "merged" || snapshot.Milestones[0].State != "done" ||
+	if len(snapshot.Parts) != 1 || snapshot.Parts[0].Status != "merged" || snapshot.Milestones[0].State != "done" || snapshot.Milestones[0].Goal != "You see seven days." ||
 		len(snapshot.Members) != 2 || workerAt < 0 || snapshot.Members[workerAt].State != "offline" {
 		t.Fatalf("projection regressed after restart: %+v", snapshot)
 	}

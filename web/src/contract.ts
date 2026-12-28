@@ -135,7 +135,7 @@ export interface Part {
 }
 /** What is being done in a chat, since when, and how many others are at work there. */
 export interface Activity { text: string; since?: string; others?: number }
-export interface Milestone { id: string; projectId: string; index: number; name?: string; title: string; state: 'done' | 'current' | 'next' | 'dropped'; worked?: number; since?: string }
+export interface Milestone { id: string; projectId: string; index: number; name?: string; title: string; /** When it is done. */ goal?: string; state: 'done' | 'current' | 'next' | 'dropped'; worked?: number; since?: string }
 export interface Member { id: string; projectId: string; name: string; kind: 'lead' | 'worker' | 'tester' | 'reviewer'; provider: Provider; model: string; effort?: Effort; state: 'idle' | 'running' | 'waiting' | 'offline'; doing?: string;
   /** The name of the computer it works on, when that isn't the main one. */
   computer?: string;

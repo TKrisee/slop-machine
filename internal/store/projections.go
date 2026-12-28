@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -180,7 +181,7 @@ func writeMilestone(ctx context.Context, tx *sql.Tx, channelID string, milestone
 	if err != nil && !errors.Is(err, ErrNotFound) {
 		return err
 	}
-	milestone.Clock = was.Clock
+	milestone.Clock, milestone.Goal = was.Clock, cmp.Or(milestone.Goal, was.Goal)
 	return saveRecord(ctx, tx, channelID, "milestone.updated", milestone, `INSERT INTO project_milestones(id,project_id,number,data)
 VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data`, milestone.ID, milestone.ProjectID, milestone.Index)
 }

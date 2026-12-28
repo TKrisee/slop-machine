@@ -432,9 +432,12 @@ func (e *Engine) sayNotOnline(ctx context.Context, s *projectState, member membe
 	_ = e.sayOnce(ctx, s, number, to, why.text, member.Name+": "+bench.Tail(why.cause.Error(), 4000))
 }
 
+// onlineNote begins the ID of a note about finished work that isn't online.
+const onlineNote = "online:"
+
 func (e *Engine) sayOnce(ctx context.Context, s *projectState, number int, to, text, detail string) error {
 	_, err := e.cfg.Store.SendAppMessage(ctx, store.AppMessageInput{ChannelID: s.ChannelID, TargetMemberID: to, Text: text, Detail: detail,
-		ClientID: fmt.Sprintf("online:%d:%s", number, safeID(text+detail)), MentionOperator: to == ""})
+		ClientID: fmt.Sprintf(onlineNote+"%d:%s", number, safeID(text+detail)), MentionOperator: to == ""})
 	e.Wake()
 	return err
 }

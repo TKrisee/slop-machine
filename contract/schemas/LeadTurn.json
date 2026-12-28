@@ -262,7 +262,7 @@
                   "n": {"type": "integer"},
                   "name": {"type": "string", "description": "Its name in lists: two to five words, such as Booking and payment"},
                   "title": {"type": "string"},
-                  "goal": {"type": "string"},
+                  "goal": {"type": "string", "description": "When it is done: what the customer can then do or see and check themselves, so exact that nobody has to guess whether it is met, with a number where there is one. The page shows it after \"It's done when:\", and the review goes by it. One or two plain sentences, such as: You play the first level from start to finish on your phone, and it loads within five seconds."},
                   "requirements": {"type": "array", "items": {"type": "string"}},
                   "try_it": {"type": "string"}
                 }
@@ -344,7 +344,7 @@
                   "n": {"type": "integer"},
                   "name": {"type": "string", "description": "Its name in lists: two to five words, such as Booking and payment"},
                   "title": {"type": "string"},
-                  "goal": {"type": "string"},
+                  "goal": {"type": "string", "description": "When it is done: what the customer can then do or see and check themselves, so exact that nobody has to guess whether it is met, with a number where there is one. The page shows it after \"It's done when:\", and the review goes by it. One or two plain sentences, such as: You play the first level from start to finish on your phone, and it loads within five seconds."},
                   "requirements": {"type": "array", "items": {"type": "string"}},
                   "try_it": {"type": "string"}
                 }
@@ -563,7 +563,7 @@
                   }
                 }
               },
-              "description": "The milestone's parts that are new or start again. The app adds the ones named in changes.keep"
+              "description": "The milestone's parts that are new or start again, usually 5 to 10 in all and at most 15. The app adds the ones named in changes.keep"
             },
             "changes": {
               "type": "object",

@@ -26,7 +26,7 @@ type milestone struct {
 	Number       int      `json:"n"`
 	Name         string   `json:"name,omitempty"`
 	Title        string   `json:"title"`
-	Goal         string   `json:"goal,omitempty"`
+	Goal         string   `json:"goal,omitempty"` // "It's done when", for the customer and the review
 	Requirements []string `json:"requirements"`
 	TryIt        string   `json:"try_it,omitempty"`
 }
@@ -267,7 +267,7 @@ func validateStart(start startProposal, first *plan) error {
 	if err := validateRoadmap(start.Requirements, start.Milestones); err != nil {
 		return err
 	}
-	return validatePlan(*first, nil, start.Milestones[0])
+	return errors.Join(validatePlan(*first, nil, start.Milestones[0]), first.tooLarge(plan{}))
 }
 
 func validateRoadmap(requirements []requirement, roadmap []milestone) error {
@@ -381,6 +381,22 @@ func validatePlan(next plan, previous *plan, expected milestone) error {
 		}
 	}
 	return validateChanges(next, previous)
+}
+
+// mostParts is how many parts the Lead plans for a milestone at most.
+const mostParts = 15
+
+// tooLarge refuses a plan with more parts than that. A milestone that has more
+// already goes on, but doesn't grow.
+func (p plan) tooLarge(before plan) error {
+	most := mostParts
+	if p.Milestone.Number == before.Milestone.Number {
+		most = max(most, len(before.Parts))
+	}
+	if len(p.Parts) <= most {
+		return nil
+	}
+	return fmt.Errorf("milestone %d can have %d parts at most, and this plan has %d: leave to later milestones what its goal can be met without", p.Milestone.Number, most, len(p.Parts))
 }
 
 // validateChanges checks the two lists the engine acts on: a kept part's

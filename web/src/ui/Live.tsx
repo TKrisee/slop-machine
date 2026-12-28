@@ -197,6 +197,7 @@ function Now({ s, project: p, engine, go, onOpenPart, onPlan }: {
     {milestone && <button type="button" class="now-plan" title={milestone.title} onClick={onPlan}>
       <span class="muted">Milestone {milestone.index} of {milestone.total}</span>
       <b>{milestone.name || milestone.title}</b>
+      {milestone.goal && <span class="now-goal"><span class="muted">It’s done when:</span> {plain(milestone.goal)}</span>}
       {all > 0 && <><div class="bar"><i style={`width:${percent}%`}></i></div><span class="muted">{done} of {all} parts done</span></>}
     </button>}
     {Boolean(p.folderBehind) && <FolderBehind engine={engine} project={p} />}
@@ -240,6 +241,7 @@ function Plan({ s, project, onOpenPart }: { s: Snapshot; project: Project; onOpe
       <summary><span class={`ck ${m.state === 'done' ? 'y' : m.state === 'current' ? 'c' : 'n'}`}>{m.state === 'done' ? '✓' : ''}</span>
         <b title={m.title}>{m.name || m.title}</b>{all > 0 && <span class="muted">{m.state === 'done' ? `${all} ${all === 1 ? 'part' : 'parts'}` : `${done} of ${all}`}</span>}</summary>
       {m.name && <p class="pm">{m.title}</p>}
+      {m.goal && <p class="pm"><b>It’s done when:</b> {plain(m.goal)}</p>}
       {m.state === 'current' && all > 0 && <div class="bar"><i style={`width:${percent}%`}></i></div>}
       {!parts.length && <p class="pm">The Lead plans its parts when it is about to start.</p>}
       {groups.map(group => <details key={group.status} class="mile-parts" open={groups.length === 1 || group.status === 'running' || group.status === 'blocked'}>

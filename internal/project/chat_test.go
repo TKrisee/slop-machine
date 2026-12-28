@@ -264,6 +264,39 @@ func TestANewPlanStopsOnlyWhatNoLongerFits(t *testing.T) {
 	}
 }
 
+// A milestone that keeps taking in work never ends. What repairs it may still
+// make it larger.
+func TestAWishDoesNotMakeAMilestoneTooLarge(t *testing.T) {
+	t.Parallel()
+	f := newChatFixture(t)
+	next := f.state.Plan
+	prior := next.Revision
+	next.Revision, next.BasedOn, next.Changes.Keep = prior+1, &prior, []string{"p-main", "p-tests"}
+	next.Parts = nil
+	for i := range mostParts - 1 {
+		part := f.state.Plan.Parts[0]
+		part.ID = fmt.Sprintf("p-more-%d", i)
+		next.Parts = append(next.Parts, part)
+	}
+	f.answer = func(prompt string) leadTurn {
+		if strings.Contains(prompt, "15 parts at most, and this plan has 16") {
+			return leadTurn{Replies: []reply{{Text: "It comes with the next milestone."}}}
+		}
+		return leadTurn{Plan: &next}
+	}
+	runEngine(t, f.Engine)
+	f.waitFor("both workers", func() bool { return len(f.workers) == 2 })
+	f.send("Add all of this, too.", "")
+	f.waitFor("the Lead's answer", func() bool { return strings.Contains(f.read(), "It comes with the next milestone.") })
+	if s := loadState(t, f.Engine, f.state.ChannelID); s.Plan.Revision != prior {
+		t.Fatalf("the milestone grew to %d parts", len(s.Plan.Parts))
+	}
+	if err := f.sayOnce(t.Context(), f.state, 1, leadID(f.state.ProjectID), "GitHub's checks failed. The Lead looks at it.", ""); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the repair", func() bool { return len(loadState(t, f.Engine, f.state.ChannelID).Plan.Parts) == mostParts+1 })
+}
+
 // A long milestone goes through many folders, and each can be large: one that
 // nothing uses any more goes while the other parts still build.
 func TestAFolderNothingUsesGoesDuringTheWork(t *testing.T) {

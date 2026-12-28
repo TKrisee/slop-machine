@@ -337,6 +337,7 @@ type Milestone struct {
 	Index     int    `json:"index"`
 	Name      string `json:"name,omitempty"` // a few words
 	Title     string `json:"title"`          // what it delivers
+	Goal      string `json:"goal,omitempty"` // when it is done, as the customer can check it
 	State     string `json:"state"`
 	Clock            // while any of its workers worked
 }

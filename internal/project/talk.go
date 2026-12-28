@@ -261,10 +261,16 @@ func (e *Engine) readChat(ctx context.Context, s *projectState, at *seat) (chang
 			return errors.New("a contextual skill request needs a reply without a new plan")
 		case out.Plan == nil && out.Roadmap == nil:
 			return e.settled(ctx, s, *out, at.heard)
-		case !s.Done || out.Plan == nil:
-			return s.validateRevision(*out, s.Plan.Milestone.Number)
 		}
-		return s.validateRevision(*out, len(s.Roadmap)+1)
+		number := s.Plan.Milestone.Number
+		if s.Done && out.Plan != nil {
+			number = len(s.Roadmap) + 1
+		}
+		err := s.validateRevision(*out, number)
+		if err == nil && !s.repairing(at.heard) {
+			err = out.Plan.tooLarge(s.Plan)
+		}
+		return err
 	})
 	if err == nil {
 		change.begin = e.saidStart(ctx, s, *out, at.heard)

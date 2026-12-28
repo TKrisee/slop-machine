@@ -371,8 +371,12 @@ func (e *Engine) reviewDelivery(ctx context.Context, s *projectState) error {
 		evidence += "\nThese parts changed no file, whatever their summary says: " + strings.Join(unchanged, ", ") + ". That is right for a part that only tests or tries something. If one was meant to change something, ask for rework."
 	}
 	evidence += s.reviews()
-	prompt := fmt.Sprintf("Review milestone %d revision %d against the candidate: %s. Context: %s. %s\nReturn review with the exact current revision. On acceptance include launch when the project can be tried: kind open with the path of a file to open, or kind run with the start command as argv (run in the project folder) and the local http://127.0.0.1:PORT URL it serves, and the folder it is in. Otherwise set launch to null. On accept and remaining milestones, return the very next plan with revision+1, current based_on_revision and empty changes lists. On final success use done=true and plan=null. On rework return a new revision of the same milestone.",
-		s.Plan.Milestone.Number, s.Plan.Revision, intent.describe(s), packet, evidence)
+	goal := ""
+	if done := s.Roadmap[s.Plan.Milestone.Number-1].Goal; done != "" {
+		goal = "\nIt's done when: " + done
+	}
+	prompt := fmt.Sprintf("Review milestone %d revision %d against the candidate: %s. Context: %s.%s\n%s\nReturn review with the exact current revision. On acceptance include launch when the project can be tried: kind open with the path of a file to open, or kind run with the start command as argv (run in the project folder) and the local http://127.0.0.1:PORT URL it serves, and the folder it is in. Otherwise set launch to null. On accept and remaining milestones, return the very next plan with revision+1, current based_on_revision and empty changes lists. On final success use done=true and plan=null. On rework return a new revision of the same milestone.",
+		s.Plan.Milestone.Number, s.Plan.Revision, intent.describe(s), packet, goal, evidence)
 	var output leadTurn
 	key := fmt.Sprintf("review:%d:%s", s.Plan.Revision, intent.Members[0].Candidate.Candidate)
 	if err := e.askLead(ctx, channel, s, at, "Reviewing milestone", prompt, &output, func() error {

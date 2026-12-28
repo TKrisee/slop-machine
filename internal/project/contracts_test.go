@@ -89,6 +89,27 @@ func TestReviewBindsToCheckedMilestoneAndRevision(t *testing.T) {
 	}
 }
 
+func TestAMilestoneIsPlannedSmall(t *testing.T) {
+	t.Parallel()
+	sized := func(number, parts int) plan {
+		return plan{Milestone: milestone{Number: number}, Parts: make([]partSpec, parts)}
+	}
+	for name, tc := range map[string]struct {
+		next, before plan
+		fits         bool
+	}{
+		"the first":                  {sized(1, mostParts), plan{}, true},
+		"too large a first":          {sized(1, mostParts+1), plan{}, false},
+		"a large one that goes on":   {sized(1, 144), sized(1, 144), true},
+		"a large one that grows":     {sized(1, 145), sized(1, 144), false},
+		"the next after a large one": {sized(2, mostParts+1), sized(1, 144), false},
+	} {
+		if err := tc.next.tooLarge(tc.before); (err == nil) != tc.fits {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
 func TestPlanRepairNamesTheRejectedPartAndRetainsRequest(t *testing.T) {
 	t.Parallel()
 	plan, target := initialPlan()

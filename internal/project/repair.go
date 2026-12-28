@@ -41,6 +41,12 @@ func (s *projectState) stopped(pending []store.Message) (parts []string) {
 	return parts
 }
 
+// repairing reports that a turn heard of work that failed. What repairs it may
+// make the milestone larger.
+func (s *projectState) repairing(heard []store.Message) bool {
+	return len(s.stopped(heard)) != 0 || slices.ContainsFunc(heard, func(m store.Message) bool { return strings.HasPrefix(m.ClientID, onlineNote) })
+}
+
 // partStopped has the Lead decide at once how a part goes on, while the rest
 // of the milestone runs. The third failure in a row, with no part finished in
 // between, pauses the project: a large milestone may have more of them, but not

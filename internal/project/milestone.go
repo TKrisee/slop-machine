@@ -167,7 +167,7 @@ func validateReview(state *projectState, output leadTurn) error {
 		if output.Done || output.Plan == nil {
 			return errors.New("acceptance requires the next milestone plan")
 		}
-		return state.validateRevision(output, current.Milestone.Number+1)
+		return errors.Join(state.validateRevision(output, current.Milestone.Number+1), output.Plan.tooLarge(current))
 	case "rework":
 		if output.Done || output.Plan == nil {
 			return errors.New("rework requires a revised current milestone")
