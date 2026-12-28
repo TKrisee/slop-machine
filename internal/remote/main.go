@@ -139,6 +139,8 @@ func (c *Computers) left(_ context.Context, from *link.Peer, _ none) (none, erro
 	go func() { // it ends this conversation
 		c.changing.Lock()
 		defer c.changing.Unlock()
+		c.opening.Lock()
+		defer c.opening.Unlock()
 		main, _ := c.ends()
 		if main == nil {
 			return

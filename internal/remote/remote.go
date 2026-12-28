@@ -308,13 +308,13 @@ func (c *Computers) Remove(ctx context.Context, id string) error {
 		_, _ = ask[none](telling, peer, "removed", none{}, nil)
 		cancel()
 	}
+	c.opening.Lock()
+	defer c.opening.Unlock()
 	return c.forget(main, id)
 }
 
-// forget removes a computer here only. The caller holds changing.
+// forget removes a computer here only. The caller holds changing and opening.
 func (c *Computers) forget(main *link.Main, id string) error {
-	c.opening.Lock()
-	defer c.opening.Unlock()
 	c.mu.Lock()
 	delete(c.others, id)
 	delete(c.work, id)
