@@ -613,6 +613,25 @@ func TestTheLeadPausesTheWorkWhenAsked(t *testing.T) {
 	if err := f.speak(t.Context(), f.state, &leadTurn{Pause: "pause"}, "turn", heard); err != nil || len(f.waiting()) != 0 {
 		t.Fatalf("a worker had the work paused: %v", err)
 	}
+	asked := []store.Message{{ID: "m", Seq: 5, Author: store.Author{Kind: "operator"}}}
+	for _, one := range []struct {
+		starting, done bool
+		pressed        int64 // where the customer last stopped or had it go on
+		pauses         int
+	}{{false, false, 6, 0}, {false, true, 0, 0}, {true, true, 0, 1}} {
+		f.state.Starting, f.state.Done, f.state.ControlSeq = one.starting, one.done, one.pressed
+		if err := f.save(t.Context(), f.state); err != nil {
+			t.Fatal(err)
+		}
+		before := len(f.waiting())
+		if err := f.speak(t.Context(), f.state, &leadTurn{Pause: "pause"}, fmt.Sprint(one), asked); err != nil || len(f.waiting())-before != one.pauses {
+			t.Fatalf("%+v: %d pauses, %v", one, len(f.waiting())-before, err)
+		}
+	}
+	f.state.Starting, f.state.Done, f.state.ControlSeq = false, false, 0
+	if err := f.save(t.Context(), f.state); err != nil {
+		t.Fatal(err)
+	}
 	f.send("Stop all work", "")
 	runEngine(t, f.Engine)
 	waitFor(t, "the pause", func() bool { return loadState(t, f.Engine, f.state.ChannelID).Control == "pause" })

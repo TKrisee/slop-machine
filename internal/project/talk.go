@@ -355,11 +355,16 @@ func (e *Engine) speak(ctx context.Context, s *projectState, out *leadTurn, key 
 	if err := e.letWait(ctx, s, out.Waiting, heard); err != nil {
 		return err
 	}
-	if (out.Pause == "pause" || out.Pause == "pause-now") && operatorMessage(heard).ID != "" && !s.Starting && !s.Done {
-		if _, err := e.cfg.Store.QueueControl(ctx, s.ProjectID, key+":pause", out.Pause); err != nil {
+	if out.Pause == "pause" || out.Pause == "pause-now" {
+		// The Lead took its time, so what counts is how the project is now.
+		now, err := e.copyOf(ctx, s.ChannelID)
+		if now != nil && operatorMessage(heard).Seq > now.ControlSeq && (now.Starting || !now.Done || out.Plan != nil) {
+			_, err = e.cfg.Store.QueueControl(ctx, s.ProjectID, key+":pause", out.Pause)
+			e.Wake()
+		}
+		if err != nil {
 			return err
 		}
-		e.Wake()
 	}
 	out.Replies, out.Answered, out.Waiting = nil, nil, nil
 	return nil
