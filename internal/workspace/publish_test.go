@@ -145,10 +145,11 @@ func TestJoinBringsBothSidesTogether(t *testing.T) {
 		t.Fatal(err)
 	}
 	gittest.Write(t, folder.Worktree.Path, "scene.txt", "scene\n") // the work's own version stays
-	if folder, err = m.Resolve(ctx, folder, "Bring both together"); err != nil {
+	resolved, err := m.Commit(ctx, folder.Worktree, "Bring both together")
+	if err != nil {
 		t.Fatal(err)
 	}
-	both, err = m.JoinResolved(ctx, p, work, clash, folder.Commit)
+	both, err = m.JoinResolved(ctx, p, work, clash, resolved)
 	if err != nil || !m.Contains(ctx, p, both, clash) || !m.Contains(ctx, p, both, work) {
 		t.Fatalf("the resolved join lost a side: %v", err)
 	}

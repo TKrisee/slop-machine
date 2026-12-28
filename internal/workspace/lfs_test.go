@@ -118,7 +118,7 @@ func TestAFailedCopyLeavesNothing(t *testing.T) {
 	if err := os.Rename(filepath.Join(common, "lfs", "objects"), filepath.Join(common, "lfs", "hidden")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m.Prepare(t.Context(), p, ""); err == nil {
+	if _, err := m.PrepareFolders(t.Context(), []Checkout{{Project: p, Commit: p.InitialTip}}); err == nil {
 		t.Fatal("a copy without its large files was made")
 	}
 	expectNoCopies(t, m, p)

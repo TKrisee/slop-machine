@@ -126,9 +126,8 @@ func (a *Attempt) Allow(writable []string) {
 // too: it would go out with it.
 func (a *Attempt) buildsOn(ctx context.Context, base, work string) error {
 	m, own := a.main.Workspaces, a.work.Folders[0].Project
-	old, oldErr := m.Links(ctx, own, base)
-	links, err := m.Links(ctx, own, work)
-	err = errors.Join(oldErr, err, a.repos["0"].buildsOn(ctx, base, work))
+	old, links, err := m.LinkPair(ctx, own, base, work)
+	err = errors.Join(err, a.repos["0"].buildsOn(ctx, base, work))
 	for _, sub := range a.Assignment.Folders[0].Submodules {
 		if err == nil && sub.Repo != "" {
 			err = a.repos[sub.Repo].buildsOn(ctx, old[sub.Path], links[sub.Path])
@@ -250,9 +249,8 @@ func (a *Attempt) Take(ctx context.Context, commit string) (workspace.Worktree, 
 	}
 	from := own
 	from.Folder, from.CommonDir, from.Submodules = first.in, first.in, slices.Clone(own.Submodules)
-	old, oldErr := m.Links(ctx, from, tree.Base)
-	links, err := m.Links(ctx, from, commit)
-	if err := errors.Join(oldErr, err); err != nil {
+	old, links, err := m.LinkPair(ctx, from, tree.Base, commit)
+	if err != nil {
 		return tree, err
 	}
 	for i, sub := range a.Assignment.Folders[0].Submodules {

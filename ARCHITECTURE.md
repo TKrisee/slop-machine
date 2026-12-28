@@ -236,7 +236,7 @@ A Stop ends a look. `finishedBefore` in `parts.go` then takes the part up at its
 `combine` (`parts.go`):
 
 1. puts the part's changes on the folder's integration branch as one commit, with `git merge-tree` and without a copy (`workspace.Combine` in `workspace/combine.go`). A submodule's changes are combined in its own repository;
-2. on a conflict, sets up a copy with Git's conflict marks (`PrepareConflict`) and gives a worker a turn to resolve it (`Resolve`).
+2. on a conflict, sets up a copy with Git's conflict marks (`PrepareConflict`) and gives a worker a turn to resolve it (`resolveConflicts`).
 
 A part whose check passes without changing a file is finished and has nothing to combine. A milestone in which no part changed anything is reviewed like any other, and the Lead decides whether that was all it was for.
 

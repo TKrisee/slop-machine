@@ -14,11 +14,7 @@ import (
 // refused before anything reaches the operator's repositories. There ref holds
 // the work, in the submodules first, since the project records their commits.
 func (m *Manager) Adopt(ctx context.Context, p, from Project, base, commit, ref string, writable []string) error {
-	old, err := m.Links(ctx, from, base)
-	if err != nil {
-		return err
-	}
-	links, err := m.Links(ctx, from, commit)
+	old, links, err := m.LinkPair(ctx, from, base, commit)
 	if err != nil {
 		return err
 	}

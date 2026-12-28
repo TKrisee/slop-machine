@@ -109,22 +109,6 @@ func (m *Manager) Finish(tree Worktree) error {
 	return err
 }
 
-// Prepare sets up one folder of the project at base, or at the integration
-// branch's tip when base is empty.
-func (m *Manager) Prepare(ctx context.Context, project Project, base string) (Worktree, error) {
-	if base == "" {
-		var err error
-		if base, err = m.InternalTip(ctx, project); err != nil {
-			return Worktree{}, err
-		}
-	}
-	trees, err := m.PrepareFolders(ctx, []Checkout{{Project: project, Commit: base}})
-	if err != nil {
-		return Worktree{}, err
-	}
-	return trees[0], nil
-}
-
 func (m *Manager) addWorktree(ctx context.Context, project Project, path, commit string) (Worktree, error) {
 	tree := Worktree{Path: path, Base: commit, Project: project}
 	if !objectID.MatchString(commit) {

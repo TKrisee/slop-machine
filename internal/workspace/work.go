@@ -326,11 +326,7 @@ func (m *Manager) ChangedFiles(ctx context.Context, p Project, from, to string) 
 	if len(p.Submodules) == 0 {
 		return paths, nil
 	}
-	old, err := m.Links(ctx, p, from)
-	if err != nil {
-		return nil, err
-	}
-	next, err := m.Links(ctx, p, to)
+	old, next, err := m.LinkPair(ctx, p, from, to)
 	if err != nil {
 		return nil, err
 	}

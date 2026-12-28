@@ -238,14 +238,14 @@ func TestAWorkerResolvesAConflictInASubmodule(t *testing.T) {
 		t.Fatalf("no conflict marks: %q", marked)
 	}
 	gittest.Write(t, resolving.Worktree.Path, "art/asset.txt", "both\n")
-	resolved, err := m.Resolve(t.Context(), resolving, "Part B")
+	resolved, err := m.Commit(t.Context(), resolving.Worktree, "Part B")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := m.Advance(t.Context(), p, resolved.Worktree.Base, resolved.Commit); err != nil {
+	if err := m.Advance(t.Context(), p, resolving.Worktree.Base, resolved); err != nil {
 		t.Fatal(err)
 	}
-	deliver(t, m, p, prepareDelivery(t, m, p, p.InitialTip, resolved.Commit))
+	deliver(t, m, p, prepareDelivery(t, m, p, p.InitialTip, resolved))
 	expectFile(t, p.Folder, "art/asset.txt", "both\n")
 	expectFile(t, p.Folder, "audio/new.txt", "sound\n")
 	expectFile(t, p.Folder, "readme.txt", "second\n")

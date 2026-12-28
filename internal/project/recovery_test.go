@@ -307,10 +307,7 @@ func TestStartupAndCleanStopCleanOnlyUnusedCopies(t *testing.T) {
 		t.Fatal(err)
 	}
 	gittest.Write(t, startup.Path, "unsaved.txt", "unsaved work\n")
-	working, err := git.Prepare(ctx, state.Repository, state.Members[0].Anchor)
-	if err != nil {
-		t.Fatal(err)
-	}
+	working := folderAt(t, git, state.Repository, state.Members[0].Anchor)
 	state.Done = true
 	state.Attempts = map[string]workspace.Worktree{state.Plan.Parts[0].ID: working}
 	if err := engine.save(ctx, state); err != nil {
@@ -335,10 +332,7 @@ func TestStartupAndCleanStopCleanOnlyUnusedCopies(t *testing.T) {
 	}
 	// A copy left by work the stop interrupted: an engine stopped before it
 	// starts still cleans up as it ends.
-	shutdown, err := git.Prepare(ctx, state.Repository, state.Members[0].Anchor)
-	if err != nil {
-		t.Fatal(err)
-	}
+	shutdown := folderAt(t, git, state.Repository, state.Members[0].Anchor)
 	if err := engine.Run(runCtx); err != nil {
 		t.Fatal(err)
 	}
@@ -516,10 +510,7 @@ func newKeptPartRevision(t *testing.T, engine *Engine, state *projectState, file
 	git := engine.cfg.Workspaces
 	firstTip := candidateOf(state).Tip
 	state.Delivery = nil
-	tree, err := git.Prepare(ctx, state.Repository, firstTip)
-	if err != nil {
-		t.Fatal(err)
-	}
+	tree := folderAt(t, git, state.Repository, firstTip)
 	gittest.Write(t, tree.Path, file, content)
 	workerCommit, err := git.Commit(ctx, tree, "Kept part")
 	if err != nil {
@@ -611,10 +602,7 @@ func TestKeptPartsGoTogetherInTheirFirstOrder(t *testing.T) {
 	for _, work := range []struct{ id, file, content string }{
 		{"p-drawing", "drawing.txt", "one\n"}, {"p-redrawn", "drawing.txt", "one\ntwo\n"}, {"p-sounds", "sounds.txt", "la\n"}, {"p-joined", "game.txt", "joined\n"},
 	} {
-		tree, err := git.Prepare(ctx, state.Repository, tip)
-		if err != nil {
-			t.Fatal(err)
-		}
+		tree := folderAt(t, git, state.Repository, tip)
 		gittest.Write(t, tree.Path, work.file, work.content)
 		commit, err := git.Commit(ctx, tree, work.id)
 		if err != nil {

@@ -130,6 +130,23 @@ func attachRepo(t *testing.T, git *workspace.Manager, folder string) workspace.P
 	return repo
 }
 
+// folderAt is a copy of the project at commit, or with all that is combined
+// when commit is empty, in which nobody works.
+func folderAt(t *testing.T, git *workspace.Manager, repo workspace.Project, commit string) workspace.Worktree {
+	t.Helper()
+	var err error
+	if commit == "" {
+		if commit, err = git.InternalTip(t.Context(), repo); err != nil {
+			t.Fatal(err)
+		}
+	}
+	trees, err := git.PrepareFolders(t.Context(), []workspace.Checkout{{Project: repo, Commit: commit}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return trees[0]
+}
+
 // integrateFiles is one part's work writing files, some of them in
 // submodules, combined onto repo's private integration tip; it returns the
 // combined commit.

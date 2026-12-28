@@ -153,11 +153,7 @@ func (m *Manager) Publications(ctx context.Context, p Project, tip, branch strin
 	if err != nil || own.In || len(p.Submodules) == 0 {
 		return []Publication{own}, err
 	}
-	links, err := m.Links(ctx, p, tip)
-	if err != nil {
-		return nil, err
-	}
-	there, err := m.Links(ctx, p, own.Main)
+	links, there, err := m.LinkPair(ctx, p, tip, own.Main)
 	if err != nil {
 		return nil, err
 	}

@@ -75,10 +75,7 @@ func TestEngineAccessCardAllowResumesAndDontAllowIsKept(t *testing.T) {
 	state.Repairs = 2 // no lead turn in this fixture: a "no" pauses
 	// The worker stopped with work in its copy, which waits for the answer.
 	part := state.Plan.Parts[0].ID
-	tree, err := e.cfg.Workspaces.Prepare(ctx, state.Repository, "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	tree := folderAt(t, e.cfg.Workspaces, state.Repository, "")
 	state.Attempts = map[string]workspace.Worktree{part: tree}
 	gittest.Write(t, tree.Path, "in-progress.txt", "unsaved work")
 	setRevision := func() {

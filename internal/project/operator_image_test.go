@@ -182,10 +182,7 @@ func TestProjectImagePartReachesCheckedDelivery(t *testing.T) {
 	if err := e.projectPlan(ctx, state); err != nil {
 		t.Fatal(err)
 	}
-	tree, err := e.cfg.Workspaces.Prepare(ctx, state.Repository, "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	tree := folderAt(t, e.cfg.Workspaces, state.Repository, "")
 	state.Attempts = map[string]workspace.Worktree{part.ID: tree}
 	state.Completed = map[string]partReceipt{}
 	result := e.runPart(ctx, state, *part, beginning{tree: tree}, filepath.Join(e.cfg.Store.ContextDir, "packet"))
@@ -197,10 +194,7 @@ func TestProjectImagePartReachesCheckedDelivery(t *testing.T) {
 	}
 	state.waitForDrops()
 	tip := state.Completed[part.ID].Integration.Commit
-	combined, err := e.cfg.Workspaces.Prepare(ctx, state.Repository, tip)
-	if err != nil {
-		t.Fatal(err)
-	}
+	combined := folderAt(t, e.cfg.Workspaces, state.Repository, tip)
 	got, err := os.ReadFile(filepath.Join(combined.Path, "docs/art/tile.png"))
 	if err != nil || !bytes.Equal(got, r.data) {
 		t.Fatalf("combined work does not contain the image: %v", err)

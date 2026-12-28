@@ -461,7 +461,9 @@ func (e *Engine) resolveConflicts(ctx context.Context, s *projectState, channel 
 	if err != nil {
 		return integration, err
 	}
-	return e.cfg.Workspaces.Resolve(ctx, integration, subject)
+	integration.Conflicts = nil
+	integration.Commit, err = e.cfg.Workspaces.Commit(ctx, integration.Worktree, subject)
+	return integration, err
 }
 
 // finishPart saves the combined part, then moves the folder's private

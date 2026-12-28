@@ -156,11 +156,16 @@ func (s *setup) combine(tree workspace.Worktree, commit string) string {
 // here makes a part's commit on the main computer.
 func (s *setup) here(i int, files gittest.Files) string {
 	s.t.Helper()
-	tree, err := s.main.Workspaces.Prepare(s.t.Context(), s.folders[i].Project, "")
+	m, p := s.main.Workspaces, s.folders[i].Project
+	tip, err := m.InternalTip(s.t.Context(), p)
 	if err != nil {
 		s.t.Fatal(err)
 	}
-	return s.combine(tree, s.commitWith(s.main.Workspaces, tree, files))
+	trees, err := m.PrepareFolders(s.t.Context(), []workspace.Checkout{{Project: p, Commit: tip}})
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	return s.combine(trees[0], s.commitWith(m, trees[0], files))
 }
 
 func read(t *testing.T, path ...string) string {

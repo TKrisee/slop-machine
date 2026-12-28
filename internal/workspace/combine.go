@@ -42,11 +42,7 @@ func (m *Manager) put(ctx context.Context, p Project, onto, base, next string, o
 	var children []ChildDelivery
 	changed := map[string]string{}
 	if len(p.Submodules) != 0 {
-		old, err := m.Links(ctx, p, base)
-		if err != nil {
-			return "", nil, err
-		}
-		links, err := m.Links(ctx, p, next)
+		old, links, err := m.LinkPair(ctx, p, base, next)
 		if err != nil {
 			return "", nil, err
 		}
@@ -130,7 +126,7 @@ func (m *Manager) commitTree(ctx context.Context, folder, files, parent, message
 
 // PrepareConflict sets up the folder in which a worker resolves a conflict:
 // the commit the work goes onto, with the combined files and Git's conflict
-// marks on top. Resolve commits the result.
+// marks on top. The worker only edits files, and the caller commits them.
 func (m *Manager) PrepareConflict(ctx context.Context, p Project, conflict *ConflictError) (Integration, error) {
 	checkout := Checkout{Project: p, Commit: conflict.Onto}
 	for path := range conflict.marks {
@@ -150,33 +146,4 @@ func (m *Manager) PrepareConflict(ctx context.Context, p Project, conflict *Conf
 		err = errors.Join(err, childErr)
 	}
 	return Integration{Worktree: trees[0], Conflicts: conflict.Paths}, err
-}
-
-// Resolve commits a conflict a worker resolved. The worker only edits files.
-func (m *Manager) Resolve(ctx context.Context, integration Integration, subject string) (Integration, error) {
-	if len(integration.Conflicts) == 0 || integration.Commit != "" {
-		return integration, ErrUnsafe
-	}
-	commit, err := m.Commit(ctx, integration.Worktree, subject)
-	if err == nil {
-		integration.Commit, integration.Conflicts = commit, nil
-	}
-	return integration, err
-}
-
-// apply runs a Git command that brings commits into the folder, such as
-// merge, and returns the paths it conflicts in with ErrConflict.
-func (m *Manager) apply(ctx context.Context, tree Worktree, command ...string) ([]string, error) {
-	_, err := m.lineIn(ctx, tree, command...)
-	if err == nil {
-		return nil, nil
-	}
-	out, listErr := m.gitIn(ctx, tree, nil, "diff", "--ignore-submodules=dirty", "--name-only", "--diff-filter=U", "-z")
-	if listErr != nil {
-		return nil, listErr
-	}
-	if paths := splitNUL(out); len(paths) != 0 {
-		return paths, ErrConflict
-	}
-	return nil, err
 }

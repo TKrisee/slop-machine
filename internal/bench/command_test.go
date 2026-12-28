@@ -11,6 +11,7 @@ import (
 	"github.com/TKrisee/slop-machine/internal/checks"
 	"github.com/TKrisee/slop-machine/internal/gittest"
 	"github.com/TKrisee/slop-machine/internal/store"
+	"github.com/TKrisee/slop-machine/internal/workspace"
 )
 
 func TestRunCheckRunsInTheWorkersFolderAndLeavesItAsItWas(t *testing.T) {
@@ -116,12 +117,12 @@ func TestFinishedWorkBesideTheWorkersVoidsItsCheck(t *testing.T) {
 	}
 	check(1)
 	git := b.cfg.Workspaces
-	theirs, err := git.Prepare(ctx, other, "")
+	theirs, err := git.PrepareFolders(ctx, []workspace.Checkout{{Project: other, Commit: other.InitialTip}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	gittest.Write(t, theirs.Path, "theirs.txt", "theirs\n")
-	commit, err := git.Commit(ctx, theirs, "Theirs")
+	gittest.Write(t, theirs[0].Path, "theirs.txt", "theirs\n")
+	commit, err := git.Commit(ctx, theirs[0], "Theirs")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -279,7 +279,7 @@ func TestAWorkerResolvesAConflictInAFolderOfItsOwn(t *testing.T) {
 		t.Fatalf("conflict changed integration ref: %s %v", current, err)
 	}
 	gittest.Write(t, second.Worktree.Path, "same.txt", "first\nsecond\n")
-	second, err = m.Resolve(ctx, second, "Resolve part")
+	second.Commit, err = m.Commit(ctx, second.Worktree, "Resolve part")
 	if err != nil || second.Commit == "" {
 		t.Fatalf("resolve: %+v %v", second, err)
 	}

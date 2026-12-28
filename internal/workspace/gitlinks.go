@@ -85,6 +85,14 @@ func (m *Manager) Links(ctx context.Context, project Project, revision string) (
 	return links, nil
 }
 
+// LinkPair is Links at two revisions.
+func (m *Manager) LinkPair(ctx context.Context, project Project, first, second string) (one, two map[string]string, err error) {
+	if one, err = m.Links(ctx, project, first); err == nil {
+		two, err = m.Links(ctx, project, second)
+	}
+	return one, two, err
+}
+
 // treeWithLinks is the files of base, a commit or a tree, with each
 // submodule path in links recorded at its commit.
 func (m *Manager) treeWithLinks(ctx context.Context, folder, base string, links map[string]string) (string, error) {

@@ -21,10 +21,7 @@ func TestWorkerAndCheckShareTheProjectCacheUntilTheLastCopyGoes(t *testing.T) {
 	e, s, _ := checkedDelivery(t)
 	ctx := t.Context()
 	part := s.Plan.Parts[0]
-	tree, err := e.cfg.Workspaces.Prepare(ctx, s.Repository, s.Members[0].Anchor)
-	if err != nil {
-		t.Fatal(err)
-	}
+	tree := folderAt(t, e.cfg.Workspaces, s.Repository, s.Members[0].Anchor)
 	s.Attempts, s.Completed = map[string]workspace.Worktree{part.ID: tree}, map[string]partReceipt{}
 	s.Allowance = 6
 	if err := errors.Join(e.projectPlan(ctx, s), e.save(ctx, s)); err != nil {

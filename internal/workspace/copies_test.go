@@ -79,11 +79,11 @@ func TestCleanCopiesArchivesNothingThatIsSaved(t *testing.T) {
 		t.Fatal(err)
 	}
 	prepare(t, m, p, "")
-	scratch, err := m.Prepare(t.Context(), p, "")
+	scratch, err := m.PrepareFolders(t.Context(), []Checkout{{Project: p, Commit: finished.Base}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	gittest.Write(t, scratch.Path, "output.txt", "output")
+	gittest.Write(t, scratch[0].Path, "output.txt", "output")
 	clean(t, m, p)
 	expectNoCopies(t, m, p)
 	if refs := gittest.Git(t, p.Folder, "for-each-ref", "refs/agentchat/archives/"); refs != "" {

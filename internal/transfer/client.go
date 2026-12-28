@@ -207,9 +207,8 @@ func (c *Client) fetch(ctx context.Context, relay relay, repo string, p workspac
 // Send sends the work in the folder at commit, its last one, to the main
 // computer. The project's own commit goes last, so what is there is whole.
 func (c *Client) Send(ctx context.Context, main Peer, a Assignment, tree workspace.Worktree, commit string) error {
-	old, oldErr := c.Workspaces.Links(ctx, tree.Project, tree.Base)
-	links, err := c.Workspaces.Links(ctx, tree.Project, commit)
-	if err := errors.Join(oldErr, err); err != nil {
+	old, links, err := c.Workspaces.LinkPair(ctx, tree.Project, tree.Base, commit)
+	if err != nil {
 		return err
 	}
 	relay, err := startRelay(main)
