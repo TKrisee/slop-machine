@@ -560,7 +560,11 @@ func TestAMessageIntoARunningTurn(t *testing.T) {
 		}
 		heard := <-a.steered
 		finish <- true
-		if said := a.tool("run_check", map[string]any{}); !strings.Contains(said, "Check passed.") {
+		said := a.tool("run_check", map[string]any{})
+		for strings.Contains(said, "It still runs") { // the message is still on its way in
+			said = a.tool("run_check", map[string]any{})
+		}
+		if !strings.Contains(said, "Check passed.") {
 			t.Errorf("the check said %q", said)
 		}
 		return heard, runner.OutcomeCompleted
