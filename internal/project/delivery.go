@@ -118,17 +118,7 @@ func (e *Engine) prepareDelivery(ctx context.Context, s *projectState) error {
 		}
 		commits[member.Repository.CommonDir] = tip
 	}
-	// Early work can have come in after the check of the last part, and what was
-	// finished before the milestone began was checked without the rest of it. That
-	// runs again in the part's own copy: a new one lacks what its worker installed.
-	ends := s.Plan.current().sinks()
-	again := slices.DeleteFunc(slices.Clone(ends), func(part partSpec) bool {
-		return s.online() || s.Completed[part.ID].Attempt.On != "" || len(ends) > 1 && !s.Completed[part.ID].Early
-	})
-	var err error
-	if intent.Check, err = e.checkOnce(ctx, s, again, commits, nil, "a part was checked again with everything that is finished now, and failed"); err != nil {
-		return err
-	}
+	intent.Check = e.proof(ctx, s, commits)
 	if len(built) == 0 {
 		// The milestone only tried something, or a worker built nothing. The
 		// Lead hears that no file changed, and its review says which it is.
@@ -137,6 +127,7 @@ func (e *Engine) prepareDelivery(ctx context.Context, s *projectState) error {
 	for _, member := range built {
 		id, tip := member.ID, tips[member.ID]
 		var candidate workspace.Delivery
+		var err error
 		if s.online() || tip == member.Anchor {
 			candidate, err = e.cfg.Workspaces.DeliverAsIs(ctx, member.Repository, member.Anchor, tip, tip)
 		} else {
@@ -216,11 +207,27 @@ func (e *Engine) catchUp(ctx context.Context, s *projectState) error {
 		return nil
 	}
 	ahead := slices.DeleteFunc(s.built().sinks(), func(part partSpec) bool { return part.Milestone == 0 })
-	proof, err := e.checkOnce(ctx, s, append(s.Plan.current().sinks(), ahead...), commits, moved, "the milestone was checked again on the operator's moved branches and failed there")
-	if err != nil {
-		return err
+	for _, part := range append(s.Plan.current().sinks(), ahead...) {
+		if part.System != "" && part.System != runtime.GOOS || e.proven(ctx, s, part, commits) {
+			continue
+		}
+		if err := e.admitWork(s.Repository.Folder); err != nil {
+			return err
+		}
+		_, clear := e.activity(ctx, "App", "The app is checking “"+part.Title+"” again, together with everything else", s.ChannelID)
+		result, err := e.checkAgain(ctx, s, part, commits)
+		clear()
+		if ctx.Err() != nil {
+			return ctx.Err() // a Stop, not a failing check
+		}
+		if err == nil && !result.Passed {
+			err = checkFailure(result)
+		}
+		if err != nil {
+			return e.restart(ctx, s, moved, part.ID, fmt.Errorf("the milestone was checked again on the operator's moved branches and failed there: %w", err))
+		}
 	}
-	intent.Check = proof
+	intent.Check = e.proof(ctx, s, commits)
 	for id, candidate := range caughtUp {
 		intent.member(id).Candidate = candidate
 	}
@@ -240,35 +247,13 @@ func (e *Engine) proven(ctx context.Context, s *projectState, part partSpec, com
 	})
 }
 
-// checkOnce runs the checks of finished parts on commits, unless they ran on
-// those files before or need another system. When one fails, the milestone
-// starts over. It returns the result that proves the milestone on these commits:
-// that of its only last part, if it ran on them.
-func (e *Engine) checkOnce(ctx context.Context, s *projectState, parts []partSpec, commits, moved map[string]string, failed string) (*checks.Result, error) {
-	for _, part := range parts {
-		if part.System != "" && part.System != runtime.GOOS || e.proven(ctx, s, part, commits) {
-			continue
-		}
-		if err := e.admitWork(s.Repository.Folder); err != nil {
-			return nil, err
-		}
-		_, clear := e.activity(ctx, "App", "The app is checking “"+part.Title+"” again, together with everything else", s.ChannelID)
-		result, err := e.checkAgain(ctx, s, part, commits)
-		clear()
-		if ctx.Err() != nil || err != nil && result.Passed { // a Stop, or what it packed can't be given, but no failing check
-			return nil, cmp.Or(ctx.Err(), err)
-		}
-		if err == nil && !result.Passed {
-			err = checkFailure(result)
-		}
-		if err != nil {
-			return nil, e.restart(ctx, s, moved, part.ID, fmt.Errorf("%s: %w", failed, err))
-		}
-	}
+// proof is the check that proves the milestone on these commits, or nil: that of
+// its only last part, if it ran on them.
+func (e *Engine) proof(ctx context.Context, s *projectState, commits map[string]string) *checks.Result {
 	if ends := s.Plan.current().sinks(); len(ends) == 1 && e.proven(ctx, s, ends[0], commits) {
-		return new(s.Completed[ends[0].ID].Check), nil
+		return new(s.Completed[ends[0].ID].Check)
 	}
-	return nil, nil
+	return nil
 }
 
 // joinFolders brings the milestone together with the operator's own commits

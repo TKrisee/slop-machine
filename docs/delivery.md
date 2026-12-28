@@ -2,7 +2,7 @@
 
 ## Checks and proof
 
-Every part has one check command. The worker runs exactly that check after its last edit, and its passing run is the proof. When one last part builds on all the others, its check stands for the whole milestone. So it runs again before the delivery if the files that you get aren't exactly those it ran on: because your branch moved meanwhile, or because work that began early came in. What was finished before its own milestone began is checked again too, unless a later part builds on it. For work that began early, a check runs again only where its worker's copy still is, with everything installed in it: not in a project that goes online, and not when the part was done on another computer. Commits of your own that aren't online yet also join without another run. The delivery then says that the check didn't run on all of it together. The lead then reviews the commits. Every milestone gets a lead review.
+Every part has one check command. The worker runs exactly that check after its last edit, and its passing run is the proof. When one last part builds on all the others, its check stands for the whole milestone. So nothing else comes in once that part has begun: work for the next milestone that is ready then waits until that begins. When your branch moved meanwhile, the check runs again on what you get. In a project that goes online, commits of your own that aren't online yet join afterwards without another run, and the delivery then says that the check didn't run on all of it together. The lead then reviews the commits. Every milestone gets a lead review.
 
 A check runs in the worker's own copy on exactly what the worker submitted, which Slop Machine commits there first. Whatever the check changes is undone afterwards, except in folders Git ignores, so build caches carry over to the next run. For a milestone with several parts, the lead can add an integration part that depends on all the others. It starts once they are combined, so its check runs on the combined code, and it needn't change a file. Without such a part, the delivery says "merged check skipped". Check cards show the command, its exit code and the end of its output.
 
@@ -48,7 +48,7 @@ Disk space: each worker gets its own copy, a `git worktree` of your repository w
 
 ## Packed games, installers and other files
 
-What you get as a file and not as source, such as a packed game, an installer or a film, comes whole into the folder `Finished` in your project folder, as soon as its task is finished. Each task gets a folder of its own there, named by the time and the task. The message in the chat has a button that opens it. When the last check of a milestone has to run again on newer files, what it packs then comes there, too, as a newer folder.
+What you get as a file and not as source, such as a packed game, an installer or a film, comes whole into the folder `Finished` in your project folder, as soon as its task is finished. Each task gets a folder of its own there, named by the time and the task. The message in the chat has a button that opens it.
 
 Git ignores `Finished`, so nothing in it is committed or uploaded. Slop Machine never changes what is in it: delete what you don't need any more. It goes only with the whole folder, when you remove a project that Slop Machine created.
 

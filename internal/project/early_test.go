@@ -1,13 +1,10 @@
 package project
 
 import (
-	"cmp"
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -178,7 +175,10 @@ func TestEarlyWorkThatClashesRests(t *testing.T) {
 	f.state.Plan.Revision++
 	more := f.state.Plan.Parts[0]
 	more.ID, more.Dependencies = "p-tests", []string{"p-main"}
-	f.state.Plan.Parts = append(f.state.Plan.Parts, more)
+	last := more
+	last.ID, last.Dependencies = "p-last", []string{"p-tests"}
+	f.state.Plan.Parts = append(f.state.Plan.Parts, more, last)
+	f.finish[last.ID] = make(chan string, 2)
 	if err := errors.Join(f.projectPlan(t.Context(), f.state), f.save(t.Context(), f.state)); err != nil {
 		t.Fatal(err)
 	}
@@ -198,6 +198,7 @@ func TestEarlyWorkThatClashesRests(t *testing.T) {
 	delete(f.workers, "p-next")
 	f.mu.Unlock()
 	f.finish["p-tests"] <- "Done."
+	f.finish["p-last"] <- "Done."
 	f.waitFor("its worker to go on", func() bool { return f.began("p-next") })
 	f.finish["p-next"] <- "Done."
 	waitFor(t, "the project", func() bool { return loadState(t, f.Engine, f.state.ChannelID).Done })
@@ -342,120 +343,57 @@ func TestAQuestionAboutEarlyWorkHoldsUpNothing(t *testing.T) {
 	}
 }
 
-// Work that was finished early was checked without the rest. Its check runs
-// again with all of it, and a failure is repaired like any other.
-func TestEarlyWorkIsCheckedAgain(t *testing.T) {
+// What is delivered is what the milestone's last part was checked on. So early
+// work comes in before that part begins, and what is ready later waits until its
+// own milestone begins, and has to pass its check again then.
+func TestNothingComesInAfterTheLastPartBegan(t *testing.T) {
 	t.Parallel()
-	for name, tc := range map[string]struct {
-		main, next string // their checks
-		fails      string // whose check fails then
+	for name, c := range map[string]struct {
+		order []string // in which the parts of the milestone and the early one finish
+		in    bool     // the early one is delivered with it
 	}{
-		"when its milestone ends":  {"true", "test ! -e p-more.txt", "p-next"},
-		"beside the milestone now": {"test ! -e p-next.txt", "true", "p-main"},
+		"early work before the last part": {[]string{"p-next", "p-main", "p-tests"}, true},
+		"early work beside the last part": {[]string{"p-main", "p-next", "p-tests"}, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			f := earlyFixture(t, partSpec{ID: "p-next", Check: checkSpec{Command: tc.next, Timeout: 15}})
-			f.finish["p-more"] = make(chan string, 2)
-			f.state.Plan.Parts = slices.Delete(f.state.Plan.Parts, 1, 2) // so the milestone has one last part
-			f.state.Plan.Parts[0].Check.Command = tc.main
-			more := f.state.Plan.Parts[0]
-			more.ID, more.Requirements, more.Check.Command = "p-more", []string{"r3"}, "true"
+			f := earlyFixture(t, partSpec{ID: "p-next"})
+			f.state.Plan.Parts[1].Dependencies = []string{"p-main"}
 			if err := f.save(t.Context(), f.state); err != nil {
 				t.Fatal(err)
 			}
-			f.answer = func(prompt string) leadTurn {
-				if strings.HasPrefix(prompt, "Review milestone") {
-					return f.second(prompt, more)
-				}
-				s := loadState(t, f.Engine, f.state.ChannelID)
-				again, revision := s.Plan.part(tc.fails), s.Plan.Revision
-				again.Check.Command = "true"
-				next := &plan{Milestone: s.Plan.Milestone, Revision: revision + 1, BasedOn: &revision, Parts: []partSpec{again}, Changes: planChanges{Cancel: []string{tc.fails}}}
-				for _, part := range s.Plan.Parts {
-					if part.ID != tc.fails {
-						next.Changes.Keep = append(next.Changes.Keep, part.ID)
-					}
-				}
-				return leadTurn{Plan: next}
-			}
+			f.answer = func(prompt string) leadTurn { return f.second(prompt) }
 			runEngine(t, f.Engine)
-			f.waitFor("both workers", func() bool { return f.began("p-main", "p-next") })
-			f.finish["p-next"] <- "Done."
-			waitFor(t, "the early part", func() bool { return f.workersDone("p-next") })
-			f.finish["p-main"] <- "Done."
-			f.finish["p-more"] <- "Done."
-			f.waitFor("the Lead to hear of it", func() bool {
-				return slices.ContainsFunc(f.lead, func(prompt string) bool { return strings.Contains(prompt, "a part was checked again") })
-			})
-			f.finish[tc.fails] <- "It works beside the other now."
+			for i, id := range c.order {
+				f.waitFor(id, func() bool { return f.began(id) })
+				f.finish[id] <- "Done."
+				if i < 2 && (id != "p-next" || c.in) {
+					waitFor(t, id+" to come in", func() bool { _, done := loadState(t, f.Engine, f.state.ChannelID).Completed[id]; return done })
+				} else if i < 2 {
+					waitFor(t, "it to rest", func() bool {
+						part, _ := storedPart(t, f, id)
+						return part.Status == "queued" && strings.HasPrefix(part.Note, "It is ready")
+					})
+					f.mu.Lock()
+					delete(f.workers, id)
+					f.mu.Unlock()
+				}
+			}
+			f.waitFor("the review", func() bool { return len(f.lead) == 1 })
+			f.mu.Lock()
+			if strings.Contains(f.lead[0], "p-next (p-next)") != c.in || !strings.Contains(f.lead[0], "The verified check") {
+				t.Errorf("the Lead reads:\n%s", f.lead[0])
+			}
+			f.mu.Unlock()
+			if !c.in {
+				f.waitFor("its worker to go on", func() bool { return f.began("p-next") })
+				f.finish["p-next"] <- "Done."
+			}
 			waitFor(t, "the project", func() bool { return loadState(t, f.Engine, f.state.ChannelID).Done })
+			if _, err := os.Stat(filepath.Join(f.state.Repository.Folder, "p-next.txt")); err != nil {
+				t.Error(err)
+			}
 		})
-	}
-}
-
-// A new copy lacks what a worker installed in its own. So a check doesn't run
-// again when that copy was on another computer, and the review hears that nobody
-// checked it all together.
-func TestAPartDoneElsewhereIsNotCheckedAgain(t *testing.T) {
-	t.Parallel()
-	f := earlyFixture(t, partSpec{ID: "p-next"})
-	f.state.Plan.Parts = slices.Delete(f.state.Plan.Parts, 1, 2) // so the milestone has one last part
-	pc := withPC(t, f.Engine, f.state)
-	f.state.Plan.Parts[0].Check.Command = fmt.Sprintf(`case "$PWD" in '%s'*) ;; *) exit 1;; esac`, filepath.Dir(pc.there.Folder))
-	if err := f.save(t.Context(), f.state); err != nil {
-		t.Fatal(err)
-	}
-	f.answer = func(prompt string) leadTurn { return f.second(prompt) }
-	runEngine(t, f.Engine)
-	f.waitFor("both workers", func() bool { return f.began("p-main", "p-next") })
-	f.finish["p-next"] <- "Done."
-	waitFor(t, "the early part", func() bool { return f.workersDone("p-next") })
-	f.finish["p-main"] <- "Done."
-	waitFor(t, "the delivery", func() bool { return loadState(t, f.Engine, f.state.ChannelID).Plan.Milestone.Number == 2 })
-	f.waitFor("the review", func() bool {
-		return slices.ContainsFunc(f.lead, func(prompt string) bool { return strings.Contains(prompt, "no part checked the combined work") })
-	})
-}
-
-// What a milestone packs for the customer has what is delivered with it, also
-// what was finished early while its worker packed. When it can't be given to them,
-// nothing is lost, and Resume tries that again.
-func TestThePackageHasTheEarlyWork(t *testing.T) {
-	t.Parallel()
-	f := earlyFixture(t, partSpec{ID: "p-next"})
-	f.state.Plan.Parts = slices.Delete(f.state.Plan.Parts, 1, 2) // so the milestone has one last part
-	// The first time after the customer has a package, their folder is locked.
-	theirs, once := filepath.Join(f.state.Repository.Folder, "Finished"), filepath.Join(t.TempDir(), "once")
-	f.state.Plan.Parts[0].Check.Command = fmt.Sprintf("mkdir -p Finished && ls *.txt > Finished/list && if [ -d '%s' ] && ! [ -e '%s' ]; then touch '%s' && chmod 500 '%s'; fi", theirs, once, once, theirs)
-	if err := f.save(t.Context(), f.state); err != nil {
-		t.Fatal(err)
-	}
-	f.answer = func(prompt string) leadTurn { return f.second(prompt) }
-	runEngine(t, f.Engine)
-	f.waitFor("both workers", func() bool { return f.began("p-main", "p-next") })
-	f.finish["p-next"] <- "Done."
-	waitFor(t, "the early part", func() bool { return f.workersDone("p-next") })
-	f.finish["p-main"] <- "Done."
-	waitFor(t, "the pause", func() bool { return loadState(t, f.Engine, f.state.ChannelID).Wait != nil })
-	if s := loadState(t, f.Engine, f.state.ChannelID); len(s.Completed) != 2 || s.Delivery != nil {
-		t.Fatalf("%d parts are finished still, and the delivery is %+v", len(s.Completed), s.Delivery)
-	}
-	if err := os.Chmod(theirs, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	press(t, f.Engine, f.state.ProjectID, "resume")
-	waitFor(t, "the delivery", func() bool { return loadState(t, f.Engine, f.state.ChannelID).Plan.Milestone.Number == 2 })
-	messages, err := f.cfg.Store.FilterMessages(t.Context(), f.state.ChannelID, "", false, 0, 100)
-	if err != nil {
-		t.Fatal(err)
-	}
-	given := ""
-	for _, m := range messages {
-		given = cmp.Or(m.Folder, given)
-	}
-	if list, err := os.ReadFile(filepath.Join(given, "list")); err != nil || !strings.Contains(string(list), "p-next.txt") {
-		t.Fatalf("the customer's last package has %q: %v", list, err)
 	}
 }
 
@@ -566,23 +504,13 @@ func TestEarlyWorkWaitsForItsAnswer(t *testing.T) {
 	}
 }
 
-// What only another system can check begins with its milestone, as the check of
-// early work has to run here once more. A finished part needs no computer.
-func TestEarlyWorkOfAnotherSystemWaits(t *testing.T) {
+// Only unfinished parts need a computer with their system.
+func TestAFinishedPartNeedsNoComputer(t *testing.T) {
 	t.Parallel()
-	f := earlyFixture(t, partSpec{ID: "p-next", System: runtime.GOOS}, partSpec{ID: "p-there", System: "another"})
-	can := func(id string) bool {
-		return slices.ContainsFunc(f.state.ready(), func(part partSpec) bool { return part.ID == id })
-	}
-	if !can("p-next") || can("p-there") {
-		t.Errorf("ready are %v", f.state.ready())
-	}
+	f := earlyFixture(t, partSpec{ID: "p-there", System: "another"})
 	next := f.state.before(2)
-	next.Changes = planChanges{Keep: []string{"p-next", "p-there"}}
+	next.Changes = planChanges{Keep: []string{"p-there"}}
 	applyRevision(f.state, next)
-	if !can("p-there") {
-		t.Error("it doesn't begin with its milestone")
-	}
 	if f.validateSystems(f.state, &next) == nil {
 		t.Error("it needs no computer")
 	}

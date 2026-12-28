@@ -63,8 +63,11 @@ func (e *Engine) partStopped(ctx context.Context, s *projectState, r partResult)
 			return e.partProgress(ctx, s, r.part, "queued", "", r.tree, r.provider, r.model)
 		}
 	}
-	if r.part.Milestone != 0 && (r.workerName != "" || len(limitedProviders(r.err)) != 0) {
+	if r.part.Milestone != 0 && (r.err == nil || r.workerName != "" || len(limitedProviders(r.err)) != 0) {
 		note, on := "It stopped, and goes on when its milestone begins", store.MilestoneID(s.ProjectID, r.part.Milestone)
+		if r.err == nil {
+			note = "It is ready, and comes in when its milestone begins"
+		}
 		asks, err := e.cfg.Store.WaitForAnswer(ctx, s.ChannelID, workerID(s.partID(r.part)), r.part.ID)
 		if asks { // the card holds it
 			note, on = "Waits for your answer", ""

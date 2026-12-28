@@ -1,7 +1,6 @@
 package project
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"slices"
@@ -33,7 +32,7 @@ func TestDeliveryProofIsTheIntegrationPartsCheck(t *testing.T) {
 }
 
 // A check proves the milestone only when it ran on the files that are delivered.
-// Otherwise it runs again, once for the same files, also after a restart.
+// It doesn't run again for that: nobody could put right what fails then.
 func TestOnlyACheckOnWhatIsDeliveredProvesIt(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -63,25 +62,11 @@ func TestOnlyACheckOnWhatIsDeliveredProvesIt(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	prove := func(want int) {
-		t.Helper()
-		if err := errors.Join(e.prepareDelivery(ctx, s), e.save(ctx, s)); err != nil || s.Delivery.Check == nil || len(ran) != want {
-			t.Fatalf("the check ran on %v, want %d runs, and proves %+v: %v", ran, want, s.Delivery.Check, err)
+	for _, meanwhile := range []gittest.Files{nil, {"other.txt": "came in meanwhile\n"}} {
+		finish(meanwhile)
+		if err := e.prepareDelivery(ctx, s); err != nil || len(ran) != 0 || (s.Delivery.Check != nil) != (meanwhile == nil) {
+			t.Fatalf("with %v beside it, the check ran again on %v and proves %+v: %v", meanwhile, ran, s.Delivery.Check, err)
 		}
-	}
-	finish(nil)
-	prove(0)
-	finish(gittest.Files{"other.txt": "came in meanwhile\n"})
-	prove(1)
-	if tip := tips(t, e, s)[s.Repository.CommonDir]; ran[0] != tip || s.Delivery.Check.TreeID != tip {
-		t.Fatalf("it ran on %v and proves %s, delivered is %s", ran, s.Delivery.Check.TreeID, tip)
-	}
-	s = loadState(t, e, s.ChannelID)
-	prove(1)
-	s.Plan.Parts[0].System = "another"
-	integrateFiles(t, git, s.Repository, gittest.Files{"more.txt": "after it\n"})
-	if err := e.prepareDelivery(ctx, s); err != nil || s.Delivery.Check != nil || len(ran) != 1 {
-		t.Fatalf("a check that can't run here proves %+v: %v", s.Delivery.Check, err)
 	}
 }
 

@@ -296,6 +296,9 @@ func (e *Engine) settlePart(ctx context.Context, s *projectState, item startedPa
 		}
 		return e.partStopped(ctx, s, result)
 	}
+	if result.part.Milestone != 0 && s.closing() {
+		return e.partStopped(ctx, s, result)
+	}
 	err := e.combine(ctx, s, result, packet)
 	if result.tree.On != "" && (errors.Is(err, bench.ErrAway) || errors.Is(err, bench.ErrGone)) { // its files for the customer didn't all arrive
 		item.result.err = err
