@@ -3,7 +3,9 @@ package project
 import (
 	"errors"
 	"fmt"
+	"os"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/TKrisee/slop-machine/internal/checks"
@@ -80,6 +82,45 @@ func TestOnlyACheckOnWhatIsDeliveredProvesIt(t *testing.T) {
 	integrateFiles(t, git, s.Repository, gittest.Files{"more.txt": "after it\n"})
 	if err := e.prepareDelivery(ctx, s); err != nil || s.Delivery.Check != nil || len(ran) != 1 {
 		t.Fatalf("a check that can't run here proves %+v: %v", s.Delivery.Check, err)
+	}
+}
+
+// Only an accepted milestone is delivered, also when the app couldn't act on the
+// review and the project paused.
+func TestARefusedMilestoneIsNeverDelivered(t *testing.T) {
+	t.Parallel()
+	f := newChatFixture(t)
+	f.answer = func(prompt string) leadTurn {
+		if !strings.HasPrefix(prompt, "Review milestone") {
+			return leadTurn{}
+		}
+		if err := os.Rename(f.state.Repository.Folder, f.state.Repository.Folder+"-away"); err != nil {
+			t.Error(err)
+		}
+		more, revision := f.state.Plan.Parts[0], f.state.Plan.Revision
+		more.ID = "p-more"
+		return leadTurn{Review: &review{Milestone: 1, Revision: revision, Verdict: "rework", Summary: "It is too slow."},
+			Plan: &plan{Milestone: f.state.Plan.Milestone, Revision: revision + 1, BasedOn: &revision, Parts: []partSpec{more}, Changes: planChanges{Keep: []string{"p-main", "p-tests"}}}}
+	}
+	ctx := runEngine(t, f.Engine)
+	f.waitFor("both workers", func() bool { return len(f.workers) == 2 })
+	f.finish["p-main"] <- "Done."
+	f.finish["p-tests"] <- "Done."
+	waitFor(t, "the pause", func() bool { return loadState(t, f.Engine, f.state.ChannelID).paused() })
+	if err := os.Rename(f.state.Repository.Folder+"-away", f.state.Repository.Folder); err != nil {
+		t.Fatal(err)
+	}
+	s := loadState(t, f.Engine, f.state.ChannelID)
+	if s.Delivery == nil || s.Delivery.Review.Review != nil {
+		t.Fatalf("it goes on with %+v", s.Delivery)
+	}
+	// Nor has it begun when the customer has the files already, from online.
+	candidate := s.Delivery.Members[0].Candidate
+	if err := f.cfg.Workspaces.Deliver(ctx, s.Repository, candidate); err != nil {
+		t.Fatal(err)
+	}
+	if f.deliveryStarted(ctx, s) {
+		t.Error("a milestone that nobody accepted counts as delivered in part")
 	}
 }
 

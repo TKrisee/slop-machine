@@ -308,6 +308,7 @@ func (e *Engine) joinFolders(ctx context.Context, s *projectState) error {
 	if !moved {
 		return nil
 	}
+	s.Delivery.Check = nil // it ran without them
 	return e.save(ctx, s)
 }
 
@@ -433,15 +434,14 @@ func (e *Engine) reviewDelivery(ctx context.Context, s *projectState) error {
 		source.key = "pause:" + rand.Text()                                 // the same review can be paused again
 		return cmp.Or(e.applyLead(ctx, s, output, source), errInputPending) // Resume has it reviewed
 	}
-	// The review is saved with the delivery, which a rework drops.
-	intent.Review = output
-	if err := e.applyLead(ctx, s, output, source); err != nil {
-		return err
+	if output.Review.Verdict == "accept" { // a rework drops the delivery, now or when it is reviewed again
+		intent.Review = output
 	}
-	if s.Delivery == nil {
-		return e.flushCleanup(ctx, s)
+	err = e.applyLead(ctx, s, output, source)
+	if err == nil && s.Delivery == nil {
+		err = e.flushCleanup(ctx, s)
 	}
-	return nil
+	return err
 }
 
 // validateLaunch checks the Lead's launch against the candidate of the
@@ -462,11 +462,11 @@ func (s *projectState) validateLaunch(intent *deliveryIntent, review *review) er
 	return validateLaunchReview(d.Candidate.Worktree.Path, review)
 }
 
-// deliveryStarted reports whether Git shows the candidate in some folder
+// deliveryStarted reports whether Git shows the accepted candidate in some folder
 // already. A started delivery finishes before new chat is handled, so all
 // folders change or none.
 func (e *Engine) deliveryStarted(ctx context.Context, s *projectState) bool {
-	return s.Delivery != nil && slices.ContainsFunc(s.Delivery.Members, func(m memberDelivery) bool {
+	return s.Delivery != nil && s.Delivery.Review.Review != nil && slices.ContainsFunc(s.Delivery.Members, func(m memberDelivery) bool {
 		return m.Candidate.Tip != m.Candidate.Anchor && e.delivered(ctx, s, m)
 	})
 }

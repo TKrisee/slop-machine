@@ -563,6 +563,11 @@ func TestTheCustomersOwnCommitsStayTheirs(t *testing.T) {
 	if files := gittest.Git(t, p.online, "ls-tree", "--name-only", "main"); files != "README.md\np-one.txt" {
 		t.Fatalf("online are %q", files)
 	}
+	for _, card := range p.said(t, "") {
+		if card.Card != nil && card.Card.DeliveryCard != nil && card.Card.DeliveryCard.Check != nil {
+			t.Fatalf("a check without their commits proves the delivery: %+v", card.Card.DeliveryCard.Check)
+		}
+	}
 }
 
 // The customer's own files go aside only for the update. One that clashes
