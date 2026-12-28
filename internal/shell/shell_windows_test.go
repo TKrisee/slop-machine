@@ -19,7 +19,8 @@ func TestShOptions(t *testing.T) {
 		`echo 'echo piped' | sh`:                                   "piped",
 		`echo found; ! cat missing`:                                "found",
 		`printf 'echo "$1"\n' > "$TMP/s.sh"; sh "$TMP/s.sh" given`: "given",
-		`cd C:/Windows/System32 && cd .. && echo "at $(pwd -W)"`:   "at C:/Windows",
+		`/c/Windows/System32/cmd.exe /c 'echo found'`:              "found",
+		`cd /c/Windows/System32 && cd .. && echo "at $(pwd -W)"`:   "at C:/Windows",
 	} {
 		argv, err := Argv(line)
 		if err != nil {
@@ -46,7 +47,11 @@ func TestGitsUnixToolsAreFound(t *testing.T) {
 	for line, want := range map[string]string{
 		`printf 'one\ntwo\nthree\n' | head -2 | tail -1 | sed s/w/W/ | grep -c tWo`:   "1",
 		`find . -maxdepth 1 -type f -print0 | xargs -0 -r cat | sort -u | tr -d '\n'`: "ab",
-		`cp -a 'two words.txt' c && mv -f c d && ls -1 | tr '\n' ,`:                   "d,two words.txt,",
+		// Their runtime reads arguments a second time.
+		`touch a.x b.x && find . -name '*.x' | sort | tr '\n' ,; rm a.x b.x`:      "./a.x,./b.x,",
+		`printf '%s\n' "it's {a,b} \"c\" d\\e" | grep -F "it's {a,b} \"c\" d\\e"`: `it's {a,b} "c" d\e`,
+		`printf 'x y\n' | awk '{print$2}' | sed 's/y/\\\\/'`:                      `\\`,
+		`cp -a 'two words.txt' c && mv -f c d && ls -1 | tr '\n' ,`:               "d,two words.txt,",
 	} {
 		argv, err := Argv(line)
 		if err != nil {

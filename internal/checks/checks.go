@@ -85,7 +85,7 @@ type Result struct {
 
 type Executor struct {
 	codex, dataDir, temp, programs, private string
-	gitTools                                func() [2]string // where Git has them, and the copy
+	gitTools                                func() string // the folder of the copy
 }
 
 func New(config Config) (*Executor, error) {
@@ -110,15 +110,15 @@ func New(config Config) (*Executor, error) {
 	if _, err := shell.Argv(""); err != nil {
 		return nil, fmt.Errorf("checks run with a POSIX shell: %w", err)
 	}
-	gitTools := sync.OnceValue(func() [2]string {
+	gitTools := sync.OnceValue(func() string {
 		if config.GitTools == "" {
-			return [2]string{}
+			return ""
 		}
-		from, to, err := shell.CopyGitTools(config.GitTools)
+		tools, err := shell.CopyGitTools(config.GitTools)
 		if err != nil {
 			slog.Warn("Git's tools could not be copied for limited commands", "error", err)
 		}
-		return [2]string{from, to}
+		return tools
 	})
 	return &Executor{codex: codex, dataDir: data, temp: config.TempOwner, programs: config.Programs, private: config.Private, gitTools: gitTools}, nil
 }
@@ -180,7 +180,7 @@ func (e *Executor) launch(ctx context.Context, timeout time.Duration, command, t
 	// administrator's setup, so there a sandboxed run gets the fence instead.
 	sandboxed := run.sandbox != nil && runtime.GOOS != "windows"
 	fenced := !sandboxed && !run.unfenced
-	var tools [2]string
+	var tools string
 	if fenced {
 		tools = e.gitTools()
 	}
@@ -307,16 +307,17 @@ func (e *Executor) launch(ctx context.Context, timeout time.Duration, command, t
 
 // environment is what a run sees: its own home (unless the project uses the
 // operator's), its own TMPDIR, and the operator's PATH and locale. Nothing
-// else from the app's environment is passed on. The second of tools takes the
-// place of the first in PATH, or comes last.
-func environment(home, cache, temp string, tools [2]string) []string {
+// else from the app's environment is passed on. tools is one more folder with
+// programs, or "".
+func environment(home, cache, temp, tools string) []string {
 	var path []string
-	for _, dir := range append(filepath.SplitList(os.Getenv("PATH")), tools[1]) {
-		if tools[0] != "" && strings.EqualFold(filepath.Clean(dir), tools[0]) {
-			dir = tools[1]
+	for _, dir := range append(filepath.SplitList(os.Getenv("PATH")), tools) {
+		// The copy of Git's Unix tools comes before all others of their kind.
+		if _, err := os.Stat(filepath.Join(dir, "msys-2.0.dll")); err == nil && tools != "" && !slices.Contains(path, tools) {
+			path = append(path, tools)
 		}
 		// A relative entry would resolve inside the project's copy.
-		if filepath.IsAbs(dir) {
+		if filepath.IsAbs(dir) && !slices.Contains(path, dir) {
 			path = append(path, dir)
 		}
 	}

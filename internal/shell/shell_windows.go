@@ -8,14 +8,23 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 
 	"github.com/TKrisee/slop-machine/internal/platform"
 	"mvdan.cc/sh/moreinterp/coreutils"
+	"mvdan.cc/sh/v3/expand"
 	"mvdan.cc/sh/v3/interp"
 	"mvdan.cc/sh/v3/syntax"
 )
+
+// runtimeFile is in the folder of every Unix tool that comes with Git.
+const runtimeFile = "msys-2.0.dll"
+
+// drive begins a path as Git Bash writes it.
+var drive = regexp.MustCompile(`^/([A-Za-z])(/|$)`)
 
 func init() {
 	if len(os.Args) < 2 || os.Args[1] != internalArg {
@@ -90,12 +99,17 @@ func run(args []string) error {
 	runner, err := interp.New(interp.StdIO(os.Stdin, os.Stdout, os.Stderr),
 		interp.Params(append(append(settings, "--"), args...)...),
 		interp.CallHandler(func(ctx context.Context, args []string) ([]string, error) {
-			if slices.Equal(args, []string{"pwd", "-W"}) { // Git Bash's, for the folder as C:/folder
+			// What works in Git Bash: /c/folder for a program and with cd, and
+			// pwd -W for the folder as C:/folder.
+			args[0] = drive.ReplaceAllString(args[0], "$1:/")
+			if slices.Equal(args, []string{"pwd", "-W"}) {
 				args = []string{"echo", filepath.ToSlash(interp.HandlerCtx(ctx).Dir)}
+			} else if args[0] == "cd" && len(args) > 1 {
+				args[len(args)-1] = drive.ReplaceAllString(args[len(args)-1], "$1:/")
 			}
 			return args, nil
 		}),
-		interp.ExecHandlers(full(tools), coreutils.ExecHandler, nested))
+		interp.ExecHandlers(full(tools), coreutils.ExecHandler, nested, unix))
 	if err != nil {
 		return err
 	}
@@ -108,7 +122,7 @@ func run(args []string) error {
 // build needs, such as link. A limited command brings its own.
 func addGitTools() string {
 	for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
-		if _, err := os.Stat(filepath.Join(dir, "msys-2.0.dll")); err == nil {
+		if _, err := os.Stat(filepath.Join(dir, runtimeFile)); err == nil {
 			return dir
 		}
 	}
@@ -137,6 +151,40 @@ func full(tools string) func(interp.ExecHandlerFunc) interp.ExecHandlerFunc {
 	}
 }
 
+// unix starts Git's tools and others of their kind. When another program does,
+// their runtime reads the command line as if somebody had typed it at a prompt:
+// it fills in *, ? and {} and takes single quotes out, except in double quotes.
+// So each argument gets some.
+func unix(next interp.ExecHandlerFunc) interp.ExecHandlerFunc {
+	return func(ctx context.Context, args []string) error {
+		at := interp.HandlerCtx(ctx)
+		path, err := interp.LookPathDir(at.Dir, at.Env, args[0])
+		if err == nil {
+			_, err = os.Stat(filepath.Join(filepath.Dir(path), runtimeFile))
+		}
+		if err != nil {
+			return next(ctx, args)
+		}
+		line := `"` + path + `"`
+		for _, arg := range args[1:] {
+			line += ` "` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(arg) + `"`
+		}
+		cmd := exec.CommandContext(ctx, path)
+		cmd.SysProcAttr = &syscall.SysProcAttr{CmdLine: line}
+		cmd.Dir, cmd.Stdin, cmd.Stdout, cmd.Stderr = at.Dir, at.Stdin, at.Stdout, at.Stderr
+		for name, value := range at.Env.Each {
+			if value.Exported && value.Kind == expand.String {
+				cmd.Env = append(cmd.Env, name+"="+value.String())
+			}
+		}
+		err = cmd.Run()
+		if exit := (*exec.ExitError)(nil); errors.As(err, &exit) {
+			return interp.ExitStatus(exit.ExitCode())
+		}
+		return err
+	}
+}
+
 // gitTools is the folder that Git has them in.
 func gitTools() string {
 	git, err := exec.LookPath("git")
@@ -154,22 +202,23 @@ func gitTools() string {
 }
 
 // CopyGitTools makes dir a copy of Git's Unix tools for commands that the fence
-// limits, and returns where Git has them and where the copy does. Those tools
-// share an object with all others from the same folder. When one that isn't
-// limited has made it, such as an open Git Bash, limited ones may not use it and
-// crash.
-func CopyGitTools(dir string) (from, to string, err error) {
-	if from = gitTools(); from == "" {
-		return "", "", nil
+// limits, and returns the folder they are in. Those tools share an object with
+// all others from the same folder. When one that isn't limited has made it,
+// such as an open Git Bash, limited ones may not use it and crash.
+func CopyGitTools(dir string) (string, error) {
+	from := gitTools()
+	if from == "" {
+		return "", nil
 	}
-	to = filepath.Join(dir, "usr", "bin")
-	if err = os.RemoveAll(dir); err == nil {
+	to := filepath.Join(dir, "usr", "bin")
+	err := os.RemoveAll(dir)
+	if err == nil {
 		err = errors.Join(os.MkdirAll(filepath.Join(dir, "tmp"), 0o700), os.CopyFS(to, os.DirFS(from))) // bash looks for a /tmp
 	}
 	if err != nil {
-		return "", "", errors.Join(err, os.RemoveAll(dir))
+		return "", errors.Join(err, os.RemoveAll(dir))
 	}
-	return from, to, nil
+	return to, nil
 }
 
 // nested runs sh and bash with this shell too.
