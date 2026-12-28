@@ -101,7 +101,6 @@ export function Chat({ s, engine, channelId, onChannel, onOpenChannel, onOpenPar
     onChooseFolder: m => setFolderQuestion(m),
     onDirect: id => setTarget(members.find(x => x.id === id) ?? null),
     onLaunch: project?.launch ? launch : undefined,
-    launch: project?.launch,
     project,
   };
   // Launch always runs the latest delivery, so only the newest delivery card offers it.

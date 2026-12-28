@@ -77,11 +77,12 @@ function StartCardView({ c, start, project, onChannel, onAnswer, onChooseFolder,
   </div>;
 }
 
-function CardView({ c, onChannel, onAnswer, onChooseFolder, onOpenPart, onLaunch, launch, received, project }: {
+function CardView({ c, onChannel, onAnswer, onChooseFolder, onOpenPart, onLaunch, received, project }: {
   received?: string; project?: Project;
   c: Card; onChannel: (s: string) => void; onAnswer: (optionId?: string) => void | Promise<unknown>; onChooseFolder?: () => void;
-  onOpenPart?: (id: string) => (() => void) | undefined; onLaunch?: () => void; launch?: Project['launch'];
+  onOpenPart?: (id: string) => (() => void) | undefined; onLaunch?: () => void;
 }) {
+  const launch = project?.launch;
   switch (c.type) {
     case 'plan': return (
       <div class="card info"><div class="ct">The plan</div>
@@ -145,48 +146,39 @@ function CardView({ c, onChannel, onAnswer, onChooseFolder, onOpenPart, onLaunch
   }
 }
 
-export interface MessageActions {
+/** What can be done with a message: in every list, and what a list adds to that. */
+export interface MessageActions extends ReturnType<typeof messageActions> {
   /** The operator's own emojis, most used first. */
   favorites?: string[];
   onReply?: (m: M) => void;
-  onReact?: (m: M, emoji: string, on: boolean) => void;
-  onAnswer?: (m: M, optionId: string) => Promise<unknown>;
   /** What the operator already pressed or chose on a card, from their saved answer. */
   answerReceived?: (m: M) => string | undefined;
   onChooseFolder?: (m: M) => void;
-  onEdit?: (m: M, text: string) => Promise<void>;
-  onDelete?: (m: M) => void;
-  onPin?: (m: M, on: boolean) => void;
-  onMarkUnread?: (m: M) => void;
   onDirect?: (memberId: string) => void;
-  onOpenAttachment?: (m: M, index: number) => void;
-  onOpenFolder?: (m: M) => void;
   /** Opens the project's delivered app; Chat passes it to the latest delivery card only. */
   onLaunch?: () => void;
-  /** What onLaunch opens or runs. */
-  launch?: Project['launch'];
-  /** The chat's project; its start card shows the folder. */
+  /** The chat's project; its start card shows the folder, and its delivery what onLaunch opens or runs. */
   project?: Project;
 }
 
 /** The actions every message list offers: answer, react, edit, delete, pin, mark unread and open attachments. Failures go to onError. */
-export function messageActions(engine: Engine, markUnread: (m: M) => Promise<void>, openAttachment: (m: M, index: number) => void, onError: (error: unknown) => void): MessageActions {
+export function messageActions(engine: Engine, markUnread: (m: M) => Promise<void>, openAttachment: (m: M, index: number) => void, onError: (error: unknown) => void) {
   return {
-    onAnswer: (m, optionId) => engine.answer(m.id, undefined, optionId).catch(error => { onError(error); throw error; }), // the card restores its buttons
-    onReact: (m, emoji, on) => void engine.react(m.id, emoji, on).catch(onError),
-    onEdit: (m, text) => engine.edit(m.id, text),
-    onDelete: m => { if (confirm('Delete this message? Anything an agent already did with it stays done.')) void engine.remove(m.id).catch(onError); },
-    onPin: (m, on) => void engine.pin(m.id, on).catch(onError),
-    onMarkUnread: m => void markUnread(m).catch(onError),
+    onAnswer: (m: M, optionId: string) => engine.answer(m.id, undefined, optionId).catch(error => { onError(error); throw error; }), // the card restores its buttons
+    onReact: (m: M, emoji: string, on: boolean) => void engine.react(m.id, emoji, on).catch(onError),
+    onEdit: (m: M, text: string) => engine.edit(m.id, text),
+    onDelete: (m: M) => { if (confirm('Delete this message? Anything an agent already did with it stays done.')) void engine.remove(m.id).catch(onError); },
+    onPin: (m: M, on: boolean) => void engine.pin(m.id, on).catch(onError),
+    onMarkUnread: (m: M) => void markUnread(m).catch(onError),
     onOpenAttachment: openAttachment,
-    onOpenFolder: m => void engine.openFolder(m.id).catch(onError),
+    onOpenFolder: (m: M) => void engine.openFolder(m.id).catch(onError),
   };
 }
 
 /** The emojis offered without the picker: the most used first, then common ones. */
 const quick = (favorites: string[] = [], count: number) => [...new Set([...favorites, '👍', '🎉', '👀', '👎', '✅', '❌'])].slice(0, count);
 
-function AttachmentList({ m, onOpen }: { m: M; onOpen?: (index: number) => void }) {
+function AttachmentList({ m, onOpen }: { m: M; onOpen: (index: number) => void }) {
   if (!m.attachments.length) return null;
   const all = m.attachments.map((a, i) => ({ a, i }));
   // Several pictures and videos share one grid, where a press opens them. A single video plays in place.
@@ -203,7 +195,7 @@ function AttachmentList({ m, onOpen }: { m: M; onOpen?: (index: number) => void 
     {tiles.length > 0 && <div class={grid ? 'att-grid' : ''}>
       {shown.map(({ a, i }, n) => {
         const rest = more > 0 && n === shown.length - 1; // it is blurred, so it counts as one of the rest
-        return <button key={a.id} type="button" class={`att-img att-btn${rest ? ' att-more' : a.kind === 'video' ? ' att-video' : ''}`} title={rest ? 'Show the rest' : a.name} onClick={() => onOpen?.(i)}>
+        return <button key={a.id} type="button" class={`att-img att-btn${rest ? ' att-more' : a.kind === 'video' ? ' att-video' : ''}`} title={rest ? 'Show the rest' : a.name} onClick={() => onOpen(i)}>
           {a.kind === 'video' ? <FirstPicture url={a.url} label={a.name} /> : <img src={a.url} alt={a.name} loading="lazy" />}
           {rest && <span>+{more + 1} more</span>}
         </button>;
@@ -214,7 +206,7 @@ function AttachmentList({ m, onOpen }: { m: M; onOpen?: (index: number) => void 
       <figcaption>{a.name}, {bytes(a.size)} <a download={a.name} href={`${a.url}?download=1`}>Download</a></figcaption></figure>)}
     {others.map(({ a, i }) => <div key={a.id} class="att-file">
       <span class={`fi ${cls(a.kind)}`}>{label(a.kind)}</span>
-      <div class="att-meta"><button type="button" class="fn link-btn" onClick={() => onOpen?.(i)}>{a.name}</button>
+      <div class="att-meta"><button type="button" class="fn link-btn" onClick={() => onOpen(i)}>{a.name}</button>
         <div class="fs">{bytes(a.size)}</div></div>
       <span class="fa"><a download={a.name} href={`${a.url}?download=1`} title="Download" aria-label={`Download ${a.name}`}>⤓</a></span>
     </div>)}
@@ -223,7 +215,7 @@ function AttachmentList({ m, onOpen }: { m: M; onOpen?: (index: number) => void 
 
 function Menu({ m, mine, agentMemberId, actions, anchor, close, onOpenThread, onEdit, onPicker, react }: {
   m: M; mine: boolean; agentMemberId?: string; actions: MessageActions; anchor: DOMRect; close: () => void;
-  onOpenThread?: () => void; onEdit?: () => void; onPicker?: () => void; react: (emoji: string) => void;
+  onOpenThread?: () => void; onEdit?: () => void; onPicker: () => void; react: (emoji: string) => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [place, setPlace] = useState('visibility:hidden;top:0;left:0');
@@ -241,21 +233,21 @@ function Menu({ m, mine, agentMemberId, actions, anchor, close, onOpenThread, on
     <button type="button" role="menuitem" class={`mi${danger ? ' danger' : ''}`} onClick={() => { close(); run(); }}><Icon name={ico} />{label}</button>;
   const link = `${location.origin}${location.pathname}?c=${encodeURIComponent(m.channelId)}${m.threadOf ? `&part=${encodeURIComponent(m.threadOf)}` : ''}#m=${m.id}`;
   return <div ref={box} class="menu msg-menu" role="menu" style={place}>
-    {actions.onReact && <div class="menu-quick">{quick(actions.favorites, 6).map(e => <button type="button" class="ib" aria-label={`React ${e}`} onClick={() => { close(); react(e); }}>{e}</button>)}</div>}
-    {item('smile', 'Add reaction', actions.onReact && onPicker)}
+    <div class="menu-quick">{quick(actions.favorites, 6).map(e => <button type="button" class="ib" aria-label={`React ${e}`} onClick={() => { close(); react(e); }}>{e}</button>)}</div>
+    {item('smile', 'Add reaction', onPicker)}
     <div class="sep"></div>
     {item('reply', 'Reply', actions.onReply && (() => actions.onReply!(m)))}
     {item('mail', `Message ${m.author.name} directly`, agentMemberId && actions.onDirect ? () => actions.onDirect!(agentMemberId) : undefined)}
     {item('thread', 'Open thread', onOpenThread)}
     <div class="sep"></div>
-    {item('pin', m.pinned ? 'Unpin message' : 'Pin message', actions.onPin && (() => actions.onPin!(m, !m.pinned)))}
-    {item('unread', 'Mark unread', actions.onMarkUnread && (() => actions.onMarkUnread!(m)))}
+    {item('pin', m.pinned ? 'Unpin message' : 'Pin message', () => actions.onPin(m, !m.pinned))}
+    {item('unread', 'Mark unread', () => actions.onMarkUnread(m))}
     {item('link', 'Copy message link', () => void navigator.clipboard?.writeText(link))}
     {item('copy', 'Copy text', m.text ? () => void navigator.clipboard?.writeText(m.text) : undefined)}
     {(mine || own.length > 0) && <div class="sep"></div>}
-    {own.length > 0 && actions.onReact && item('smile', 'Remove my reactions', () => own.forEach(r => actions.onReact!(m, r.emoji, false)), true)}
+    {own.length > 0 && item('smile', 'Remove my reactions', () => own.forEach(r => actions.onReact(m, r.emoji, false)), true)}
     {mine && item('edit', 'Edit message', onEdit)}
-    {mine && item('trash', 'Delete message', actions.onDelete && (() => actions.onDelete!(m)), true)}
+    {mine && item('trash', 'Delete message', () => actions.onDelete(m), true)}
   </div>;
 }
 
@@ -277,7 +269,7 @@ function messageText(m: M, onChannel: (s: string) => void) {
 /** Files that were sent before, together, to pass on to others. */
 function Collection({ m, actions }: { m: M; actions: MessageActions }) {
   return <>
-    <AttachmentList m={m} onOpen={actions.onOpenAttachment && (i => actions.onOpenAttachment!(m, i))} />
+    <AttachmentList m={m} onOpen={i => actions.onOpenAttachment(m, i)} />
     <p class="att-all"><a class="btn" download="" href={`/api/messages/${m.id}/collection`}>Download all as zip</a>
       <span class="muted">{m.attachments.length === 1 ? '1 file' : `${m.attachments.length} files`}, {bytes(m.attachments.reduce((sum, a) => sum + a.size, 0))}</span></p>
   </>;
@@ -286,9 +278,9 @@ function Collection({ m, actions }: { m: M; actions: MessageActions }) {
 /** The files, the card and the details that come with a message. */
 function Enclosed({ m, actions, onChannel, onOpenPart }: { m: M; actions: MessageActions; onChannel: (s: string) => void; onOpenPart?: (partId: string) => (() => void) | undefined }) {
   return <>
-    <AttachmentList m={m} onOpen={actions.onOpenAttachment && (i => actions.onOpenAttachment!(m, i))} />
+    <AttachmentList m={m} onOpen={i => actions.onOpenAttachment(m, i)} />
     {m.collection && <Collection m={{ ...m, attachments: m.collection }} actions={actions} />}
-    {m.card && <CardView c={m.card} onChannel={onChannel} onAnswer={optionId => optionId ? actions.onAnswer?.(m, optionId) : actions.onReply?.(m)} onChooseFolder={actions.onChooseFolder && (() => actions.onChooseFolder?.(m))} onOpenPart={onOpenPart} onLaunch={m.card.type === 'delivery' ? actions.onLaunch : undefined} launch={actions.launch} project={actions.project} received={actions.answerReceived?.(m)} />}
+    {m.card && <CardView c={m.card} onChannel={onChannel} onAnswer={optionId => optionId ? actions.onAnswer(m, optionId) : actions.onReply?.(m)} onChooseFolder={actions.onChooseFolder && (() => actions.onChooseFolder?.(m))} onOpenPart={onOpenPart} onLaunch={m.card.type === 'delivery' ? actions.onLaunch : undefined} project={actions.project} received={actions.answerReceived?.(m)} />}
     {m.detail && <details class="sys-detail"><summary>Details</summary><pre>{m.detail}</pre></details>}
   </>;
 }
@@ -306,14 +298,14 @@ export function PinnedMessage({ m, me, actions, onChannel, onOpenPart, onJump }:
       <Enclosed m={m} actions={actions} onChannel={onChannel} onOpenPart={onOpenPart} />
     </div>
     <div class="pin-do"><button type="button" class="btn" aria-busy={jumping} disabled={jumping} onClick={() => { setJumping(true); void onJump(); }}>{jumping && <i class="spin"></i>} Jump</button>
-      <button type="button" class="x" title="Unpin" aria-label="Unpin" onClick={() => actions.onPin?.(m, false)}>✕</button></div>
+      <button type="button" class="x" title="Unpin" aria-label="Unpin" onClick={() => actions.onPin(m, false)}>✕</button></div>
   </article>;
 }
 
-export function MessageView({ m, me, onChannel, onOpenChannel, linkedKind, onOpenPart, onJump, replying, actions = {}, agentMemberId, recipientName }: {
+export function MessageView({ m, me, onChannel, onOpenChannel, linkedKind, onOpenPart, onJump, replying, actions, agentMemberId, recipientName }: {
   m: M; me: string; onChannel: (s: string) => void; onOpenChannel?: (id: string) => void; linkedKind?: ChannelKind;
   onOpenPart?: (partId: string) => (() => void) | undefined; onJump: (id: string) => void;
-  replying?: boolean; actions?: MessageActions; agentMemberId?: string; recipientName?: string;
+  replying?: boolean; actions: MessageActions; agentMemberId?: string; recipientName?: string;
 }) {
   const [menu, setMenu] = useState<DOMRect | null>(null);
   const [picker, setPicker] = useState<DOMRect | null>(null);
@@ -322,7 +314,7 @@ export function MessageView({ m, me, onChannel, onOpenChannel, linkedKind, onOpe
   if (m.kind === 'app') return (
     <div class="sys" id={`msg-${m.id}`} data-message-kind={m.kind}><span class="si">⚙</span>
       <div class="st"><SysText text={m.text} onChannel={onChannel} />
-        {m.folder && <p class="att-all"><button type="button" class="btn pri" onClick={() => actions.onOpenFolder?.(m)}>Open the folder</button></p>}
+        {m.folder && <p class="att-all"><button type="button" class="btn pri" onClick={() => actions.onOpenFolder(m)}>Open the folder</button></p>}
         {m.detail && <details class="sys-detail"><summary>Details</summary><pre>{m.detail}</pre></details>}</div>
       <span class="sys-act">{m.projectChannelId && onOpenChannel && (() => {
         const label = linkedKind === 'thread' ? 'Open part thread' : 'Open project';
@@ -339,7 +331,7 @@ export function MessageView({ m, me, onChannel, onOpenChannel, linkedKind, onOpe
   const answersMe = !mine && !m.targetMemberId && m.replyTo?.authorKind === 'operator';
   const cls = ['m', m.replyTo ? 'rep' : '', m.mentionsMe || answersMe ? 'hl' : '', replying ? 'replying' : '', m.pinned ? 'pinned' : ''].filter(Boolean).join(' ');
   const openThread = m.threadOf ? onOpenPart?.(m.threadOf) : undefined;
-  const react = (emoji: string) => actions.onReact?.(m, emoji, !m.reactions.some(r => r.emoji === emoji && !r.by));
+  const react = (emoji: string) => actions.onReact(m, emoji, !m.reactions.some(r => r.emoji === emoji && !r.by));
   const addReaction = {
     title: 'Add reaction', 'aria-label': 'Add reaction', 'aria-haspopup': 'dialog' as const, 'aria-expanded': Boolean(picker),
     onMouseDown: (e: MouseEvent) => { if (picker) e.stopPropagation(); },
@@ -348,7 +340,7 @@ export function MessageView({ m, me, onChannel, onOpenChannel, linkedKind, onOpe
   const saveEdit = async () => {
     const next = editing?.trim();
     if (!next || next === m.text) { setEditing(null); return; }
-    try { await actions.onEdit?.(m, next); setEditing(null); setEditError(''); }
+    try { await actions.onEdit(m, next); setEditing(null); setEditError(''); }
     catch (error) { setEditError(error instanceof Error ? error.message : 'Could not save the edit'); }
   };
   return (
@@ -381,18 +373,18 @@ export function MessageView({ m, me, onChannel, onOpenChannel, linkedKind, onOpe
           const who = `Reacted by ${new Intl.ListFormat('en').format([...by].map(name => name === 'You' ? 'you' : name))}`;
           return <button type="button" class={`react${by.has('You') ? ' mine' : ''}`} aria-label={`${emoji} ${who}`} onClick={() => react(emoji)}>
             {emoji}<b>{by.size}</b><span class="react-who"><i>{emoji}</i>{who}</span></button>;
-        })}{actions.onReact && <button type="button" class="react add" {...addReaction}><Icon name="smile" /></button>}</div>}
+        })}<button type="button" class="react add" {...addReaction}><Icon name="smile" /></button></div>}
       </div>
       {editing === null && <div class={`tools-h${menu || picker ? ' open' : ''}`}>
-        {actions.onReact && <span class="quick">{quick(actions.favorites, 3).map(e => <button type="button" class="ib" aria-label={`React ${e}`} onClick={() => react(e)}>{e}</button>)}</span>}
-        {actions.onReact && <button type="button" class="ib" {...addReaction}><Icon name="smile" /></button>}
+        <span class="quick">{quick(actions.favorites, 3).map(e => <button type="button" class="ib" aria-label={`React ${e}`} onClick={() => react(e)}>{e}</button>)}</span>
+        <button type="button" class="ib" {...addReaction}><Icon name="smile" /></button>
         {actions.onReply && <button type="button" class="ib" title="Reply" aria-label="Reply" onClick={() => actions.onReply!(m)}><Icon name="reply" /></button>}
         {openThread && <button type="button" class="ib" title="Open thread" aria-label="Open thread" onClick={openThread}><Icon name="thread" /></button>}
-        {mine && actions.onEdit && m.text && <button type="button" class="ib" title="Edit" aria-label="Edit" onClick={() => setEditing(m.text)}><Icon name="edit" /></button>}
+        {mine && m.text && <button type="button" class="ib" title="Edit" aria-label="Edit" onClick={() => setEditing(m.text)}><Icon name="edit" /></button>}
         <button type="button" class="ib" title="More" aria-label="More" aria-haspopup="menu" aria-expanded={Boolean(menu)}
           onClick={e => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu(menu ? null : r); setPicker(null); }}><Icon name="more" /></button>
         {menu && <Menu m={m} mine={mine} agentMemberId={agentMemberId} actions={actions} anchor={menu} close={() => setMenu(null)} onOpenThread={openThread}
-          onEdit={actions.onEdit && m.text ? () => setEditing(m.text) : undefined} onPicker={() => setPicker(menu)} react={react} />}
+          onEdit={m.text ? () => setEditing(m.text) : undefined} onPicker={() => setPicker(menu)} react={react} />}
         {picker && <EmojiPicker anchor={picker} onClose={() => setPicker(null)} onPick={e => { react(e); setPicker(null); }} />}
       </div>}
     </div>
