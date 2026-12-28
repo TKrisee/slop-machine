@@ -4,22 +4,19 @@ import (
 	"bytes"
 	"context"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"unicode/utf8"
 )
 
-func (s *Server) skillLibrary(w http.ResponseWriter, _ *http.Request) {
+func (s *Server) skillLibrary(context.Context, url.Values) (any, error) {
 	list, err := s.Skills.List()
-	if err != nil {
-		s.writeStoreError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"skills": list})
+	return map[string]any{"skills": list}, err
 }
 
-func (s *Server) skillLocalImports(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"localImports": s.Skills.Local()})
+func (s *Server) skillLocalImports(context.Context, url.Values) (any, error) {
+	return map[string]any{"localImports": s.Skills.Local()}, nil
 }
 
 type skillStateInput struct {
@@ -39,13 +36,9 @@ func (s *Server) importSkills(_ context.Context, input importSkillsInput) (any, 
 	return map[string]bool{"ok": true}, s.Skills.Import(input.Names)
 }
 
-func (s *Server) skillFiles(w http.ResponseWriter, r *http.Request) {
-	files, err := s.Skills.Files(r.URL.Query().Get("name"))
-	if err != nil {
-		s.writeStoreError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"files": readableSkillFiles(files)})
+func (s *Server) skillFiles(_ context.Context, query url.Values) (any, error) {
+	files, err := s.Skills.Files(query.Get("name"))
+	return map[string]any{"files": readableSkillFiles(files)}, err
 }
 
 // uploadSkill takes the picked files, each named by its path.
@@ -63,11 +56,7 @@ func (s *Server) uploadSkill(w http.ResponseWriter, r *http.Request) {
 		}
 		files[name] = data
 	}
-	if err := s.Skills.Upload(files); err != nil {
-		s.writeStoreError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	s.writeResult(w, map[string]bool{"ok": true}, s.Skills.Upload(files))
 }
 
 type skillFileView struct {

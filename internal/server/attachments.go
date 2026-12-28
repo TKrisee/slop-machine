@@ -4,12 +4,14 @@ import (
 	"archive/zip"
 	"bytes"
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"mime"
 	"mime/multipart"
 	"net/http"
+	"net/url"
 	"os"
 	"strconv"
 	"time"
@@ -97,20 +99,13 @@ func (s *Server) collection(w http.ResponseWriter, r *http.Request) {
 	_ = archive.Close()
 }
 
-func (s *Server) listAttachments(w http.ResponseWriter, r *http.Request) {
-	query := r.URL.Query()
+func (s *Server) listAttachments(ctx context.Context, query url.Values) (any, error) {
 	offset, offsetErr := strconv.Atoi(cmp.Or(query.Get("offset"), "0"))
 	limit, limitErr := strconv.Atoi(cmp.Or(query.Get("limit"), "50"))
 	if offsetErr != nil || limitErr != nil {
-		s.writeStoreError(w, store.ErrInvalid)
-		return
+		return nil, store.ErrInvalid
 	}
-	attachments, err := s.Store.ListAttachments(r.Context(), query.Get("projectId"), query.Get("images") == "1", offset, limit)
-	if err != nil {
-		s.writeStoreError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, attachments)
+	return s.Store.ListAttachments(ctx, query.Get("projectId"), query.Get("images") == "1", offset, limit)
 }
 
 func (s *Server) uploadAttachment(w http.ResponseWriter, r *http.Request) {
@@ -135,11 +130,7 @@ func (s *Server) uploadAttachment(w http.ResponseWriter, r *http.Request) {
 	name := files[0].Filename
 	typ, kind := store.AttachmentType(name, file)
 	a, err := s.Store.SaveAttachment(r.Context(), channel, name, typ, kind, file)
-	if err != nil {
-		s.writeStoreError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "attachment": a})
+	s.writeResult(w, map[string]any{"ok": true, "attachment": a}, err)
 }
 
 // readUpload reads a multipart body of at most one attachment's size into

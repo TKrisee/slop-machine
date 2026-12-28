@@ -27,9 +27,5 @@ func (s *Server) projectRemove(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "Stop the launched project before removing it.")
 		return
 	}
-	if err := s.RemoveProject(r.Context(), input.ProjectID); err != nil {
-		s.writeStoreError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	s.writeResult(w, map[string]bool{"ok": true}, s.RemoveProject(r.Context(), input.ProjectID))
 }

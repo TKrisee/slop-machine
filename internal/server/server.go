@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -14,6 +15,7 @@ import (
 	"mime"
 	"net"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -168,10 +170,10 @@ func (s *Server) routes() *http.ServeMux {
 	handlers := map[string]http.HandlerFunc{
 		"GET /api/snapshot":                 s.snapshot,
 		"GET /api/events":                   s.events,
-		"GET /api/messages":                 s.messages,
+		"GET /api/messages":                 queryRoute(s, s.messages),
 		"GET /api/messages/{id}/collection": s.collection,
 		"POST /api/messages/{id}/folder":    s.openFolder,
-		"GET /api/search":                   s.search,
+		"GET /api/search":                   queryRoute(s, s.search),
 		"GET /api/folders":                  s.folders,
 		"GET /api/update":                   func(w http.ResponseWriter, r *http.Request) { s.updateStatus(w, r, nil) },
 		"POST /api/quit":                    s.quit,
@@ -197,13 +199,13 @@ func (s *Server) routes() *http.ServeMux {
 		"POST /api/settings":                  s.settings,
 		"POST /api/debug":                     jsonRoute(s, pageReport),
 		"POST /api/debug/open":                s.openDebugLogs,
-		"GET /api/mcp/servers":                s.mcpServers,
-		"POST /api/mcp/servers":               s.saveMCPServers,
+		"GET /api/mcp/servers":                queryRoute(s, s.mcpServers),
+		"POST /api/mcp/servers":               jsonRoute(s, s.saveMCPServers),
 		"POST /api/mcp/servers/signin":        s.mcpOAuthSignIn,
 		"GET /api/mcp/servers/signin/status":  s.mcpDeviceStatus,
 		"POST /api/mcp/servers/signin/cancel": s.mcpDeviceCancel,
 		"POST /api/mcp/servers/remove":        jsonRoute(s, s.removeMCPServer),
-		"POST /api/project":                   s.projectPreferences,
+		"POST /api/project":                   jsonRoute(s, s.projectPreferences),
 		"POST /api/project/remove":            s.projectRemove,
 		"POST /api/project/folder":            s.projectFolder,
 		"POST /api/project/folders":           s.projectFolders,
@@ -216,13 +218,13 @@ func (s *Server) routes() *http.ServeMux {
 		"POST /api/computers/leave":           jsonRoute(s, s.leaveComputer),
 		"POST /api/inbox":                     jsonRoute(s, s.inbox),
 		"POST /api/read":                      jsonRoute(s, s.read),
-		"GET /api/skills":                     s.skillLibrary,
-		"GET /api/skills/local-imports":       s.skillLocalImports,
+		"GET /api/skills":                     queryRoute(s, s.skillLibrary),
+		"GET /api/skills/local-imports":       queryRoute(s, s.skillLocalImports),
 		"POST /api/skills/state":              jsonRoute(s, s.skillState),
 		"POST /api/skills/import":             jsonRoute(s, s.importSkills),
 		"POST /api/skills/upload":             s.uploadSkill,
-		"GET /api/skills/files":               s.skillFiles,
-		"GET /api/attachments":                s.listAttachments,
+		"GET /api/skills/files":               queryRoute(s, s.skillFiles),
+		"GET /api/attachments":                queryRoute(s, s.listAttachments),
 		"POST /api/attachments":               s.uploadAttachment,
 		"GET /api/attachments/{id}":           s.attachment,
 	}
@@ -278,24 +280,34 @@ func jsonRoute[In any](s *Server, handle func(context.Context, In) (any, error))
 			return
 		}
 		out, err := handle(r.Context(), input)
-		if err != nil {
-			s.writeStoreError(w, err)
-			return
-		}
-		writeJSON(w, http.StatusOK, out)
+		s.writeResult(w, out, err)
 	}
 }
 
-// page reads a list's before cursor and limit. The store checks the limit.
-func page(r *http.Request, limit int) (int64, int, bool) {
-	values := r.URL.Query()
-	before, ok := cursor(values.Get("before"))
-	if raw := values.Get("limit"); raw != "" && ok {
-		var err error
-		limit, err = strconv.Atoi(raw)
-		ok = err == nil
+// queryRoute is jsonRoute for a request that has its input in the address.
+func queryRoute(s *Server, handle func(context.Context, url.Values) (any, error)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		out, err := handle(r.Context(), r.URL.Query())
+		s.writeResult(w, out, err)
 	}
-	return before, limit, ok
+}
+
+func (s *Server) writeResult(w http.ResponseWriter, out any, err error) {
+	if err != nil {
+		s.writeStoreError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// page reads a list's before cursor and limit. The store checks the limit.
+func page(query url.Values, limit int) (int64, int, error) {
+	before, ok := cursor(query.Get("before"))
+	limit, err := strconv.Atoi(cmp.Or(query.Get("limit"), strconv.Itoa(limit)))
+	if !ok || err != nil {
+		return 0, 0, store.ErrInvalid
+	}
+	return before, limit, nil
 }
 
 func (s *Server) originAllowed(r *http.Request) bool {
@@ -384,19 +396,13 @@ func (s *Server) snapshot(w http.ResponseWriter, r *http.Request) {
 	}{snapshot, s.WakeProjects != nil, s.AgentProblem, key, s.computersView()})
 }
 
-func (s *Server) messages(w http.ResponseWriter, r *http.Request) {
-	before, limit, ok := page(r, 200)
-	if !ok {
-		s.writeStoreError(w, store.ErrInvalid)
-		return
-	}
-	values := r.URL.Query()
-	messages, err := s.Store.FilterMessages(r.Context(), values.Get("channel"), values.Get("threadOf"), values.Get("pinned") == "1", before, limit)
+func (s *Server) messages(ctx context.Context, query url.Values) (any, error) {
+	before, limit, err := page(query, 200)
 	if err != nil {
-		s.writeStoreError(w, err)
-		return
+		return nil, err
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"messages": messages})
+	messages, err := s.Store.FilterMessages(ctx, query.Get("channel"), query.Get("threadOf"), query.Get("pinned") == "1", before, limit)
+	return map[string]any{"messages": messages}, err
 }
 
 func (s *Server) send(ctx context.Context, input store.SendInput) (any, error) {

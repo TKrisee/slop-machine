@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/url"
 
 	"github.com/TKrisee/slop-machine/internal/costprofile"
 	"github.com/TKrisee/slop-machine/internal/store"
@@ -87,24 +88,21 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "settings": settings})
 }
 
-func (s *Server) projectPreferences(w http.ResponseWriter, r *http.Request) {
-	var input struct {
-		Access     *store.Access             `json:"access"`
-		ProjectID  string                    `json:"projectId"`
-		Push       json.RawMessage           `json:"push"`
-		Profile    json.RawMessage           `json:"profile"`
-		MCPServers map[string]store.MCPRoles `json:"mcpServers"`
-	}
-	if !decodeBody(w, r, &input) {
-		return
-	}
+type projectPreferencesInput struct {
+	Access     *store.Access             `json:"access"`
+	ProjectID  string                    `json:"projectId"`
+	Push       json.RawMessage           `json:"push"`
+	Profile    json.RawMessage           `json:"profile"`
+	MCPServers map[string]store.MCPRoles `json:"mcpServers"`
+}
+
+func (s *Server) projectPreferences(ctx context.Context, input projectPreferencesInput) (any, error) {
 	var profile *string
 	if len(input.Profile) != 0 {
 		var selected string
 		if !bytes.Equal(bytes.TrimSpace(input.Profile), []byte("null")) {
 			if err := json.Unmarshal(input.Profile, &selected); err != nil || selected == "" {
-				s.writeStoreError(w, store.ErrInvalid)
-				return
+				return nil, store.ErrInvalid
 			}
 		}
 		profile = &selected
@@ -112,16 +110,11 @@ func (s *Server) projectPreferences(w http.ResponseWriter, r *http.Request) {
 	var push *string
 	if len(input.Push) != 0 {
 		if err := json.Unmarshal(input.Push, &push); err != nil || push == nil {
-			s.writeStoreError(w, store.ErrInvalid)
-			return
+			return nil, store.ErrInvalid
 		}
 	}
-	project, err := s.Store.UpdateProjectSettings(r.Context(), input.ProjectID, profile, input.MCPServers, input.Access, push)
-	if err != nil {
-		s.writeStoreError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "project": project})
+	project, err := s.Store.UpdateProjectSettings(ctx, input.ProjectID, profile, input.MCPServers, input.Access, push)
+	return map[string]any{"ok": true, "project": project}, err
 }
 
 type projectLookInput struct {
@@ -212,17 +205,10 @@ func (s *Server) unread(ctx context.Context, input unreadInput) (any, error) {
 	return map[string]any{"ok": true, "channel": channel}, err
 }
 
-func (s *Server) search(w http.ResponseWriter, r *http.Request) {
-	before, limit, ok := page(r, 50)
-	if !ok {
-		s.writeStoreError(w, store.ErrInvalid)
-		return
-	}
-	values := r.URL.Query()
-	result, err := s.Store.Search(r.Context(), values.Get("q"), values.Get("projectId"), before, limit)
+func (s *Server) search(ctx context.Context, query url.Values) (any, error) {
+	before, limit, err := page(query, 50)
 	if err != nil {
-		s.writeStoreError(w, err)
-		return
+		return nil, err
 	}
-	writeJSON(w, http.StatusOK, result)
+	return s.Store.Search(ctx, query.Get("q"), query.Get("projectId"), before, limit)
 }

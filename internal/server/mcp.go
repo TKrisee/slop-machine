@@ -2,7 +2,7 @@ package server
 
 import (
 	"context"
-	"net/http"
+	"net/url"
 
 	"github.com/TKrisee/slop-machine/internal/store"
 )
@@ -19,27 +19,18 @@ type mcpRow struct {
 	InstallURL string `json:"installUrl,omitempty"`
 }
 
-func (s *Server) mcpServers(w http.ResponseWriter, r *http.Request) {
-	servers, err := s.Store.MCPServers(r.Context())
-	s.writeMCPServers(w, servers, err)
+func (s *Server) mcpServers(ctx context.Context, _ url.Values) (any, error) {
+	return mcpRows(s.Store.MCPServers(ctx))
 }
 
-func (s *Server) saveMCPServers(w http.ResponseWriter, r *http.Request) {
-	var input struct {
-		ID      string                   `json:"id"`
-		Servers map[string]store.MCPEdit `json:"mcpServers"`
-	}
-	if decodeBody(w, r, &input) {
-		servers, err := s.Store.SaveMCPServers(r.Context(), input.ID, input.Servers)
-		s.writeMCPServers(w, servers, err)
-	}
+func (s *Server) saveMCPServers(ctx context.Context, input struct {
+	ID      string                   `json:"id"`
+	Servers map[string]store.MCPEdit `json:"mcpServers"`
+}) (any, error) {
+	return mcpRows(s.Store.SaveMCPServers(ctx, input.ID, input.Servers))
 }
 
-func (s *Server) writeMCPServers(w http.ResponseWriter, servers []store.MCPDescriptor, err error) {
-	if err != nil {
-		s.writeStoreError(w, err)
-		return
-	}
+func mcpRows(servers []store.MCPDescriptor, err error) (any, error) {
 	rows := make([]mcpRow, len(servers))
 	for i, row := range servers {
 		rows[i] = mcpRow{MCPDescriptor: row}
@@ -47,7 +38,7 @@ func (s *Server) writeMCPServers(w http.ResponseWriter, servers []store.MCPDescr
 			rows[i].InstallURL = githubMCPInstallURL
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"servers": rows})
+	return map[string]any{"servers": rows}, err
 }
 
 func (s *Server) removeMCPServer(ctx context.Context, input idInput) (any, error) {
