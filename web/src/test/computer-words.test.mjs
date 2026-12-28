@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { asksRole, listed, readiness, runsOnChoices, stateHelp } from '../ui/computer-words.ts';
+import { asksRole, listed, readiness, runsOnChoices, stateHelp, worksOn } from '../ui/computer-words.ts';
 
 const pc = { id: 'pc', name: 'Studio PC', system: 'windows', state: 'connected', version: 'v0.5.0' };
 
@@ -34,6 +34,14 @@ it('offers Automatic first, then every computer by name', () => {
 it('names both versions when they differ', () => {
   assert.match(stateHelp({ ...pc, state: 'outdated', version: 'v0.4.0' }, 'v0.5.0'), /^Studio PC has v0\.4\.0, this computer has v0\.5\.0\./);
   assert.equal(stateHelp(pc, 'v0.5.0'), '');
+});
+
+it('says where every agent works once there are several computers', () => {
+  const both = { computers: [{ ...pc, id: 'main', name: 'Studio Mac' }, pc] };
+  assert.equal(worksOn(both, 'Studio PC'), 'on Studio PC');
+  assert.equal(worksOn(both), 'on this computer');
+  assert.equal(worksOn({ computers: [pc] }), '');
+  assert.equal(worksOn(undefined), '');
 });
 
 it('lists names as a sentence does', () => {

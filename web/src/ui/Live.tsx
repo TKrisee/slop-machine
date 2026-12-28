@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { usageWindowNotes, windowName } from './when';
 import type { Engine, Member, Part, Project, ProjectFile, Snapshot } from '../contract';
+import { worksOn } from './computer-words';
 import { Doing } from './Doing';
 import type { ViewerItem, ViewerList } from './Overlays';
 import { RulesTab } from './Rules';
@@ -186,8 +187,9 @@ function Now({ s, project: p, engine, go, onOpenPart, onPlan }: {
   const asks = s.inbox.filter(i => i.projectId === p.id && i.kind === 'question' && !i.resolved);
   const members = s.members.filter(m => m.projectId === p.id);
   const others = members.filter(m => (m.kind === 'lead' || m.kind === 'tester') && m.state === 'running');
+  const trying = (s.computers?.computers ?? []).filter(c => c.trying?.includes(p.id));
   const reviewer = members.find(m => m.kind === 'reviewer');
-  const model = (on: Part | Member) => <small>{modelShort(on, s.settings.providers)}</small>;
+  const model = (on: Part | Member, computer?: string) => <small>{[modelShort(on, s.settings.providers), worksOn(s.computers, computer)].filter(Boolean).join(' · ')}</small>;
   const activity = (partId?: string) => s.activity[s.channels.find(c => c.projectId === p.id && (partId ? c.partId === partId : c.kind === 'project'))?.id ?? ''];
   return <>
     <p class="pm"><span class={`dot ${projectDot(p.status)}`}></span> {p.statusText}</p>
@@ -203,12 +205,14 @@ function Now({ s, project: p, engine, go, onOpenPart, onPlan }: {
       <b>{i.title}</b><span>{plain(i.preview)}</span></button>)}
     <div class="lbl"><span>At work</span>{working.length > 0 && <span title={limit.own ? 'After a lower limit, those at work finish first.' : `The projects without a limit of their own share ${limit.atOnce} workers. ${placesTaken(s, p.id)} are at work now.`}>
       {working.length}{limit.own ? ` of ${limit.own}` : ''} {(limit.own || working.length) === 1 ? 'worker' : 'workers'}</span>}</div>
-    {others.length + working.length + waiting.length === 0 && <p class="pm">Nobody is at work right now.</p>}
+    {others.length + trying.length + working.length + waiting.length === 0 && <p class="pm">Nobody is at work right now.</p>}
     {others.map(m => {
       const doing = activity();
       return <div key={m.id} class="now-row" title={modelLine(m, s.settings.providers)}><Mark look={m.kind === 'lead' ? 'lead' : 'in'} text={m.name[0]} />
-        <div><b>{m.name}</b><div class="now-doing">{doing?.text.startsWith(m.name) ? <Doing activity={{ ...doing, others: undefined }} beside={m.name} /> : <span class="doing-now">Working</span>}{model(m)}</div>{m.computer && <span class="now-on">on {m.computer}</span>}</div></div>;
+        <div><b>{m.name}</b><div class="now-doing">{doing?.text.startsWith(m.name) ? <Doing activity={{ ...doing, others: undefined }} beside={m.name} /> : <span class="doing-now">Working</span>}{model(m, m.computer)}</div></div></div>;
     })}
+    {trying.map(c => <div key={c.id} class="now-row"><Mark look="in" text="?" />
+      <div><b>Trying this project out</b><div class="now-doing"><span class="doing-now">Can it be worked on there?</span><small>{worksOn(s.computers, c.name)}</small></div></div></div>)}
     {working.map(x => {
       const doing = activity(x.id);
       const reviewed = reviewer && doing?.text.startsWith(reviewer.name);
@@ -216,8 +220,7 @@ function Now({ s, project: p, engine, go, onOpenPart, onPlan }: {
       const computer = members.find(m => m.id === `worker:${x.id}`)?.computer; // a part stays on one, with its review
       return <button type="button" key={x.id} class="now-row" title={`${x.title}\n${modelLine(on, s.settings.providers)}\nClick to open its thread`} onClick={() => onOpenPart(x.id)}>
         <Mark look={reviewed ? 'in' : 'w'} text={reviewed ? 'R' : `W${x.worker?.replace(/\D/g, '') ?? ''}`} />
-        <div><b>{fmt(x.title)}</b><div class="now-doing">{doing ? <Doing activity={doing} beside={x.worker} /> : <span class="doing-now">Working</span>}{model(on)}</div>
-          {computer && <span class="now-on">{reviewed ? reviewer.name : x.worker} · on {computer}</span>}</div></button>;
+        <div><b>{fmt(x.title)}</b><div class="now-doing">{doing ? <Doing activity={doing} beside={x.worker} /> : <span class="doing-now">Working</span>}{model(on, computer)}</div></div></button>;
     })}
     {waiting.map(x => <button type="button" key={x.id} class="now-row" title={`${x.title}\nClick to open its thread`} disabled={!s.channels.some(c => c.partId === x.id)} onClick={() => onOpenPart(x.id)}>
       <Mark look="w" text={`W${x.worker?.replace(/\D/g, '') ?? ''}`} />

@@ -32,6 +32,9 @@ export const lowHere = (system: string) => (system === 'windows'
 
 export const busyLine = (c: ComputerNow) => c.busy ? `Processor ${c.busy.processor}%, memory ${c.busy.memory}%` : '';
 
+/** Where an agent works, or nothing while there is only this computer. */
+export const worksOn = (view: Computers | undefined, name = 'this computer') => (view?.computers.length ?? 0) > 1 ? `on ${name}` : '';
+
 /** Where a project can run. The first choice leaves it to the app. */
 export const runsOnChoices = (view: Computers) => [{ value: '', label: 'Automatic' }, ...view.computers.map(c => ({ value: c.id, label: c.name }))];
 

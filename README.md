@@ -313,7 +313,7 @@ Another computer only gets tasks of projects that can be worked on there. You do
 
 So the other computer needs the programs that your projects need, such as a game engine or a database. It has its own MCP servers and its own access level, and a task that needs more goes to another computer. So does a task whose worker hits a usage limit there and that no other provider can take over, because each computer uses its own sign-ins. The project waits only when the main computer is out of usage too, or no other computer may do the task.
 
-**Settings** > **Computers** lists all of them with what they do now and how busy they are. In a project's **Now** tab, the computer stands behind the name of a worker that isn't on the main one. When a computer is switched off or can't be reached, another one takes over its tasks after ten minutes and goes on from where they were. While the main computer is off, the others wait for it. **Remove** ends its connection for good.
+**Settings** > **Computers** lists all of them with what they do now and how busy they are. In a project's **Now** tab, every agent at work has its computer behind its model, and an agent that tries the project out on another computer is there too. When a computer is switched off or can't be reached, another one takes over its tasks after ten minutes and goes on from where they were. While the main computer is off, the others wait for it. **Remove** ends its connection for good.
 
 ### The page on the other computer
 
