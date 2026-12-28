@@ -379,7 +379,7 @@ func TestCompletedProjectFollowUpKeepsPublicationAnchorAndStartsNewMilestone(t *
 		t.Fatal(err)
 	}
 	backend := &policyFixtureRunner{response: string(data)}
-	e.cfg.Runner = &runner.Router{Providers: map[string]runner.Runner{"codex": backend}}
+	e.cfg.Runner = &testRouter{Providers: map[string]runner.Runner{"codex": backend}}
 	e.leads, e.leadMCP = map[string]runner.Channel{}, map[string]string{}
 	state.Allowance = 10
 	if err := answerChat(t, e, state); err != nil {
@@ -428,7 +428,7 @@ func TestFollowUpDuringHeldDeliveryRevisesOrDelivers(t *testing.T) {
 				t.Fatal(err)
 			}
 			backend := &policyFixtureRunner{response: string(data)}
-			e.cfg.Runner = &runner.Router{Providers: map[string]runner.Runner{"codex": backend}}
+			e.cfg.Runner = &testRouter{Providers: map[string]runner.Runner{"codex": backend}}
 			e.leads, e.leadMCP = map[string]runner.Channel{}, map[string]string{}
 			if err := answerChat(t, e, state); err != nil {
 				t.Fatal(err)
@@ -682,7 +682,7 @@ func TestStaleLeadChannelReopensOnceWithoutChargingRejectedTurn(t *testing.T) {
 	backend := &policyFixtureRunner{}
 	effort := "high"
 	model := "old-lead"
-	router := &runner.Router{
+	router := &testRouter{
 		Providers: map[string]runner.Runner{"codex": backend},
 		Resolve: func(_ context.Context, opts runner.SessionOptions) (runner.SessionOptions, error) {
 			opts.Provider, opts.Model, opts.Effort = "codex", model, effort

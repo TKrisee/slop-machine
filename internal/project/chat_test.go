@@ -85,7 +85,7 @@ func newChatFixture(t *testing.T, parts ...string) *chatFixture {
 	}
 	f.answer = func(string) leadTurn { return leadTurn{Replies: []reply{{Text: "It goes well."}}} }
 	limitWorkers(t, e, 4)
-	e.cfg.Runner = &runner.Router{Providers: map[string]runner.Runner{"codex": scriptedRunner(func(_ context.Context, opts runner.SessionOptions) (runner.Channel, error) {
+	e.cfg.Runner = &testRouter{Providers: map[string]runner.Runner{"codex": scriptedRunner(func(_ context.Context, opts runner.SessionOptions) (runner.Channel, error) {
 		return scriptedChannel(func(ctx context.Context, turn runner.TurnOptions) (*runner.Turn, error) {
 			if opts.Role == "lead" {
 				f.mu.Lock()

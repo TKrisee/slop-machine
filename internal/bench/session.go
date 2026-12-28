@@ -100,9 +100,13 @@ func (s *session) Start(ctx context.Context, options runner.TurnOptions) (*runne
 	return turn, nil
 }
 
-func (s *session) Unwrap() runner.Channel { return s.Channel }
-
-func (s *session) Reopen(ctx context.Context) (runner.Channel, error) {
+// Reopen opens a session anew as it was asked for, after its channel has
+// refused a turn with runner.ErrChannelPolicyChanged.
+func Reopen(ctx context.Context, channel runner.Channel) (runner.Channel, error) {
+	s, ok := channel.(*session)
+	if !ok {
+		return nil, errors.New("the session can't be opened again")
+	}
 	if err := s.closeMCP(); err != nil {
 		return nil, err
 	}

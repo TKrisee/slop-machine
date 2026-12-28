@@ -372,7 +372,7 @@ func TestWithPushingOnOnlyTheChosenCommitTravels(t *testing.T) {
 	gittest.Commit(t, p.folder, gittest.Files{"Private.md": "not for the agents\n"})
 	gittest.Write(t, p.folder, "Notes.md", "plan\n")
 	p.state.Plan.Parts[0].Check.Command = `test "$(cat Notes.md m1.txt)" = "$(printf 'plan\ndone')"`
-	p.engine.cfg.Runner = &runner.Router{Providers: map[string]runner.Runner{"codex": scriptedRunner(func(ctx context.Context, opts runner.SessionOptions) (runner.Channel, error) {
+	p.engine.cfg.Runner = &testRouter{Providers: map[string]runner.Runner{"codex": scriptedRunner(func(ctx context.Context, opts runner.SessionOptions) (runner.Channel, error) {
 		channel, err := p.fake.Open(ctx, opts)
 		return scriptedChannel(func(ctx context.Context, turn runner.TurnOptions) (*runner.Turn, error) {
 			if changes := listedChanges(t, turn.Input); changes != nil {

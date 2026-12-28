@@ -29,7 +29,7 @@ func TestPlanAccessNeedRunsIndependentPartsAndAsksOnce(t *testing.T) {
 	state.Allowance = 12
 	limitWorkers(t, e, 2)
 	opens := 0
-	e.cfg.Runner = &runner.Router{Providers: map[string]runner.Runner{"codex": connectorFixture(&opens)}}
+	e.cfg.Runner = &testRouter{Providers: map[string]runner.Runner{"codex": connectorFixture(&opens)}}
 	db := e.cfg.Store
 	if _, err := db.SaveMCPServers(ctx, "", map[string]store.MCPEdit{"fixture": {Command: "never-launch-this-command"}}); err != nil {
 		t.Fatal(err)
@@ -208,7 +208,7 @@ func TestManualGrantWakesParkedPlan(t *testing.T) {
 	s.Allowance = 10
 	limitWorkers(t, e, 1)
 	started := make(chan string, 1)
-	e.cfg.Runner = &runner.Router{Providers: map[string]runner.Runner{"codex": removalFixture(started)}}
+	e.cfg.Runner = &testRouter{Providers: map[string]runner.Runner{"codex": removalFixture(started)}}
 	if err := e.save(ctx, s); err != nil {
 		t.Fatal(err)
 	}
@@ -312,7 +312,7 @@ func TestPushTurnedOffWhileTheWorkerRunsDeliversLocally(t *testing.T) {
 	t.Parallel()
 	p := newOnlineProject(t, "ssh://git@host.example/team/app.git")
 	off := false
-	p.engine.cfg.Runner = &runner.Router{Providers: map[string]runner.Runner{"codex": scriptedRunner(func(session context.Context, opts runner.SessionOptions) (runner.Channel, error) {
+	p.engine.cfg.Runner = &testRouter{Providers: map[string]runner.Runner{"codex": scriptedRunner(func(session context.Context, opts runner.SessionOptions) (runner.Channel, error) {
 		if opts.Role == "worker" {
 			if _, err := p.db.UpdateSettingsWithCatalog(t.Context(), store.SettingsPatch{AllowPush: &off}, nil); err != nil {
 				t.Error(err)

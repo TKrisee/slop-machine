@@ -155,7 +155,7 @@ func TestWorkerRunCheckEngineRequiresWorkerCall(t *testing.T) {
 					return policyFixtureChannel{runner: fixture}.Start(ctx, opts)
 				}), nil
 			})
-			e.cfg.Runner = &runner.Router{
+			e.cfg.Runner = &testRouter{
 				Providers: map[string]runner.Runner{tc.provider: adapter},
 				Resolve: func(ctx context.Context, opts runner.SessionOptions) (runner.SessionOptions, error) {
 					opts.Provider = tc.provider
@@ -197,7 +197,7 @@ func TestAWorkerBuildsOnWhatTheOthersFinished(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e.cfg.Runner = &runner.Router{Providers: map[string]runner.Runner{"codex": scriptedRunner(func(_ context.Context, opts runner.SessionOptions) (runner.Channel, error) {
+	e.cfg.Runner = &testRouter{Providers: map[string]runner.Runner{"codex": scriptedRunner(func(_ context.Context, opts runner.SessionOptions) (runner.Channel, error) {
 		return scriptedChannel(func(ctx context.Context, _ runner.TurnOptions) (*runner.Turn, error) {
 			gittest.Write(t, attempt.Path, "mine.txt", "mine\n")
 			integrateFiles(t, e.cfg.Workspaces, state.Repository, gittest.Files{"theirs.txt": "theirs\n"})

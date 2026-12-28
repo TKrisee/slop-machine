@@ -131,7 +131,7 @@ func attachFolder(t *testing.T, root, folder string, plan plan, goal milestone, 
 		Plan: plan, Roadmap: []milestone{goal}, Members: []memberState{mainMember(repo, repo.InitialTip)}, Allowance: 10,
 		Completed: map[string]partReceipt{}, Attempts: map[string]workspace.Worktree{}}
 	engine := newEngine(Config{Config: bench.Config{Skills: noSkills(t), Store: db, Workspaces: ws, Checks: shellChecks{},
-		Runner: &runner.Router{Providers: map[string]runner.Runner{"codex": provider}}}})
+		Runner: &testRouter{Providers: map[string]runner.Runner{"codex": provider}}}})
 	serveTools(engine)
 	t.Cleanup(engine.closeLeads)
 	limitWorkers(t, engine, 1)

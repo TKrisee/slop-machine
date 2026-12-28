@@ -461,7 +461,7 @@ The folder is emptied after each turn and removed with the channel. What package
 
 ## Providers and the runner
 
-`runner.Router` (`runner/router.go`) is the one `Runner` the engine sees. On each `Open` it resolves the provider and model through `providerRuntime.resolve` (`cmd/slop-machine/providers.go`, `provider_cost.go`). Then it opens:
+`providerRuntime` (`cmd/slop-machine/providers.go`, `provider_cost.go`) is the one `Runner` the engine sees. On each `Open` it resolves the provider and model, and `runner.Routed` has the session ask before each turn whether that choice still holds. It opens:
 
 - a **Codex** thread on one long-running `codex app-server --listen stdio://` process (JSON-RPC in `runner/wire.go`: `thread/start`, `turn/start`, steering and interrupts);
 - or a **Claude** `claude -p --input-format stream-json --output-format stream-json` process per channel (`runner/claude.go`, `claude_stream.go`).

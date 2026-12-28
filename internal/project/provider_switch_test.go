@@ -37,7 +37,7 @@ func limitedPart(t *testing.T, switchOn, otherAvailable bool) (e *Engine, state 
 		}), nil
 	})
 	claude := connectorFixture(&claudeOpens)
-	e.cfg.Runner = &runner.Router{Providers: map[string]runner.Runner{"codex": codex, "claude": claude},
+	e.cfg.Runner = &testRouter{Providers: map[string]runner.Runner{"codex": codex, "claude": claude},
 		Resolve: func(_ context.Context, opts runner.SessionOptions) (runner.SessionOptions, error) {
 			opts.Provider = "codex"
 			if opts.AvoidProvider == "codex" {

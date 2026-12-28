@@ -28,7 +28,7 @@ func TestEngineRemovalStopsTheRunningWorkerAndDeletesItsCopy(t *testing.T) {
 	state.Allowance = 10
 	limitWorkers(t, e, 1)
 	started := make(chan string, 1)
-	e.cfg.Runner = &runner.Router{Providers: map[string]runner.Runner{"codex": removalFixture(started)}}
+	e.cfg.Runner = &testRouter{Providers: map[string]runner.Runner{"codex": removalFixture(started)}}
 	db := e.cfg.Store
 	if err := e.save(ctx, state); err != nil {
 		t.Fatal(err)

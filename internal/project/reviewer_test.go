@@ -113,7 +113,7 @@ func newReviewedMilestone(t *testing.T, review func(look int, folder string) (fi
 			return jsonTurn(workerReport{Status: "done", Summary: message, Message: &message})
 		}), nil
 	})
-	e.cfg.Runner = &runner.Router{Providers: map[string]runner.Runner{"codex": provider, "claude": provider},
+	e.cfg.Runner = &testRouter{Providers: map[string]runner.Runner{"codex": provider, "claude": provider},
 		Resolve: func(_ context.Context, opts runner.SessionOptions) (runner.SessionOptions, error) {
 			opts.Provider = cmp.Or(opts.Provider, "claude")
 			return opts, nil

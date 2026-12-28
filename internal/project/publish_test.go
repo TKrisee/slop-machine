@@ -155,7 +155,7 @@ func newOnlineProject(t *testing.T, url string, parts ...string) *onlineProject 
 		p.state.Plan.Parts = append(p.state.Plan.Parts, part)
 	}
 	named := regexp.MustCompile(`Your part is (p-\S+) `)
-	p.engine.cfg.Runner = &runner.Router{Providers: map[string]runner.Runner{"codex": scriptedRunner(func(_ context.Context, opts runner.SessionOptions) (runner.Channel, error) {
+	p.engine.cfg.Runner = &testRouter{Providers: map[string]runner.Runner{"codex": scriptedRunner(func(_ context.Context, opts runner.SessionOptions) (runner.Channel, error) {
 		return scriptedChannel(func(ctx context.Context, turn runner.TurnOptions) (*runner.Turn, error) {
 			write := func(name, body string) (*runner.Turn, error) {
 				if err := os.WriteFile(filepath.Join(opts.CWD, name), []byte(body), 0o600); err != nil {

@@ -44,7 +44,7 @@ func TestRunLoopAnswersStatusWhileBusyAndStopPreempts(t *testing.T) {
 		}
 		return reply.Open(ctx, opts)
 	})
-	e.cfg.Runner = &runner.Router{Providers: map[string]runner.Runner{"codex": busyWorker}}
+	e.cfg.Runner = &testRouter{Providers: map[string]runner.Runner{"codex": busyWorker}}
 	ctx = runEngine(t, e)
 	select {
 	case <-started:
@@ -139,7 +139,7 @@ func TestPauseLetsTheRunningTurnFinishAndResumeContinues(t *testing.T) {
 			return jsonTurn(workerReport{Status: "done", Summary: "Wrote " + id})
 		}), nil
 	})
-	p.engine.cfg.Runner = &runner.Router{Providers: map[string]runner.Runner{"codex": provider}}
+	p.engine.cfg.Runner = &testRouter{Providers: map[string]runner.Runner{"codex": provider}}
 	p.engine.wake, p.engine.active = make(chan struct{}, 1), map[string]func(string){}
 	ctx = runEngine(t, p.engine)
 	press := func(action string) {
@@ -199,7 +199,7 @@ func pausableParts(t *testing.T, workers int, work func(id string) error, ids ..
 		t.Fatal(err)
 	}
 	limitWorkers(t, p.engine, workers)
-	p.engine.cfg.Runner = &runner.Router{Providers: map[string]runner.Runner{"codex": scriptedRunner(func(ctx context.Context, opts runner.SessionOptions) (runner.Channel, error) {
+	p.engine.cfg.Runner = &testRouter{Providers: map[string]runner.Runner{"codex": scriptedRunner(func(ctx context.Context, opts runner.SessionOptions) (runner.Channel, error) {
 		if opts.Role != "worker" {
 			return p.fake.Open(ctx, opts)
 		}

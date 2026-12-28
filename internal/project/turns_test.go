@@ -97,7 +97,7 @@ func TestAPartThatStopsGoesToTheLead(t *testing.T) {
 			p := newAnyRemoteProject(t, false, nil)
 			var leadPrompts []string
 			fake := failingWorkerRunner(tc.worker, tc.outcome, &leadPrompts)
-			p.engine.cfg.Runner = &runner.Router{Providers: map[string]runner.Runner{"codex": fake}}
+			p.engine.cfg.Runner = &testRouter{Providers: map[string]runner.Runner{"codex": fake}}
 			if err := p.engine.execute(t.Context(), p.state); err != nil {
 				t.Fatalf("a %s worker stopped the milestone instead of reaching the Lead: %v", name, err)
 			}
@@ -124,7 +124,7 @@ func TestPartThatChangesNothingIsFinishedWhenItsCheckPasses(t *testing.T) {
 	test.ID, test.Dependencies = "p-together", []string{"p-main"}
 	p.state.Plan.Parts = append(p.state.Plan.Parts, test)
 	var review string
-	p.engine.cfg.Runner = &runner.Router{Providers: map[string]runner.Runner{"codex": scriptedRunner(func(ctx context.Context, opts runner.SessionOptions) (runner.Channel, error) {
+	p.engine.cfg.Runner = &testRouter{Providers: map[string]runner.Runner{"codex": scriptedRunner(func(ctx context.Context, opts runner.SessionOptions) (runner.Channel, error) {
 		channel, err := p.fake(ctx, opts)
 		return scriptedChannel(func(ctx context.Context, turn runner.TurnOptions) (*runner.Turn, error) {
 			if strings.HasPrefix(turn.Input, "Review milestone") {
@@ -187,7 +187,7 @@ func TestAMilestoneThatChangesNoFileIsFinished(t *testing.T) {
 			}
 			p.state.Plan.Parts[0].Check.Command = "true"
 			workers, review, open := 0, "", 0
-			p.engine.cfg.Runner = &runner.Router{Providers: map[string]runner.Runner{"codex": scriptedRunner(func(ctx context.Context, opts runner.SessionOptions) (runner.Channel, error) {
+			p.engine.cfg.Runner = &testRouter{Providers: map[string]runner.Runner{"codex": scriptedRunner(func(ctx context.Context, opts runner.SessionOptions) (runner.Channel, error) {
 				channel, err := p.fake(ctx, opts)
 				return scriptedChannel(func(ctx context.Context, turn runner.TurnOptions) (*runner.Turn, error) {
 					if strings.HasPrefix(turn.Input, "Review milestone") {
@@ -235,7 +235,7 @@ func TestThirdFailureInARowPauses(t *testing.T) {
 	p := newAnyRemoteProject(t, false, nil)
 	var leadPrompts []string
 	fake := failingWorkerRunner(nil, runner.OutcomeStalled, &leadPrompts)
-	p.engine.cfg.Runner = &runner.Router{Providers: map[string]runner.Runner{"codex": fake}}
+	p.engine.cfg.Runner = &testRouter{Providers: map[string]runner.Runner{"codex": fake}}
 	p.state.Failures = 2
 	if err := p.engine.execute(ctx, p.state); err != nil {
 		t.Fatal(err)
@@ -289,7 +289,7 @@ func TestPauseRefusesARepairTurn(t *testing.T) {
 	ctx, pause := withPause(t.Context())
 	var leadPrompts []string
 	fake := failingWorkerRunner(nil, runner.OutcomeStalled, &leadPrompts)
-	p.engine.cfg.Runner = &runner.Router{Providers: map[string]runner.Runner{"codex": scriptedRunner(func(ctx context.Context, opts runner.SessionOptions) (runner.Channel, error) {
+	p.engine.cfg.Runner = &testRouter{Providers: map[string]runner.Runner{"codex": scriptedRunner(func(ctx context.Context, opts runner.SessionOptions) (runner.Channel, error) {
 		if opts.Role == "lead" {
 			pause.turn(true)
 		}
@@ -312,7 +312,7 @@ func TestADenyAfterTheThirdFailureReachesTheLead(t *testing.T) {
 			p := newAnyRemoteProject(t, false, nil)
 			ctx, _ := withPause(t.Context())
 			var leadPrompts []string
-			p.engine.cfg.Runner = &runner.Router{Providers: map[string]runner.Runner{"codex": failingWorkerRunner(nil, runner.OutcomeStalled, &leadPrompts)}}
+			p.engine.cfg.Runner = &testRouter{Providers: map[string]runner.Runner{"codex": failingWorkerRunner(nil, runner.OutcomeStalled, &leadPrompts)}}
 			ask := func() {
 				if asked, err := p.engine.pauseForPermission(ctx, p.state, &accessNeed{access: "home_folder", role: "worker"}, "p-main"); err != nil || !asked {
 					t.Fatalf("no card: %v", err)
@@ -394,7 +394,7 @@ func TestPendingExplanationDoesNotHoldARepair(t *testing.T) {
 	}
 	var leadPrompts []string
 	fake := failingWorkerRunner(nil, runner.OutcomeStalled, &leadPrompts)
-	p.engine.cfg.Runner = &runner.Router{Providers: map[string]runner.Runner{"codex": fake}}
+	p.engine.cfg.Runner = &testRouter{Providers: map[string]runner.Runner{"codex": fake}}
 	if _, err := p.engine.repairWorkFailure(ctx, p.state, &workFailure{errors.New("the check failed")}); err != nil {
 		t.Fatal(err)
 	}
@@ -431,7 +431,7 @@ func TestStalledLeadTurnRunsAgainThenPauses(t *testing.T) {
 			p := newAnyRemoteProject(t, false, nil)
 			leads := 0
 			fake := stallingLeadRunner(p.fake, stalls, &leads)
-			p.engine.cfg.Runner = &runner.Router{Providers: map[string]runner.Runner{"codex": fake}}
+			p.engine.cfg.Runner = &testRouter{Providers: map[string]runner.Runner{"codex": fake}}
 			if err := p.engine.execute(ctx, p.state); err != nil {
 				t.Fatal(err)
 			}

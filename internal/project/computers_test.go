@@ -313,7 +313,7 @@ type channelThere struct {
 }
 
 func (c channelThere) Choice() (provider, model, effort string) {
-	return runner.ChannelChoice(c.Channel)
+	return bench.Choice(c.Channel, "")
 }
 
 // Start ends the turn when the computer gets out of reach.
@@ -354,7 +354,7 @@ func sharedParts(t *testing.T, workers int, work func(ctx context.Context, w at)
 	t.Helper()
 	p := pausableParts(t, workers, nil, ids...)
 	var pc *elsewhere
-	p.engine.cfg.Runner = &runner.Router{Providers: map[string]runner.Runner{"codex": scriptedRunner(func(ctx context.Context, opts runner.SessionOptions) (runner.Channel, error) {
+	p.engine.cfg.Runner = &testRouter{Providers: map[string]runner.Runner{"codex": scriptedRunner(func(ctx context.Context, opts runner.SessionOptions) (runner.Channel, error) {
 		if opts.Role != "worker" {
 			return p.fake.Open(ctx, opts)
 		}
@@ -877,7 +877,7 @@ func TestALimitElsewhereGivesThePartToAnotherComputer(t *testing.T) {
 				}
 				return nil, nil
 			}, "p-one")
-			p.engine.cfg.Runner.(*runner.Router).Resolve = func(_ context.Context, opts runner.SessionOptions) (runner.SessionOptions, error) {
+			p.engine.cfg.Runner.(*testRouter).Resolve = func(_ context.Context, opts runner.SessionOptions) (runner.SessionOptions, error) {
 				if opts.Provider = "codex"; opts.AvoidProvider == "codex" {
 					return opts, limit
 				}
@@ -1016,7 +1016,7 @@ func TestAConflictTakesAModelOfTheMainComputer(t *testing.T) {
 	}, "p-one", "p-two")
 	policy := costprofile.New("balanced", "", store.CostProfile{}, offered)
 	p.engine.cfg.CostPolicy = func(context.Context, string) (costprofile.Policy, error) { return policy, nil }
-	router := p.engine.cfg.Runner.(*runner.Router)
+	router := p.engine.cfg.Runner.(*testRouter)
 	router.Providers["claude"] = router.Providers["codex"]
 	router.Resolve = func(_ context.Context, opts runner.SessionOptions) (runner.SessionOptions, error) {
 		switch {
@@ -1409,7 +1409,7 @@ func TestAnAnswerWithoutALookIsRefusedOnce(t *testing.T) {
 			t.Parallel()
 			p := pausableParts(t, 1, nil, "p-one")
 			answers := 0
-			p.engine.cfg.Runner = &runner.Router{Providers: map[string]runner.Runner{"codex": scriptedRunner(func(ctx context.Context, opts runner.SessionOptions) (runner.Channel, error) {
+			p.engine.cfg.Runner = &testRouter{Providers: map[string]runner.Runner{"codex": scriptedRunner(func(ctx context.Context, opts runner.SessionOptions) (runner.Channel, error) {
 				if opts.Role == "lead" {
 					return p.fake.Open(ctx, opts)
 				}

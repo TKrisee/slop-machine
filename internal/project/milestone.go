@@ -323,7 +323,7 @@ func (e *Engine) askLead(ctx context.Context, channel runner.Channel, s *project
 	}
 	e.leadMu.Unlock()
 	bench.Close(channel)
-	fresh, err := runner.ReopenChannel(ctx, channel)
+	fresh, err := bench.Reopen(ctx, channel)
 	if err != nil {
 		return err
 	}

@@ -66,7 +66,7 @@ func TestMissingOptionalPartSkillDoesNotBlockResumedPart(t *testing.T) {
 	db, state := restart(t, e, filename, state.ChannelID)
 	e.cfg.Skills = seedSkills(t)
 	opens := 0
-	e.cfg.Runner = &runner.Router{Providers: map[string]runner.Runner{"codex": connectorFixture(&opens)}}
+	e.cfg.Runner = &testRouter{Providers: map[string]runner.Runner{"codex": connectorFixture(&opens)}}
 	resume, err := db.QueueControl(ctx, state.ProjectID, "resume-fixture", "resume")
 	if err != nil {
 		t.Fatal(err)

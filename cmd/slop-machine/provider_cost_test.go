@@ -125,13 +125,13 @@ func TestTheLeadRunsWhereMostUsageIsLeft(t *testing.T) {
 func TestAProviderIsLimitedUntilItsUsageIsBack(t *testing.T) {
 	accounts := both(20, 100)
 	p := runtimeWith(t, accounts)
-	if p.limited(t.Context(), "codex") || !p.limited(t.Context(), "claude") {
+	if p.ProviderLimited(t.Context(), "codex") || !p.ProviderLimited(t.Context(), "claude") {
 		t.Fatal("the usage that is left was judged wrongly")
 	}
 	old := accounts["codex"]
 	old.at = time.Now().Add(-time.Hour)
 	accounts["codex"] = old
-	if !runtimeWith(t, accounts).limited(t.Context(), "codex") {
+	if !runtimeWith(t, accounts).ProviderLimited(t.Context(), "codex") {
 		t.Fatal("unknown usage counted as back")
 	}
 }
@@ -261,7 +261,7 @@ func TestALimitedProviderWaitsForItsReset(t *testing.T) {
 	} {
 		tc.account.status = used(0, "sonnet").status
 		p := runtimeWith(t, map[string]account{"claude": tc.account})
-		if got, err := p.resetAt(t.Context(), "claude"); err != nil || !got.Equal(tc.want) {
+		if got, err := p.ProviderReset(t.Context(), "claude"); err != nil || !got.Equal(tc.want) {
 			t.Errorf("%s: resets %v, want %v (%v)", name, got, tc.want, err)
 		}
 		if _, err := p.resolve(t.Context(), worker("claude", "sonnet", "low")); (err == nil) != tc.takes {

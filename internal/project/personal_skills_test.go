@@ -37,7 +37,7 @@ func TestOwnSkillAsksOnceAndLetsOtherPartsRun(t *testing.T) {
 			secondDependent.ID = "p-another-dependent"
 			freshRun(t, e, state, dependent, independent, secondDependent)
 			opens := 0
-			e.cfg.Runner = &runner.Router{Providers: map[string]runner.Runner{"codex": connectorFixture(&opens)}}
+			e.cfg.Runner = &testRouter{Providers: map[string]runner.Runner{"codex": connectorFixture(&opens)}}
 			if err := e.projectPlan(ctx, state); err != nil {
 				t.Fatal(err)
 			}

@@ -19,6 +19,7 @@ import (
 	"github.com/TKrisee/slop-machine/internal/store"
 )
 
+// providerRuntime is the operator's CLIs, for the app the one runner.Runner.
 type providerRuntime struct {
 	database  *store.Store
 	data      string
@@ -176,14 +177,26 @@ func (p *providerRuntime) monitor(ctx context.Context) {
 	}
 }
 
-func (p *providerRuntime) router() *runner.Router {
-	providers := make(map[string]runner.Runner)
+// Open has the provider that resolve picks open a session.
+func (p *providerRuntime) Open(ctx context.Context, opts runner.SessionOptions) (runner.Channel, error) {
+	opts, err := p.resolve(ctx, opts)
+	if err != nil {
+		return nil, err
+	}
+	channel, err := p.provider(opts.Provider).cli.Open(ctx, opts)
+	if err != nil {
+		return nil, err
+	}
+	return runner.Routed(channel, opts, p.validate), nil
+}
+
+func (p *providerRuntime) Close() (err error) {
 	for _, provider := range p.providers {
 		if provider.cli != nil {
-			providers[provider.name] = provider.cli
+			err = errors.Join(err, provider.cli.Close())
 		}
 	}
-	return &runner.Router{Providers: providers, Resolve: p.resolve, Validate: p.validate, ResetAt: p.resetAt, Limited: p.limited}
+	return err
 }
 
 func (p *providerRuntime) view(ctx context.Context) store.RuntimeView {
@@ -282,8 +295,4 @@ func storageAtVolume(storage store.Storage, path string, floor *int) store.Stora
 	atFloor := usage.Free < usage.Floor
 	storage.FreeFloorGB, storage.AtFreeFloor = &effective, &atFloor
 	return storage
-}
-
-func (p *providerRuntime) close() error {
-	return p.router().Close()
 }

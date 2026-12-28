@@ -78,10 +78,3 @@ func (c privateConfig) remove() error {
 	}
 	return nil
 }
-
-func unwrapRunnerChannel(channel Channel) Channel {
-	if wrapped, ok := channel.(interface{ Unwrap() Channel }); ok {
-		return wrapped.Unwrap()
-	}
-	return channel
-}

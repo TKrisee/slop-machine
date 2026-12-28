@@ -235,7 +235,15 @@ func SplitModel(model string) (string, string) {
 
 // Choice is what a session runs on, or the fallback when its channel can't say.
 func Choice(channel runner.Channel, fallback string) (provider, model, effort string) {
-	if provider, model, effort = runner.ChannelChoice(channel); provider == "" {
+	if s, ok := channel.(*session); ok {
+		channel = s.Channel
+	}
+	if chosen, ok := channel.(interface {
+		Choice() (provider, model, effort string)
+	}); ok {
+		provider, model, effort = chosen.Choice()
+	}
+	if provider == "" {
 		provider, model = SplitModel(fallback)
 	}
 	return provider, model, effort

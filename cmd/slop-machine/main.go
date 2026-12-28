@@ -246,7 +246,7 @@ func runWithOptions(ctx context.Context, dataDirectory string, noBrowser, enable
 				<-done
 				agents.computers.Close()
 				<-runtimeDone
-				_ = agents.router.Close()
+				_ = providers.Close()
 			}()
 		}
 	}

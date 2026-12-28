@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -27,6 +28,40 @@ func (f scriptedRunner) Open(ctx context.Context, opts runner.SessionOptions) (r
 }
 
 func (scriptedRunner) Close() error { return nil }
+
+// testRouter opens each session with the provider that Resolve picks, or with
+// its only one, and asks Validate before each turn, as the app does.
+type testRouter struct {
+	Providers map[string]runner.Runner
+	Resolve   func(context.Context, runner.SessionOptions) (runner.SessionOptions, error)
+	Validate  func(context.Context, runner.SessionOptions) error
+}
+
+func (r *testRouter) Open(ctx context.Context, opts runner.SessionOptions) (runner.Channel, error) {
+	if r.Resolve != nil {
+		var err error
+		if opts, err = r.Resolve(ctx, opts); err != nil {
+			return nil, err
+		}
+	} else if len(r.Providers) == 1 {
+		opts.Provider = slices.Collect(maps.Keys(r.Providers))[0]
+	}
+	provider := r.Providers[opts.Provider]
+	if provider == nil {
+		return nil, fmt.Errorf("%w: %q", runner.ErrProviderUnavailable, opts.Provider)
+	}
+	channel, err := provider.Open(ctx, opts)
+	if err != nil {
+		return nil, err
+	}
+	validate := r.Validate
+	if validate == nil {
+		validate = func(context.Context, runner.SessionOptions) error { return nil }
+	}
+	return runner.Routed(channel, opts, validate), nil
+}
+
+func (*testRouter) Close() error { return nil }
 
 // scriptedChannel is a fake provider session: each turn the app starts gets
 // the turn the function returns.

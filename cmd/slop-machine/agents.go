@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/TKrisee/slop-machine/contract/schemas"
 	"github.com/TKrisee/slop-machine/internal/bench"
@@ -26,7 +27,6 @@ import (
 
 type agentRuns struct {
 	engine     *project.Engine
-	router     *runner.Router
 	workspaces *workspace.Manager
 	computers  *remote.Computers
 }
@@ -67,7 +67,7 @@ func openAgentRuns(ctx context.Context, providers *providerRuntime, platformRunt
 	keepProviders := false
 	defer func() {
 		if !keepProviders {
-			_ = providers.close()
+			_ = providers.Close()
 		}
 	}()
 	workspaces, err := workspace.New(filepath.Join(dataDirectory, "worktrees"))
@@ -75,8 +75,7 @@ func openAgentRuns(ctx context.Context, providers *providerRuntime, platformRunt
 		return nil, err
 	}
 	workspaces.Dropped = runner.ForgetSession
-	router := providers.router()
-	if len(router.Providers) == 0 {
+	if !slices.ContainsFunc(providers.providers, func(p *provider) bool { return p.cli != nil }) {
 		return nil, errors.New("no installed provider passed its local startup probe")
 	}
 	programs, err := tools.Open(ctx, filepath.Join(dataDirectory, "tools"))
@@ -96,7 +95,7 @@ func openAgentRuns(ctx context.Context, providers *providerRuntime, platformRunt
 		return platformRuntime.AdmitWork(path, settings.FreeFloorGB)
 	}
 	here := bench.Config{
-		MCPProxy: binding.proxy, MCPProxyURL: binding.url, Store: database, Runner: router, Checks: executor, Workspaces: workspaces,
+		MCPProxy: binding.proxy, MCPProxyURL: binding.url, Store: database, Runner: providers, Checks: executor, Workspaces: workspaces,
 		Schemas: schemas.Files, Prompts: prompts.Files, Skills: library, CostPolicy: providers.costPolicy,
 	}
 	others.Data, others.Bench, others.Providers, others.Disk = dataDirectory, &here, providers.signedIn, admit
@@ -114,5 +113,5 @@ func openAgentRuns(ctx context.Context, providers *providerRuntime, platformRunt
 		return nil, err
 	}
 	keepProviders = true
-	return &agentRuns{engine: engine, router: router, workspaces: workspaces, computers: computers}, nil
+	return &agentRuns{engine: engine, workspaces: workspaces, computers: computers}, nil
 }

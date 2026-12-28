@@ -31,7 +31,7 @@ func TestAMilestoneThatOnlyPacksIsDelivered(t *testing.T) {
 			p.next(t)
 			p.state.Plan.Parts[0].Check.Command = "echo ran >> Finished/.runs; printf 'the game' > Finished/Game.zip"
 			workers, review, started := 0, "", false
-			p.engine.cfg.Runner = &runner.Router{Providers: map[string]runner.Runner{"codex": scriptedRunner(func(ctx context.Context, opts runner.SessionOptions) (runner.Channel, error) {
+			p.engine.cfg.Runner = &testRouter{Providers: map[string]runner.Runner{"codex": scriptedRunner(func(ctx context.Context, opts runner.SessionOptions) (runner.Channel, error) {
 				channel, err := p.fake(ctx, opts)
 				return scriptedChannel(func(ctx context.Context, turn runner.TurnOptions) (*runner.Turn, error) {
 					if strings.HasPrefix(turn.Input, "Review milestone") {

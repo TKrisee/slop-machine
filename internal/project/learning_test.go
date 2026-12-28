@@ -21,7 +21,7 @@ func TestLeadLearnsFromADeliveredMilestone(t *testing.T) {
 	}
 	e.cfg.Skills = seedSkills(t)
 	lead := &policyFixtureRunner{response: `{"answer":""}`}
-	e.cfg.Runner = &runner.Router{Providers: map[string]runner.Runner{"codex": lead}}
+	e.cfg.Runner = &testRouter{Providers: map[string]runner.Runner{"codex": lead}}
 	runEngine(t, e)
 	waitFor(t, "the Lead to have looked", func() bool {
 		pending, err := e.cfg.Store.PendingProjectInputs(ctx)

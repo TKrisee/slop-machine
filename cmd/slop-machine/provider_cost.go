@@ -208,9 +208,9 @@ func (p *providerRuntime) chooseLead(opts runner.SessionOptions, policy costprof
 	}), nil
 }
 
-// resetAt reads the usage again and says when a limited provider's usage
+// ProviderReset reads the usage again and says when a limited provider's usage
 // resets, or zero when that isn't known.
-func (p *providerRuntime) resetAt(ctx context.Context, name string) (time.Time, error) {
+func (p *providerRuntime) ProviderReset(ctx context.Context, name string) (time.Time, error) {
 	p.refresh(ctx)
 	settings, err := p.database.Settings(ctx)
 	account := p.account(name)
@@ -220,9 +220,9 @@ func (p *providerRuntime) resetAt(ctx context.Context, name string) (time.Time, 
 	return account.resets(settings.ReservePct[name]), nil
 }
 
-// limited reports whether a provider still has no usage for a worker, also
+// ProviderLimited reports whether a provider still has no usage for a worker, also
 // when its usage isn't known.
-func (p *providerRuntime) limited(ctx context.Context, name string) bool {
+func (p *providerRuntime) ProviderLimited(ctx context.Context, name string) bool {
 	settings, err := p.database.Settings(ctx)
 	account := p.account(name)
 	return err != nil || !account.fresh() || account.atReserve(settings.ReservePct[name])

@@ -121,7 +121,7 @@ func (r *imageTestRunner) turn(ctx context.Context, opts runner.SessionOptions, 
 func setImageTestRunner(t *testing.T, e *Engine, omitEvidence, unavailable bool) *imageTestRunner {
 	t.Helper()
 	r := &imageTestRunner{t: t, data: imageFixturePNG(t), omitEvidence: omitEvidence, unavailable: unavailable}
-	e.cfg.Runner = &runner.Router{Providers: map[string]runner.Runner{"codex": r}}
+	e.cfg.Runner = &testRouter{Providers: map[string]runner.Runner{"codex": r}}
 	limitWorkers(t, e, 2)
 	e.leads = make(map[string]runner.Channel)
 	e.leadMCP = make(map[string]string)
