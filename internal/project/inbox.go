@@ -115,8 +115,8 @@ func (s *projectState) addressee(message store.Message) string {
 
 // handOver gives a project's waiting messages to the turns that run, and
 // reports whether some wait for a turn of the Lead.
-func (e *Engine) handOver(ctx context.Context, s *projectState, messages []store.Message) (bool, error) {
-	lead, talk := leadID(s.ProjectID), false
+func (e *Engine) handOver(ctx context.Context, s *projectState, messages []store.Message) (talk bool) {
+	lead := leadID(s.ProjectID)
 	for _, message := range messages {
 		member := s.addressee(message)
 		e.activeMu.Lock()
@@ -137,7 +137,7 @@ func (e *Engine) handOver(ctx context.Context, s *projectState, messages []store
 		}
 		e.activeMu.Unlock()
 	}
-	return talk, nil
+	return talk
 }
 
 // give hands one message to a running turn. A turn that ends first leaves it

@@ -499,10 +499,7 @@ func (e *Engine) Run(stop context.Context) (runErr error) {
 				}
 			}
 			for key, state := range states {
-				talk, err := e.handOver(ctx, state, waiting[key])
-				if err != nil {
-					return err
-				}
+				talk := e.handOver(ctx, state, waiting[key])
 				rest := resting[key]
 				rests := rest != nil && rest.until.After(now)
 				if talk && rests {

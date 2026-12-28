@@ -1272,9 +1272,7 @@ func TestAWorkerGetsTheAnswerToItsQuestion(t *testing.T) {
 	if len(f.wake) == 0 {
 		t.Fatal("the answer waits until something else happens")
 	}
-	if _, err := f.handOver(t.Context(), f.state, f.waiting()); err != nil {
-		t.Fatal(err)
-	}
+	f.handOver(t.Context(), f.state, f.waiting())
 	leave()
 	if len(turn.inputs) != 1 || !strings.Contains(turn.inputs[0], " “Is this door right?”): 👍") {
 		t.Fatalf("heard %q", turn.inputs)
@@ -1686,8 +1684,8 @@ func TestANewConnectionGetsALeadTurnThatHasIt(t *testing.T) {
 	if _, err := f.cfg.Store.UpdateProjectSettings(ctx, f.state.ProjectID, nil, map[string]store.MCPRoles{servers[0].ID: {Lead: store.MCPAll}}, nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	if talk, err := f.handOver(ctx, f.state, f.waiting()); err != nil || !talk || len(turn.inputs) != 0 {
-		t.Fatalf("talk=%v err=%v; the running turn heard %q", talk, err, turn.inputs)
+	if talk := f.handOver(ctx, f.state, f.waiting()); !talk || len(turn.inputs) != 0 {
+		t.Fatalf("talk=%v; the running turn heard %q", talk, turn.inputs)
 	}
 }
 
@@ -1699,8 +1697,8 @@ func TestAMessageDuringALeadTurnGoesIntoIt(t *testing.T) {
 	turn := &recordedSteer{}
 	leave := f.listen(at, turn)
 	message := f.send("One more thing", "")
-	if talk, err := f.handOver(ctx, f.state, f.waiting()); err != nil || talk {
-		t.Fatalf("the message asks for another turn: %v %v", talk, err)
+	if f.handOver(ctx, f.state, f.waiting()) {
+		t.Fatal("the message asks for another turn")
 	}
 	leave()
 	if len(turn.inputs) != 1 || !strings.Contains(turn.inputs[0], "Customer: One more thing") {
@@ -1711,8 +1709,8 @@ func TestAMessageDuringALeadTurnGoesIntoIt(t *testing.T) {
 		t.Fatalf("handled before the turn's result: %+v", pending)
 	}
 	f.leave(at)
-	if talk, err := f.handOver(ctx, f.state, f.waiting()); err != nil || !talk {
-		t.Fatalf("the message was lost with the turn: %v %v", talk, err)
+	if !f.handOver(ctx, f.state, f.waiting()) {
+		t.Fatal("the message was lost with the turn")
 	}
 }
 
