@@ -730,6 +730,9 @@ func TestTheWorkOfTheOthersComesIn(t *testing.T) {
 	if combined, err := git.Combine(t.Context(), repo, next, place.Tree().Base, checked.TreeID, "Part one"); err != nil || gittest.Git(t, repo.Folder, "show", combined.Commit+":new.txt") != "new" {
 		t.Errorf("%+v %v", combined, err)
 	}
+	if now, err := there.Save(t.Context(), o.job(), tree); err != nil || now.Base != next {
+		t.Errorf("a new folder would begin on %s: %v", now.Base, err)
+	}
 	// The newer commit counts after a restart, too.
 	tree = saved(t, place.Tree())
 	o.main.cfg.Listen = o.cable.to
@@ -747,6 +750,77 @@ func TestTheWorkOfTheOthersComesIn(t *testing.T) {
 	combine(gittest.Files{"a.txt": "theirs too\n"})
 	if files, conflicts, err := place.Update(t.Context()); err != nil || len(files) != 0 || !slices.Equal(conflicts, []string{"a.txt"}) || place.Tree().Base != next {
 		t.Errorf("%q %q %v", files, conflicts, err)
+	}
+}
+
+// The Lead opens a submodule to a part that has begun: the part goes on in its
+// folder and changes that too, also after both apps were started again. Until
+// then what a program leaves there keeps none of the work back. A folder that
+// has one more submodule goes on with all of it.
+func TestASubmoduleIsOpenedToTheWork(t *testing.T) {
+	t.Parallel()
+	o := newOffice(t)
+	folder := filepath.Join(t.TempDir(), "engine")
+	gittest.SubmoduleParent(t, folder, "lib", "art")
+	repo, err := o.main.bench.Workspaces.Attach(t.Context(), folder, o.project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	o.folders = []workspace.Checkout{{Project: repo, Commit: repo.InitialTip, Submodules: []string{"lib"}}}
+	there, tree := o.part()
+	o.helper.agent = func(a *agent) (any, string) {
+		a.write(a.input, "mine\n")
+		a.write("lib/cache.bin", "left by a program")
+		return "done", runner.OutcomeCompleted
+	}
+	turn := func(writes string) {
+		t.Helper()
+		if _, err := o.ask(t.Context(), o.sit(there, tree), bench.Seat{}, writes, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	turn("new.txt")
+	if _, err := os.Stat(filepath.Join(tree.Path, "lib/cache.bin")); len(tree.Writable()) != 0 || !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("%+v, %v", tree.Submodules, err)
+	}
+	tree = saved(t, tree.Allow([]string{"lib"}))
+	if err := there.Resume(t.Context(), tree); err != nil {
+		t.Fatal(err)
+	}
+	turn("lib/asset.txt")
+	if !slices.Equal(o.sit(there, tree).Tree().Writable(), []string{"lib"}) {
+		t.Error("the main computer's own record still has it closed")
+	}
+	o.helper.Close()
+	o.helper.start()
+	o.main.cfg.Listen = o.cable.to
+	o.main.Close()
+	o.main.start()
+	there = o.reachable()[1].Bench
+	if err := there.Resume(t.Context(), tree); err != nil {
+		t.Fatal(err)
+	}
+	turn("lib/more.txt")
+	changed, err := o.main.bench.Workspaces.ChangedFiles(t.Context(), repo, tree.Base, o.kept(tree))
+	if want := []string{"lib", "lib/asset.txt", "lib/cache.bin", "lib/more.txt", "new.txt"}; err != nil || !slices.Equal(slices.Sorted(slices.Values(changed)), want) {
+		t.Fatalf("the work has %q, not %q: %v", changed, want, err)
+	}
+	job := o.job()
+	gittest.Write(t, tree.Path, ".env", "KEY=1\n")
+	if _, err := there.Save(t.Context(), job, tree); !errors.Is(err, workspace.ErrUnsafe) || !strings.Contains(err.Error(), ".env") {
+		t.Fatalf("what can't come along: %v", err)
+	}
+	if err := os.Remove(filepath.Join(tree.Path, ".env")); err != nil {
+		t.Fatal(err)
+	}
+	job.Folders[0].Submodules, job.Writable, job.Commit = []string{"lib", "art"}, []string{"lib"}, o.kept(tree)
+	if tree, err = there.Folder(t.Context(), job); err != nil {
+		t.Fatal(err)
+	}
+	for file, want := range map[string]string{"new.txt": "mine\n", "lib/more.txt": "mine\n", "art/asset.txt": "original\n"} {
+		if got := fileIn(t, tree.Path, file); got != want {
+			t.Errorf("%s in the new folder: %q", file, got)
+		}
 	}
 }
 
@@ -830,6 +904,12 @@ func TestBreaksAndRestarts(t *testing.T) {
 		if err := there.Resume(t.Context(), saved(t, tree)); err != nil {
 			t.Fatal(err)
 		}
+		if _, err := there.Save(t.Context(), o.job(), saved(t, tree)); err != nil {
+			t.Fatal(err)
+		}
+		if last := o.kept(tree); gittest.Git(t, o.folders[0].Project.Folder, "show", last+":new.txt") != want {
+			t.Fatal("a new folder would go on without what the last turn did")
+		}
 		place := o.sit(there, tree)
 		if said, err := o.ask(t.Context(), place, bench.Seat{}, "Read", nil); err != nil || said != want {
 			t.Fatalf("%q %v", said, err)
@@ -872,10 +952,7 @@ func TestBreaksAndRestarts(t *testing.T) {
 		t.Fatalf("stopped while it was taken up again: %v", err)
 	}
 	again("fourth")
-	eventually(t, "that has been sent", func() bool {
-		last = o.kept(tree)
-		return gittest.Git(t, o.folders[0].Project.Folder, "show", last+":new.txt") == "fourth"
-	})
+	last = o.kept(tree)
 
 	// A folder that is gone is started anew, there too.
 	if err := os.RemoveAll(tree.Path); err != nil {

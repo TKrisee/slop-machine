@@ -89,8 +89,8 @@ func (m *Main) Open(ctx context.Context, work Work) (*Attempt, error) {
 		for at, sub := range folder.Project.Submodules {
 			s := Submodule{Path: sub.Path, Name: sub.Name}
 			if slices.Contains(folder.Submodules, sub.Path) {
-				s.Repo, s.Writable = fmt.Sprintf("%d.%d", i, at), i == 0 && slices.Contains(work.Writable, sub.Path)
-				if err := a.add(ctx, s.Repo, sub.Repository, folder.Commit, s.Writable); err != nil {
+				s.Repo = fmt.Sprintf("%d.%d", i, at)
+				if err := a.add(ctx, s.Repo, sub.Repository, folder.Commit, false); err != nil {
 					return nil, err
 				}
 			}
@@ -99,6 +99,7 @@ func (m *Main) Open(ctx context.Context, work Work) (*Attempt, error) {
 		commits = append(commits, folder.Commit)
 		a.Assignment.Folders = append(a.Assignment.Folders, f)
 	}
+	a.Allow(work.Writable)
 	if err := a.Update(ctx, commits); err != nil || work.Begun == "" {
 		return a, err
 	}
@@ -107,6 +108,18 @@ func (m *Main) Open(ctx context.Context, work Work) (*Attempt, error) {
 	}
 	a.Assignment.Folders[0].Begun = work.Begun
 	return a, a.give(ctx, 0, work.Begun, false)
+}
+
+// Allow says which submodules the part may change from now on. Nothing may be on
+// its way from the other computer, which has to hear of it too.
+func (a *Attempt) Allow(writable []string) {
+	a.work.Writable = writable
+	a.Assignment.Allow(writable)
+	for _, sub := range a.Assignment.Folders[0].Submodules {
+		if sub.Repo != "" {
+			a.repos[sub.Repo].writable = sub.Writable
+		}
+	}
 }
 
 // buildsOn refuses work whose history has more than the base, in a submodule

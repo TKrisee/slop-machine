@@ -38,6 +38,11 @@ type Bench interface {
 	// a restart. It is ErrGone when the folder isn't there any more: then a new
 	// one goes on from the last commit (Job.Commit).
 	Resume(ctx context.Context, tree workspace.Worktree) error
+	// Save brings all of the folder's work here, for a new folder that goes on
+	// with it (Job.Commit), and returns the folder as it is now. The error is
+	// workspace.ErrUnsafe when something in it can't be committed, and else as
+	// with Resume.
+	Save(ctx context.Context, job Job, tree workspace.Worktree) (workspace.Worktree, error)
 	// Sit sets the folder up for the job's agents.
 	Sit(ctx context.Context, job Job, tree workspace.Worktree) (Place, error)
 	// HandOver brings what the work packed for the customer into the project folder.
@@ -193,9 +198,7 @@ func (l *Local) Folder(ctx context.Context, job Job) (workspace.Worktree, error)
 		return trees[0], nil
 	}
 	tree, err := l.cfg.Workspaces.PrepareWork(ctx, job.Folders)
-	for i, child := range tree.Submodules {
-		tree.Submodules[i].ReadOnly = !slices.Contains(job.Writable, child.Path)
-	}
+	tree = tree.Allow(job.Writable)
 	if err == nil && job.Commit != "" {
 		if err = l.cfg.Workspaces.Continue(ctx, tree, job.Commit); err != nil {
 			err = errors.Join(err, l.Drop(context.WithoutCancel(ctx), job.Project, tree))
@@ -209,6 +212,14 @@ func (l *Local) Resume(ctx context.Context, tree workspace.Worktree) error {
 		return ErrGone
 	}
 	return l.cfg.Workspaces.UndoCheck(ctx, tree)
+}
+
+func (l *Local) Save(ctx context.Context, job Job, tree workspace.Worktree) (workspace.Worktree, error) {
+	commit, err := l.cfg.Workspaces.BeginCheck(ctx, tree, job.Subject)
+	if err == nil {
+		err = l.cfg.Workspaces.KeepWork(ctx, job.Project, tree, commit)
+	}
+	return tree, err
 }
 
 func (l *Local) Sit(ctx context.Context, job Job, tree workspace.Worktree) (Place, error) {

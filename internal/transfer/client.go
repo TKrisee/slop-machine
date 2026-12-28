@@ -17,7 +17,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 
@@ -53,9 +52,13 @@ func (c *Client) Prepare(ctx context.Context, main Peer, a Assignment) (workspac
 	if err != nil {
 		return tree, err
 	}
-	for i, child := range tree.Submodules {
-		tree.Submodules[i].ReadOnly = !slices.ContainsFunc(a.Folders[0].Submodules, func(sub Submodule) bool { return sub.Path == child.Path && sub.Writable })
+	var writable []string
+	for _, sub := range a.Folders[0].Submodules {
+		if sub.Writable {
+			writable = append(writable, sub.Path)
+		}
 	}
+	tree = tree.Allow(writable)
 	if a.Folders[0].Begun == "" {
 		return tree, nil
 	}

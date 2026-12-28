@@ -3,6 +3,7 @@ package project
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -14,6 +15,7 @@ import (
 	"github.com/TKrisee/slop-machine/internal/githubpr"
 	"github.com/TKrisee/slop-machine/internal/gittest"
 	"github.com/TKrisee/slop-machine/internal/runner"
+	"github.com/TKrisee/slop-machine/internal/workspace"
 )
 
 // submodulePart is the provider of one worker that edits the scene and both
@@ -88,6 +90,78 @@ func submoduleMilestone(t *testing.T, fake *submodulePart) (*Engine, *projectSta
 	plan.Parts[0].Check = checkSpec{Timeout: 20, Command: `test "$(cat art/asset.txt)" = "updated art" && test "$(cat audio/asset.txt)" = "updated audio" && test "$(cat scene.txt)" = "art/asset.txt audio/asset.txt"`}
 	engine, state, _ := attachFolder(t, root, parent, plan, goal, fake.provider())
 	return engine, state, pins
+}
+
+// A part that the Lead lists again goes on with its work, also what isn't
+// committed yet: in its folder when only what it may write there changes, and in
+// a new one when it needs other submodules. What it could change before stays open.
+func TestAPartListedAgainKeepsItsWork(t *testing.T) {
+	t.Parallel()
+	e, s, _ := submoduleMilestone(t, &submodulePart{})
+	try := func(writable, readable []string) (workspace.Worktree, error) {
+		t.Helper()
+		next := s.Plan
+		next.Parts, next.Changes = slices.Clone(next.Parts), planChanges{Cancel: []string{s.Plan.Parts[0].ID}}
+		next.Parts[0].Submodules, next.Parts[0].ReadSubmodules = writable, readable
+		applyRevision(s, next)
+		if err := e.projectPlan(t.Context(), s); err != nil {
+			t.Fatal(err)
+		}
+		b, err := e.prepareWavePart(t.Context(), s, s.Plan.Parts[0])
+		return b.tree, err
+	}
+	begin := func(writable, readable []string) workspace.Worktree {
+		t.Helper()
+		tree, err := try(writable, readable)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return tree
+	}
+	has := func(tree workspace.Worktree, writable []string, files ...string) {
+		t.Helper()
+		for _, file := range files {
+			if text, err := os.ReadFile(filepath.Join(tree.Path, file)); err != nil || string(text) != "begun\n" {
+				t.Errorf("what was done in %s isn't there: %q, %v", file, text, err)
+			}
+		}
+		if got := slices.Sorted(slices.Values(tree.Writable())); !slices.Equal(got, writable) {
+			t.Errorf("its worker can change %q", got)
+		}
+	}
+	first := begin([]string{"art"}, []string{"audio"})
+	for _, file := range []string{"scene.txt", "art/asset.txt"} {
+		gittest.Write(t, first.Path, file, "begun\n")
+	}
+	same := begin([]string{"art", "audio"}, nil)
+	if !sameFolder(same, first) || len(s.left) != 0 {
+		t.Fatalf("it went on in %s, not in %s", same.Path, first.Path)
+	}
+	has(same, []string{"art", "audio"}, "scene.txt", "art/asset.txt")
+	gittest.Write(t, same.Path, "audio/asset.txt", "begun\n")
+	// The Lead hears of what can't go along, and nothing is lost.
+	gittest.Write(t, same.Path, ".env", "KEY=1\n")
+	if _, err := try([]string{"unused"}, []string{"art"}); !errors.Is(err, errBlocked) || !strings.Contains(err.Error(), ".env") {
+		t.Fatalf("a file with a key: %v", err)
+	}
+	if back := begin([]string{"art", "audio"}, nil); !sameFolder(back, first) {
+		t.Fatal("its worker can't go back and take the file out")
+	}
+	if err := os.Remove(filepath.Join(same.Path, ".env")); err != nil {
+		t.Fatal(err)
+	}
+	other := begin(nil, []string{"unused", "art"})
+	if sameFolder(other, first) {
+		t.Fatal("its folder doesn't have the other submodule")
+	}
+	// Its worker and the check before the delivery go by the plan.
+	if part := s.Plan.Parts[0]; !slices.Equal(part.Submodules, []string{"art", "audio"}) || !slices.Equal(part.ReadSubmodules, []string{"unused"}) {
+		t.Errorf("the plan has %q to write in and %q to read", part.Submodules, part.ReadSubmodules)
+	}
+	has(other, []string{"art", "audio"}, "scene.txt", "art/asset.txt", "audio/asset.txt")
+	if _, err := os.Stat(filepath.Join(other.Path, "unused/asset.txt")); err != nil {
+		t.Error(err)
+	}
 }
 
 // The operator commits to their branch before the first candidate exists:

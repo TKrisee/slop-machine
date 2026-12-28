@@ -221,6 +221,14 @@ func (pc *elsewhere) Resume(ctx context.Context, tree workspace.Worktree) error 
 	return pc.Local.Resume(ctx, tree)
 }
 
+func (pc *elsewhere) Save(ctx context.Context, _ bench.Job, tree workspace.Worktree) (workspace.Worktree, error) {
+	mine, err := pc.own(tree)
+	if err == nil {
+		err = pc.send(ctx, mine, "")
+	}
+	return tree, err
+}
+
 func (pc *elsewhere) Sit(ctx context.Context, job bench.Job, tree workspace.Worktree) (bench.Place, error) {
 	tree, err := pc.own(tree)
 	if err != nil {
@@ -527,7 +535,7 @@ func TestAnotherComputerTakesOver(t *testing.T) {
 			runEngine(t, p.engine)
 			next(t, began)
 			leave(pc)
-			if input := next(t, inputs); !strings.Contains(input, "worked on before") || !strings.Contains(input, "begun on another computer") {
+			if input := next(t, inputs); !strings.Contains(input, "worked on before") || !strings.Contains(input, "begun in another folder") {
 				t.Fatalf("its worker doesn't know what is there: %s", input)
 			}
 			delivered(t, p)
@@ -580,6 +588,13 @@ func TestUnfinishedWorkMovesAlong(t *testing.T) {
 	box.leave(bench.AwayLimit + time.Minute)
 	part.System = ""
 	moves(nil, "first.txt", "second.txt")
+	// What a stopped turn hadn't sent comes too, as long as the computer is there.
+	den := pc.add(t, e, s, "den", "Den")
+	den.change(func(c *bench.Computer) { c.System = "plan9" })
+	part.System = "plan9"
+	gittest.Write(t, moves(den, "first.txt", "second.txt"), "third.txt", "third\n")
+	part.System = runtime.GOOS
+	moves(nil, "first.txt", "second.txt", "third.txt")
 }
 
 // turns is a milestone whose parts are begun on the main computer, before there

@@ -17,6 +17,7 @@ import (
 	"github.com/TKrisee/slop-machine/internal/runner"
 	"github.com/TKrisee/slop-machine/internal/store"
 	"github.com/TKrisee/slop-machine/internal/transfer"
+	"github.com/TKrisee/slop-machine/internal/workspace"
 )
 
 // These are all the messages between the two computers. None of them names a
@@ -50,6 +51,11 @@ type (
 		attemptID
 		Assignment transfer.Assignment
 		Subject    string // of the work's commit
+	}
+	// resume takes an attempt up again. What it may write in can have changed.
+	resume struct {
+		attemptID
+		Writable []string // submodules
 	}
 	sit struct {
 		attemptID
@@ -173,7 +179,7 @@ type fault struct {
 
 var known = map[string]error{
 	"gone": bench.ErrGone, "servers": bench.ErrServersRun, "ended": runner.ErrTurnEnded, "unsent": runner.ErrTurnNotDispatched,
-	"unavailable": runner.ErrProviderUnavailable, "cancelled": context.Canceled, "late": context.DeadlineExceeded,
+	"unavailable": runner.ErrProviderUnavailable, "refused": workspace.ErrUnsafe, "cancelled": context.Canceled, "late": context.DeadlineExceeded,
 }
 
 const badFolder = "folder" // a bench.FolderError

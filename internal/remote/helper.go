@@ -126,7 +126,7 @@ func (c *Computers) connect(ctx context.Context, main store.Computer) error {
 	own, err := c.link(ctx, map[string]link.Handler{
 		"begin": handler(h.begin), "folder": handler(h.folder), "resume": handler(h.resume), "drop": handler(h.drop),
 		"finish": handler(h.finish), "doing": handler(h.doing), "removed": handler(h.removed),
-		"sit": of(h, h.sit), "open": of(h, h.openSeat), "close": of(h, h.closeSeat),
+		"save": of(h, h.saveWork), "sit": of(h, h.sit), "open": of(h, h.openSeat), "close": of(h, h.closeSeat),
 		"turn": of(h, h.turn), "steer": of(h, h.steer), "interrupt": of(h, h.interrupt), "read": of(h, h.read),
 		"checked": in(h, h.checked), "takeup": in(h, h.takeUp), "update": in(h, h.update),
 		"look":     in(h, func(ctx context.Context, j *job, _ attemptID) (none, error) { return none{}, j.place.Look(ctx) }),
@@ -488,16 +488,29 @@ func (h *helper) folder(ctx context.Context, from *link.Peer, in folderAt) (made
 
 // resume takes up an attempt from an earlier conversation, once its agents have
 // stopped.
-func (h *helper) resume(ctx context.Context, from *link.Peer, in attemptID) (none, error) {
+func (h *helper) resume(ctx context.Context, from *link.Peer, in resume) (none, error) {
 	h.making.RLock()
 	defer h.making.RUnlock()
 	h.endOf(in.Attempt)
 	r, err := h.recordOf(in.Attempt)
 	if err == nil {
-		err = h.bench.Resume(ctx, r.Tree)
+		r.Assignment.Allow(in.Writable)
+		r.Tree = r.Tree.Allow(in.Writable)
+		err = errors.Join(h.save(in.Attempt, r), h.bench.Resume(ctx, r.Tree))
 	}
 	if err == nil {
 		err = h.take(from, in.Attempt, r)
+	}
+	return none{}, err
+}
+
+// saveWork sends what a turn that was stopped, or a crash, kept back.
+func (h *helper) saveWork(ctx context.Context, j *job, _ attemptID, _ func(any) error) (none, error) {
+	j.folder.Lock()
+	defer j.folder.Unlock()
+	commit, err := h.git.Commit(ctx, j.tree(), j.record.Subject)
+	if err == nil {
+		err = h.send(ctx, j, commit)
 	}
 	return none{}, err
 }

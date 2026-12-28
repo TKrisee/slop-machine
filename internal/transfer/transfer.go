@@ -20,6 +20,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -48,6 +49,13 @@ type Submodule struct {
 	Path, Name string
 	Repo       string `json:",omitempty"` // "" when the part doesn't get its files
 	Writable   bool   `json:",omitempty"`
+}
+
+// Allow says which submodules the part may change from now on.
+func (a Assignment) Allow(writable []string) {
+	for i, sub := range a.Folders[0].Submodules {
+		a.Folders[0].Submodules[i].Writable = sub.Repo != "" && slices.Contains(writable, sub.Path)
+	}
 }
 
 // File is one the customer gets, in workspace.FinishedFolder.

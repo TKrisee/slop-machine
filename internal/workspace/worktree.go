@@ -213,6 +213,11 @@ func (t Worktree) Allow(submodules []string) Worktree {
 	return t
 }
 
+// Has reports whether it has exactly these submodules.
+func (t Worktree) Has(submodules []string) bool {
+	return len(submodules) == len(t.Submodules) && !slices.ContainsFunc(t.Submodules, func(child SubmoduleCheckout) bool { return !slices.Contains(submodules, child.Path) })
+}
+
 // Writable are the submodules open to its work.
 func (t Worktree) Writable() (paths []string) {
 	for _, child := range t.Submodules {

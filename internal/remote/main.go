@@ -411,8 +411,9 @@ func (b *away) Folder(ctx context.Context, job bench.Job) (workspace.Worktree, e
 	first := job.Folders[0]
 	tree := workspace.Worktree{On: b.id, GitDir: filepath.Join(b.c.files.Root, name), Base: first.Commit, Project: first.Project}
 	for _, path := range first.Submodules {
-		tree.Submodules = append(tree.Submodules, workspace.SubmoduleCheckout{Path: path, ReadOnly: !slices.Contains(job.Writable, path)})
+		tree.Submodules = append(tree.Submodules, workspace.SubmoduleCheckout{Path: path})
 	}
+	tree = tree.Allow(job.Writable)
 	for _, folder := range job.Folders[1:] {
 		sibling := workspace.Worktree{On: b.id, Base: folder.Commit, Project: folder.Project}
 		for _, path := range folder.Submodules {
@@ -439,14 +440,11 @@ func (b *away) Folder(ctx context.Context, job bench.Job) (workspace.Worktree, e
 func (b *away) open(ctx context.Context, peer *link.Peer, tree workspace.Worktree, begun string) (*attempt, error) {
 	name := filepath.Base(tree.GitDir)
 	project := strings.TrimSuffix(name, filepath.Ext(name))
-	of := transfer.Work{Project: project, Attempt: name, Begun: begun}
-	for i, folder := range append([]workspace.Worktree{tree}, tree.Siblings...) {
+	of := transfer.Work{Project: project, Attempt: name, Writable: tree.Writable(), Begun: begun}
+	for _, folder := range append([]workspace.Worktree{tree}, tree.Siblings...) {
 		checkout := workspace.Checkout{Project: folder.Project, Commit: folder.Base}
 		for _, sub := range folder.Submodules {
 			checkout.Submodules = append(checkout.Submodules, sub.Path)
-			if i == 0 && !sub.ReadOnly {
-				of.Writable = append(of.Writable, sub.Path)
-			}
 		}
 		of.Folders = append(of.Folders, checkout)
 	}
@@ -488,17 +486,38 @@ func (b *away) Resume(ctx context.Context, tree workspace.Worktree) error {
 	if err != nil {
 		return err
 	}
-	if _, err := ask[none](ctx, peer, "resume", attemptID{a.name}, nil); err != nil {
+	if _, err := ask[none](ctx, peer, "resume", resume{attemptID{a.name}, tree.Writable()}, nil); err != nil {
 		if errors.Is(err, bench.ErrGone) {
 			err = errors.Join(err, b.end(ctx, tree, false))
 		}
 		return err
 	}
+	a.taking.Lock()
+	a.files.Allow(tree.Writable()) // nothing comes any more from the agents that were there
+	a.taking.Unlock()
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.leave()
-	a.peer = peer
+	a.peer, a.tree.Submodules = peer, tree.Submodules
 	return nil
+}
+
+// Save returns the folder with the base that its work has now: the connection
+// may have broken before the engine heard of an Update.
+func (b *away) Save(ctx context.Context, _ bench.Job, tree workspace.Worktree) (workspace.Worktree, error) {
+	if err := b.Resume(ctx, tree); err != nil {
+		return tree, err
+	}
+	a, err := b.attempt(ctx, tree)
+	if err != nil {
+		return tree, err
+	}
+	if _, err := ask[none](ctx, a.talk(), "save", attemptID{a.name}, nil); err != nil {
+		return tree, err
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.tree, nil
 }
 
 func (b *away) Sit(ctx context.Context, job bench.Job, tree workspace.Worktree) (bench.Place, error) {

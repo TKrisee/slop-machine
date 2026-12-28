@@ -85,14 +85,15 @@ type beginning struct {
 
 // prepareWavePart gives a part its folder: the one an earlier worker of the
 // part left, or a new one on the computer that is chosen for it. Where an
-// earlier one can't go on, the new one has the last commit that came from there.
+// earlier one can't go on, or has other submodules than the plan wants now, the
+// new one has the last commit that came from there.
 func (e *Engine) prepareWavePart(ctx context.Context, s *projectState, part partSpec) (b beginning, err error) {
 	member, err := s.member(part.Folder)
 	if err != nil {
 		return b, err
 	}
 	s.mu.Lock()
-	old := s.Attempts[part.ID]
+	old := s.Attempts[part.ID].Allow(part.Submodules)
 	s.mu.Unlock()
 	there, listed := e.computer(old.On)
 	stays, err := e.stays(ctx, s, part, old)
@@ -109,37 +110,37 @@ func (e *Engine) prepareWavePart(ctx context.Context, s *projectState, part part
 	}
 	// A part that moved to another folder starts again.
 	same := old.Path != "" && old.Project.Equal(member.Repository) && len(old.Siblings) == len(s.Members)-1
-	if same && stays && to.ID == "" {
-		b = beginning{tree: old, on: old.On, resumed: true}
+	stays = same && stays && to.ID == ""
+	var begun earlier
+	if same {
+		begun.tree, b = old, beginning{tree: old, on: old.On, resumed: true}
+		resume := stays && old.Has(selectedSubmodules(part))
 		at, err := e.benchOf(old)
-		if err == nil {
+		if err == nil && resume {
 			err = at.Resume(ctx, old)
+		} else if err == nil { // all of its work, for a new folder
+			begun.tree, err = at.Save(ctx, s.job(part, old.Project), old)
 		}
 		waits := listed && bench.GivenUp(there, e.since).After(time.Now())
 		switch {
-		case err == nil:
+		case err == nil && resume:
 			e.gave(there.ID)
-			return b, nil
-		case old.On == "", errors.Is(err, bench.ErrAway) && waits, !errors.Is(err, bench.ErrAway) && !errors.Is(err, bench.ErrGone):
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			if sameFolder(s.Attempts[part.ID], old) { // the plan may have dropped it meanwhile
+				s.Attempts[part.ID] = old
+			}
+			return b, e.saveLocked(ctx, s)
+		case err != nil && old.On != "" && !stays: // what has come from there has to do
+		case errors.Is(err, workspace.ErrUnsafe):
+			return b, fmt.Errorf("%w: it needs a new folder, and its work can't go along: %w", errBlocked, err)
+		case err != nil && old.On == "", errors.Is(err, bench.ErrAway) && waits, err != nil && !errors.Is(err, bench.ErrAway) && !errors.Is(err, bench.ErrGone):
 			return b, err
 		case errors.Is(err, bench.ErrGone):
 			s.known(part.ID, func(f *partFacts) { f.gone = old.Path })
 		}
-	}
-	var begun earlier
-	if same {
-		begun.tree = old
-		if old.On == "" { // the part needs another system now
-			commit, err := e.cfg.Workspaces.BeginCheck(ctx, old, part.subject())
-			if err == nil {
-				err = e.cfg.Workspaces.KeepWork(ctx, s.ProjectID, old, commit)
-			}
-			if err != nil {
-				return beginning{}, err
-			}
-		}
-		if begun.base, begun.commit, err = e.cfg.Workspaces.LastWork(ctx, s.ProjectID, old); err != nil {
-			return beginning{}, err
+		if begun.base, begun.commit, err = e.cfg.Workspaces.LastWork(ctx, s.ProjectID, begun.tree); err != nil {
+			return b, err
 		}
 	}
 	c := bench.Chosen{Computer: to}
@@ -238,7 +239,12 @@ func (e *Engine) runPart(ctx context.Context, s *projectState, part partSpec, be
 	result.workerName = actor
 	author := store.Author{ID: member, Name: actor, Kind: "worker", Provider: result.provider, Model: result.model}
 	setActor(ctx, actor, "is setting up the part")
-	moved := s.known(part.ID).moved
+	moved, news := s.known(part.ID).moved, ""
+	if resumed {
+		if news, result.err = e.bringIn(ctx, s, part, place); result.err != nil {
+			return
+		}
+	}
 	if resumed && !moved {
 		if err := e.finishedBefore(ctx, s, &result, place); err != nil {
 			result.err = err
@@ -267,10 +273,10 @@ func (e *Engine) runPart(ctx context.Context, s *projectState, part partSpec, be
 				brief += "\nRead-only sibling checkouts at frozen integration tips:\n" + strings.Join(siblings, "\n")
 			}
 			if resumed {
-				brief += "\nThis part was worked on before, and that work is still in this folder. If you remember doing it, go on where you were: what ran then has ended, and your $TMPDIR is empty. If not, look at it first. Keep what fits the assignment. The customer knows that the work goes on, so don't write that you're back."
+				brief += "\nThis part was worked on before, and that work is still in this folder. If you remember doing it, go on where you were: what ran then has ended, and your $TMPDIR is empty. If not, look at it first. Keep what fits the assignment. The customer knows that the work goes on, so don't write that you're back." + news
 			}
 			if moved {
-				brief += "\nThis part was begun on another computer. What Git doesn't keep isn't here: do again what this part needs of it, such as installed packages and files for the customer."
+				brief += "\nThis part was begun in another folder, maybe on another computer. What Git doesn't keep isn't here: do again what this part needs of it, such as installed packages and files for the customer."
 			}
 			input, briefed = strings.TrimSpace(brief+part.waited+"\n"+input), true
 		}

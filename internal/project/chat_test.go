@@ -416,6 +416,124 @@ func TestAPartDoneAgainGoesOnInItsFolder(t *testing.T) {
 	}
 }
 
+// The Lead has a part that has begun build on another one: it goes on with its
+// own work, and what it builds on now comes in.
+func TestAPartListedAgainGetsWhatItBuildsOn(t *testing.T) {
+	t.Parallel()
+	for name, want := range map[string]struct{ on, file, text string }{
+		"finished":                       {"p-tests", "p-tests.txt", "Your folder has it now, with your own changes on top."},
+		"finished in the same places":    {"p-tests", "notes.txt", "the others changed the same places as you in notes.txt"},
+		"finished behind one that looks": {"p-look", "p-tests.txt", "Your folder has it now, with your own changes on top."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newChatFixture(t, "p-look")
+			look := f.state.Plan.Parts[1]
+			look.ID, look.Dependencies = "p-look", []string{"p-tests"}
+			f.state.Plan.Parts = append(f.state.Plan.Parts, look)
+			if err := errors.Join(f.projectPlan(t.Context(), f.state), f.save(t.Context(), f.state)); err != nil {
+				t.Fatal(err)
+			}
+			mine := "p-main.txt"
+			if want.file == "notes.txt" {
+				mine = want.file
+			}
+			var begun sync.Map
+			f.uses = func(_ context.Context, id string, opts runner.SessionOptions) {
+				if _, again := begun.LoadOrStore(id, true); again || id == "p-look" {
+					return
+				}
+				file := want.file
+				if id == "p-main" {
+					file = mine
+				}
+				gittest.Write(t, opts.CWD, file, id+"\n")
+			}
+			next := f.state.Plan
+			prior := next.Revision
+			next.Revision, next.BasedOn = prior+1, &prior
+			next.Parts = slices.Clone(next.Parts)
+			next.Parts[0].Goal, next.Parts[0].Dependencies = "Print the usage and a version line", []string{want.on}
+			next.Changes = planChanges{Keep: []string{"p-tests", "p-look"}, Cancel: []string{"p-main"}}
+			f.answer = func(prompt string) leadTurn {
+				if strings.Contains(prompt, "It must also print its version.") {
+					return leadTurn{Plan: &next}
+				}
+				return leadTurn{}
+			}
+			runEngine(t, f.Engine)
+			f.waitFor("both workers", func() bool { return len(f.workers) == 2 })
+			folder := f.folders["p-main"]
+			f.send("It must also print its version.", "")
+			f.waitFor("the new plan", func() bool { return f.stopped["p-main"] })
+			f.finish["p-tests"] <- "The tests are in."
+			f.finish["p-look"] <- "They look right."
+			f.waitFor("the part's next worker", func() bool { return strings.Contains(f.workers["p-main"], "version line") })
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			if input := f.workers["p-main"]; !strings.Contains(input, folder) || !strings.Contains(input, "This part was worked on before") || !strings.Contains(input, want.text) {
+				t.Fatalf("its next worker doesn't know what it has in %s:\n%s", folder, input)
+			}
+			has := map[string]string{want.file: "p-tests\n"}
+			has[mine] = "p-main\n"
+			for file, text := range has {
+				if got, err := os.ReadFile(filepath.Join(folder, file)); err != nil || string(got) != text {
+					t.Errorf("%s is %q, %v", file, got, err)
+				}
+			}
+		})
+	}
+}
+
+// The other way round: what it was begun on is no longer wanted.
+func TestAPartListedAgainLosesWhatThePlanDropped(t *testing.T) {
+	t.Parallel()
+	f := newChatFixture(t)
+	var begun sync.Map
+	f.uses = func(_ context.Context, id string, opts runner.SessionOptions) {
+		if _, again := begun.LoadOrStore(id, true); !again {
+			gittest.Write(t, opts.CWD, id+".txt", id+"\n")
+		}
+	}
+	f.state.Plan.Parts[0].Dependencies = []string{"p-tests"}
+	if err := errors.Join(f.projectPlan(t.Context(), f.state), f.save(t.Context(), f.state)); err != nil {
+		t.Fatal(err)
+	}
+	next := f.state.Plan
+	prior := next.Revision
+	next.Revision, next.BasedOn = prior+1, &prior
+	next.Parts = slices.Clone(next.Parts[:1])
+	next.Parts[0].Goal, next.Parts[0].Dependencies = "Print a version line", nil
+	next.Changes = planChanges{Cancel: []string{"p-tests", "p-main"}}
+	f.answer = func(prompt string) leadTurn {
+		if strings.Contains(prompt, "Leave the tests out.") {
+			return leadTurn{Plan: &next}
+		}
+		return leadTurn{}
+	}
+	runEngine(t, f.Engine)
+	f.finish["p-tests"] <- "The tests are in."
+	f.waitFor("the part's first worker", func() bool { return f.workers["p-main"] != "" })
+	f.mu.Lock()
+	folder := f.folders["p-main"]
+	f.mu.Unlock()
+	there := func(file string) bool {
+		_, err := os.Stat(filepath.Join(folder, file))
+		return err == nil
+	}
+	waitFor(t, "its work", func() bool { return there("p-main.txt") })
+	if !there("p-tests.txt") {
+		t.Fatal("it was begun without what it builds on")
+	}
+	f.send("Leave the tests out.", "")
+	f.waitFor("the part's next worker", func() bool { return strings.Contains(f.workers["p-main"], "version line") })
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.folders["p-main"] != folder || !there("p-main.txt") || there("p-tests.txt") || !strings.Contains(f.workers["p-main"], "Your folder has it now, with your own changes on top.") {
+		t.Fatalf("in %s its next worker reads:\n%s", f.folders["p-main"], f.workers["p-main"])
+	}
+}
+
 // The customer can change what the project should become while it is built:
 // what is being built goes on, and the milestones after it change.
 func TestTheCustomerChangesTheGoalDuringTheWork(t *testing.T) {

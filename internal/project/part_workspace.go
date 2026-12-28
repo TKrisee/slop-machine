@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"runtime"
 	"slices"
 	"strings"
@@ -17,9 +18,9 @@ import (
 	"github.com/TKrisee/slop-machine/internal/workspace"
 )
 
-// earlier is the work on a part that came here from another computer, which
-// can't go on with it: that one's folder, the last commit, and the project's
-// commit it builds on.
+// earlier is the work on a part that can't go on in its folder, here or on
+// another computer: that folder, the last commit, and the project's commit it
+// builds on.
 type earlier struct {
 	tree         workspace.Worktree
 	base, commit string
@@ -44,7 +45,7 @@ func (e *Engine) preparePartAttempt(ctx context.Context, s *projectState, part p
 			from = "the start."
 		}
 		err = e.cfg.Store.SendPartMessage(ctx, store.PartMessageInput{ProjectID: s.ProjectID, PartID: s.partID(part.ID), ClientID: "moved:" + old.On + ":" + old.Path,
-			Text: "From here on " + on.Name + " works on this part, from " + from, Author: store.Author{Kind: "app", ID: "app", Name: "App"}})
+			Text: "This part goes on in a new folder on " + on.Name + ", from " + from, Author: store.Author{Kind: "app", ID: "app", Name: "App"}})
 	}
 	if err != nil {
 		return tree, err
@@ -146,6 +147,39 @@ func (e *Engine) updateTool(s *projectState, part partSpec, place bench.Place) m
 			return text + ": " + strings.Join(files, ", "), e.saveLocked(ctx, s)
 		},
 	}
+}
+
+// bringIn brings what a part builds on now into the folder that it goes on in,
+// when the plan has changed that since, and says so for its worker.
+func (e *Engine) bringIn(ctx context.Context, s *projectState, part partSpec, place bench.Place) (news string, err error) {
+	tree, current := place.Tree(), true
+	s.mu.Lock()
+	done := maps.Clone(s.Completed)
+	s.mu.Unlock()
+	for _, folder := range append([]workspace.Worktree{tree}, tree.Siblings...) {
+		tip, err := e.cfg.Workspaces.InternalTip(ctx, folder.Project)
+		if err != nil {
+			return "", err
+		}
+		has := func(tip, commit string) bool { return e.cfg.Workspaces.Contains(ctx, folder.Project, tip, commit) }
+		current = current && has(tip, folder.Base) && !slices.ContainsFunc(part.Dependencies, func(id string) bool {
+			built := done[id].Integration
+			if built.Commit == "" { // it changed nothing, and may have tried all there was
+				return !has(folder.Base, tip)
+			}
+			return built.Worktree.Project.CommonDir == folder.Project.CommonDir && !has(folder.Base, built.Commit)
+		})
+	}
+	if current {
+		return "", nil
+	}
+	answer, err := e.updateTool(s, part, place).Handle(ctx, nil)
+	if errors.Is(err, bench.ErrAway) || errors.Is(err, bench.ErrGone) {
+		return "", err
+	} else if err != nil { // its worker can put that right
+		answer = "It failed: " + err.Error()
+	}
+	return "\nWhat this part builds on has changed since then, so the app has called get_finished_work for you. " + answer, nil
 }
 
 // errNoCheck is a check that can't run once more, as nothing on the main

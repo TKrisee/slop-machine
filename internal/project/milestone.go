@@ -193,17 +193,21 @@ func applyRevision(s *projectState, next plan) {
 		if receipt, ok := s.Completed[id]; ok {
 			kept[id] = receipt
 		}
-		if tree, ok := s.Attempts[id]; ok {
-			attempts[id] = tree
-		}
 	}
-	// An unfinished part that is listed again goes on in its folder, unless
-	// it now builds on other work.
-	for _, part := range next.Parts {
+	// An unfinished part that is listed again goes on with its work, whatever
+	// it needs now (prepareWavePart, bringIn).
+	for i, part := range next.Parts {
 		tree, unfinished := s.Attempts[part.ID]
-		i := slices.IndexFunc(s.Plan.Parts, func(old partSpec) bool { return old.ID == part.ID })
-		if unfinished && next.Milestone.Number == s.Plan.Milestone.Number && i >= 0 && sameGround(s.Plan.Parts[i], part, next.Changes.Keep) {
-			attempts[part.ID] = tree
+		if !unfinished || next.Milestone.Number != s.Plan.Milestone.Number {
+			continue
+		}
+		attempts[part.ID] = tree
+		member, err := s.member(part.Folder)
+		for _, path := range tree.Writable() { // its work may have changes there
+			if err == nil && member.Repository.Equal(tree.Project) && !slices.Contains(part.Submodules, path) {
+				next.Parts[i].Submodules = append(slices.Clone(next.Parts[i].Submodules), path)
+				next.Parts[i].ReadSubmodules = slices.DeleteFunc(slices.Clone(next.Parts[i].ReadSubmodules), func(read string) bool { return read == path })
+			}
 		}
 	}
 	for id, tree := range s.Attempts {
@@ -235,14 +239,6 @@ func (s *projectState) setPlan(next plan) {
 	s.Plan = next
 	target := &s.Roadmap[next.Milestone.Number-1]
 	target.Name, target.Title, target.TryIt = next.Milestone.Name, next.Milestone.Title, next.Milestone.TryIt
-}
-
-// sameGround reports whether a part listed again starts from the same files:
-// the same submodules, and the same parts below it, which all stay.
-func sameGround(old, next partSpec, kept []string) bool {
-	return slices.Equal(old.Submodules, next.Submodules) && slices.Equal(old.ReadSubmodules, next.ReadSubmodules) &&
-		slices.Equal(old.Dependencies, next.Dependencies) &&
-		!slices.ContainsFunc(next.Dependencies, func(id string) bool { return !slices.Contains(kept, id) })
 }
 
 // askLead runs a Lead turn. Chat messages reach it at its next step, and at
