@@ -3,6 +3,7 @@ package project
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -453,19 +454,22 @@ func TestWhatAPlanCanSayAboutEarlyParts(t *testing.T) {
 	}
 }
 
-// A used-up allowance pauses the project only when this milestone needs it.
-func TestEarlyWorkWithoutAllowanceRests(t *testing.T) {
+// A used-up allowance pauses the project only when this milestone needs it. The
+// Lead isn't asked about early work that no computer can do now either.
+func TestEarlyWorkThatNothingCanDoNowRests(t *testing.T) {
 	t.Parallel()
 	f := earlyFixture(t, partSpec{ID: "p-next"})
 	limited := &modelOutcomeError{Outcome: runner.OutcomeLimited, Provider: "codex"}
 	for _, part := range f.state.Plan.Parts { // the other provider's is used up, too
 		f.state.known(part.ID, func(f *partFacts) { f.limited = limited })
 	}
-	if err := f.settlePart(t.Context(), f.state, startedPart{result: partResult{part: f.state.Plan.part("p-next"), err: limited}}, ""); err != nil {
-		t.Fatal(err)
-	}
-	if part, _ := storedPart(t, f, "p-next"); part.Status != "queued" || part.WaitsFor != store.MilestoneID(f.state.ProjectID, 2) || len(f.waiting()) != 0 {
-		t.Errorf("it is %q and waits for %q", part.Status, part.WaitsFor)
+	for _, stop := range []error{limited, fmt.Errorf("%w: none of the customer's computers can do this part now", errBlocked)} {
+		if err := errors.Join(f.projectPlan(t.Context(), f.state), f.settlePart(t.Context(), f.state, startedPart{result: partResult{part: f.state.Plan.part("p-next"), err: stop}}, "")); err != nil {
+			t.Fatal(err)
+		}
+		if part, _ := storedPart(t, f, "p-next"); part.Status != "queued" || part.WaitsFor != store.MilestoneID(f.state.ProjectID, 2) || len(f.waiting()) != 0 {
+			t.Errorf("after %v it is %q and waits for %q", stop, part.Status, part.WaitsFor)
+		}
 	}
 	if err := f.settlePart(t.Context(), f.state, startedPart{result: partResult{part: f.state.Plan.part("p-main"), err: limited}}, ""); len(limitedProviders(err)) != 1 {
 		t.Errorf("this milestone's own part: %v", err)

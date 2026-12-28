@@ -122,7 +122,7 @@ function CardView({ c, onChannel, onAnswer, onChooseFolder, onOpenPart, onLaunch
           <span class="pill ok">delivered</span> <b>{f.name}</b><code>{f.commit.slice(0, 7)}</code></li>)}</ul>}
         {c.tryIt.length > 0 && <div class="delivery-steps"><div class="lbl">What to try</div><ul>{c.tryIt.map(step => <li key={step}>{fmt(step, onChannel)}</li>)}</ul></div>}
         {onLaunch && <div class="answer-row"><button type="button" class="btn pri" onClick={onLaunch}><Icon name="play" size={14} /> Open the app</button>{launch?.command && <span class="runs">Runs: <code>{launch.command}</code></span>}</div>}
-        {c.mergedCheckSkipped && <p class="muted">Each part passed its own check, but none ran on all of it together.</p>}
+        {c.mergedCheckSkipped && <p class="muted">Each part passed its own check, but no single check covers all of it together.</p>}
         <details class="card-details"><summary>Details</summary>
           <div class="kv">
             {!c.folders?.length && c.folder && <><span class="k">Folder</span><span><code>{c.folder}</code></span></>}
