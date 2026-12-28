@@ -594,6 +594,14 @@ func TestUnfinishedWorkMovesAlong(t *testing.T) {
 	part.System = "plan9"
 	gittest.Write(t, moves(den, "first.txt", "second.txt"), "third.txt", "third\n")
 	part.System = runtime.GOOS
+	secret := filepath.Join(den.mine[s.Attempts["p-one"].Path].Path, ".env")
+	gittest.Write(t, filepath.Dir(secret), ".env", "KEY=1\n")
+	if _, err := e.prepareWavePart(ctx, s, *part); !errors.Is(err, errBlocked) || !strings.Contains(err.Error(), ".env") {
+		t.Fatalf("what can't come along is dropped: %v", err)
+	}
+	if err := os.Remove(secret); err != nil {
+		t.Fatal(err)
+	}
 	moves(nil, "first.txt", "second.txt", "third.txt")
 }
 
@@ -752,10 +760,18 @@ func TestAPartWithoutAFolderWaitsForAnotherComputer(t *testing.T) {
 	if _, err := e.prepareWavePart(ctx, s, part); err != nil {
 		t.Fatal(err)
 	}
-	clear(pc.mine)
 	pc.change(func(c *bench.Computer) { c.Disk = false })
 	box.leave(0)
 	box.change(func(c *bench.Computer) { c.System = "plan9" })
+	if c, until, err := e.awaited(ctx, s, part); err != nil || !until.IsZero() {
+		t.Fatalf("it has a folder, and waits for %q until %v, %v", c.ID, until, err)
+	}
+	other := part // it can't go on in its folder
+	other.Submodules = []string{"art"}
+	if c, until, err := e.awaited(ctx, s, other); err != nil || until.IsZero() || c.ID != "box" {
+		t.Fatalf("with another submodule it starts again and again: %q, %v, %v", c.ID, until, err)
+	}
+	clear(pc.mine)
 	if b, err := e.prepareWavePart(ctx, s, part); !errors.Is(err, bench.ErrAway) || b.on != "box" {
 		t.Fatalf("it doesn't wait for the other one: %q, %v", b.on, err)
 	}

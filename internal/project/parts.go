@@ -131,9 +131,9 @@ func (e *Engine) prepareWavePart(ctx context.Context, s *projectState, part part
 				s.Attempts[part.ID] = old
 			}
 			return b, e.saveLocked(ctx, s)
-		case err != nil && old.On != "" && !stays: // what has come from there has to do
 		case errors.Is(err, workspace.ErrUnsafe):
 			return b, fmt.Errorf("%w: it needs a new folder, and its work can't go along: %w", errBlocked, err)
+		case err != nil && old.On != "" && !stays: // what has come from there has to do
 		case err != nil && old.On == "", errors.Is(err, bench.ErrAway) && waits, err != nil && !errors.Is(err, bench.ErrAway) && !errors.Is(err, bench.ErrGone):
 			return b, err
 		case errors.Is(err, bench.ErrGone):

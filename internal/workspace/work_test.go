@@ -121,8 +121,8 @@ func TestCommitRefusesFilesInASubmoduleTheWorkDoesNotHave(t *testing.T) {
 // and of a changed file the worker hears once.
 func TestASubmoduleTheWorkOnlyReadsIsPutBack(t *testing.T) {
 	t.Parallel()
-	m, p, _ := submoduleProject(t, "art")
-	tree := prepare(t, m, p, "", "art").Allow(nil)
+	m, p, _ := submoduleProject(t, "art", "audio")
+	tree := prepare(t, m, p, "", "art", "audio").Allow(nil)
 	gittest.Write(t, tree.Path, "part.txt", "work\n")
 	asBefore := func() {
 		t.Helper()
@@ -138,8 +138,9 @@ func TestASubmoduleTheWorkOnlyReadsIsPutBack(t *testing.T) {
 	gittest.Write(t, tree.Path, "part.txt", "more work\n")
 	gittest.Write(t, tree.Path, "art/made/cache.bin", "cache\n")
 	gittest.Write(t, tree.Path, "art/asset.txt", "changed\n")
+	gittest.Write(t, tree.Path, "audio/asset.txt", "changed\n")
 	_, err := m.Commit(t.Context(), tree, "Part")
-	if !errors.Is(err, ErrUnsafe) || !strings.Contains(err.Error(), "the app has put") || !strings.Contains(err.Error(), "art/asset.txt") || strings.Contains(err.Error(), "cache") {
+	if !errors.Is(err, ErrUnsafe) || !strings.Contains(err.Error(), "the app has put") || !strings.Contains(err.Error(), "art/asset.txt") || !strings.Contains(err.Error(), "audio/asset.txt") || strings.Contains(err.Error(), "cache") {
 		t.Fatalf("its worker hears %v", err)
 	}
 	asBefore()

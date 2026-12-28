@@ -181,6 +181,7 @@ func (m *Manager) Commit(ctx context.Context, tree Worktree, subject string) (st
 			return "", err
 		}
 	}
+	var changed error // in submodules it only reads
 	for _, sub := range tree.Project.Submodules {
 		at := slices.IndexFunc(tree.Submodules, func(c SubmoduleCheckout) bool { return c.Path == sub.Path })
 		if at < 0 {
@@ -191,9 +192,7 @@ func (m *Manager) Commit(ctx context.Context, tree Worktree, subject string) (st
 		}
 		child := tree.Submodules[at]
 		if child.ReadOnly {
-			if err := m.putBack(ctx, child); err != nil {
-				return "", err
-			}
+			changed = errors.Join(changed, m.putBack(ctx, child))
 			continue
 		}
 		link, err := m.Commit(ctx, child.Tree, subject)
@@ -203,6 +202,9 @@ func (m *Manager) Commit(ctx context.Context, tree Worktree, subject string) (st
 		if _, err := m.gitIn(ctx, tree, nil, "update-index", "--cacheinfo", "160000", link, sub.Path); err != nil {
 			return "", err
 		}
+	}
+	if changed != nil {
+		return "", changed
 	}
 	if len(unstaged) != 0 {
 		if err := m.onPaths(ctx, tree, unstaged, "add"); err != nil {

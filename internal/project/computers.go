@@ -254,10 +254,10 @@ func (e *Engine) awaited(ctx context.Context, s *projectState, part partSpec) (b
 		return bench.Computer{}, time.Time{}, err
 	}
 	if on, listed := e.computer(tree.On); stays && listed {
-		if on.Reachable {
+		if on.Reachable && tree.Has(selectedSubmodules(part)) {
 			return bench.Computer{}, time.Time{}, nil
 		}
-		if until := bench.GivenUp(on, e.since); until.After(time.Now()) {
+		if until := bench.GivenUp(on, e.since); !on.Reachable && until.After(time.Now()) {
 			return on, until, nil
 		}
 	}

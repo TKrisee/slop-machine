@@ -150,6 +150,11 @@ func TestAPartListedAgainKeepsItsWork(t *testing.T) {
 	if err := os.Remove(filepath.Join(same.Path, ".env")); err != nil {
 		t.Fatal(err)
 	}
+	// The app was stopped in the middle of a check, which had changed a file.
+	if _, err := e.cfg.Workspaces.BeginCheck(t.Context(), same, "Part"); err != nil {
+		t.Fatal(err)
+	}
+	gittest.Write(t, same.Path, "scene.txt", "by the check\n")
 	other := begin(nil, []string{"unused", "art"})
 	if sameFolder(other, first) {
 		t.Fatal("its folder doesn't have the other submodule")

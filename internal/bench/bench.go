@@ -215,6 +215,10 @@ func (l *Local) Resume(ctx context.Context, tree workspace.Worktree) error {
 }
 
 func (l *Local) Save(ctx context.Context, job Job, tree workspace.Worktree) (workspace.Worktree, error) {
+	err := l.Resume(ctx, tree) // what a check that was cut short changed isn't the work
+	if err != nil {
+		return tree, err
+	}
 	commit, err := l.cfg.Workspaces.BeginCheck(ctx, tree, job.Subject)
 	if err == nil {
 		err = l.cfg.Workspaces.KeepWork(ctx, job.Project, tree, commit)
