@@ -252,7 +252,7 @@ func (e *Engine) readChat(ctx context.Context, s *projectState, at *seat) (chang
 			if bare && out.Plan != nil {
 				return errors.New("a contextual skill request needs a reply without a new plan")
 			}
-			return e.validateStartTurn(ctx, s, *out)
+			return e.validateStartTurn(ctx, s, *out, at.heard)
 		case out.GoOn && !change.held:
 			return errors.New("go_on is only for work that the customer wants to go on after it was stopped or paused")
 		case out.Review != nil || out.Done:
@@ -355,7 +355,7 @@ func (e *Engine) speak(ctx context.Context, s *projectState, out *leadTurn, key 
 	if err := e.letWait(ctx, s, out.Waiting, heard); err != nil {
 		return err
 	}
-	if out.Pause == "pause" || out.Pause == "pause-now" {
+	if out.pauses() {
 		// The Lead took its time, so what counts is how the project is now.
 		now, err := e.copyOf(ctx, s.ChannelID)
 		if now != nil && operatorMessage(heard).Seq > now.ControlSeq && (now.Starting || !now.Done || out.Plan != nil) {

@@ -44,7 +44,7 @@ func (e *Engine) prepareStart(ctx context.Context, s *projectState) error {
 	var out leadTurn
 	prompt := "Read the request in " + packet + ". " + s.startPrompt() +
 		"\nReturn the start card with the plan for the first milestone or, when you aren't confident what they mean or need something only they can set up, one blocking question."
-	if err := e.askLead(ctx, lead, s, at, "Reading your request", prompt, &out, func() error { return e.validateStartTurn(ctx, s, out) }); err != nil {
+	if err := e.askLead(ctx, lead, s, at, "Reading your request", prompt, &out, func() error { return e.validateStartTurn(ctx, s, out, at.heard) }); err != nil {
 		return err
 	}
 	return e.applyStart(ctx, s, out, leadSource{key: "start:" + rand.Text(), messages: at.heard})
@@ -69,8 +69,9 @@ func (s *projectState) startPrompt() string {
 	return prompt + " The plan is revision 1 with based_on_revision null and empty changes lists. When they want nothing done for now, return done true and a reply instead of a card or a question."
 }
 
-// validateStartTurn checks a Lead's turn before the start.
-func (e *Engine) validateStartTurn(ctx context.Context, s *projectState, out leadTurn) error {
+// validateStartTurn checks a Lead's turn before the start. When the customer
+// wrote meanwhile that all work should stop, Resume has the card written.
+func (e *Engine) validateStartTurn(ctx context.Context, s *projectState, out leadTurn, heard []store.Message) error {
 	open, err := e.openQuestions(ctx, s)
 	if err != nil {
 		return err
@@ -95,7 +96,7 @@ func (e *Engine) validateStartTurn(ctx context.Context, s *projectState, out lea
 	case out.Start != nil:
 		return validateStart(*out.Start, out.Plan)
 	case len(out.Questions) > 1 || len(out.Questions) == 1 && !out.Questions[0].Blocking ||
-		len(out.Questions) == 0 && !waits && !s.Done:
+		len(out.Questions) == 0 && !waits && !s.Done && !(out.pauses() && operatorMessage(heard).ID != ""):
 		return errors.New("return the start card, one blocking question, or done when there is nothing to do for now")
 	}
 	return nil

@@ -176,6 +176,9 @@ type leadTurn struct {
 	Waiting     []partWait     `json:"waiting"`
 }
 
+// pauses reports that the customer wants all work to stop or pause.
+func (t *leadTurn) pauses() bool { return t.Pause == "pause" || t.Pause == "pause-now" }
+
 // partWait is a stopped part that goes on with another part or with the answer
 // to an open question, whose ID on is.
 type partWait struct {

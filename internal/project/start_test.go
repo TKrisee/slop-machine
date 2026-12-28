@@ -307,6 +307,30 @@ func TestAStartWaitsForTheProvidersReset(t *testing.T) {
 	}
 }
 
+// A customer who has all work stopped while the Lead still reads their request
+// gets the card after Resume.
+func TestAPauseBeforeTheStartKeepsTheRequest(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	stops := leadTurn{Pause: "pause-now", Replies: []reply{{Text: "Everything stops."}}}
+	e, _, s := waitingProject(t, stops, startTurn("Customers book themselves."))
+	if e.validateStartTurn(ctx, s, stops, nil) == nil {
+		t.Fatal("the Lead paused the work by itself")
+	}
+	say(t, e, s.ChannelID, "Stop all work for now.")
+	handled(t, answerChat(t, e, s))
+	pending, err := e.cfg.Store.PendingProjectInputs(ctx)
+	if err != nil || len(pending) != 1 || messageControl(pending[0]) != "pause-now" || !s.Starting || s.Done {
+		t.Fatalf("the project doesn't wait for its pause: %+v, starting %v, done %v, %v", pending, s.Starting, s.Done, err)
+	}
+	handled(t, e.handleControl(ctx, s, pending[0], "pause-now"))
+	handled(t, e.handleControl(ctx, s, say(t, e, s.ChannelID, "/resume"), "resume"))
+	handled(t, e.execute(ctx, s))
+	if openCard(t, e, s.ChannelID).Card.Start == nil {
+		t.Fatal("no start card after Resume")
+	}
+}
+
 // The customer can say yes to the card in the chat. A question about it
 // leaves it open, and no other agent can start the work.
 func TestSayingYesInTheChatStartsTheWork(t *testing.T) {
