@@ -107,7 +107,7 @@ func (e *Engine) prepareWavePart(ctx context.Context, s *projectState, part part
 		if err == nil {
 			err = at.Resume(ctx, old)
 		}
-		waits := listed && givenUp(there, e.since).After(time.Now())
+		waits := listed && bench.GivenUp(there, e.since).After(time.Now())
 		switch {
 		case err == nil:
 			e.gave(there.ID)
@@ -138,10 +138,10 @@ func (e *Engine) prepareWavePart(ctx context.Context, s *projectState, part part
 	switch {
 	case err != nil:
 		return beginning{}, err
-	case !c.until.IsZero():
-		return beginning{on: c.awaited.ID}, bench.ErrAway
+	case !c.Until.IsZero():
+		return beginning{on: c.Awaited.ID}, bench.ErrAway
 	case c.ID == "":
-		return beginning{}, fmt.Errorf("%w: none of the customer's computers can do this part now. %s", errBlocked, strings.Join(c.why, "; "))
+		return beginning{}, fmt.Errorf("%w: none of the customer's computers can do this part now. %s", errBlocked, strings.Join(c.Why, "; "))
 	}
 	if same {
 		// With a word after it, a check that passed there doesn't count as

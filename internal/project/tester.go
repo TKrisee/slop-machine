@@ -155,9 +155,9 @@ func (e *Engine) testerIs(ctx context.Context, run *testRun, state string) error
 // test is the Tester's one turn, on a computer that is chosen like a part's.
 // When that one gets out of reach, another one starts over.
 func (e *Engine) test(ctx context.Context, run *testRun) (text string, err error) {
-	need := demand{}
+	need := bench.Demand{}
 	if run.allowed != "" {
-		need.access = store.AccessMedium
+		need.Access = store.AccessMedium
 	}
 	for {
 		moved := e.computersChanged()
@@ -165,17 +165,17 @@ func (e *Engine) test(ctx context.Context, run *testRun) (text string, err error
 		if err != nil {
 			return "", err
 		}
-		if !on.until.IsZero() {
+		if !on.Until.IsZero() {
 			select {
 			case <-moved:
-			case <-time.After(time.Until(on.until)):
+			case <-time.After(time.Until(on.Until)):
 			case <-ctx.Done():
 				return "", ctx.Err()
 			}
 			continue
 		}
 		if on.ID == "" {
-			return "", fmt.Errorf("no computer can do it now: %s", strings.Join(on.why, "; "))
+			return "", fmt.Errorf("no computer can do it now: %s", strings.Join(on.Why, "; "))
 		}
 		if text, err = e.testOn(ctx, run, on.Computer); !errors.Is(err, bench.ErrAway) {
 			return text, err

@@ -23,167 +23,35 @@ import (
 // commit that came here.
 
 const (
-	// awayLimit is how long work waits for a computer that can't be reached.
-	awayLimit = 10 * time.Minute
-	// A task that was just given takes this share of a computer's room until
-	// the measurement can show what it really takes.
-	taskShare, taskShows = 0.2, 2 * time.Minute
-	// nearlyEqual is a difference in room that matters less than having the
-	// project's files already.
-	nearlyEqual = 0.1
+	// taskShows is when the measured room shows what a task that was just given takes.
+	taskShows = 2 * time.Minute
 	// mostLost is how often in a row a part's work is lost with its computer
 	// before another one gets it. The work itself may be what brings that down.
 	mostLost = 3
 )
 
-// demand is what a part or the Tester needs of the computer that does it.
-type demand struct {
-	system          string // a GOOS, or "" for any
-	access          store.Access
-	servers         []string // names of MCP servers
-	provider, avoid string   // whose model it is, and whose it can't be. "" is anyone
-	installs        bool     // a program that the app installs, which it does only on the main computer
-	not             []string // the computers that turned out not to be able to do it
-}
-
-// allocation is what choose knows besides the computers themselves.
-type allocation struct {
-	only  string                     // the computer the operator chose for the project, or ""
-	ready map[string]store.Readiness // what an agent found out on the others
-	files []string                   // the others that have the project's files
-	given map[string]int             // tasks that were just given out
-	since time.Time                  // when the app started: before that nobody was reached
-}
-
-// chosen is the computer that gets the work. Without one, awaited is what may
-// still come back until then, or nobody can do it. why says it of the others.
-type chosen struct {
-	bench.Computer
-	awaited bench.Computer
-	until   time.Time
-	why     []string
-}
-
-// choose is the one rule for who gets work. The operator may have chosen a
-// computer for the project; when that can't be reached for a while, the main
-// one does the work until it is back. Otherwise everyone who can do it counts,
-// the main computer too, and the one with the most room gets it, however full
-// they are. What only one can do that is away, or where an agent still tries
-// the project out, waits for it. What nobody can do as things are goes to the
-// main computer, where a card asks the operator for what is missing, unless it
-// needs another system.
-func choose(list []bench.Computer, d demand, a allocation, now time.Time) (c chosen) {
-	only := slices.IndexFunc(list, func(c bench.Computer) bool { return c.ID == a.only })
-	if only > 0 && !list[only].Reachable {
-		if until := givenUp(list[only], a.since); until.After(now) {
-			return chosen{awaited: list[only], until: until}
-		}
-		only = 0
-	}
-	if only >= 0 {
-		d.not = nil // it may be able to by now
-	}
-	best := 0.0
-	for i, computer := range list {
-		found, tried := a.ready[computer.ID]
-		why := d.lacks(computer)
-		switch {
-		case only >= 0 && i != only:
-			why = "the project doesn't run there"
-		case why != "" || i == 0 || only == i:
-		case d.installs:
-			why = "the app installs the program only on the main computer"
-		case tried && !found.Ready:
-			why = found.Missing
-		case !tried && (d.system == "" || d.system == list[0].System):
-			why = "no agent has tried the project there yet"
-		}
-		if why != "" {
-			c.why = append(c.why, computer.Name+": "+why)
-			continue
-		}
-		room := computer.Room - taskShare*float64(a.given[computer.ID])
-		if i == 0 || slices.Contains(a.files, computer.ID) {
-			room += nearlyEqual
-		}
-		if c.ID == "" || room > best {
-			c.Computer, best = computer, room
-		}
-	}
-	if c.ID != "" {
-		return c
-	}
-	for _, computer := range list[1:] { // the only one that can may be away, still tried out, or not heard of since the start
-		there, until := computer, givenUp(computer, a.since)
-		there.Reachable = true
-		found, tried := a.ready[computer.ID]
-		if only < 0 && !d.installs && (d.lacks(there) == "" || computer.Seen.IsZero() && cmp.Or(d.system, computer.System) == computer.System) && found.Ready == tried && until.After(now) && until.After(c.until) {
-			c.awaited, c.until = computer, until
-		}
-	}
-	if c.until.IsZero() && only <= 0 && (d.system == "" || d.system == list[0].System) {
-		c.Computer = list[0]
-	}
-	return c
-}
-
-// givenUp is when work stops waiting for a computer that can't be reached. An
-// app that has just started gives them time to connect again.
-func givenUp(c bench.Computer, started time.Time) time.Time {
-	if started.After(c.Seen) {
-		return started.Add(awayLimit)
-	}
-	return c.Seen.Add(awayLimit)
-}
-
-// lacks says what a computer doesn't have of what work needs, or "".
-func (d demand) lacks(c bench.Computer) string {
-	access := c.Access
-	if c.System == "windows" { // agents always have the command tool there, see Access.Programs
-		access = max(access, store.AccessMedium)
-	}
-	missing := slices.IndexFunc(d.servers, func(name string) bool { return !slices.Contains(c.Servers, name) })
-	switch {
-	case d.system != "" && d.system != c.System:
-		return "it has another system"
-	case access < d.access:
-		return "its access level is too low"
-	case missing >= 0:
-		return "it has no connection to " + d.servers[missing]
-	case !c.Reachable:
-		return "it can't be reached"
-	case slices.Contains(d.not, c.ID):
-		return "it couldn't do this before"
-	case !slices.ContainsFunc(c.Providers, func(name string) bool { return name != d.avoid && (d.provider == "" || d.provider == name) }):
-		return "nobody is signed in there who could do it"
-	case !c.Disk:
-		return "it doesn't have enough free disk space"
-	}
-	return ""
-}
-
 // demand is what a part needs of its computer.
-func (s *projectState) demand(part partSpec) demand {
-	d := demand{system: part.System}
+func (s *projectState) demand(part partSpec) bench.Demand {
+	d := bench.Demand{System: part.System}
 	if part.Model != nil {
-		d.provider, _ = bench.SplitModel(*part.Model)
+		d.Provider, _ = bench.SplitModel(*part.Model)
 	}
 	if part.Image {
-		d.provider = "codex"
+		d.Provider = "codex"
 	}
 	for _, need := range part.AccessNeeds {
-		d.access = max(d.access, map[string]store.Access{"outside_sandbox": store.AccessMedium, "home_folder": store.AccessHigh, "full_access": store.AccessFull}[need.Access])
-		d.installs = d.installs || need.Program != ""
+		d.Access = max(d.Access, map[string]store.Access{"outside_sandbox": store.AccessMedium, "home_folder": store.AccessHigh, "full_access": store.AccessFull}[need.Access])
+		d.Installs = d.Installs || need.Program != ""
 	}
 	for _, need := range part.Needs {
 		if need.Role == "worker" {
-			d.servers = append(d.servers, need.Server)
+			d.Servers = append(d.Servers, need.Server)
 		}
 	}
 	known := s.known(part.ID)
-	d.not = known.not
+	d.Not = known.not
 	if known.limited != nil {
-		d.provider, d.avoid = "", known.limited.Provider
+		d.Provider, d.Avoid = "", known.limited.Provider
 	}
 	return d
 }
@@ -314,14 +182,14 @@ func (e *Engine) computerName(on string) string {
 
 // chooseFor is choose with what is known now. The work counts as given once
 // it is asked for with give.
-func (e *Engine) chooseFor(ctx context.Context, projectID string, d demand, files []string, give bool) (chosen, error) {
+func (e *Engine) chooseFor(ctx context.Context, projectID string, d bench.Demand, files []string, give bool) (bench.Chosen, error) {
 	list := e.computers()
-	if len(list) == 1 && (d.system == "" || d.system == list[0].System) {
-		return chosen{Computer: list[0]}, nil
+	if len(list) == 1 && (d.System == "" || d.System == list[0].System) {
+		return bench.Chosen{Computer: list[0]}, nil
 	}
 	settings, err := e.cfg.Store.Settings(ctx)
 	if err := errors.Join(err, e.ownRules(ctx, projectID, &list[0])); err != nil {
-		return chosen{}, err
+		return bench.Chosen{}, err
 	}
 	e.activeMu.Lock()
 	defer e.activeMu.Unlock()
@@ -330,12 +198,12 @@ func (e *Engine) chooseFor(ctx context.Context, projectID string, d demand, file
 		e.tasks[id] = slices.DeleteFunc(times, func(at time.Time) bool { return time.Since(at) > taskShows })
 		given[id] = len(e.tasks[id])
 	}
-	c := choose(list, d, allocation{only: settings.ProjectComputers[projectID], ready: settings.ProjectReadiness[projectID], files: files, given: given, since: e.since}, time.Now())
+	c := bench.Choose(list, d, bench.Allocation{Only: settings.ProjectComputers[projectID], Ready: settings.ProjectReadiness[projectID], Files: files, Given: given, Since: e.since}, time.Now())
 	if give {
 		if c.ID != "" {
 			e.tasks[c.ID] = append(e.tasks[c.ID], time.Now()) // under the same lock as the choice, for the next one
 		}
-		slog.Debug("a computer for a task", "project", projectID, "taken", c.Name, "room", c.Room, "just given", given[c.ID], "waits for", c.awaited.Name, "not", c.why)
+		slog.Debug("a computer for a task", "project", projectID, "taken", c.Name, "room", c.Room, "just given", given[c.ID], "waits for", c.Awaited.Name, "not", c.Why)
 	}
 	return c, nil
 }
@@ -349,7 +217,7 @@ func (e *Engine) gave(computer string) {
 
 // partComputer chooses the computer for a part that begins, or that can't go
 // on where it was.
-func (e *Engine) partComputer(ctx context.Context, s *projectState, part partSpec, give bool) (chosen, error) {
+func (e *Engine) partComputer(ctx context.Context, s *projectState, part partSpec, give bool) (bench.Chosen, error) {
 	s.mu.Lock()
 	var files []string
 	for _, tree := range s.Attempts {
@@ -376,12 +244,12 @@ func (e *Engine) awaited(ctx context.Context, s *projectState, part partSpec) (b
 		if on.Reachable {
 			return bench.Computer{}, time.Time{}, nil
 		}
-		if until := givenUp(on, e.since); until.After(time.Now()) {
+		if until := bench.GivenUp(on, e.since); until.After(time.Now()) {
 			return on, until, nil
 		}
 	}
 	c, err := e.partComputer(ctx, s, part, false)
-	return c.awaited, c.until, err
+	return c.Awaited, c.Until, err
 }
 
 // stays reports whether a part can go on in its folder. What couldn't be done

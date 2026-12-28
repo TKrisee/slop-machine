@@ -414,93 +414,6 @@ func workerOf(t *testing.T, p anyRemoteProject, id string) (part store.Part, mem
 	return part, member
 }
 
-func TestWhoGetsWork(t *testing.T) {
-	t.Parallel()
-	now := time.Now()
-	started := now.Add(-time.Hour)
-	yes, no := store.Readiness{Ready: true}, store.Readiness{Missing: "PHP isn't there."}
-	// The Mac is busy, the PC and the box are free, and the box has other things.
-	fresh := func() []bench.Computer {
-		return []bench.Computer{
-			{ID: store.MainComputer, Name: "Mac", System: "darwin", Reachable: true, Providers: []string{"codex"}, Room: 0.2, Disk: true},
-			{ID: "pc", Name: "PC", System: "windows", Reachable: true, Seen: now, Providers: []string{"codex"}, Room: 0.9, Disk: true},
-			{ID: "box", Name: "Box", System: "linux", Reachable: true, Seen: now, Access: store.AccessHigh, Servers: []string{"docs"}, Providers: []string{"codex", "claude"}, Room: 0.85, Disk: true},
-		}
-	}
-	for _, c := range []struct {
-		name    string
-		demand  demand
-		change  func([]bench.Computer)
-		only    string
-		ready   map[string]store.Readiness
-		files   []string
-		given   map[string]int
-		want    string // the computer, "" for none
-		awaited string
-	}{
-		{name: "the most room", want: "pc"},
-		{name: "just given tasks count", given: map[string]int{"pc": 1}, want: "box"},
-		{name: "full computers still work", given: map[string]int{"pc": 9, "box": 9, "main": 5}, want: "main"},
-		{name: "the project's files, when about equal", files: []string{"box"}, want: "box"},
-		{name: "nobody has tried the project there", ready: map[string]store.Readiness{}, want: "main"},
-		{name: "not ready", ready: map[string]store.Readiness{"pc": no, "box": yes}, want: "box"},
-		{name: "a system", demand: demand{system: "linux"}, want: "box"},
-		{name: "a system nobody was asked about", demand: demand{system: "linux"}, ready: map[string]store.Readiness{}, want: "box"},
-		{name: "a system that lacks something", demand: demand{system: "linux"}, ready: map[string]store.Readiness{"box": no}},
-		{name: "a system that nobody has", demand: demand{system: "plan9"}},
-		{name: "a system whose computer is away", demand: demand{system: "linux"}, change: func(l []bench.Computer) { l[2].Reachable = false }, awaited: "box"},
-		{name: "a system whose computer is away for long", demand: demand{system: "linux"}, change: func(l []bench.Computer) { l[2].Reachable, l[2].Seen = false, now.Add(-time.Hour) }},
-		{name: "access", demand: demand{access: store.AccessHigh}, want: "box"},
-		{name: "Windows has the command tool", demand: demand{access: store.AccessMedium}, given: map[string]int{"box": 3}, want: "pc"},
-		{name: "access nobody allows gives the card", demand: demand{access: store.AccessFull}, want: "main"},
-		{name: "a connection", demand: demand{servers: []string{"docs"}}, want: "box"},
-		{name: "a connection where no agent has tried the project", demand: demand{servers: []string{"docs"}}, ready: map[string]store.Readiness{}, awaited: "box"},
-		{name: "a connection whose computer is away", demand: demand{servers: []string{"docs"}}, change: func(l []bench.Computer) { l[2].Reachable = false }, awaited: "box"},
-		{name: "a connection whose computer is away for long", demand: demand{servers: []string{"docs"}}, change: func(l []bench.Computer) { l[2].Reachable, l[2].Seen = false, now.Add(-time.Hour) }, want: "main"},
-		{name: "a connection where the project isn't ready", demand: demand{servers: []string{"docs"}}, ready: map[string]store.Readiness{"box": no}, want: "main"},
-		{name: "a provider", demand: demand{provider: "claude"}, want: "box"},
-		{name: "a provider without allowance", demand: demand{avoid: "codex"}, want: "box"},
-		{name: "a program the app installs", demand: demand{installs: true}, want: "main"},
-		{name: "it couldn't before", demand: demand{not: []string{"pc"}}, want: "box"},
-		{name: "away", change: func(l []bench.Computer) { l[1].Reachable = false }, want: "box"},
-		{name: "no disk space", change: func(l []bench.Computer) { l[1].Disk = false }, want: "box"},
-		{name: "no disk space on the main one", given: map[string]int{"pc": 9, "box": 9}, change: func(l []bench.Computer) { l[0].Disk = false }, want: "pc"},
-		{name: "no disk space anywhere", change: func(l []bench.Computer) { l[0].Disk, l[1].Disk, l[2].Disk = false, false, false }, want: "main"},
-		{name: "the operator's choice", only: "box", want: "box"},
-		{name: "the choice isn't asked", only: "box", ready: map[string]store.Readiness{"box": no}, demand: demand{installs: true}, want: "box"},
-		{name: "the main one chosen", only: "main", want: "main"},
-		{name: "the choice is away", only: "pc", change: func(l []bench.Computer) { l[1].Reachable = false }, awaited: "pc"},
-		{name: "the choice is away for long", only: "pc", change: func(l []bench.Computer) { l[1].Reachable, l[1].Seen = false, now.Add(-time.Hour) }, want: "main"},
-		{name: "the choice can't", only: "pc", demand: demand{servers: []string{"docs"}}},
-	} {
-		list := fresh()
-		if c.change != nil {
-			c.change(list)
-		}
-		if c.ready == nil {
-			c.ready = map[string]store.Readiness{"pc": yes, "box": yes}
-		}
-		got := choose(list, c.demand, allocation{only: c.only, ready: c.ready, files: c.files, given: c.given, since: started}, now)
-		if got.ID != c.want || got.awaited.ID != c.awaited || (c.awaited != "") != got.until.After(now) {
-			t.Errorf("%s: %q does it, waits for %q until %v, want %q and %q. Not: %q", c.name, got.ID, got.awaited.ID, got.until, c.want, c.awaited, got.why)
-		}
-	}
-	list := fresh()
-	list[1].Reachable, list[1].Seen = false, now.Add(-time.Hour)
-	if got := choose(list, demand{}, allocation{only: "pc", since: now.Add(-time.Minute)}, now); got.awaited.ID != "pc" {
-		t.Errorf("an app that has just started doesn't give a computer time to connect: %+v", got)
-	}
-	list[1] = bench.Computer{ID: "pc", Name: "PC", System: "windows"} // all that is known before that
-	for _, d := range []demand{{system: "windows"}, {servers: []string{"assets"}}} {
-		if got := choose(list, d, allocation{since: now.Add(-time.Minute)}, now); got.awaited.ID != "pc" {
-			t.Errorf("a part that needs %+v doesn't wait for it to connect: %+v", d, got)
-		}
-	}
-	if got := choose(list, demand{system: "plan9"}, allocation{since: now.Add(-time.Minute)}, now); got.ID != "" || got.awaited.ID != "" {
-		t.Errorf("a part waits for a system that nobody has: %+v", got)
-	}
-}
-
 // Ten parts that start together don't all go to the computer that was free.
 func TestPartsThatStartTogetherSpreadOut(t *testing.T) {
 	t.Parallel()
@@ -581,7 +494,7 @@ func TestAPartWaitsForItsComputer(t *testing.T) {
 func TestAnotherComputerTakesOver(t *testing.T) {
 	t.Parallel()
 	for name, leave := range map[string]func(*elsewhere){
-		"away for long": func(pc *elsewhere) { pc.leave(awayLimit + time.Minute) },
+		"away for long": func(pc *elsewhere) { pc.leave(bench.AwayLimit + time.Minute) },
 		"removed": func(pc *elsewhere) {
 			pc.leave(0)
 			pc.computerList.mu.Lock()
@@ -658,12 +571,12 @@ func TestUnfinishedWorkMovesAlong(t *testing.T) {
 	applyRevision(s, next)
 	part = &s.Plan.Parts[0]
 	gittest.Write(t, moves(pc, "first.txt"), "second.txt", "second\n")
-	pc.leave(awayLimit + time.Minute)
+	pc.leave(bench.AwayLimit + time.Minute)
 	box := pc.add(t, e, s, "box", "Box")
 	box.change(func(c *bench.Computer) { c.System = "plan9" })
 	moves(box, "first.txt", "second.txt")
 	clear(box.mine) // so nothing is sent
-	box.leave(awayLimit + time.Minute)
+	box.leave(bench.AwayLimit + time.Minute)
 	part.System = ""
 	moves(nil, "first.txt", "second.txt")
 }
@@ -1022,7 +935,7 @@ func TestAPartElsewhereAsksForTheLeadsConnection(t *testing.T) {
 func TestFilesThatDidNotArriveAreMadeAgain(t *testing.T) {
 	t.Parallel()
 	for name, lose := range map[string]func(*elsewhere){
-		"away":            func(pc *elsewhere) { pc.leave(awayLimit + time.Minute) },
+		"away":            func(pc *elsewhere) { pc.leave(bench.AwayLimit + time.Minute) },
 		"its folder gone": func(pc *elsewhere) { pc.mu.Lock(); clear(pc.mine); pc.mu.Unlock() },
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -1375,7 +1288,7 @@ func TestAProjectThatRunsOnOneComputer(t *testing.T) {
 	}
 	delivered(t, p)
 	pc.leave(0)
-	if c, err := p.engine.partComputer(ctx, p.state, p.state.Plan.Parts[0], false); err != nil || c.awaited.ID != "pc" {
+	if c, err := p.engine.partComputer(ctx, p.state, p.state.Plan.Parts[0], false); err != nil || c.Awaited.ID != "pc" {
 		t.Fatalf("nothing waits for it: %+v, %v", c, err)
 	}
 }
