@@ -240,6 +240,37 @@ func TestEarlyWorkHasToPassItsCheckAgain(t *testing.T) {
 	waitFor(t, "the project", func() bool { return loadState(t, f.Engine, f.state.ChannelID).Done })
 }
 
+// One that needs the customer's answer when the milestone ends waits for it, also
+// once its own milestone has begun.
+func TestEarlyWorkThatAsksAtTheEndWaits(t *testing.T) {
+	t.Parallel()
+	f := earlyFixture(t, partSpec{ID: "p-next"}, partSpec{ID: "p-other"})
+	f.grace = patience
+	f.answer = func(prompt string) leadTurn { return f.second(prompt) }
+	runEngine(t, f.Engine)
+	f.waitFor("four workers", func() bool { return f.began("p-main", "p-tests", "p-next", "p-other") })
+	f.finish["p-main"] <- "Done."
+	f.finish["p-tests"] <- "Done."
+	f.milestoneEnds()
+	f.mu.Lock()
+	clear(f.workers)
+	f.mu.Unlock()
+	if _, _, err := f.say(t.Context(), store.ChatPost{ProjectID: f.state.ProjectID, From: workerID(f.state.partID(f.state.Plan.part("p-next"))), Text: "Which name should it print?", Ask: []string{"Any"}}); err != nil {
+		t.Fatal(err)
+	}
+	f.finish["p-next"] <- "Which name should it print?"
+	f.finish["p-other"] <- "Done."
+	f.waitFor("the other one to go on", func() bool { return f.began("p-other") })
+	if part, _ := storedPart(t, f, "p-next"); part.Status != "queued" || part.Note != "Waits for your answer" {
+		t.Errorf("the page shows it as %q, %q", part.Status, part.Note)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.began("p-next") {
+		t.Error("it goes on without the answer")
+	}
+}
+
 func storedPart(t *testing.T, f *chatFixture, id string) (store.Part, bool) {
 	t.Helper()
 	snapshot, err := f.cfg.Store.Snapshot(t.Context())

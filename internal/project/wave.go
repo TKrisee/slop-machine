@@ -164,7 +164,7 @@ func (e *Engine) runParts(ctx context.Context, s *projectState, packet string) e
 			part.stop()
 			part.leave()
 			delete(running, item.result.part.ID)
-			if stopped := item.result; ctx.Err() == nil && !part.dropped && (ending || part.yields) && errors.Join(item.setup, stopped.err) != nil {
+			if stopped := item.result; ctx.Err() == nil && !part.dropped && (ending || part.yields) && errors.Join(item.setup, stopped.err) != nil && !errors.Is(stopped.err, errBlocked) {
 				failures = errors.Join(failures, e.partProgress(ctx, s, stopped.part, "queued", "It stopped, as the milestone before it comes first", stopped.tree, stopped.provider, stopped.model))
 			} else if ctx.Err() == nil && !part.dropped {
 				// A part whose next turn a pause refused goes on after it.

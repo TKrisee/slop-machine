@@ -124,7 +124,7 @@ func GivenUp(c Computer, started time.Time) time.Time {
 // provider is signed in that c doesn't have.
 func (d Demand) Beyond(c Computer, list []Computer) bool {
 	return slices.ContainsFunc(list, func(other Computer) bool {
-		return other.Reachable && cmp.Or(d.System, other.System) == other.System &&
+		return d.Lacks(other) == "" &&
 			slices.ContainsFunc(other.Providers, func(name string) bool { return !slices.Contains(c.Providers, name) })
 	})
 }

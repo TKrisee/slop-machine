@@ -878,11 +878,13 @@ func TestAPartFinishedThereLackedNothing(t *testing.T) {
 
 // All computers work with the same accounts. So a part that runs into the limit
 // elsewhere goes on there with another provider, or the project waits. Only when
-// this computer has a provider that the other one doesn't, it goes on here.
+// this computer has a provider that the other one doesn't and the part can use it,
+// it goes on here.
 func TestALimitElsewhereCountsLikeOneHere(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {
 		switches, other bool     // to another provider, which has an allowance
+		image           bool     // only Codex can do it
 		here            []string // the providers that the main computer is signed in to
 		turns           []bool   // of the workers, whether there
 	}{
@@ -891,6 +893,7 @@ func TestALimitElsewhereCountsLikeOneHere(t *testing.T) {
 		"without switching":           {other: true, here: []string{"codex"}, turns: []bool{true}},
 		"an account only there":       {here: []string{"claude"}, turns: []bool{true, false}},
 		"an account only here":        {switches: true, here: []string{"claude", "codex"}, turns: []bool{true, false}},
+		"one here that can't do it":   {image: true, here: []string{"claude"}, turns: []bool{true}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -903,6 +906,10 @@ func TestALimitElsewhereCountsLikeOneHere(t *testing.T) {
 				return nil, nil
 			}, "p-one")
 			pc.list[0].Providers = c.here
+			p.state.Plan.Parts[0].Image = c.image
+			if err := p.engine.save(t.Context(), p.state); err != nil {
+				t.Fatal(err)
+			}
 			router := p.engine.cfg.Runner.(*testRouter)
 			router.Providers["claude"] = router.Providers["codex"]
 			router.Resolve = func(_ context.Context, opts runner.SessionOptions) (runner.SessionOptions, error) {
