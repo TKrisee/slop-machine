@@ -121,3 +121,50 @@ func TestWorkEndsWithItsTurnOrAGivenUpCall(t *testing.T) {
 	<-l.gone
 	l.says(first, "error: context canceled")
 }
+
+// Several calls wait for the operator at once, beside a command. A message, or
+// the end of a call's time, sets one aside, and the same call gets its answer later.
+func TestCallsWaitForTheOperator(t *testing.T) {
+	l := newLongCall(t)
+	defer l.Open(t.Context())()
+	answers := map[string]chan string{"add": make(chan string), "remove": make(chan string)}
+	ask := func(call string, limit time.Duration) <-chan string {
+		said := make(chan string, 1)
+		go func() {
+			text, err := l.Ask(t.Context(), call, limit, func(ctx context.Context) (string, error) {
+				select {
+				case text := <-answers[call]:
+					return text, nil
+				case <-ctx.Done():
+					return "", ctx.Err()
+				}
+			})
+			if said <- text; err != nil {
+				t.Errorf("%s: %q %v", call, text, err)
+			}
+		}()
+		return said
+	}
+	command := l.call(t.Context(), false)
+	add, remove := ask("add", time.Hour), ask("remove", time.Hour)
+	l.waits(command)
+	l.waits(add)
+	answers["remove"] <- "allowed"
+	l.says(remove, "allowed")
+	handed := l.Message()
+	l.says(command, "early")
+	l.says(add, "")
+	handed()
+	l.says(ask("add", time.Millisecond), "")
+	answers["add"] <- "denied" // while the agent is at something else
+	l.says(ask("add", time.Hour), "denied")
+
+	// An answer is for one call, however many the agent makes at once.
+	first, second := ask("add", time.Hour), ask("add", time.Hour)
+	l.waits(first)
+	answers["add"] <- "allowed"
+	answers["add"] <- "denied"
+	if one, other := <-first, <-second; one == other {
+		t.Fatalf("one answer counted twice: %q", one)
+	}
+}
