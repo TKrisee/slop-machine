@@ -65,6 +65,11 @@ export function httpEngine() {
     })));
   }
 
+  /** A request whose answer says nothing more than that it worked. */
+  async function command(endpoint: string, body: object = {}) {
+    await post(endpoint, body);
+  }
+
   async function get<T>(endpoint: string): Promise<T> {
     return responseData<T>(await signedIn(() => fetch(endpoint)));
   }
@@ -144,48 +149,28 @@ export function httpEngine() {
       return () => { clearInterval(watch); connection.close(); };
     },
     /** Tells the app that the operator is back at the page, so it sees at once what they did elsewhere. */
-    async returned() {
-      await post('/api/returned', {});
-    },
+    returned: () => command('/api/returned'),
     async send(command: SendCommand) {
       return (await post<{ message: Message }>('/api/send', command)).message;
     },
-    async read(channelId: string, seq: number) {
-      await post('/api/read', { channelId, seq });
-    },
-    async edit(messageId: string, text: string) {
-      await post('/api/edit', { messageId, text });
-    },
-    async remove(messageId: string) {
-      await post('/api/delete', { messageId });
-    },
-    async react(messageId: string, emoji: string, on: boolean) {
-      await post('/api/react', { messageId, emoji, on });
-    },
-    async answer(messageId: string, text?: string, optionId?: string, clientId: string = crypto.randomUUID()) {
-      await post('/api/answer', { messageId, clientId, text, optionId });
-    },
-    async control(projectId: string, action: ControlAction) {
-      await post('/api/control', { projectId, clientId: crypto.randomUUID(), action });
-    },
+    read: (channelId: string, seq: number) => command('/api/read', { channelId, seq }),
+    edit: (messageId: string, text: string) => command('/api/edit', { messageId, text }),
+    remove: (messageId: string) => command('/api/delete', { messageId }),
+    react: (messageId: string, emoji: string, on: boolean) => command('/api/react', { messageId, emoji, on }),
+    answer: (messageId: string, text?: string, optionId?: string, clientId: string = crypto.randomUUID()) => command('/api/answer', { messageId, clientId, text, optionId }),
+    control: (projectId: string, action: ControlAction) => command('/api/control', { projectId, clientId: crypto.randomUUID(), action }),
     /** Open the delivered app (file or local server); stopLaunch ends a running one. */
     async launch(projectId: string) {
       return post<{ url?: string; running: boolean }>('/api/launch', { projectId });
     },
-    async stopLaunch(projectId: string) {
-      await post('/api/launch/stop', { projectId });
-    },
+    stopLaunch: (projectId: string) => command('/api/launch/stop', { projectId }),
     /** Brings the finished tasks into the project's own folder. `files` are the operator's unsaved ones in the way, and
      * `programs` have the folder open: nothing happened then. With anyway the files named before are put aside for the update and back after it. */
     async updateFolder(projectId: string, anyway: boolean, files: string[]) {
       return post<{ files?: string[]; programs?: string[]; note?: string }>('/api/project/folder', { projectId, anyway, files });
     },
-    async openFolder(messageId: string) {
-      await post(`/api/messages/${messageId}/folder`, {});
-    },
-    async openInbox(id: string) {
-      await post('/api/inbox', { id });
-    },
+    openFolder: (messageId: string) => command(`/api/messages/${messageId}/folder`),
+    openInbox: (id: string) => command('/api/inbox', { id }),
     async search(q: string, projectId?: string, before?: string) {
       const query = new URLSearchParams({ q, limit: '50' });
       if (projectId) query.set('projectId', projectId);
@@ -199,30 +184,16 @@ export function httpEngine() {
       const body = await uploadFile('/api/attachments', form, onProgress) as { attachment: Attachment };
       return body.attachment;
     },
-    async updateSettings(patch: SettingsPatch) {
-      await post('/api/settings', patch);
-    },
+    updateSettings: (patch: SettingsPatch) => command('/api/settings', patch),
     /** Shows a code for one more computer. */
-    async addComputer() {
-      await post('/api/computers/add', {});
-    },
-    async stopAdding() {
-      await post('/api/computers/stop', {});
-    },
-    async removeComputer(id: string) {
-      await post('/api/computers/remove', { id });
-    },
+    addComputer: () => command('/api/computers/add'),
+    stopAdding: () => command('/api/computers/stop'),
+    removeComputer: (id: string) => command('/api/computers/remove', { id }),
     /** Has an agent there look again whether it can work on the project. */
-    async checkComputer(projectId: string, computerId: string) {
-      await post('/api/computers/check', { projectId, computerId });
-    },
+    checkComputer: (projectId: string, computerId: string) => command('/api/computers/check', { projectId, computerId }),
     /** Makes this computer belong to the one at the address. */
-    async joinComputer(address: string, code: string) {
-      await post('/api/computers/join', { address, code });
-    },
-    async leaveComputer() {
-      await post('/api/computers/leave', {});
-    },
+    joinComputer: (address: string, code: string) => command('/api/computers/join', { address, code }),
+    leaveComputer: () => command('/api/computers/leave'),
     /** The last release check, without contacting GitHub. */
     async updateStatus() {
       return get<UpdateStatus>('/api/update');
@@ -241,20 +212,14 @@ export function httpEngine() {
     async skills() {
       return (await get<{ skills: SkillRow[] }>('/api/skills')).skills;
     },
-    async archiveSkill(name: string, archived: boolean) {
-      await post('/api/skills/state', { name, archived });
-    },
+    archiveSkill: (name: string, archived: boolean) => command('/api/skills/state', { name, archived }),
     async mcpServers() {
       return (await get<{ servers: McpServer[] }>('/api/mcp/servers')).servers ?? [];
     },
     /** Add servers from a standard `{ mcpServers: {...} }` object, or with `id`, replace that server (one entry).
      * On edit, secret keys left out keep their value, a string replaces it and null removes it. */
-    async saveMcpServers(config: { mcpServers: Record<string, unknown> }, id?: string) {
-      await post('/api/mcp/servers', id ? { id, ...config } : config);
-    },
-    async removeMcpServer(id: string) {
-      await post('/api/mcp/servers/remove', { id });
-    },
+    saveMcpServers: (config: { mcpServers: Record<string, unknown> }, id?: string) => command('/api/mcp/servers', id ? { id, ...config } : config),
+    removeMcpServer: (id: string) => command('/api/mcp/servers/remove', { id }),
     async mcpSignInStatus(flowId: string): Promise<{ status: McpSignInStatus }> {
       await session();
       const response = await fetch(`/api/mcp/servers/signin/status?flowId=${encodeURIComponent(flowId)}`);
@@ -262,54 +227,32 @@ export function httpEngine() {
       if (response.status === 404) return { status: 'expired' };
       return responseData<{ status: McpSignInStatus }>(response);
     },
-    async cancelMcpSignIn(flowId: string) {
-      await post('/api/mcp/servers/signin/cancel', { flowId });
-    },
+    cancelMcpSignIn: (flowId: string) => command('/api/mcp/servers/signin/cancel', { flowId }),
     /** Starts the browser sign-in (or retries discovery) for a web server. Browser sign-in returns a url to open;
      * device sign-in (GitHub) returns a flow with a code the operator enters on the verification page. */
     async signInMcpServer(id: string) {
       return post<McpSignIn>('/api/mcp/servers/signin', { id });
     },
     /** Changes one rule. Without an id it is a new one, and without a text it goes. */
-    async changeRule(projectId: string, id: string, text: string) {
-      await post('/api/project/rule', { projectId, id, text });
-    },
+    changeRule: (projectId: string, id: string, text: string) => command('/api/project/rule', { projectId, id, text }),
     /** Decides about a tool for good. With null, what was decided is forgotten. */
-    async decideTool(projectId: string, { server, role, tool }: ToolDecision, allow: boolean | null) {
-      await post('/api/project/tool', { projectId, server, role, tool, allow });
-    },
+    decideTool: (projectId: string, { server, role, tool }: ToolDecision, allow: boolean | null) => command('/api/project/tool', { projectId, server, role, tool, allow }),
     /** Gives the project another name or icon. An empty icon brings the letters of its name back. */
-    async changeLook(projectId: string, look: { name?: string; icon?: string }) {
-      await post('/api/project/look', { projectId, ...look });
-    },
-    async updateProject(projectId: string, patch: ProjectPatch) {
-      await post('/api/project', { projectId, ...patch });
-    },
+    changeLook: (projectId: string, look: { name?: string; icon?: string }) => command('/api/project/look', { projectId, ...look }),
+    updateProject: (projectId: string, patch: ProjectPatch) => command('/api/project', { projectId, ...patch }),
     /** Stops the project and removes it from Slop Machine. An added folder's current state is kept on a local backup
      * branch, then the folder is put back to how it was when added. A folder Slop Machine created is deleted. */
-    async removeProject(projectId: string) {
-      await post('/api/project/remove', { projectId });
-    },
+    removeProject: (projectId: string) => command('/api/project/remove', { projectId }),
     /** Adds an existing git repository to a project; refused while a milestone runs or when another project owns it. */
-    async addProjectFolder(projectId: string, path: string) {
-      await post('/api/project/folders', { projectId, path });
-    },
-    async removeProjectFolder(projectId: string, folderId: string) {
-      await post('/api/project/folders/remove', { projectId, folderId });
-    },
-    async openDebugLogs() {
-      await post('/api/debug/open', {});
-    },
-    async quit() {
-      await post('/api/quit', {});
-    },
+    addProjectFolder: (projectId: string, path: string) => command('/api/project/folders', { projectId, path }),
+    removeProjectFolder: (projectId: string, folderId: string) => command('/api/project/folders/remove', { projectId, folderId }),
+    openDebugLogs: () => command('/api/debug/open'),
+    quit: () => command('/api/quit'),
     /** Explicit operator action: the engine scans this computer's skill folders only when asked. */
     async scanLocalSkills() {
       return (await get<{ localImports: LocalSkill[] }>('/api/skills/local-imports')).localImports;
     },
-    async importSkills(names: string[]) {
-      await post('/api/skills/import', { names });
-    },
+    importSkills: (names: string[]) => command('/api/skills/import', { names }),
     /** Adds one skill from its files, each with its path: a zip, a folder or a SKILL.md. */
     async uploadSkill(files: [string, File][]) {
       const form = new FormData();
@@ -319,12 +262,8 @@ export function httpEngine() {
     async skillFiles(name: string) {
       return (await get<{ files: SkillFile[] }>(`/api/skills/files?name=${encodeURIComponent(name)}`)).files;
     },
-    async pin(messageId: string, on: boolean) {
-      await post('/api/pin', { messageId, on });
-    },
-    async markUnread(messageId: string) {
-      await post('/api/unread', { messageId });
-    },
+    pin: (messageId: string, on: boolean) => command('/api/pin', { messageId, on }),
+    markUnread: (messageId: string) => command('/api/unread', { messageId }),
     async history(channelId: string, opts: { before?: number; threadOf?: string; pinned?: boolean; limit?: number }) {
       const query = new URLSearchParams({ channel: channelId, limit: String(opts.limit ?? 100) });
       if (opts.before) query.set('before', String(opts.before));
