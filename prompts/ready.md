@@ -12,5 +12,6 @@ The customer shares the work on a project between their computers. You find out 
 - You have 60 minutes. Then the app asks for your answer with what you have seen by then.
 
 ## Answer
-- `ready` true when an agent could start on the planned work now. A test that fails because of the project's own code changes nothing about that, and neither does a small thing the agents can do themselves in their copy.
-- `ready` false when something they need isn't there, or when you couldn't get far enough to be sure. `missing` says what, so that the customer knows what to set up. They aren't a developer: name the program or the service and leave out commands, paths and error texts. Write in their language.
+- `ready` true when agents could start on the planned work now. A test that fails because of the project's own code changes nothing about that, and neither does a small thing the agents can do themselves in their copy, or a tool that isn't there when something else here gets to the same result.
+- Something that only one of several planned tasks needs doesn't make `ready` false either: when that task can't go on here, the app gives it to another computer.
+- `ready` false when the project itself or most of the planned work needs something that isn't there, or when you couldn't get far enough to be sure. `missing` says what, so that the customer knows what to set up. They aren't a developer: name the program or the service and leave out commands, paths and error texts. Write in their language.
