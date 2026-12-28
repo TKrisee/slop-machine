@@ -1,9 +1,11 @@
 package project
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -78,16 +80,16 @@ func (e *Engine) heldParts(ctx context.Context, s *projectState) (held []string,
 		}
 	}
 	waits, err := e.waits(ctx, s)
-	if err != nil || len(waits) == 0 {
-		return held, err != nil
-	}
-	pending, err := e.cfg.Store.PendingProjectInputs(ctx)
-	if err != nil {
+	pending, pendingErr := e.cfg.Store.PendingProjectInputs(ctx)
+	if errors.Join(err, pendingErr) != nil {
 		return nil, true
 	}
-	for id := range waits {
+	maps.DeleteFunc(waits, func(id, _ string) bool { // a message ends the wait
 		worker := workerID(store.ProjectPartID(s.ProjectID, s.Plan.Milestone.Number, id))
-		if s.canWait(waits, id, cards) && !slices.ContainsFunc(pending, func(m store.Message) bool { return m.TargetMemberID == worker && !isNonWorkInput(m) }) {
+		return slices.ContainsFunc(pending, func(m store.Message) bool { return m.TargetMemberID == worker && !isNonWorkInput(m) })
+	})
+	for id := range waits {
+		if s.canWait(waits, id, cards) {
 			held = append(held, id)
 		}
 	}
@@ -135,10 +137,7 @@ func (s *projectState) canWait(waits map[string]string, id string, open []store.
 func (e *Engine) saveQuestions(ctx context.Context, s *projectState, questions []question, source string) error {
 	for _, question := range questions {
 		key := "question-" + safeID(source+"\n"+question.Text)
-		assumption := ""
-		if question.Assumption != nil {
-			assumption = *question.Assumption
-		}
+		assumption := *cmp.Or(question.Assumption, new(string))
 		continuing := "Work can continue while we wait."
 		if question.Blocking {
 			continuing = "The work waits for this."

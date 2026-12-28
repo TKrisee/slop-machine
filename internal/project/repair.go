@@ -42,9 +42,9 @@ func (s *projectState) stopped(pending []store.Message) (parts []string) {
 // of the milestone runs. The third failure in a row, with no part finished in
 // between, pauses the project: a large milestone may have more of them, but not
 // one where nothing works. Several before the Lead has looked count as one.
-// So does the third stop of one part, whatever the reason, without a word from
-// the customer in between: the Lead and its worker can't solve it alone. A part
-// that waits for another worker's word or end needs none, except in a circle.
+// So does the third stop of one part without a word from the customer: the Lead
+// and its worker can't solve it alone. One that only waits rests then, as long as
+// another part goes on. For another worker it does so at once, without the Lead.
 func (e *Engine) partStopped(ctx context.Context, s *projectState, r partResult) error {
 	waits, waitsErr := e.waits(ctx, s)
 	on, onErr := e.cfg.Store.PartOfWorker(ctx, s.ProjectID, s.Plan.Milestone.Number, r.awaits)
@@ -58,6 +58,12 @@ func (e *Engine) partStopped(ctx context.Context, s *projectState, r partResult)
 	}
 	note := fmt.Sprintf("%s%s:%d:", stoppedNote, r.part.ID, s.Plan.Milestone.Number) // another milestone may have the same ID
 	if before, err := e.cfg.Store.AppNotesSince(ctx, s.ChannelID, note); err != nil || before >= 2 {
+		held, _ := e.heldParts(ctx, s)
+		for _, other := range readyParts(s.Plan, s.Completed) {
+			if errors.Is(r.err, errBlocked) && r.workerName != "" && other.ID != r.part.ID && !slices.Contains(append(held, s.stopped(pending)...), other.ID) {
+				return errors.Join(err, e.rest(ctx, s, r.part.ID, other.ID))
+			}
+		}
 		return errors.Join(err, e.pauseOnFailure(ctx, s, fmt.Errorf("%w on “%s”: %w", errStuck, r.part.Title, r.err)))
 	}
 	if !errors.Is(r.err, errBlocked) && len(s.stopped(pending)) == 0 {
@@ -118,10 +124,9 @@ func (e *Engine) settled(ctx context.Context, s *projectState, out leadTurn, hea
 			!writes(worker.Name) &&
 			!slices.ContainsFunc(pending, func(m store.Message) bool { return m.TargetMemberID == worker.ID && !isNonWorkInput(m) }) {
 			asked, askedErr := e.cfg.Store.WaitForAnswer(ctx, s.ChannelID, worker.ID, id)
-			if err = errors.Join(err, askedErr); asked {
-				continue
+			if err = errors.Join(err, askedErr); !asked {
+				err = errors.Join(err, fmt.Errorf("say how the stopped part %s goes on: a reply to %s, a revised plan, what it waits for in waiting, or a blocking question that names it in parts", id, worker.Name))
 			}
-			err = errors.Join(err, fmt.Errorf("say how the stopped part %s goes on: a reply to %s, a revised plan, what it waits for in waiting, or a blocking question that names it in parts", id, worker.Name))
 		}
 	}
 	return err
@@ -178,8 +183,7 @@ func partExecutionError(part string, cause error) error {
 
 func (e *Engine) repairWorkFailure(ctx context.Context, s *projectState, cause error) (bool, error) {
 	var failure *workFailure
-	if !errors.As(cause, &failure) || s.Repairs >= 2 ||
-		s.Control != "" || s.Delivery != nil {
+	if !errors.As(cause, &failure) || s.Repairs >= 2 || s.Control != "" || s.Delivery != nil {
 		return false, nil
 	}
 	packet, err := e.contextPacket(ctx, s)
@@ -199,18 +203,15 @@ func (e *Engine) repairWorkFailure(ctx context.Context, s *projectState, cause e
 	if err != nil {
 		return true, err
 	}
-	prompt := fmt.Sprintf("The milestone's work failed. Project context: %s. Failure: %s. Return a revised plan for this milestone, or a blocking question.",
-		packet, learningTail(cause.Error()))
+	prompt := fmt.Sprintf("The milestone's work failed. Project context: %s. Failure: %s. Return a revised plan for this milestone, or a blocking question.", packet, learningTail(cause.Error()))
 	var output leadTurn
 	err = e.askLead(ctx, channel, s, at, "Adapting after a failed check", prompt, &output, func() error {
 		if output.Review != nil || output.Done {
 			return errors.New("repair cannot review or complete an unchecked change")
 		}
 		if output.Plan == nil {
-			for _, question := range output.Questions {
-				if question.Blocking {
-					return nil
-				}
+			if slices.ContainsFunc(output.Questions, func(q question) bool { return q.Blocking }) {
+				return nil
 			}
 			return errors.New("return a corrected plan, or a genuine blocking question")
 		}

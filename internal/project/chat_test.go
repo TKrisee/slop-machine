@@ -1278,12 +1278,40 @@ func TestAStoppedPartWaitsForAnotherOne(t *testing.T) {
 	}
 }
 
-// The Lead and a worker that can't solve something alone don't go in circles:
-// the third stop is the customer's to know, and their word starts anew.
+// The Lead and a worker that can't solve something alone don't go in circles.
+// While others work, a part that waits rests from the third stop on. When nothing
+// else goes on, that is the customer's to know, and their word starts anew.
 func TestAPartThatStopsAgainAndAgainReachesTheCustomer(t *testing.T) {
 	t.Parallel()
 	f := newChatFixture(t)
 	ctx, s := t.Context(), f.state
+	rests := func() bool { held, _ := f.heldParts(ctx, s); return slices.Contains(held, s.Plan.Parts[0].ID) }
+	for stop := range 5 {
+		if stop == 4 { // the other part waited for this one, until it got the answer
+			if err := f.rest(ctx, s, s.Plan.Parts[1].ID, s.Plan.Parts[0].ID); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := f.cfg.Store.SendAppMessage(ctx, store.AppMessageInput{ChannelID: s.ChannelID, ClientID: "answer", TargetMemberID: workerID(s.partID(s.Plan.Parts[1].ID)), Text: "It's the left one."}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := f.partStopped(ctx, s, partResult{part: s.Plan.Parts[0], workerName: "Worker 1", awaits: "Lead", err: errBlocked}); err != nil {
+			t.Fatal(err)
+		}
+		if s.paused() || rests() != (stop >= 2) || len(f.waiting()) != min(stop+1, 2)+stop/4 {
+			t.Fatalf("stop %d: paused %v, it rests %v, the Lead has %d notes", stop+1, s.paused(), rests(), len(f.waiting()))
+		}
+	}
+	// One that couldn't even begin would try again without a pause.
+	if err := f.partStopped(ctx, s, partResult{part: s.Plan.Parts[0], err: errBlocked}); err != nil || !s.paused() {
+		t.Fatalf("it goes on without its worker: %v", err)
+	}
+	s.Completed[s.Plan.Parts[1].ID] = partReceipt{ID: s.Plan.Parts[1].ID}
+	if rests() {
+		t.Fatal("it doesn't try again after the other part")
+	}
+	s.goOn(store.Message{Seq: 1 << 40})
+	say(t, f.Engine, s.ChannelID, "Go on.")
 	for round := range 2 {
 		for stop := range 3 {
 			if err := f.partStopped(ctx, s, partResult{part: s.Plan.Parts[0], err: errBlocked}); err != nil {
