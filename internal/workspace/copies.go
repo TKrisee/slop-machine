@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/TKrisee/slop-machine/internal/checkscratch"
 )
@@ -149,7 +151,7 @@ func (m *Manager) dropSet(ctx context.Context, set string, trees []Worktree, pro
 		}
 	}
 	gone := filepath.Join(m.root, "gone-"+filepath.Base(set))
-	if err := os.Rename(set, gone); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := rename(set, gone); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	var failure error
@@ -160,6 +162,18 @@ func (m *Manager) dropSet(ctx context.Context, set string, trees []Worktree, pro
 		failure = errors.Join(failure, m.changeWorktrees(ctx, tree.Project.Folder, "remove", "--force", tree.Path))
 	}
 	return errors.Join(failure, checkscratch.RemoveAll(gone))
+}
+
+// rename moves a folder. Windows refuses that as long as a program that has
+// just been ended is still on its way out of it.
+func rename(from, to string) (err error) {
+	for wait := 50 * time.Millisecond; ; wait *= 2 {
+		err = os.Rename(from, to)
+		if err == nil || errors.Is(err, os.ErrNotExist) || runtime.GOOS != "windows" || wait > 4*time.Second {
+			return err
+		}
+		time.Sleep(wait)
+	}
 }
 
 // ArchiveRef keeps the work of a folder that isn't combined. For one on another

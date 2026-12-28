@@ -363,10 +363,13 @@ func (h *helper) remove(ctx context.Context, attempt string) error {
 	if err == nil {
 		err = h.files.Forget(ctx, r.Assignment)
 	}
-	if err != nil {
-		return err // the next begin tries again
+	if err == nil {
+		err = os.Remove(h.recordFile(attempt))
 	}
-	return os.Remove(h.recordFile(attempt))
+	if err != nil {
+		slog.Warn("a folder whose work is over stays until the next connection", "attempt", attempt, "error", err)
+	}
+	return err
 }
 
 func (h *helper) drop(ctx context.Context, _ *link.Peer, in attemptID) (none, error) {
