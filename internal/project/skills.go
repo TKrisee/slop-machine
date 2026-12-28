@@ -17,7 +17,7 @@ func (e *Engine) settlePartSkills(ctx context.Context, s *projectState, part par
 		return part, nil
 	}
 	if _, err := e.cfg.Store.SendAppMessage(ctx, store.AppMessageInput{
-		ChannelID: "thread:" + store.ProjectPartID(s.ProjectID, s.Plan.Milestone.Number, part.ID), ClientID: "missing-optional-skills",
+		ChannelID: "thread:" + s.partID(part), ClientID: "missing-optional-skills",
 		Text: "This part will continue without skills that aren’t available in the library. Skipped " + learningTail(strings.Join(missing, ", ")) + ".",
 	}); err != nil {
 		return part, err

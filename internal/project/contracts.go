@@ -73,7 +73,8 @@ type partSpec struct {
 	Effort         *string         `json:"effort"`
 	Narrow         bool            `json:"narrow"`
 	Image          bool            `json:"image,omitempty"`
-	System         string          `json:"system,omitempty"` // the GOOS of the only computers that can do it
+	System         string          `json:"system,omitempty"`    // the GOOS of the only computers that can do it
+	Milestone      int             `json:"milestone,omitempty"` // the next one's number for a part that begins early, else 0
 	waited         string          // for its worker: what it waited for and has now
 }
 
@@ -267,7 +268,7 @@ func validateStart(start startProposal, first *plan) error {
 	if err := validateRoadmap(start.Requirements, start.Milestones); err != nil {
 		return err
 	}
-	return errors.Join(validatePlan(*first, nil, start.Milestones[0]), first.tooLarge(plan{}))
+	return errors.Join(validatePlan(*first, nil, start.Milestones[0], start.Milestones[1:]...), first.tooLarge(plan{}, mostParts))
 }
 
 func validateRoadmap(requirements []requirement, roadmap []milestone) error {
@@ -324,7 +325,33 @@ func (s *projectState) validateRevision(out leadTurn, number int) error {
 	if out.Plan == nil {
 		return errors.New("a changed roadmap comes with a plan revision; keep the parts that go on")
 	}
-	return validatePlan(*out.Plan, &s.Plan, roadmap[number-1])
+	before := s.before(number)
+	for _, part := range before.Parts {
+		receipt, done := s.Completed[part.ID]
+		if done && (receipt.Early || number != s.Plan.Milestone.Number) && !slices.Contains(out.Plan.Changes.Keep, part.ID) {
+			return fmt.Errorf("part %s is finished and delivered already: keep it, and plan a new part for what should change", part.ID)
+		}
+	}
+	return validatePlan(*out.Plan, &before, roadmap[number-1], roadmap[number:]...)
+}
+
+// before is the plan that one for milestone number revises: the current one,
+// or what is planned of the next one already. Everything else that this builds
+// on is delivered then.
+func (s *projectState) before(number int) plan {
+	was := s.Plan
+	if number == was.Milestone.Number {
+		return was
+	}
+	was.Milestone, was.Parts = milestone{Number: number}, nil
+	for _, part := range s.Plan.Parts {
+		if part.Milestone == number {
+			part.Dependencies = slices.DeleteFunc(slices.Clone(part.Dependencies), func(id string) bool { return s.Plan.part(id).Milestone != number })
+			part.Milestone = 0
+			was.Parts = append(was.Parts, part)
+		}
+	}
+	return was
 }
 
 func absent(value *string) bool {
@@ -334,8 +361,10 @@ func absent(value *string) bool {
 // validatePlan checks what the engine needs to run a plan: the roadmap
 // milestone it belongs to, the next revision, real and unique part ids,
 // acyclic dependencies, known requirement ids, kept parts it can reuse, and
-// check commands it can run. Coverage, wording and sizes are the Lead's call.
-func validatePlan(next plan, previous *plan, expected milestone) error {
+// check commands it can run. Parts may belong to the first of the later
+// milestones, but none of this one may need them. Coverage and wording are the
+// Lead's call.
+func validatePlan(next plan, previous *plan, expected milestone, later ...milestone) error {
 	if next.Workspace != nil {
 		if err := validateWarmFolders(next.Workspace.Folders); err != nil {
 			return err
@@ -359,14 +388,23 @@ func validatePlan(next plan, previous *plan, expected milestone) error {
 		if err := validateCheck(part.Check); err != nil {
 			return fmt.Errorf("part %s: %w", part.ID, err)
 		}
+		of := expected
+		if part.Milestone != 0 {
+			if len(later) == 0 || part.Milestone != later[0].Number {
+				return fmt.Errorf("part %s is for milestone %d: a plan has parts of its own milestone and of the next one in the roadmap", part.ID, part.Milestone)
+			}
+			of = later[0]
+		}
 		for _, id := range part.Requirements {
-			if !slices.Contains(expected.Requirements, id) {
+			if !slices.Contains(of.Requirements, id) {
 				return fmt.Errorf("part %s covers unknown requirement %s", part.ID, id)
 			}
 		}
 		for _, dep := range part.Dependencies {
-			if next.part(dep).ID == "" {
+			if on := next.part(dep); on.ID == "" {
 				return fmt.Errorf("part %s depends on unknown part %s", part.ID, dep)
+			} else if part.Milestone == 0 && on.Milestone != 0 {
+				return fmt.Errorf("part %s can't depend on %s, which is for the next milestone", part.ID, dep)
 			}
 		}
 		known[part.ID] = true
@@ -386,17 +424,19 @@ func validatePlan(next plan, previous *plan, expected milestone) error {
 // mostParts is how many parts the Lead plans for a milestone at most.
 const mostParts = 15
 
-// tooLarge refuses a plan with more parts than that. A milestone that has more
-// already goes on, but doesn't grow.
-func (p plan) tooLarge(before plan) error {
-	most := mostParts
-	if p.Milestone.Number == before.Milestone.Number {
-		most = max(most, len(before.Parts))
+// tooLarge refuses a plan in which the milestone has more than most parts, or
+// the next one more than mostParts. One that has more already goes on, but
+// doesn't grow.
+func (p plan) tooLarge(before plan, most int) error {
+	n, had := len(p.current().Parts), len(before.current().Parts)
+	early, begun := len(p.Parts)-n, len(before.Parts)-had
+	if n > max(most, had) {
+		return fmt.Errorf("milestone %d can have %d parts at most, and this plan has %d: leave to later milestones what its goal can be met without", p.Milestone.Number, max(most, had), n)
 	}
-	if len(p.Parts) <= most {
-		return nil
+	if early > max(mostParts, begun) {
+		return fmt.Errorf("milestone %d can have %d parts at most, and this plan has %d", p.Milestone.Number+1, mostParts, early)
 	}
-	return fmt.Errorf("milestone %d can have %d parts at most, and this plan has %d: leave to later milestones what its goal can be met without", p.Milestone.Number, most, len(p.Parts))
+	return nil
 }
 
 // validateChanges checks the two lists the engine acts on: a kept part's
@@ -404,7 +444,7 @@ func (p plan) tooLarge(before plan) error {
 // previous revision must be cancelled, so its worker stops.
 func validateChanges(next plan, before *plan) error {
 	var old plan
-	if before != nil && next.Milestone.Number == before.Milestone.Number {
+	if before != nil {
 		old = *before
 	}
 	for _, id := range next.Changes.Keep {
@@ -430,13 +470,32 @@ func (p plan) part(id string) partSpec {
 	return partSpec{}
 }
 
+// current is the plan without the next milestone's parts.
+func (p plan) current() plan {
+	p.Parts = slices.DeleteFunc(slices.Clone(p.Parts), func(part partSpec) bool { return part.Milestone != 0 })
+	return p
+}
+
 // fillKept adds the parts the Lead keeps and didn't write out again, each part
 // in its old place. In a large milestone they are most of the plan, and no
-// message reaches the Lead while it writes.
-func (p *plan) fillKept(before plan) {
-	if p.Milestone.Number != before.Milestone.Number {
-		p.Changes = planChanges{} // a new milestone keeps nothing
-		return
+// message reaches the Lead while it writes. What was planned early of a
+// milestone that begins is kept without a word.
+func (p *plan) fillKept(before plan, begins bool) {
+	for i := range p.Parts {
+		if p.Parts[i].Milestone == p.Milestone.Number {
+			p.Parts[i].Milestone = 0
+		}
+	}
+	if begins {
+		said := p.Changes
+		p.Changes = planChanges{}
+		for _, part := range before.Parts {
+			list := &p.Changes.Keep
+			if slices.Contains(said.Cancel, part.ID) || p.part(part.ID).ID != "" && !slices.Contains(said.Keep, part.ID) {
+				list = &p.Changes.Cancel
+			}
+			*list = append(*list, part.ID)
+		}
 	}
 	var parts []partSpec
 	for _, part := range before.Parts {

@@ -127,6 +127,7 @@ export interface Message {
 export interface Part {
   id: string; projectId: string; title: string; status: 'queued' | 'running' | 'merged' | 'cancelled' | 'blocked';
   worker?: string; provider?: Provider; model?: string; effort?: Effort; note?: string;
+  /** Its number. Parts of the next milestone can begin early. */
   milestone?: number; checkCommand?: string; requirements?: string[]; skills?: string[]; worktree?: string;
   /** The folder the part changes, in a project with several folders. */
   folder?: string;

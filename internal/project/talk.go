@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -266,9 +267,13 @@ func (e *Engine) readChat(ctx context.Context, s *projectState, at *seat) (chang
 		if s.Done && out.Plan != nil {
 			number = len(s.Roadmap) + 1
 		}
+		most := mostParts
+		if !slices.ContainsFunc(at.heard, func(m store.Message) bool { return !strings.HasPrefix(m.ClientID, offerNote) }) {
+			most = 0 // free workers are no reason to add to this milestone
+		}
 		err := s.validateRevision(*out, number)
 		if err == nil && !s.repairing(at.heard) {
-			err = out.Plan.tooLarge(s.Plan)
+			err = out.Plan.tooLarge(s.before(number), most)
 		}
 		return err
 	})

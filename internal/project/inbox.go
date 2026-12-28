@@ -105,7 +105,7 @@ func (s *projectState) addressee(message store.Message) string {
 		return leadID(s.ProjectID)
 	}
 	for _, part := range s.Plan.Parts {
-		id := workerID(store.ProjectPartID(s.ProjectID, s.Plan.Milestone.Number, part.ID))
+		id := workerID(s.storedID(part))
 		if _, done := s.Completed[part.ID]; id == message.TargetMemberID && !done && !s.Done && !(byCustomer && slices.Contains(s.held, part.ID)) {
 			return id
 		}

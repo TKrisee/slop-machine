@@ -54,7 +54,7 @@ func (e *Engine) reviewPart(ctx context.Context, s *projectState, result *partRe
 	if err != nil || part.Narrow || result.commit == tree.Base && len(files) == 0 {
 		return err
 	}
-	r := &partReview{Engine: e, state: s, result: result, place: place, member: workerID(s.partID(part.ID))}
+	r := &partReview{Engine: e, state: s, result: result, place: place, member: workerID(s.partID(part))}
 	result.review = notTried
 	r.about = fmt.Sprintf("Try part %s (%s), which %s has finished. You are in its folder, %s.\nGoal: %s\nRequirements:\n- %s\nWhat the customer asked for is in %s. It is long, so search it for what you miss here.",
 		part.ID, part.Title, result.workerName, tree.Path, part.Goal, s.needs(part), packet)
@@ -98,6 +98,9 @@ func (r *partReview) look(ctx context.Context, input string) (*finding, error) {
 	setActor(ctx, "Reviewer", "is trying what "+r.result.workerName+" made")
 	select {
 	case <-pausing(ctx):
+		if r.result.part.Milestone != 0 { // it has time until its milestone begins
+			return nil, errInputPending
+		}
 		return nil, nil // the finished part counts, and the Lead reads that nobody tried it
 	default:
 	}

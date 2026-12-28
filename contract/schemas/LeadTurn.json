@@ -434,7 +434,8 @@
                   "seed_folders",
                   "needs",
                   "access_needs",
-                  "system"
+                  "system",
+                  "milestone"
                 ],
                 "properties": {
                   "id": {
@@ -553,6 +554,10 @@
                     "enum": ["darwin", "windows", "linux", null],
                     "description": "Only when one system alone can do the part, and only one that a computer in the project's state file has: darwin is macOS. Otherwise null."
                   },
+                  "milestone": {
+                    "type": ["integer", "null"],
+                    "description": "Null for a part of this plan's milestone. The next milestone's number for a part that begins early."
+                  },
                   "image": {
                     "type": "boolean",
                     "description": "True gives the part to Codex, because most of it is art that is best generated. Other workers can draw with code or use make_picture. Leave model and effort null then."
@@ -563,7 +568,7 @@
                   }
                 }
               },
-              "description": "The milestone's parts that are new or start again, usually 5 to 10 in all and at most 15. The app adds the ones named in changes.keep"
+              "description": "The parts that are new or start again, usually 5 to 10 in all for a milestone and at most 15. The app adds the ones named in changes.keep, and for a new milestone those that were planned early"
             },
             "changes": {
               "type": "object",

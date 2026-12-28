@@ -50,7 +50,7 @@ The dot beside a project is teal while it runs, green when it is done, amber whe
 
 The project header shows the current milestone, **Open project** or **Run project**, **Pause**, **Stop** or **Resume**, **Pins**, **Settings** and **Search**. From **Pause** on they are icons, with the label on hover. **Pins** lists the pinned messages whole, newest first, with their pictures, videos and cards. Point at one to jump to it in the chat, however far back it is, or to unpin it. The right panel has four tabs:
 
-- **Now**: the status, when the current milestone is done and how far it is, the questions that wait for you, and everyone at work, with what they are doing, for how many minutes, and on which model. A part that waits for something, such as a computer that can’t be reached now, says what for. Point at a row to read all of it. Click a question to go to it, or a part to open its thread.
+- **Now**: the status, when the current milestone is done and how far it is, the questions that wait for you, and everyone at work, with what they are doing, for how many minutes, and on which model. Who works on the next milestone already says so. A part that waits for something, such as a computer that can’t be reached now, says what for. Point at a row to read all of it. Click a question to go to it, or a part to open its thread.
 - **Plan**: the milestones, each with a short name. Open one to see what it delivers, when it's done, and its parts: stopped, in progress, up next, done and dropped, with the worker, the folder in a multi-folder project and, until the part is done, the latest note; its model shows on hover.
 - **Rules**: what you decided for all work on the project. The Lead writes down the rules you tell it in the chat, and you can add, change or remove one here. Every agent gets them with its work, and the ones at work hear of a change at once. Agents also follow what your project itself tells whoever works on it, in files such as `AGENTS.md` or `CLAUDE.md`, but what you say counts more.
 - **Files**: every file attached in the project, newest first. Pictures and other files have pages of their own. In an open picture, the arrows go on through all of them, from page to page.
@@ -65,7 +65,9 @@ The lead splits the work into small milestones, smallest useful version first, a
 
 Each milestone says under **It's done when** what you can do or see then. The lead reviews the milestone against exactly that. You find it in **Now** and in **Plan**.
 
-What you wish for on the way goes into the milestone it fits, and the lead tells you which one that is. It goes into the current one only when that one can't be done without it, or when you say that you want it now. When workers are free for five minutes while a lot still waits, the app tells the lead, and it looks at what can start now.
+What you wish for on the way goes into the milestone it fits, and the lead tells you which one that is. It goes into the current one only when that one can't be done without it, or when you say that you want it now.
+
+**The next milestone can begin early.** When a worker has been free for five minutes, the lead plans what can already start of the next milestone, but nothing beyond that. Work on the current milestone always gets a free worker first. **Now** shows which workers are ahead. As soon as everything of the current milestone is done, those workers write down where they are and stop, after 3 minutes at the latest. The lead then reviews and delivers the milestone, and they go on where they stopped. What they had finished by then is delivered with it, so you can find pieces of the next milestone in it. Before their own milestone ends, they are tested once more with what has changed since, by themselves or through the work that builds on them.
 
 Plan cards show the parts and their states. When this milestone's parts change, a card shows which are new, dropped or go on. What changes in a later milestone, the lead tells you.
 

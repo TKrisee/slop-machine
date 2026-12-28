@@ -15,7 +15,9 @@ func ProjectPartID(projectID string, milestone int, logicalID string) string {
 	return projectID + ":" + strconv.Itoa(milestone) + ":" + logicalID
 }
 
-func milestoneID(projectID string, index int) string {
+// MilestoneID is the ID of a project's milestone. A part that waits for it goes
+// on when it begins.
+func MilestoneID(projectID string, index int) string {
 	return projectID + ":" + strconv.Itoa(index)
 }
 
@@ -58,7 +60,7 @@ ON CONFLICT(project_id) DO UPDATE SET milestone=excluded.milestone,revision=excl
 		}
 
 		for _, milestone := range plan.Milestones {
-			milestone.ID, milestone.ProjectID = milestoneID(projectID, milestone.Index), projectID
+			milestone.ID, milestone.ProjectID = MilestoneID(projectID, milestone.Index), projectID
 			if err := writeMilestone(ctx, tx, projectChannel.ID, milestone); err != nil {
 				return err
 			}
@@ -69,7 +71,7 @@ ON CONFLICT(project_id) DO UPDATE SET milestone=excluded.milestone,revision=excl
 		}
 
 		prior, err := readRecords[Part](ctx, tx,
-			"SELECT data FROM project_parts WHERE project_id=? AND milestone=?", projectID, plan.Milestone)
+			"SELECT data FROM project_parts WHERE project_id=? AND milestone>=?", projectID, plan.Milestone)
 		if err != nil {
 			return err
 		}
@@ -92,11 +94,14 @@ ON CONFLICT(project_id) DO UPDATE SET milestone=excluded.milestone,revision=excl
 		replan := ReplanCard{Kept: []string{}, Cancelled: []string{}, Added: []string{}}
 		current := make(map[string]bool, len(plan.Parts))
 		for _, part := range plan.Parts {
-			part.ProjectID, part.Milestone = projectID, plan.Milestone
+			part.ProjectID, part.Milestone = projectID, max(part.Milestone, plan.Milestone)
 			running := false
 			if old, ok := previous[part.ID]; ok && keep[part.ID] {
 				part.Status, part.Worker, part.Provider, part.Model, part.Effort = old.Status, old.Worker, old.Provider, old.Model, old.Effort
 				part.Note, part.Worktree, part.WaitsFor = old.Note, old.Worktree, old.WaitsFor
+				if old.WaitsFor == MilestoneID(projectID, plan.Milestone) { // it has begun
+					part.Note, part.WaitsFor = "", ""
+				}
 				worker, err := projectMember(ctx, tx, projectID, "worker:"+part.ID)
 				if err != nil {
 					return err
@@ -124,6 +129,9 @@ ON CONFLICT(project_id) DO UPDATE SET milestone=excluded.milestone,revision=excl
 				}
 			}
 			current[part.ID] = true
+			if part.Milestone != plan.Milestone {
+				part.Title += " (for the next milestone)"
+			}
 			card.Parts = append(card.Parts, PlanPart{ID: part.ID, Title: part.Title, Status: part.Status, Detail: part.CheckCommand})
 			if keep[part.ID] {
 				replan.Kept = append(replan.Kept, part.Title)
@@ -135,7 +143,9 @@ ON CONFLICT(project_id) DO UPDATE SET milestone=excluded.milestone,revision=excl
 			if current[old.ID] || old.Status == "cancelled" {
 				continue
 			}
-			replan.Cancelled = append(replan.Cancelled, old.Title)
+			if replan.Cancelled = append(replan.Cancelled, old.Title); old.Milestone != plan.Milestone {
+				replan.Cancelled[len(replan.Cancelled)-1] += " (for the next milestone)"
+			}
 			old.Status = "cancelled"
 			if err := writePart(ctx, tx, projectChannel.ID, old); err != nil {
 				return err
@@ -253,22 +263,24 @@ func (s *Store) UpdatePart(ctx context.Context, update Part) error {
 	})
 }
 
-// PartWaits is what a milestone's parts wait for, by the part's ID.
+// PartWaits is what the parts of a milestone and those after it wait for, by the
+// part's ID.
 func (s *Store) PartWaits(ctx context.Context, projectID string, milestone int) (map[string]string, error) {
 	return queryMap[string](ctx, s.db, `SELECT id,json_extract(CAST(data AS TEXT),'$.waitsFor') AS waits FROM project_parts
-WHERE project_id=? AND milestone=? AND waits IS NOT NULL`, projectID, milestone)
+WHERE project_id=? AND milestone>=? AND waits IS NOT NULL`, projectID, milestone)
 }
 
 // PartOfWorker is the ID that a milestone's plan has for the part of a worker,
-// by the worker's name; "" when no part has it.
+// by the worker's name; "" when no part has it. The plan can have parts of the
+// next milestone.
 func (s *Store) PartOfWorker(ctx context.Context, projectID string, milestone int, name string) (string, error) {
 	parts, err := readRecords[Part](ctx, s.db, `SELECT data FROM project_parts
-WHERE project_id=? AND milestone=? AND json_extract(CAST(data AS TEXT),'$.status')<>'cancelled'
+WHERE project_id=? AND milestone>=? AND json_extract(CAST(data AS TEXT),'$.status')<>'cancelled'
  AND json_extract(CAST(data AS TEXT),'$.worker')=? COLLATE NOCASE`, projectID, milestone, name)
 	if len(parts) == 0 || name == "" {
 		return "", err
 	}
-	return strings.TrimPrefix(parts[0].ID, ProjectPartID(projectID, milestone, "")), err
+	return strings.TrimPrefix(parts[0].ID, ProjectPartID(projectID, parts[0].Milestone, "")), err
 }
 
 // writeWorkerPresence shows a part's worker: running, waiting for its first

@@ -9,7 +9,7 @@ import { FirstPicture } from './FirstPicture';
 import { fmt, projectDot } from './format';
 import { plain } from './Markdown';
 import { Mark } from './Message';
-import { milestoneOf, partGroups, partsAtWork, partsDone, partsWaiting, placesTaken, workerLimits } from './plan';
+import { isAhead, milestoneOf, partGroups, partsAtWork, partsDone, partsWaiting, placesTaken, workerLimits } from './plan';
 import { byProviderName, modelLine, modelShort, providerName } from './providers';
 
 function Slots({ s }: { s: Snapshot }) {
@@ -182,7 +182,7 @@ function Now({ s, project: p, engine, go, onOpenPart, onPlan }: {
   const limit = workerLimits(s.settings, p.id);
   const now = s.parts.filter(x => x.projectId === p.id && x.milestone === p.milestone?.index);
   const { done, all, percent } = partsDone(now);
-  const waiting = partsWaiting(now);
+  const waiting = partsWaiting(s.parts.filter(x => x.projectId === p.id && isAhead(x, p) || now.includes(x)));
   const milestone = milestoneOf(s, p);
   const asks = s.inbox.filter(i => i.projectId === p.id && i.kind === 'question' && !i.resolved);
   const members = s.members.filter(m => m.projectId === p.id);
@@ -221,11 +221,11 @@ function Now({ s, project: p, engine, go, onOpenPart, onPlan }: {
       const computer = members.find(m => m.id === `worker:${x.id}`)?.computer; // a part stays on one, with its review
       return <button type="button" key={x.id} class="now-row" title={`${x.title}\n${modelLine(on, s.settings.providers)}\nClick to open its thread`} onClick={() => onOpenPart(x.id)}>
         <Mark look={reviewed ? 'in' : 'w'} text={reviewed ? 'R' : `W${x.worker?.replace(/\D/g, '') ?? ''}`} />
-        <div><b>{fmt(x.title)}</b><div class="now-doing">{doing ? <Doing activity={doing} beside={x.worker} /> : <span class="doing-now">Working</span>}{model(on, computer)}</div></div></button>;
+        <div><b>{fmt(x.title)}</b><div class="now-doing">{isAhead(x, p) && <small>For the next milestone</small>}{doing ? <Doing activity={doing} beside={x.worker} /> : <span class="doing-now">Working</span>}{model(on, computer)}</div></div></button>;
     })}
     {waiting.map(x => <button type="button" key={x.id} class="now-row" title={`${x.title}\nClick to open its thread`} disabled={!s.channels.some(c => c.partId === x.id)} onClick={() => onOpenPart(x.id)}>
       <Mark look="w" text={`W${x.worker?.replace(/\D/g, '') ?? ''}`} />
-      <div><b>{fmt(x.title)}</b><div class="now-doing">{plain(x.note ?? '')}</div></div></button>)}
+      <div><b>{fmt(x.title)}</b><div class="now-doing">{isAhead(x, p) && <small>For the next milestone</small>}{plain(x.note ?? '')}</div></div></button>)}
   </>;
 }
 

@@ -8,6 +8,9 @@ export function milestoneOf(s: Pick<Snapshot, 'milestones'>, project?: Project):
   return now && { ...now, total: all.length };
 }
 
+/** Whether a part is of the next milestone and has begun early. */
+export const isAhead = (part: Part, project: Project) => (part.milestone ?? 0) > (project.milestone?.index ?? Infinity);
+
 /** The parts somebody works on at this moment. A part stays "running" while the project is paused or stopped. */
 export function partsAtWork(s: Pick<Snapshot, 'members' | 'parts'>): Part[] {
   const running = new Set(s.members.filter(m => m.state === 'running').map(m => m.id));

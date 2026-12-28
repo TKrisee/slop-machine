@@ -284,7 +284,7 @@ func TestAWorkerGoesOnAfterAStopWhenItHasMoreToDo(t *testing.T) {
 	for name, change := range map[string]func(*reviewedMilestone) error{
 		"a message": func(m *reviewedMilestone) error {
 			_, _, err := m.engine.say(t.Context(), store.ChatPost{ProjectID: m.state.ProjectID, From: leadID(m.state.ProjectID),
-				To: workerID(m.state.partID(m.state.Plan.Parts[0].ID)), Text: "Please block past days too."})
+				To: workerID(m.state.partID(m.state.Plan.Parts[0])), Text: "Please block past days too."})
 			return err
 		},
 		"a new plan": func(m *reviewedMilestone) error {

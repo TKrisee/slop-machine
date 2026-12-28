@@ -1,6 +1,7 @@
 package project
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"strings"
@@ -28,7 +29,6 @@ func (e *Engine) projectPlan(ctx context.Context, state *projectState) error {
 		})
 	}
 	for _, part := range current.Parts {
-		id := store.ProjectPartID(state.ProjectID, projection.Milestone, part.ID)
 		status := "queued"
 		if _, ok := state.Completed[part.ID]; ok {
 			status = "merged"
@@ -43,14 +43,14 @@ func (e *Engine) projectPlan(ctx context.Context, state *projectState) error {
 			effort = *part.Effort
 		}
 		projection.Parts = append(projection.Parts, store.Part{
-			ID: id, ProjectID: state.ProjectID, Title: part.Title, Status: status, Folder: folder,
+			ID: state.storedID(part), ProjectID: state.ProjectID, Title: part.Title, Status: status, Folder: folder,
 			Provider: provider, Model: model, Effort: effort,
-			CheckCommand: part.Check.Command, Milestone: projection.Milestone,
+			CheckCommand: part.Check.Command, Milestone: cmp.Or(part.Milestone, projection.Milestone),
 			Requirements: partRequirements(state.Requirements, part.Requirements), Skills: part.Skills,
 		})
 	}
 	for _, id := range current.Changes.Keep {
-		projection.Keep = append(projection.Keep, store.ProjectPartID(state.ProjectID, projection.Milestone, id))
+		projection.Keep = append(projection.Keep, state.storedID(current.part(id)))
 	}
 	return e.cfg.Store.SaveProjectPlan(ctx, state.ProjectID, projection)
 }
@@ -76,7 +76,7 @@ func partRequirements(requirements []requirement, ids []string) []string {
 // or the planned one when none is selected yet.
 func (e *Engine) partProgress(ctx context.Context, state *projectState, part partSpec, status string, detail string, tree workspace.Worktree, provider, model string) error {
 	update := store.Part{
-		ID: state.partID(part.ID), ProjectID: state.ProjectID, Status: status,
+		ID: state.partID(part), ProjectID: state.ProjectID, Status: status,
 		Provider: provider, Model: model, Note: detail, Worktree: tree.Path,
 	}
 	if status == "blocked" && detail != "" {
@@ -109,11 +109,16 @@ func (e *Engine) partReport(ctx context.Context, state *projectState, partID, ru
 	})
 }
 
-// partID names the part of the current milestone in the store.
-func (s *projectState) partID(id string) string {
+// partID names a part in the store, by the milestone it is planned for.
+func (s *projectState) partID(part partSpec) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return store.ProjectPartID(s.ProjectID, s.Plan.Milestone.Number, id)
+	return s.storedID(part)
+}
+
+// storedID is partID for who holds the state's lock, or needs none.
+func (s *projectState) storedID(part partSpec) string {
+	return store.ProjectPartID(s.ProjectID, cmp.Or(part.Milestone, s.Plan.Milestone.Number), part.ID)
 }
 
 func (e *Engine) finishPartWorker(ctx context.Context, state *projectState, partID string) {

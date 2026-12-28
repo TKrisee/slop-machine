@@ -2,7 +2,7 @@
 
 ## Checks and proof
 
-Every part has one check command. The worker runs exactly that check after its last edit, and its passing run is the proof. Nothing runs it again unless your branch moved meanwhile. The lead then reviews the commits. Every milestone gets a lead review.
+Every part has one check command. The worker runs exactly that check after its last edit, and its passing run is the proof. Nothing runs it again unless your branch moved meanwhile. The lead then reviews the commits. When finished pieces of the next milestone are in them too, a milestone's last check runs once more with those. Every milestone gets a lead review.
 
 A check runs in the worker's own copy on exactly what the worker submitted, which Slop Machine commits there first. Whatever the check changes is undone afterwards, except in folders Git ignores, so build caches carry over to the next run. For a milestone with several parts, the lead can add an integration part that depends on all the others. It starts once they are combined, so its check runs on the combined code, and it needn't change a file. Without such a part, the delivery says "merged check skipped". Check cards show the command, its exit code and the end of its output.
 

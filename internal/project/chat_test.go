@@ -1473,7 +1473,7 @@ func TestAPartThatStopsAgainAndAgainReachesTheCustomer(t *testing.T) {
 			if err := f.rest(ctx, s, s.Plan.Parts[1].ID, s.Plan.Parts[0].ID); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := f.cfg.Store.SendAppMessage(ctx, store.AppMessageInput{ChannelID: s.ChannelID, ClientID: "answer", TargetMemberID: workerID(s.partID(s.Plan.Parts[1].ID)), Text: "It's the left one."}); err != nil {
+			if _, err := f.cfg.Store.SendAppMessage(ctx, store.AppMessageInput{ChannelID: s.ChannelID, ClientID: "answer", TargetMemberID: workerID(s.partID(s.Plan.Parts[1])), Text: "It's the left one."}); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -1530,7 +1530,7 @@ func TestAPartRestsUntilAnotherWorkerIsReady(t *testing.T) {
 	main, tests := s.Plan.Parts[0], s.Plan.Parts[1]
 	stops := func(part, on partSpec) {
 		t.Helper()
-		worker, err := f.cfg.Store.Member(ctx, s.ProjectID, workerID(s.partID(on.ID)))
+		worker, err := f.cfg.Store.Member(ctx, s.ProjectID, workerID(s.partID(on)))
 		if err == nil {
 			err = f.partStopped(ctx, s, partResult{part: part, awaits: strings.ToLower(worker.Name), err: errBlocked})
 		}
@@ -1552,7 +1552,7 @@ func TestAPartRestsUntilAnotherWorkerIsReady(t *testing.T) {
 	if len(f.waiting()) != 1 {
 		t.Error("the Lead doesn't hear of two that wait for each other")
 	}
-	if _, err := f.cfg.Store.SendAppMessage(ctx, store.AppMessageInput{ChannelID: s.ChannelID, ClientID: "ready", TargetMemberID: workerID(s.partID(main.ID)), Text: "I'm done here."}); err != nil {
+	if _, err := f.cfg.Store.SendAppMessage(ctx, store.AppMessageInput{ChannelID: s.ChannelID, ClientID: "ready", TargetMemberID: workerID(s.partID(main)), Text: "I'm done here."}); err != nil {
 		t.Fatal(err)
 	}
 	if rests(main) {
@@ -1581,7 +1581,7 @@ func TestWhatAStoppedPartCanWaitFor(t *testing.T) {
 	if err := f.partStopped(ctx, s, partResult{part: s.Plan.Parts[0], err: errBlocked}); err != nil {
 		t.Fatal(err)
 	}
-	member, err := f.cfg.Store.SetPartWorker(ctx, s.ProjectID, s.partID(main), false, "codex", "gpt-main", "low", "")
+	member, err := f.cfg.Store.SetPartWorker(ctx, s.ProjectID, s.partID(s.Plan.Parts[0]), false, "codex", "gpt-main", "low", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1598,7 +1598,7 @@ func TestWhatAStoppedPartCanWaitFor(t *testing.T) {
 			t.Errorf("it waits for %s", what)
 		}
 	}
-	other, err := f.cfg.Store.Member(ctx, s.ProjectID, workerID(s.partID(tests)))
+	other, err := f.cfg.Store.Member(ctx, s.ProjectID, workerID(s.partID(s.Plan.Parts[1])))
 	if err := errors.Join(err, f.rest(ctx, s, tests, main)); err != nil {
 		t.Fatal(err)
 	}

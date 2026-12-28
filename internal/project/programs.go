@@ -104,7 +104,7 @@ func (e *Engine) installPrograms(ctx context.Context, s *projectState, part part
 		if need.Program == "" {
 			continue
 		}
-		doing, clear := e.activity(ctx, "", "Installing "+need.What, s.ChannelID, "thread:"+s.partID(part.ID))
+		doing, clear := e.activity(ctx, "", "Installing "+need.What, s.ChannelID, "thread:"+s.partID(part))
 		err := e.cfg.Programs.Install(doing, need.Program)
 		clear()
 		if err != nil {

@@ -2,6 +2,7 @@ package project
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"sync"
 
@@ -42,6 +43,21 @@ func (e *Engine) changePlaces(ctx context.Context, apply func(*places)) error {
 		return free
 	})
 	return err
+}
+
+// sparePlace is a worker's place that is left beside so many workers of the
+// project, also those still in line, or nil. Work on the next milestone takes
+// only such a one, and never stands in line before the current one's.
+func (e *Engine) sparePlace(ctx context.Context, project string, beside int) (leave func(), err error) {
+	err = e.changePlaces(ctx, func(p *places) {
+		taken := maps.Clone(p.taken)
+		taken[project] = max(taken[project], beside)
+		if p.limits.WorkerFree(project, taken) {
+			p.taken[project]++
+			leave = func() { _ = e.changePlaces(context.WithoutCancel(ctx), func(p *places) { p.taken[project]-- }) }
+		}
+	})
+	return leave, err
 }
 
 // takePlace waits until one more worker of the project can start. The caller

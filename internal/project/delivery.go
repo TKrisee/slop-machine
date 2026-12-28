@@ -102,12 +102,13 @@ func (s *projectState) setStart(id, base, carried string) {
 
 // prepareDelivery makes the milestone one commit in every folder it changed,
 // or takes the parts' own commits when they go online, and saves them as one
-// draft, which the Lead then reviews. They hold the files the workers checked.
+// draft, which the Lead then reviews. They hold the files the workers checked,
+// also of parts of the next milestone that are finished already.
 func (e *Engine) prepareDelivery(ctx context.Context, s *projectState) error {
 	intent := &deliveryIntent{}
 	var folders []workspace.Checkout
 	var built []memberState
-	tips := map[string]string{}
+	tips, commits := map[string]string{}, map[string]string{}
 	for _, member := range s.Members {
 		tip, err := e.cfg.Workspaces.InternalTip(ctx, member.Repository)
 		if err != nil {
@@ -116,7 +117,22 @@ func (e *Engine) prepareDelivery(ctx context.Context, s *projectState) error {
 		if tips[member.ID] = tip; tip != member.Anchor || s.gaveFiles(member) {
 			built = append(built, member)
 		}
+		commits[member.Repository.CommonDir] = tip
 	}
+	// Early work can come in after the check that proves the milestone, and what
+	// was finished before the milestone began was checked without the rest of it.
+	ends := s.Plan.current().sinks()
+	mixed := len(ends) == 1 && len(s.built().Parts) > len(s.Plan.current().Parts)
+	again := slices.DeleteFunc(slices.Clone(ends), func(part partSpec) bool { return !mixed && !s.Completed[part.ID].Early })
+	proof, err := e.checkOnce(ctx, s, again, commits, nil, "a part was checked again with everything that is finished now, and failed")
+	if err != nil {
+		return err
+	}
+	if len(ends) == 1 && len(again) == 0 {
+		receipt := s.Completed[ends[0].ID].Check
+		proof = &receipt
+	}
+	intent.Check = proof
 	if len(built) == 0 {
 		// The milestone only tried something, or a worker built nothing. The
 		// Lead hears that no file changed, and its review says which it is.
@@ -143,10 +159,6 @@ func (e *Engine) prepareDelivery(ctx context.Context, s *projectState) error {
 	}
 	for i, tree := range trees {
 		intent.Members[i].Candidate.Worktree = tree
-	}
-	if sinks := s.Plan.sinks(); len(sinks) == 1 {
-		receipt := s.Completed[sinks[0].ID].Check
-		intent.Check = &receipt
 	}
 	s.Delivery = intent
 	return e.save(ctx, s)
@@ -207,30 +219,12 @@ func (e *Engine) catchUp(ctx context.Context, s *projectState) error {
 	if len(caughtUp) == 0 && len(others) == 0 {
 		return nil
 	}
-	sinks := s.checkedAgain(s.Plan)
-	var check *checks.Result // none also when it can't run again here: what the earlier one proved is over
-	for _, part := range sinks {
-		if err := e.admitWork(s.Repository.Folder); err != nil {
-			return err
-		}
-		result, err := e.checkAgain(ctx, s, part, commits)
-		if ctx.Err() != nil {
-			return ctx.Err() // a Stop, not a failing check
-		}
-		if errors.Is(err, errNoCheck) {
-			continue
-		}
-		if err == nil && !result.Passed {
-			err = checkFailure(result)
-		}
-		if err != nil {
-			return e.restart(ctx, s, moved, part.ID, fmt.Errorf("the milestone was checked again on the operator's moved branches and failed there: %w", err))
-		}
-		if len(sinks) == 1 {
-			check = &result
-		}
+	ahead := slices.DeleteFunc(s.built().sinks(), func(part partSpec) bool { return part.Milestone == 0 })
+	proof, err := e.checkOnce(ctx, s, append(s.Plan.current().sinks(), ahead...), commits, moved, "the milestone was checked again on the operator's moved branches and failed there")
+	if err != nil {
+		return err
 	}
-	intent.Check = check
+	intent.Check = proof
 	for id, candidate := range caughtUp {
 		intent.member(id).Candidate = candidate
 	}
@@ -240,6 +234,36 @@ func (e *Engine) catchUp(ctx context.Context, s *projectState) error {
 		}
 	}
 	return e.save(ctx, s)
+}
+
+// checkOnce runs the checks of finished parts once more on commits, which are by
+// repository. It returns the result that proves the milestone: that of its only
+// last part, or none when that one can't run again here, since what it proved
+// before is over. When a check fails, the milestone starts over.
+func (e *Engine) checkOnce(ctx context.Context, s *projectState, parts []partSpec, commits, moved map[string]string, failed string) (proof *checks.Result, err error) {
+	ends := s.Plan.current().sinks()
+	for _, part := range parts {
+		if err := e.admitWork(s.Repository.Folder); err != nil {
+			return nil, err
+		}
+		result, err := e.checkAgain(ctx, s, part, commits)
+		if ctx.Err() != nil {
+			return nil, ctx.Err() // a Stop, not a failing check
+		}
+		if errors.Is(err, errNoCheck) {
+			continue
+		}
+		if err == nil && !result.Passed {
+			err = checkFailure(result)
+		}
+		if err != nil {
+			return nil, e.restart(ctx, s, moved, part.ID, fmt.Errorf("%s: %w", failed, err))
+		}
+		if len(ends) == 1 && ends[0].ID == part.ID {
+			proof = &result
+		}
+	}
+	return proof, nil
 }
 
 // joinFolders brings the milestone together with the operator's own commits
@@ -320,6 +344,9 @@ func (e *Engine) restart(ctx context.Context, s *projectState, moved map[string]
 			return errors.Join(err, e.save(ctx, s))
 		}
 		for part, receipt := range s.Completed {
+			if receipt.Early {
+				continue // it is in what was delivered
+			}
 			if len(s.Members) < 2 || receipt.Integration.Worktree.Project.Equal(member.Repository) {
 				s.reopen(s.Plan, part)
 			}
@@ -359,23 +386,29 @@ func (e *Engine) reviewDelivery(ctx context.Context, s *projectState) error {
 	if intent.Check != nil {
 		evidence = fmt.Sprintf("The verified check %q succeeded; output:\n%s\n%s", intent.Check.Command, intent.Check.Stdout, intent.Check.Stderr)
 	}
-	var unchanged []string
-	for _, part := range s.Plan.Parts {
-		if files := s.Completed[part.ID].Files; len(files) != 0 {
-			evidence += fmt.Sprintf("\nThe customer has these files of %s in the folder %s of their project folder: %s.", part.ID, workspace.FinishedFolder, strings.Join(files, ", "))
-		} else if s.Completed[part.ID].Integration.Commit == "" {
+	var unchanged, ahead []string
+	for _, part := range s.built().Parts {
+		if part.Milestone != 0 {
+			ahead = append(ahead, fmt.Sprintf("%s (%s)", part.ID, part.Title))
+		}
+		if receipt := s.Completed[part.ID]; len(receipt.Files) != 0 {
+			evidence += fmt.Sprintf("\nThe customer has these files of %s in the folder %s of their project folder: %s.", part.ID, workspace.FinishedFolder, strings.Join(receipt.Files, ", "))
+		} else if receipt.Integration.Commit == "" && !receipt.Early {
 			unchanged = append(unchanged, fmt.Sprintf("%s (%s)", part.ID, part.Title))
 		}
 	}
 	if len(unchanged) != 0 {
 		evidence += "\nThese parts changed no file, whatever their summary says: " + strings.Join(unchanged, ", ") + ". That is right for a part that only tests or tries something. If one was meant to change something, ask for rework."
 	}
+	if len(ahead) != 0 {
+		evidence += "\nThese parts of the next milestone are finished already and in the candidate, too: " + strings.Join(ahead, ", ") + ". Its goal isn't what you review now, but nothing of this milestone may be broken by them."
+	}
 	evidence += s.reviews()
 	goal := ""
 	if done := s.Roadmap[s.Plan.Milestone.Number-1].Goal; done != "" {
 		goal = "\nIt's done when: " + done
 	}
-	prompt := fmt.Sprintf("Review milestone %d revision %d against the candidate: %s. Context: %s.%s\n%s\nReturn review with the exact current revision. On acceptance include launch when the project can be tried: kind open with the path of a file to open, or kind run with the start command as argv (run in the project folder) and the local http://127.0.0.1:PORT URL it serves, and the folder it is in. Otherwise set launch to null. On accept and remaining milestones, return the very next plan with revision+1, current based_on_revision and empty changes lists. On final success use done=true and plan=null. On rework return a new revision of the same milestone.",
+	prompt := fmt.Sprintf("Review milestone %d revision %d against the candidate: %s. Context: %s.%s\n%s\nReturn review with the exact current revision. On acceptance include launch when the project can be tried: kind open with the path of a file to open, or kind run with the start command as argv (run in the project folder) and the local http://127.0.0.1:PORT URL it serves, and the folder it is in. Otherwise set launch to null. On accept and remaining milestones, return the very next plan with revision+1 and current based_on_revision. Its parts that are planned already go on by themselves, so write only those that are missing. To change one that isn't finished, write it again with the same id; to drop one, put it in changes.cancel. On final success use done=true and plan=null. On rework return a new revision of the same milestone.",
 		s.Plan.Milestone.Number, s.Plan.Revision, intent.describe(s), packet, goal, evidence)
 	var output leadTurn
 	key := fmt.Sprintf("review:%d:%s", s.Plan.Revision, intent.Members[0].Candidate.Candidate)
@@ -573,15 +606,16 @@ func (e *Engine) finishDelivery(ctx context.Context, s *projectState, programs [
 	s.Delivery = nil
 	e.noteFolders(ctx, s)
 	s.Done = done
+	var closes []string
 	if intent.Review.Plan != nil {
-		applyRevision(s, *intent.Review.Plan)
+		closes = s.revise(*intent.Review.Plan)
 	}
 	s.resume()
 	if err := e.save(ctx, s); err != nil {
 		return err
 	}
 	if intent.Review.Plan != nil {
-		if err := e.projectPlan(ctx, s); err != nil {
+		if err := errors.Join(e.closeQuestions(ctx, s, closes), e.projectPlan(ctx, s)); err != nil {
 			return err
 		}
 	}

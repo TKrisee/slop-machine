@@ -42,7 +42,7 @@ func chatMembers(ctx context.Context, q querier, projectID string) ([]Member, er
 SELECT m.data FROM project_members m
 LEFT JOIN project_parts p ON m.id='worker:'||p.id
 WHERE m.project_id=? AND (p.id IS NULL AND m.id NOT LIKE 'worker:%' OR
- p.milestone=(SELECT milestone FROM project_projection_heads WHERE project_id=m.project_id) AND json_extract(CAST(p.data AS TEXT),'$.status')<>'cancelled')
+ p.milestone>=(SELECT milestone FROM project_projection_heads WHERE project_id=m.project_id) AND json_extract(CAST(p.data AS TEXT),'$.status')<>'cancelled')
 ORDER BY p.rowid IS NOT NULL,p.rowid`, projectID)
 }
 

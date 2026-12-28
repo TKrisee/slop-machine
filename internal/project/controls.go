@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/TKrisee/slop-machine/internal/store"
@@ -29,6 +30,7 @@ func messageControl(message store.Message) string {
 type pauseSwitch struct {
 	mu   sync.Mutex
 	isOn bool
+	last atomic.Bool   // this job starts nothing any more, so it stays on
 	on   chan struct{} // closed while it is on
 	soon chan struct{} // closes when the turns that run are told to end soon
 	stop *time.Timer   // stops the job after that
@@ -44,7 +46,7 @@ func withPause(ctx context.Context) (context.Context, *pauseSwitch) {
 func (p *pauseSwitch) turn(on bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if on != p.isOn {
+	if on != p.isOn && !p.last.Load() {
 		if p.isOn = on; on {
 			close(p.on)
 		} else {

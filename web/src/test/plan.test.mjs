@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
-import { milestoneOf, partGroups, partsAtWork, partsDone, partsWaiting, placesTaken, workerLimits } from '../ui/plan.ts';
+import { isAhead, milestoneOf, partGroups, partsAtWork, partsDone, partsWaiting, placesTaken, workerLimits } from '../ui/plan.ts';
 
 const parts = ['merged', 'cancelled', 'running', 'merged', 'blocked', 'queued'].map((status, i) => ({ id: `p${i}`, status }));
 
@@ -30,6 +30,12 @@ it('takes the current milestone and their number from the plan of that project',
   const milestones = [{ projectId: 'a', index: 1 }, { projectId: 'b', index: 2, name: 'Mails' }, { projectId: 'b', index: 1 }];
   assert.deepEqual(milestoneOf({ milestones }, { id: 'b', milestone: { index: 2 } }), { ...milestones[1], total: 2 });
   assert.equal(milestoneOf({ milestones }, { id: 'b' }), undefined);
+});
+
+it('knows the parts of the next milestone that began early', () => {
+  const project = { id: 'b', milestone: { index: 2 } };
+  assert.deepEqual([1, 2, 3].map(milestone => isAhead({ milestone }, project)), [false, false, true]);
+  assert.equal(isAhead({ milestone: 1 }, { id: 'b' }), false);
 });
 
 it('gives a project its own places, or those the others leave', () => {

@@ -40,10 +40,10 @@ func validateQuestions(questions []question, current plan) error {
 // those. An unreadable store counts as waiting.
 func (e *Engine) hasOpenQuestion(ctx context.Context, s *projectState) bool {
 	held, all := e.heldParts(ctx, s)
-	if all || len(held) == 0 {
+	if all || len(held) == 0 || s.milestoneDone() { // then what is left belongs to the next one
 		return all
 	}
-	return !slices.ContainsFunc(readyParts(s.Plan, s.Completed), func(part partSpec) bool { return !slices.Contains(held, part.ID) })
+	return !slices.ContainsFunc(s.ready(), func(part partSpec) bool { return !slices.Contains(held, part.ID) })
 }
 
 // heldParts lists the unfinished parts that wait for another part, or for the
@@ -97,7 +97,7 @@ func (e *Engine) waits(ctx context.Context, s *projectState) (map[string]string,
 	stored, err := e.cfg.Store.PartWaits(ctx, s.ProjectID, s.Plan.Milestone.Number)
 	pending, pendingErr := e.cfg.Store.PendingProjectInputs(ctx)
 	for _, part := range s.Plan.Parts {
-		id := store.ProjectPartID(s.ProjectID, s.Plan.Milestone.Number, part.ID)
+		id := s.storedID(part)
 		_, done := s.Completed[part.ID]
 		if on := stored[id]; on != "" && !done &&
 			!slices.ContainsFunc(pending, func(m store.Message) bool { return m.TargetMemberID == workerID(id) && !isNonWorkInput(m) }) {
@@ -108,14 +108,15 @@ func (e *Engine) waits(ctx context.Context, s *projectState) (map[string]string,
 }
 
 // canWait reports whether what a part waits for can still come: the answer to
-// an open question, or an unfinished part that doesn't itself need this one.
+// an open question, the begin of its milestone, or an unfinished part that
+// doesn't itself need this one. The milestone waits for no part of the next one.
 // A message to its worker ends the wait too.
 func (s *projectState) canWait(waits map[string]string, id string, open []store.Message) bool {
-	on := waits[id]
-	if slices.ContainsFunc(open, func(card store.Message) bool { return card.ID == on }) {
+	on, early := waits[id], s.Plan.part(id).Milestone
+	if slices.ContainsFunc(open, func(card store.Message) bool { return card.ID == on }) || early != 0 && on == store.MilestoneID(s.ProjectID, early) {
 		return true
 	}
-	if _, done := s.Completed[on]; done || s.Plan.part(on).ID == "" {
+	if _, done := s.Completed[on]; done || s.Plan.part(on).ID == "" || early == 0 && s.Plan.part(on).Milestone != 0 {
 		return false
 	}
 	needs := []string{on}

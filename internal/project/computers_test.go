@@ -411,12 +411,12 @@ func workerOf(t *testing.T, p anyRemoteProject, id string) (part store.Part, mem
 		t.Fatal(err)
 	}
 	for _, one := range view.Parts {
-		if one.ID == p.state.partID(id) {
+		if one.ID == p.state.partID(partSpec{ID: id}) {
 			part = one
 		}
 	}
 	for _, one := range view.Members {
-		if one.ID == workerID(p.state.partID(id)) {
+		if one.ID == workerID(p.state.partID(partSpec{ID: id})) {
 			member = one
 		}
 	}
@@ -482,9 +482,6 @@ func TestAPartWaitsForItsComputer(t *testing.T) {
 	}
 	if part, _ := workerOf(t, p, id); part.Status != "queued" || part.Note != "Waits for Studio PC, which can’t be reached now" {
 		t.Fatalf("At work says %q, %q", part.Status, part.Note)
-	}
-	if n := p.engine.awaitedParts(t.Context(), loadState(t, p.engine, p.state.ChannelID)); n != 1 {
-		t.Fatalf("%d parts count as waiting for a computer, so the Lead is asked for other work", n)
 	}
 	close(goOn)
 	waitFor(t, "the other part", func() bool { return len(loadState(t, p.engine, p.state.ChannelID).Completed) == 1 })
@@ -559,7 +556,7 @@ func TestAReportMovesAlongWithoutFiles(t *testing.T) {
 		switch {
 		case w.id != "p-long":
 		case w.there:
-			id := p.state.partID(w.id)
+			id := p.state.partID(partSpec{ID: w.id})
 			if err := p.engine.cfg.Store.SendPartMessage(ctx, store.PartMessageInput{ProjectID: p.state.ProjectID, PartID: id, ClientID: "found-out",
 				Text: "The gate opens too early.", Author: store.Author{Kind: "worker", ID: workerID(id), Name: "Worker 1"}}); err != nil {
 				return nil, err
@@ -1128,7 +1125,7 @@ func TestAPartElsewhereAsksForTheLeadsConnection(t *testing.T) {
 	}
 	part := p.state.Plan.Parts[0]
 	part.Needs = []connectorNeed{{Server: "docs", Role: "lead"}}
-	item := p.engine.startPart(t.Context(), p.state, part, "")
+	item := p.engine.startPart(t.Context(), p.state, part, "", nil)
 	var need *accessNeed
 	if !errors.As(item.result.err, &need) || need.role != "lead" || item.result.tree.On != "pc" || item.on != "" {
 		t.Fatalf("no card: on %q, %v, %v", item.result.tree.On, item.result.err, item.setup)

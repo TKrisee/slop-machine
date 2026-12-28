@@ -124,9 +124,9 @@ export function Chat({ s, engine, channelId, onChannel, onOpenChannel, onOpenPar
   const memberFor = (m: M) => members.find(x => x.name === m.author.name && (x.kind === m.author.kind))?.id;
   const parts = project ? s.parts.filter(p => p.projectId === project.id) : [];
   const openPart = (id: string) => s.channels.some(item => item.kind === 'thread' && item.partId === id) || parts.some(p => p.id === id) ? () => onOpenPart(id) : undefined;
-  // Who can be written to: the Lead and this milestone's workers, finished ones too.
+  // Who can be written to: the Lead and the workers of this milestone and the next, finished ones too.
   const current = members.filter(m => m.kind === 'lead' || m.kind === 'worker' && m.state !== 'offline'
-    || parts.some(p => m.id === `worker:${p.id}` && p.milestone === project?.milestone?.index && p.status !== 'cancelled'));
+    || parts.some(p => m.id === `worker:${p.id}` && p.milestone! >= project?.milestone?.index! && p.status !== 'cancelled'));
   return (
     <main class="main">
       {isShop

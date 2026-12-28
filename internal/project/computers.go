@@ -308,17 +308,6 @@ func (e *Engine) freer(ctx context.Context, s *projectState, part partSpec) (ben
 	return c.Computer, nil
 }
 
-// awaitedParts counts the parts that wait for a computer. The Lead can't start
-// anything in their place.
-func (e *Engine) awaitedParts(ctx context.Context, s *projectState) (count int) {
-	for _, part := range readyParts(s.Plan, s.Completed) {
-		if _, until, err := e.awaited(ctx, s, part); err == nil && !until.IsZero() {
-			count++
-		}
-	}
-	return count
-}
-
 // withoutAwaited takes out the parts that wait for a computer, and says so in
 // "At work". next is when the first of them stops waiting.
 func (e *Engine) withoutAwaited(ctx context.Context, s *projectState, ready []partSpec) (now []partSpec, next time.Time, err error) {

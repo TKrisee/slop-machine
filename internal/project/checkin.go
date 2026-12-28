@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"strings"
 	"time"
 
 	"github.com/TKrisee/slop-machine/internal/store"
@@ -61,48 +60,34 @@ func (e *Engine) checkIn(ctx context.Context, now time.Time) {
 	}
 }
 
-// idleFor is how long few agents may work, while much waits, before the Lead
-// looks at its plan again.
+// idleFor is how long a worker's place is free before the Lead plans early
+// work for it.
 const idleFor = 5 * time.Minute
 
-// idling is what a project's few agents at work leave waiting, and since when.
-type idling struct {
-	note  string // the ID of the app's note to the Lead about it
-	since time.Time
-}
-
-// offerWork tells the Lead when workers are free while more waits than is being
-// done: the rest of the milestone, and the milestones after it. The Lead
-// planned that order when it knew less. It is told once for the same state, and
-// what it starts makes a new one, so it looks again until it finds nothing more.
+// offerWork asks the Lead, once for each milestone, to plan what can begin now of
+// the next one, when a worker's place stays free although the milestone being
+// built isn't done.
 func (e *Engine) offerWork(ctx context.Context, now time.Time) error {
 	states, err := e.load(ctx)
 	if err != nil {
 		return err
 	}
 	for id, s := range states {
-		free := false
+		free, number := false, s.Plan.Milestone.Number
 		if err := e.changePlaces(ctx, func(p *places) { free = p.limits.WorkerFree(s.ProjectID, p.taken) }); err != nil {
 			return err
 		}
-		awaited := e.awaitedParts(ctx, s)
 		e.activeMu.Lock()
-		busy, planning := e.reviews[s.ProjectID]+awaited, e.seats[id]
-		for member := range e.live {
-			if strings.HasPrefix(member, workerID(store.ProjectPartID(s.ProjectID, s.Plan.Milestone.Number, ""))) {
-				busy++
-			}
-		}
+		planning := e.seats[id]
 		e.activeMu.Unlock()
-		waiting := len(s.Plan.Parts) - len(s.Completed) - busy + len(s.Roadmap) - s.Plan.Milestone.Number
-		note := fmt.Sprintf("free:%d:%d:%d", s.Plan.Milestone.Number, len(s.Completed), busy)
-		if planning || s.Starting || s.Done || s.Control != "" || s.paused() || s.allHeld || s.Delivery != nil || waiting < busy+2 || !free {
+		begun := s.BranchMode != nil && s.BranchMode.Number == number && !s.milestoneDone()
+		if !free || planning || !begun || s.Done || s.onHold() || s.allHeld || number >= len(s.Roadmap) || len(s.Plan.current().Parts) < len(s.Plan.Parts) {
 			delete(e.idle, id)
-		} else if e.idle[id].note != note {
-			e.idle[id] = idling{note, now}
-		} else if now.Sub(e.idle[id].since) >= idleFor {
-			if _, err := e.cfg.Store.SendAppMessage(ctx, store.AppMessageInput{ChannelID: id, ClientID: note, TargetMemberID: leadID(s.ProjectID),
-				Text: "Workers are free while a lot still waits. The Lead looks at what can start now."}); err != nil {
+		} else if e.idle[id].IsZero() {
+			e.idle[id] = now
+		} else if now.Sub(e.idle[id]) >= idleFor {
+			if _, err := e.cfg.Store.SendAppMessage(ctx, store.AppMessageInput{ChannelID: id, ClientID: fmt.Sprintf(offerNote+"%d", number+1), TargetMemberID: leadID(s.ProjectID),
+				Text: "Workers are free. The Lead looks at what can begin now of the next milestone."}); err != nil {
 				return err
 			}
 			e.Wake()
@@ -110,6 +95,9 @@ func (e *Engine) offerWork(ctx context.Context, now time.Time) error {
 	}
 	return nil
 }
+
+// offerNote begins the ID of the app's note about that.
+const offerNote = "next:"
 
 // alive notes a sign of life of a member whose turn runs.
 func (e *Engine) alive(member string) {

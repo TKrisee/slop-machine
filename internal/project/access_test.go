@@ -373,7 +373,7 @@ func TestANewPlanClosesTheCardItDoesNotNeed(t *testing.T) {
 	card := openCard(t, e, s.ChannelID)
 	// The Lead answers for the worker that waits, and the other one itself.
 	for part, waits := range map[string]bool{"p-main": true, "p-tests": false} {
-		worker := workerID(s.partID(part))
+		worker := workerID(s.partID(partSpec{ID: part}))
 		message := store.Message{Author: store.Author{Kind: "operator"}, TargetMemberID: worker}
 		if to := loadState(t, e, s.ChannelID).addressee(message); (to == leadID(s.ProjectID)) != waits {
 			t.Fatalf("a message for the worker of %s goes to %s", part, to)
@@ -381,7 +381,7 @@ func TestANewPlanClosesTheCardItDoesNotNeed(t *testing.T) {
 	}
 	questions := map[string]string{}
 	for _, part := range []string{"p-main", "p-tests"} {
-		question, _, err := e.say(ctx, store.ChatPost{ProjectID: s.ProjectID, From: workerID(s.partID(part)), Text: "Is this door right?", Ask: []string{"Looks good"}})
+		question, _, err := e.say(ctx, store.ChatPost{ProjectID: s.ProjectID, From: workerID(s.partID(partSpec{ID: part})), Text: "Is this door right?", Ask: []string{"Looks good"}})
 		handled(t, err)
 		questions[part] = question.ID
 	}

@@ -56,7 +56,7 @@ type Engine struct {
 	builds    map[string]chan struct{}        // running builds, by channel
 	tests     map[string]*testRun             // the Tester's runs since the app started, by project
 	reviews   map[string]int                  // parts the Reviewer looks at now, by project
-	idle      map[string]idling               // projects with free workers, by channel; only the run loop uses it
+	idle      map[string]time.Time            // since when a project has had free workers, by channel; only the run loop uses it
 	settling  time.Duration                   // how long GitHub gets to start a new commit's checks
 	publishAt map[string]time.Time            // when finished work that isn't online yet is tried again, by channel
 	behind    map[string]int                  // finished changes the customer's folder doesn't have, by project
@@ -214,6 +214,7 @@ type partReceipt struct {
 	Check           checks.Result
 	Review          string   // what came of the Reviewer's look
 	Files           []string `json:",omitempty"` // what the customer got of it in their Finished folder
+	Early           bool     `json:",omitempty"` // it was delivered with the milestone before its own
 }
 
 func New(cfg Config) *Engine {
@@ -221,7 +222,7 @@ func New(cfg Config) *Engine {
 		cfg: cfg, wake: make(chan struct{}, 1), places: places{taken: map[string]int{}},
 		leads: map[string]runner.Channel{}, leadMCP: map[string]string{}, active: map[string]func(string){},
 		live: map[string]*liveTurn{}, given: map[string]bool{}, unheard: map[string]bool{}, patience: 20 * time.Second, grace: update.Grace, seats: map[string]bool{},
-		handed: map[string][]stateChange{}, builds: map[string]chan struct{}{}, reviews: map[string]int{}, idle: map[string]idling{},
+		handed: map[string][]stateChange{}, builds: map[string]chan struct{}{}, reviews: map[string]int{}, idle: map[string]time.Time{},
 		settling: 15 * time.Second, publishAt: map[string]time.Time{}, behind: map[string]int{}, tasks: map[string][]time.Time{}, since: time.Now(),
 	}
 	engine.local = bench.New(&engine.cfg.Config)

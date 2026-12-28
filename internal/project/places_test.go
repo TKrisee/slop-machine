@@ -124,7 +124,7 @@ func TestAPlaceGivenToWorkThatEndsIsFreeAgain(t *testing.T) {
 		}
 		ctx, end := context.WithCancel(t.Context())
 		over := make(chan startedPart, 1)
-		go func() { over <- e.startPart(ctx, s, s.Plan.Parts[0], "") }()
+		go func() { over <- e.startPart(ctx, s, s.Plan.Parts[0], "", nil) }()
 		waitFor(t, "the line", func() bool {
 			e.places.mu.Lock()
 			defer e.places.mu.Unlock()

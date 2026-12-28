@@ -135,7 +135,7 @@ func (e *Engine) executeMilestone(ctx context.Context, s *projectState) error {
 	if err := e.runParts(ctx, s, packet); err != nil {
 		return err
 	}
-	if e.parked(ctx, s) || len(s.Completed) < len(s.Plan.Parts) {
+	if e.parked(ctx, s) || !s.milestoneDone() {
 		return nil // a wait, or a decision the next pass runs
 	}
 	if err := e.inputQueued(ctx, s); err != nil {
@@ -159,6 +159,9 @@ func validateReview(state *projectState, output leadTurn) error {
 	switch review.Verdict {
 	case "accept":
 		if last {
+			if len(state.built().Parts) < len(current.Parts) {
+				return errors.New("parts of the next milestone are planned already, so that milestone stays in the roadmap: return its plan, and cancel there what isn't needed")
+			}
 			if output.Done && output.Plan == nil {
 				return nil
 			}
@@ -167,7 +170,8 @@ func validateReview(state *projectState, output leadTurn) error {
 		if output.Done || output.Plan == nil {
 			return errors.New("acceptance requires the next milestone plan")
 		}
-		return errors.Join(state.validateRevision(output, current.Milestone.Number+1), output.Plan.tooLarge(current))
+		number := current.Milestone.Number + 1
+		return errors.Join(state.validateRevision(output, number), output.Plan.tooLarge(state.before(number), mostParts))
 	case "rework":
 		if output.Done || output.Plan == nil {
 			return errors.New("rework requires a revised current milestone")
@@ -179,12 +183,17 @@ func validateReview(state *projectState, output leadTurn) error {
 }
 
 // applyRevision makes next the plan. A new milestone starts with fresh
-// turn and repair counts. Work the Lead adds to this one brings its turns. What
-// a failure or the Lead's review adds doesn't, or that could go on for ever.
+// turn and repair counts, and what was finished of it before is delivered. Work
+// the Lead adds to this one brings its turns. What a failure or the Lead's
+// review adds doesn't, or that could go on for ever.
 func applyRevision(s *projectState, next plan) {
 	if next.Milestone.Number != s.Plan.Milestone.Number {
 		s.Turns, s.Allowance, s.Repairs, s.Failures = 0, 3*len(next.Parts)+6, 0, 0
-	} else if s.Failures == 0 && len(s.Completed) < len(s.Plan.Parts) {
+		for id, receipt := range s.Completed {
+			receipt.Early, receipt.Integration = true, workspace.Integration{Worktree: workspace.Worktree{Project: receipt.Integration.Worktree.Project}}
+			s.Completed[id] = receipt
+		}
+	} else if s.Failures == 0 && !s.milestoneDone() {
 		s.Allowance = max(s.Allowance, 3*len(next.Parts)+6)
 	}
 	kept := map[string]partReceipt{}
@@ -198,7 +207,7 @@ func applyRevision(s *projectState, next plan) {
 	// it needs now (prepareWavePart, bringIn).
 	for i, part := range next.Parts {
 		tree, unfinished := s.Attempts[part.ID]
-		if !unfinished || next.Milestone.Number != s.Plan.Milestone.Number {
+		if !unfinished {
 			continue
 		}
 		attempts[part.ID] = tree
@@ -273,7 +282,8 @@ func (e *Engine) askLead(ctx context.Context, channel runner.Channel, s *project
 			err = e.askValid(ctx, current, s, "LeadTurn", prompt+e.costGuidance(ctx, policy, fmt.Sprintf("lead:%s:%d", s.ProjectID, s.Plan.Revision)), out, func() error {
 				current := s.Plan
 				if out.Plan != nil {
-					out.Plan.fillKept(s.Plan)
+					number := out.Plan.Milestone.Number
+					out.Plan.fillKept(s.before(number), number != s.Plan.Milestone.Number)
 					current = *out.Plan
 				}
 				if out.Start != nil && !s.Starting {

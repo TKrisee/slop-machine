@@ -2,6 +2,7 @@ package project
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -44,7 +45,7 @@ func (e *Engine) preparePartAttempt(ctx context.Context, s *projectState, part p
 		if begun.commit == "" {
 			from = "the start."
 		}
-		err = e.cfg.Store.SendPartMessage(ctx, store.PartMessageInput{ProjectID: s.ProjectID, PartID: s.partID(part.ID), ClientID: "moved:" + old.On + ":" + old.Path,
+		err = e.cfg.Store.SendPartMessage(ctx, store.PartMessageInput{ProjectID: s.ProjectID, PartID: s.partID(part), ClientID: "moved:" + old.On + ":" + old.Path,
 			Text: "This part goes on in a new folder on " + on.Name + ", from " + from, Author: store.Author{Kind: "app", ID: "app", Name: "App"}})
 	}
 	if err != nil {
@@ -150,11 +151,12 @@ func (e *Engine) updateTool(s *projectState, part partSpec, place bench.Place) m
 }
 
 // bringIn brings what a part builds on now into the folder that it goes on in,
-// when the plan has changed that since, and says so for its worker.
+// when the plan has changed that since or its milestone began after the part, and
+// says so for its worker.
 func (e *Engine) bringIn(ctx context.Context, s *projectState, part partSpec, place bench.Place) (news string, err error) {
 	tree, current := place.Tree(), true
 	s.mu.Lock()
-	done := maps.Clone(s.Completed)
+	done, members := maps.Clone(s.Completed), slices.Clone(s.Members)
 	s.mu.Unlock()
 	for _, folder := range append([]workspace.Worktree{tree}, tree.Siblings...) {
 		tip, err := e.cfg.Workspaces.InternalTip(ctx, folder.Project)
@@ -162,7 +164,8 @@ func (e *Engine) bringIn(ctx context.Context, s *projectState, part partSpec, pl
 			return "", err
 		}
 		has := func(tip, commit string) bool { return e.cfg.Workspaces.Contains(ctx, folder.Project, tip, commit) }
-		current = current && has(tip, folder.Base) && !slices.ContainsFunc(part.Dependencies, func(id string) bool {
+		early := slices.ContainsFunc(members, func(m memberState) bool { return m.Repository.Equal(folder.Project) && !has(folder.Base, m.start()) })
+		current = current && !early && has(tip, folder.Base) && !slices.ContainsFunc(part.Dependencies, func(id string) bool {
 			built := done[id].Integration
 			if built.Commit == "" { // it changed nothing, and may have tried all there was
 				return !has(folder.Base, tip)
@@ -179,7 +182,11 @@ func (e *Engine) bringIn(ctx context.Context, s *projectState, part partSpec, pl
 	} else if err != nil { // its worker can put that right
 		answer = "It failed: " + err.Error()
 	}
-	return "\nWhat this part builds on has changed since then, so the app has called get_finished_work for you. " + answer, nil
+	// With a word after it, a check that passed before doesn't count any more,
+	// also after a restart.
+	err = e.cfg.Store.SendPartMessage(ctx, store.PartMessageInput{ProjectID: s.ProjectID, PartID: s.partID(part), ClientID: "news:" + rand.Text(),
+		Text: "What this part builds on has changed, so its check has to pass again.", Author: store.Author{Kind: "app", ID: "app", Name: "App"}})
+	return "\nWhat this part builds on has changed since then, so the app has called get_finished_work for you. " + answer, err
 }
 
 // errNoCheck is a check that can't run once more, as nothing on the main

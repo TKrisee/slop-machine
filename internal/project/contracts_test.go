@@ -94,17 +94,23 @@ func TestAMilestoneIsPlannedSmall(t *testing.T) {
 	sized := func(number, parts int) plan {
 		return plan{Milestone: milestone{Number: number}, Parts: make([]partSpec, parts)}
 	}
+	early := func(parts int) plan {
+		p := sized(1, 1)
+		p.Parts = append(p.Parts, slices.Repeat([]partSpec{{Milestone: 2}}, parts)...)
+		return p
+	}
 	for name, tc := range map[string]struct {
 		next, before plan
 		fits         bool
 	}{
-		"the first":                  {sized(1, mostParts), plan{}, true},
-		"too large a first":          {sized(1, mostParts+1), plan{}, false},
-		"a large one that goes on":   {sized(1, 144), sized(1, 144), true},
-		"a large one that grows":     {sized(1, 145), sized(1, 144), false},
-		"the next after a large one": {sized(2, mostParts+1), sized(1, 144), false},
+		"the first":                {sized(1, mostParts), plan{}, true},
+		"too large a first":        {sized(1, mostParts+1), plan{}, false},
+		"a large one that goes on": {sized(1, 144), sized(1, 144), true},
+		"a large one that grows":   {sized(1, 145), sized(1, 144), false},
+		"as much of the next":      {early(mostParts), sized(1, 1), true},
+		"too much of the next":     {early(mostParts + 1), sized(1, 1), false},
 	} {
-		if err := tc.next.tooLarge(tc.before); (err == nil) != tc.fits {
+		if err := tc.next.tooLarge(tc.before, mostParts); (err == nil) != tc.fits {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
@@ -173,7 +179,7 @@ func TestTheAppAddsThePartsTheLeadKeeps(t *testing.T) {
 	before := plan{Milestone: milestone{Number: 1}, Parts: []partSpec{{ID: "p-one", Goal: "a"}, {ID: "p-two", Goal: "b"}, {ID: "p-three"}}}
 	next := plan{Milestone: milestone{Number: 1}, Parts: []partSpec{{ID: "p-new"}, {ID: "p-one", Goal: "again"}},
 		Changes: planChanges{Keep: []string{"p-two"}, Cancel: []string{"p-one", "p-three"}}}
-	next.fillKept(before)
+	next.fillKept(before, false)
 	var got []string
 	for _, part := range next.Parts {
 		got = append(got, part.ID+" "+part.Goal)
@@ -181,8 +187,8 @@ func TestTheAppAddsThePartsTheLeadKeeps(t *testing.T) {
 	if want := []string{"p-one again", "p-two b", "p-new "}; !slices.Equal(got, want) {
 		t.Fatalf("got %q", got)
 	}
-	next = plan{Milestone: milestone{Number: 2}, Parts: []partSpec{{ID: "p-new"}}, Changes: planChanges{Keep: []string{"p-two"}}}
-	if next.fillKept(before); len(next.Parts) != 1 || len(next.Changes.Keep) != 0 {
-		t.Fatalf("a new milestone keeps %+v", next)
+	next = plan{Milestone: milestone{Number: 2}, Parts: []partSpec{{ID: "p-new"}, {ID: "p-one"}}, Changes: planChanges{Cancel: []string{"p-three"}}}
+	if next.fillKept(before, true); len(next.Parts) != 3 || !slices.Equal(next.Changes.Keep, []string{"p-two"}) || !slices.Equal(next.Changes.Cancel, []string{"p-one", "p-three"}) {
+		t.Fatalf("what was planned early goes on as %+v", next)
 	}
 }

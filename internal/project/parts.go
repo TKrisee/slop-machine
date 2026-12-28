@@ -41,11 +41,36 @@ func readyParts[T any](p plan, completed map[string]T) []partSpec {
 	})
 }
 
+// ready are the parts that can start now: none of the next milestone once
+// this one is done, because its delivery comes first.
+func (s *projectState) ready() []partSpec {
+	if s.milestoneDone() {
+		return nil
+	}
+	return readyParts(s.Plan, s.Completed)
+}
+
+// milestoneDone reports whether every part of the milestone is finished.
+func (s *projectState) milestoneDone() bool {
+	return len(readyParts(s.Plan.current(), s.Completed)) == 0
+}
+
+// built is what a milestone that is done delivers: the plan without the next
+// one's unfinished parts.
+func (s *projectState) built() plan {
+	p := s.Plan
+	p.Parts = slices.DeleteFunc(slices.Clone(p.Parts), func(part partSpec) bool {
+		_, done := s.Completed[part.ID]
+		return part.Milestone != 0 && !done
+	})
+	return p
+}
+
 // building reports whether the milestone has begun and some of its parts can
 // run now.
 func (s *projectState) building() bool {
 	return s.BranchMode != nil && s.BranchMode.Number == s.Plan.Milestone.Number && s.Delivery == nil &&
-		slices.ContainsFunc(readyParts(s.Plan, s.Completed), func(part partSpec) bool { return !slices.Contains(s.held, part.ID) })
+		slices.ContainsFunc(s.ready(), func(part partSpec) bool { return !slices.Contains(s.held, part.ID) })
 }
 
 // subject is the message of the part's commit.
@@ -178,7 +203,7 @@ func (e *Engine) runPart(ctx context.Context, s *projectState, part partSpec, be
 			return
 		}
 	}
-	partID := s.partID(part.ID)
+	partID := s.partID(part)
 	member := workerID(partID)
 	ctx, clear := e.activity(ctx, "Worker", "Worker is setting up the part", s.ChannelID, "thread:"+partID)
 	defer clear()
@@ -235,6 +260,7 @@ func (e *Engine) runPart(ctx context.Context, s *projectState, part partSpec, be
 		if news, result.err = e.bringIn(ctx, s, part, place); result.err != nil {
 			return
 		}
+		result.tree = place.Tree()
 	}
 	last := ""
 	if resumed || moved { // there may be a report without any files yet
@@ -338,7 +364,7 @@ func (e *Engine) runPart(ctx context.Context, s *projectState, part partSpec, be
 // written to the worker since. Only the Reviewer's look is missing. It returns
 // that worker's last report, which the next one reads otherwise.
 func (e *Engine) finishedBefore(ctx context.Context, s *projectState, r *partResult, place bench.Place, moved bool) (string, error) {
-	report, check, err := e.cfg.Store.PartReport(ctx, s.ProjectID, s.partID(r.part.ID))
+	report, check, err := e.cfg.Store.PartReport(ctx, s.ProjectID, s.partID(r.part))
 	if err != nil || moved || !check.Passed || check.Command != r.part.Check.Command && r.tree.On == "" { // elsewhere the worker writes it
 		return report, err
 	}
@@ -368,7 +394,7 @@ func (e *Engine) switchProvider(ctx context.Context, s *projectState, r partResu
 }
 
 func (e *Engine) combine(ctx context.Context, s *projectState, r partResult, packet string) error {
-	partID := s.partID(r.part.ID)
+	partID := s.partID(r.part)
 	ctx, clear := e.activity(ctx, "App", "The app is adding the finished part to the project", s.ChannelID, "thread:"+partID)
 	defer clear()
 	// What an agent does here about a conflict is lost until all of it is saved.
@@ -471,8 +497,12 @@ func (e *Engine) resolveConflicts(ctx context.Context, s *projectState, channel 
 // integration ref to it with Git's compare-and-swap. A crash in between is
 // settled from the saved parts by syncIntegration.
 func (e *Engine) finishPart(ctx context.Context, s *projectState, item partReceipt) error {
+	part := s.Plan.part(item.ID)
 	s.mu.Lock()
-	s.Completed[item.ID], s.Failures = item, 0
+	s.Completed[item.ID] = item
+	if part.Milestone == 0 {
+		s.Failures = 0
+	}
 	delete(s.Attempts, item.ID)
 	err := e.saveLocked(ctx, s)
 	s.mu.Unlock()
@@ -495,7 +525,7 @@ func (e *Engine) finishPart(ctx context.Context, s *projectState, item partRecei
 	if err != nil && item.Attempt.On == "" { // elsewhere there is only a folder left, which goes below
 		return err
 	}
-	if part := s.Plan.part(item.ID); part.ID != "" {
+	if part.ID != "" {
 		if err := e.partProgress(ctx, s, part, "merged", item.Review, workspace.Worktree{}, item.Provider, item.Model); err != nil {
 			return err
 		}

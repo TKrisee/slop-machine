@@ -28,7 +28,7 @@ func TestAnUpdateLetsWhoIsAtWorkFinishAndNobodyElseBegin(t *testing.T) {
 	go func() { defer close(done); m.run(t) }()
 	<-began
 	nobodyWorks(t, m.engine)
-	report, _, err := m.engine.cfg.Store.PartReport(t.Context(), m.state.ProjectID, m.state.partID(m.state.Plan.Parts[0].ID))
+	report, _, err := m.engine.cfg.Store.PartReport(t.Context(), m.state.ProjectID, m.state.partID(m.state.Plan.Parts[0]))
 	if err != nil || report == "" || len(m.looks) != 0 {
 		t.Fatalf("the worker's report is %q, and the Reviewer has looked %d times: %v", report, len(m.looks), err)
 	}
@@ -92,7 +92,7 @@ func TestAWorkerThatWaitsForTheUpdateHasReadNothingYet(t *testing.T) {
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
-	member := workerID(m.state.partID(m.state.Plan.Parts[0].ID))
+	member := workerID(m.state.partID(m.state.Plan.Parts[0]))
 	if _, err := db.Send(t.Context(), store.SendInput{ChannelID: m.state.ChannelID, ClientID: "left", TargetMemberID: member, Text: "It's the left one."}); err != nil {
 		t.Fatal(err)
 	}

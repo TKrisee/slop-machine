@@ -55,6 +55,7 @@ func (s *projectState) repairing(heard []store.Message) bool {
 // and its worker can't solve it alone. One that only waits rests then, as long as
 // another part goes on. For another worker it does so at once, without the Lead.
 // One that waits for its turn on its computer may go on on another one instead.
+// One of the next milestone rests until that begins, as nothing waits for it.
 func (e *Engine) partStopped(ctx context.Context, s *projectState, r partResult) error {
 	if r.turn && errors.Is(r.err, errBlocked) {
 		to, err := e.freer(ctx, s, r.part)
@@ -66,6 +67,10 @@ func (e *Engine) partStopped(ctx context.Context, s *projectState, r partResult)
 			slog.Info("A part that waits for its turn goes to another computer", "project", s.ProjectID, "part", r.part.ID, "to", to.Name)
 			return e.partProgress(ctx, s, r.part, "queued", "", r.tree, r.provider, r.model)
 		}
+	}
+	if r.part.Milestone != 0 && r.workerName != "" {
+		return e.cfg.Store.UpdatePart(ctx, store.Part{ID: s.partID(r.part), ProjectID: s.ProjectID, Status: "queued",
+			Note: "It stopped, and goes on when its milestone begins", WaitsFor: store.MilestoneID(s.ProjectID, r.part.Milestone)})
 	}
 	waits, waitsErr := e.waits(ctx, s)
 	on, onErr := e.cfg.Store.PartOfWorker(ctx, s.ProjectID, s.Plan.Milestone.Number, r.awaits)
@@ -81,7 +86,7 @@ func (e *Engine) partStopped(ctx context.Context, s *projectState, r partResult)
 	if before, err := e.cfg.Store.AppNotesSince(ctx, s.ChannelID, note); err != nil || before >= 2 {
 		held, _ := e.heldParts(ctx, s)
 		for _, other := range readyParts(s.Plan, s.Completed) {
-			if errors.Is(r.err, errBlocked) && r.workerName != "" && other.ID != r.part.ID && !slices.Contains(append(held, s.stopped(pending)...), other.ID) {
+			if errors.Is(r.err, errBlocked) && r.workerName != "" && other.ID != r.part.ID && other.Milestone == 0 && !slices.Contains(append(held, s.stopped(pending)...), other.ID) {
 				return errors.Join(err, e.rest(ctx, s, r.part.ID, other.ID))
 			}
 		}
@@ -125,7 +130,7 @@ func (e *Engine) settled(ctx context.Context, s *projectState, out leadTurn, hea
 		})
 	}
 	maps.DeleteFunc(waits, func(id, _ string) bool { // who gets a message goes on
-		worker, err := e.cfg.Store.Member(ctx, s.ProjectID, workerID(s.partID(id)))
+		worker, err := e.cfg.Store.Member(ctx, s.ProjectID, workerID(s.partID(s.Plan.part(id))))
 		return err == nil && writes(worker.Name)
 	})
 	for _, wait := range out.Waiting {
@@ -134,10 +139,10 @@ func (e *Engine) settled(ctx context.Context, s *projectState, out leadTurn, hea
 		}
 	}
 	for _, id := range stopped {
-		worker, memberErr := e.cfg.Store.Member(ctx, s.ProjectID, workerID(s.partID(id)))
+		worker, memberErr := e.cfg.Store.Member(ctx, s.ProjectID, workerID(s.partID(s.Plan.part(id))))
 		if waits[id] != "" {
 			if !s.canWait(waits, id, open) && e.came(ctx, s, waits[id]) == "" {
-				err = errors.Join(err, fmt.Errorf("the part %s can't wait for %q: name an unfinished part that doesn't wait for this one or need it, or the ID of an open question. When two wait for each other, write to the worker who goes first", id, waits[id]))
+				err = errors.Join(err, fmt.Errorf("the part %s can't wait for %q: name an unfinished part of this milestone that doesn't wait for this one or need it, or the ID of an open question. When two wait for each other, write to the worker who goes first", id, waits[id]))
 			}
 			if writes(worker.Name) {
 				err = errors.Join(err, fmt.Errorf("a reply to %s starts the part %s again: send it, or let the part wait", worker.Name, id))
@@ -173,7 +178,7 @@ func (e *Engine) rest(ctx context.Context, s *projectState, part, on string) err
 	if s.Plan.part(on).ID == "" {
 		note = "Waits for your answer"
 	}
-	return e.cfg.Store.UpdatePart(ctx, store.Part{ID: s.partID(part), ProjectID: s.ProjectID, Status: "queued", Note: note, WaitsFor: on})
+	return e.cfg.Store.UpdatePart(ctx, store.Part{ID: s.partID(s.Plan.part(part)), ProjectID: s.ProjectID, Status: "queued", Note: note, WaitsFor: on})
 }
 
 // came tells a part's worker that what the part waited for is there. A
