@@ -394,6 +394,30 @@ func TestEarlyWorkIsCheckedAgain(t *testing.T) {
 	}
 }
 
+// A new copy lacks what a worker installed in its own. So a check doesn't run
+// again when that copy was on another computer, and the review hears that nobody
+// checked it all together.
+func TestAPartDoneElsewhereIsNotCheckedAgain(t *testing.T) {
+	t.Parallel()
+	f := earlyFixture(t, partSpec{ID: "p-next"})
+	f.state.Plan.Parts = slices.Delete(f.state.Plan.Parts, 1, 2) // so the milestone has one last part
+	pc := withPC(t, f.Engine, f.state)
+	f.state.Plan.Parts[0].Check.Command = fmt.Sprintf(`case "$PWD" in '%s'*) ;; *) exit 1;; esac`, filepath.Dir(pc.there.Folder))
+	if err := f.save(t.Context(), f.state); err != nil {
+		t.Fatal(err)
+	}
+	f.answer = func(prompt string) leadTurn { return f.second(prompt) }
+	runEngine(t, f.Engine)
+	f.waitFor("both workers", func() bool { return f.began("p-main", "p-next") })
+	f.finish["p-next"] <- "Done."
+	waitFor(t, "the early part", func() bool { return f.workersDone("p-next") })
+	f.finish["p-main"] <- "Done."
+	waitFor(t, "the delivery", func() bool { return loadState(t, f.Engine, f.state.ChannelID).Plan.Milestone.Number == 2 })
+	f.waitFor("the review", func() bool {
+		return slices.ContainsFunc(f.lead, func(prompt string) bool { return strings.Contains(prompt, "no part checked the combined work") })
+	})
+}
+
 // What a milestone packs for the customer has what is delivered with it, also
 // what was finished early while its worker packed. When it can't be given to them,
 // nothing is lost, and Resume tries that again.

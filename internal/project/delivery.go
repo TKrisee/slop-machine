@@ -119,10 +119,11 @@ func (e *Engine) prepareDelivery(ctx context.Context, s *projectState) error {
 		commits[member.Repository.CommonDir] = tip
 	}
 	// Early work can have come in after the check of the last part, and what was
-	// finished before the milestone began was checked without the rest of it.
+	// finished before the milestone began was checked without the rest of it. That
+	// runs again in the part's own copy: a new one lacks what its worker installed.
 	ends := s.Plan.current().sinks()
 	again := slices.DeleteFunc(slices.Clone(ends), func(part partSpec) bool {
-		return len(ends) > 1 && !s.Completed[part.ID].Early
+		return s.online() || s.Completed[part.ID].Attempt.On != "" || len(ends) > 1 && !s.Completed[part.ID].Early
 	})
 	var err error
 	if intent.Check, err = e.checkOnce(ctx, s, again, commits, nil, "a part was checked again with everything that is finished now, and failed"); err != nil {
