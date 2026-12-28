@@ -308,6 +308,11 @@ func (c *Computers) Remove(ctx context.Context, id string) error {
 		_, _ = ask[none](telling, peer, "removed", none{}, nil)
 		cancel()
 	}
+	return c.forget(main, id)
+}
+
+// forget removes a computer here only. The caller holds changing.
+func (c *Computers) forget(main *link.Main, id string) error {
 	c.opening.Lock()
 	defer c.opening.Unlock()
 	c.mu.Lock()
@@ -322,7 +327,7 @@ func (c *Computers) Remove(ctx context.Context, id string) error {
 		return a.on == id
 	})
 	c.mu.Unlock()
-	err = main.Remove(id)
+	err := main.Remove(id)
 	for _, a := range gone {
 		err = errors.Join(err, a.close(context.WithoutCancel(c.ctx), false))
 	}
@@ -537,6 +542,9 @@ func (c *Computers) now() (store.ComputersView, []bench.Computer) {
 			computer.State, computer.Since = store.ComputerConnecting, time.Time{}
 		}
 		view.Computers = append(view.Computers, computer)
+		if !there.heard { // connected isn't enough to know what it can do
+			client.Seen = time.Time{}
+		}
 		list = append(list, bench.Computer{ID: id, Name: computer.Name, System: there.System, Bench: &away{c, id},
 			Reachable: computer.State == store.ComputerConnected, Seen: client.Seen,
 			Access: there.Access, Servers: there.Servers, Providers: there.Providers, Room: there.Room, Disk: there.Disk})

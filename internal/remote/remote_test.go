@@ -944,6 +944,36 @@ func TestTheOwnerRemovesAComputer(t *testing.T) {
 	}
 }
 
+// What is being copied into the project folder stays until all of it is there.
+func TestAHandOverOutlastsTheRemovalOfItsComputer(t *testing.T) {
+	t.Parallel()
+	o := newOffice(t)
+	there, tree := o.part()
+	o.sit(there, tree)
+	o.main.mu.Lock()
+	a := o.main.attempts[filepath.Base(tree.GitDir)]
+	o.main.mu.Unlock()
+	a.giving.Lock()
+	removed := make(chan error, 1)
+	go func() { removed <- o.main.Remove(t.Context(), tree.On) }()
+	eventually(t, "the attempt is over", a.over.Load)
+	select {
+	case err := <-removed:
+		t.Errorf("it didn't wait: %v", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+	if _, err := os.Stat(tree.GitDir); err != nil {
+		t.Error(err)
+	}
+	a.giving.Unlock()
+	if err := <-removed; err != nil {
+		t.Error(err)
+	}
+	if _, err := os.Stat(tree.GitDir); !os.IsNotExist(err) {
+		t.Errorf("the attempt is still here: %v", err)
+	}
+}
+
 // The app ends only once the sessions are closed, and one on a computer that
 // has just gone away can't be.
 func TestTheAppEndsWhileAComputerIsAway(t *testing.T) {
@@ -1135,6 +1165,9 @@ func TestAComputerThatCantBegin(t *testing.T) {
 	view := o.main.View().Computers
 	if len(view) != 3 || view[2].State != store.ComputerConnecting {
 		t.Fatalf("%+v", view)
+	}
+	if list := o.main.List(); !list[2].Seen.IsZero() { // work that only it may be able to do waits
+		t.Errorf("%+v counts as heard of", list[2])
 	}
 	// Its owner can remove it all the same.
 	if err := o.main.Remove(t.Context(), view[2].ID); err != nil || len(o.main.View().Computers) != 2 {

@@ -40,6 +40,7 @@ type attempt struct {
 	name, project, on string
 
 	taking sync.Mutex // for files, whose methods take one caller at a time, and may take long
+	giving sync.Mutex // while files that close would remove are copied to the operator
 	files  *transfer.Attempt
 	commit string // of the work that has come here
 
@@ -136,7 +137,16 @@ func (c *Computers) hear(_ context.Context, from *link.Peer, said about) (none, 
 // back only with a new code.
 func (c *Computers) left(_ context.Context, from *link.Peer, _ none) (none, error) {
 	go func() { // it ends this conversation
-		if err := c.Remove(c.ctx, from.Fingerprint); err != nil && !errors.Is(err, store.ErrNotFound) {
+		c.changing.Lock()
+		defer c.changing.Unlock()
+		main, _ := c.ends()
+		if main == nil {
+			return
+		}
+		if now := main.Peer(from.Fingerprint); now != nil && now != from {
+			return // it has connected again with a new code
+		}
+		if err := c.forget(main, from.Fingerprint); err != nil {
 			slog.Warn("a computer that disconnected itself is still listed", "error", err)
 		}
 	}()
@@ -320,6 +330,8 @@ func (a *attempt) take(ctx context.Context, commit string) error {
 // wait for taking: who holds that may wait for a request, which this ends.
 func (a *attempt) close(ctx context.Context, combined bool) error {
 	a.over.Store(true)
+	a.giving.Lock()
+	defer a.giving.Unlock()
 	return a.files.Close(ctx, combined)
 }
 
@@ -482,6 +494,11 @@ func (b *away) HandOver(ctx context.Context, tree workspace.Worktree, title stri
 	sent, err := a.files.Take(ctx, cmp.Or(a.commit, a.files.Last(ctx)))
 	if err != nil {
 		return workspace.Handed{}, err
+	}
+	a.giving.Lock()
+	defer a.giving.Unlock()
+	if a.over.Load() {
+		return workspace.Handed{}, bench.ErrGone
 	}
 	return b.c.files.Workspaces.HandOver(ctx, sent, title)
 }
