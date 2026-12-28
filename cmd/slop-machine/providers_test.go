@@ -83,6 +83,39 @@ func TestClaudeWithoutASubscription(t *testing.T) {
 	}
 }
 
+func TestASubscriptionGoesBeforeAKey(t *testing.T) {
+	t.Setenv("ANTHROPIC_API_KEY", "made-up")
+	signedIn := filepath.Join(t.TempDir(), "signed-in")
+	if err := os.WriteFile(signedIn, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	path := fakeCLI(t, filepath.Join(t.TempDir(), "claude"), `[ "$1" = --version ] && echo '2.1.353 (Claude Code)' && exit
+cat >/dev/null
+token=none
+[ -e '`+signedIn+`' ] && token=claude.ai
+account='"tokenSource":"none"'
+[ $token = claude.ai ] && account='"subscriptionType":"Claude Pro"'
+[ -n "$ANTHROPIC_API_KEY" ] && account='"tokenSource":"'$token'","apiKeySource":"ANTHROPIC_API_KEY"'
+echo '{"type":"control_response","response":{"subtype":"success","request_id":"account","response":{"models":[],"account":{'"$account"'}}}}'
+`)
+	claude, err := runner.NewClaude(t.Context(), runner.Config{Executable: path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got account
+	for range 2 {
+		if readClaude(t.Context(), claude, &got); got.status.SignInState != "signed_in" || got.status.Note != "" {
+			t.Fatalf("with a subscription and a key: %+v", got.status)
+		}
+	}
+	if err := os.Remove(signedIn); err != nil {
+		t.Fatal(err)
+	}
+	if readClaude(t.Context(), claude, &got); got.status.SignInState != "signed_in" || !strings.Contains(got.status.Note, "each use costs money") {
+		t.Fatalf("with only the key left: %+v", got.status)
+	}
+}
+
 func TestCodexReportsItsModelsAndUsage(t *testing.T) {
 	reset := time.Now().Add(time.Hour).Unix()
 	path := fakeCLI(t, filepath.Join(t.TempDir(), "codex"), `[ "$1" = --version ] && echo 'codex-cli 0.177.1' && exit

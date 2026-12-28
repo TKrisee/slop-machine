@@ -205,7 +205,7 @@ export function SettingsView({ s, engine, update, projectId, openProject, go }: 
           <button type="button" class="bt" disabled={quit} onClick={() => void engine.quit().then(() => setQuit(true), () => setProblem('Could not stop'))}>Stop</button></div>
       </section>
       <section class="sectionbox"><h2>Storage</h2>
-        <div class="setting"><div><h2>App data</h2><p>Project context, uploads, skills, database</p></div><span class="pill">{st.storage.appDataGB.toFixed(1)} GB</span></div>
+        <div class="setting"><div><h2>App data</h2><p>Project context, uploads, skills, database</p></div><span class="pill">{st.storage.appDataGB ? `${st.storage.appDataGB.toFixed(1)} GB` : 'Measuring…'}</span></div>
         <div class="setting"><div><h2>Free space floor <span class={`pill ${st.storage.atFreeFloor ? 'bad' : 'ok'}`} style="margin-left:8px">{st.storage.atFreeFloor ? 'Low' : 'OK'}</span></h2>
           <p>No new work starts below {st.storage.freeFloorGB ? `${st.storage.freeFloorGB.toFixed(0)} GB` : 'the floor'} free. {st.storage.freeGB.toFixed(0)} GB free now.</p></div>
           <Select class="narrow-select" label="Free space floor" value={st.freeFloorGB ? String(st.freeFloorGB) : ''}

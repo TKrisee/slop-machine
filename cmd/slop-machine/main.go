@@ -157,7 +157,7 @@ func runWithOptions(ctx context.Context, dataDirectory string, noBrowser, enable
 		return fmt.Errorf("open the skill library: %w", err)
 	}
 	providers := &providerRuntime{database: database, data: dataDirectory}
-	providers.measureStorage(serviceContext)
+	go providers.watchStorage(serviceContext)
 	config := server.Config{
 		Store: database, Host: address, Assets: web.Assets(), Logger: slog.Default(), StartPort: prefs.Port,
 		Updates: updates, Launches: projectLauncher, MCPOAuth: oauth, MCPProxy: proxy, Skills: library, OpenFolder: openOnScreen, Quit: quit,

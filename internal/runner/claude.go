@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/TKrisee/slop-machine/internal/platform"
@@ -30,6 +31,16 @@ type Claude struct {
 	mu                           sync.Mutex
 	closed                       bool
 	channels                     map[*claudeChannel]bool
+	subscribed                   atomic.Bool // there is a sign-in that a key would take the place of
+}
+
+// apiKey is what has Claude Code charge for each use, also when the operator
+// is signed in with a subscription, and without a word outside its own window.
+const apiKey = "ANTHROPIC_API_KEY"
+
+// environ is what a Claude Code of the app gets from the app's environment.
+func (c *Claude) environ() []string {
+	return slices.DeleteFunc(os.Environ(), func(value string) bool { return c.subscribed.Load() && strings.HasPrefix(value, apiKey+"=") })
 }
 
 var _ Runner = (*Claude)(nil)
@@ -78,8 +89,25 @@ func (c *Claude) Version() string { return c.version }
 
 // Account asks Claude Code for its models and sign-in, the answer to
 // initialize, and for the account's usage. No model turn runs. An answer that
-// doesn't come is empty.
+// doesn't come is empty. With a key beside a subscription it asks once more:
+// from then on the app's agents use the subscription.
 func (c *Claude) Account(ctx context.Context) (account, usage json.RawMessage) {
+	account, usage = c.account(ctx)
+	var about struct {
+		Account struct{ TokenSource, APIKeySource string }
+	}
+	if json.Unmarshal(account, &about) != nil {
+		return account, usage
+	}
+	beside := about.Account.TokenSource == "claude.ai" && about.Account.APIKeySource == apiKey
+	if gone := about.Account.TokenSource == "none" && about.Account.APIKeySource == ""; beside || gone && c.subscribed.Load() {
+		c.subscribed.Store(beside)
+		return c.account(ctx)
+	}
+	return account, usage
+}
+
+func (c *Claude) account(ctx context.Context) (account, usage json.RawMessage) {
 	cmd := exec.CommandContext(ctx, c.executable, "-p", "--verbose", "--input-format", "stream-json", "--output-format", "stream-json",
 		"--no-session-persistence", "--restricted", "--strict-mcp-config", "--mcp-config", `{"mcpServers":{}}`,
 		"--setting-sources", "", "--disable-slash-commands", "--no-chrome", "--tools", "")
@@ -88,7 +116,7 @@ func (c *Claude) Account(ctx context.Context) (account, usage json.RawMessage) {
 	cmd.Stdin = strings.NewReader(`{"type":"control_request","request_id":"account","request":{"subtype":"initialize"}}
 {"type":"control_request","request_id":"usage","request":{"subtype":"get_usage","skip_behaviors":true}}
 `)
-	cmd.Dir, cmd.WaitDelay = os.TempDir(), time.Second
+	cmd.Dir, cmd.Env, cmd.WaitDelay = os.TempDir(), c.environ(), time.Second
 	output, _ := cmd.Output()
 	for line := range bytes.Lines(output) {
 		var frame claudeFrame
@@ -334,7 +362,7 @@ func (s *claudeChannel) startLocked(schema []byte) error {
 	// Authentication stays with the operator's configured CLI. Restricted mode,
 	// explicit tools and strict MCP settings do not load local project settings.
 	var env []string
-	for _, value := range os.Environ() {
+	for _, value := range s.parent.environ() {
 		name, _, _ := strings.Cut(value, "=")
 		if s.opts.ToolTimeout > 0 && name == "CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS" {
 			continue

@@ -148,17 +148,14 @@ func (p *providerRuntime) account(name string) account {
 
 // monitor keeps the accounts and the storage numbers current.
 func (p *providerRuntime) monitor(ctx context.Context) {
-	accounts, storage := time.NewTicker(time.Minute), time.NewTicker(5*time.Minute)
+	accounts := time.NewTicker(time.Minute)
 	defer accounts.Stop()
-	defer storage.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-accounts.C:
 			p.refresh(ctx)
-		case <-storage.C:
-			p.measureStorage(ctx)
 		}
 	}
 }
@@ -219,15 +216,25 @@ func (p *providerRuntime) usageView(ctx context.Context) []store.ProviderUsage {
 	return usage
 }
 
+// watchStorage measures the app's data now and then. The working copies can have
+// hundreds of thousands of files, so it takes a while.
+func (p *providerRuntime) watchStorage(ctx context.Context) {
+	for ctx.Err() == nil {
+		p.measureStorage(ctx)
+		select {
+		case <-ctx.Done():
+		case <-time.After(30 * time.Minute):
+		}
+	}
+}
+
 func (p *providerRuntime) measureStorage(ctx context.Context) {
 	var appBytes int64
-	deadline, cancel := context.WithTimeout(ctx, 2*time.Second)
-	defer cancel()
 	_ = filepath.WalkDir(p.data, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil
 		}
-		if err := deadline.Err(); err != nil {
+		if err := ctx.Err(); err != nil {
 			return err
 		}
 		if d.Type().IsRegular() {
@@ -239,7 +246,7 @@ func (p *providerRuntime) measureStorage(ctx context.Context) {
 		}
 		return nil
 	})
-	if deadline.Err() != nil {
+	if ctx.Err() != nil {
 		return
 	}
 	p.mu.Lock()

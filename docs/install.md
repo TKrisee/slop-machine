@@ -10,7 +10,7 @@
 - The [GitHub CLI](https://cli.github.com) (`gh`), for GitHub pull requests. Slop Machine runs it with its own GitHub sign-in, not yours (see [Branches, pushing and pull requests](delivery.md#branches-pushing-and-pull-requests)).
 - Programs your projects need, such as Node.js or Godot, can be missing: Slop Machine installs many of them itself, once you allow it (see [Missing programs](settings.md#missing-programs)). Others, such as Unity, you install yourself.
 
-Sign in through each provider's own CLI. Slop Machine shows a missing or outdated CLI at startup and in **Settings** > **Providers & limits**. When agents can't start, the chat still works.
+Sign in through each provider's own CLI. With a subscription the agents use that, also when `ANTHROPIC_API_KEY` is set. If there is only a key, **Settings** > **Providers & limits** says that each use costs money. Slop Machine shows a missing or outdated CLI at startup and in **Settings** > **Providers & limits**. When agents can't start, the chat still works.
 
 ## Build and start
 
