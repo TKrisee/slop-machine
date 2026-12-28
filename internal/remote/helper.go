@@ -367,13 +367,34 @@ func (h *helper) remove(ctx context.Context, attempt string) error {
 		err = os.Remove(h.recordFile(attempt))
 	}
 	if err != nil {
-		slog.Warn("a folder whose work is over stays until the next connection", "attempt", attempt, "error", err)
+		slog.Warn("a folder whose work is over stays for now", "attempt", attempt, "error", err)
 	}
 	return err
 }
 
+// dropAgain is the pause before the second try to remove a folder.
+var dropAgain = time.Minute
+
+// drop removes a folder whose work is over. On Windows a program of the agent's
+// may be in it for minutes after its last turn, so it is tried again later.
 func (h *helper) drop(ctx context.Context, _ *link.Peer, in attemptID) (none, error) {
-	return none{}, h.remove(context.WithoutCancel(ctx), in.Attempt)
+	ctx = context.WithoutCancel(ctx)
+	err := h.remove(ctx, in.Attempt)
+	if err != nil {
+		go func() {
+			for wait := dropAgain; ; wait *= 2 {
+				select {
+				case <-h.c.ctx.Done():
+					return
+				case <-time.After(wait):
+				}
+				if h.remove(ctx, in.Attempt) == nil {
+					return
+				}
+			}
+		}()
+	}
+	return none{}, err
 }
 
 // finish has work that ended well leave its warm folders for the next.

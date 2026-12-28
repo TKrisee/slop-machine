@@ -34,7 +34,10 @@ import (
 	"github.com/TKrisee/slop-machine/internal/workspace"
 )
 
-func TestMain(m *testing.M) { gittest.Main(m) }
+func TestMain(m *testing.M) {
+	dropAgain = time.Second
+	gittest.Main(m)
+}
 
 const grace = 3 * time.Second
 
@@ -886,6 +889,37 @@ func TestBreaksAndRestarts(t *testing.T) {
 	if err != nil || fileIn(t, next.Path, "new.txt") != "fourth" || next.Base != tree.Base {
 		t.Fatalf("%+v %v", next, err)
 	}
+}
+
+// A program of the agent's can hold its folder for minutes after the work, and
+// the conversation with the main computer may go on for days.
+func TestAFolderThatIsStillInUseGoesLater(t *testing.T) {
+	t.Parallel()
+	o := newOffice(t)
+	there, tree := o.part()
+	inUse, first := filepath.Dir(filepath.Dir(tree.Path)), dropAgain/2
+	if runtime.GOOS == "windows" {
+		inUse, first = filepath.Join(tree.Path, "a.txt"), 4*time.Second // the first try goes on for 3 s there
+	}
+	file, err := os.Open(inUse)
+	if err = errors.Join(err, os.Chmod(inUse, 0o500)); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(inUse, 0o700) })
+	if err := there.Drop(t.Context(), o.project, tree); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(first)
+	if _, err := os.Stat(tree.Path); err != nil {
+		t.Fatalf("this doesn't try a folder in use: %v", err)
+	}
+	if err := errors.Join(file.Close(), os.Chmod(inUse, 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the folder is gone", func() bool {
+		_, err := os.Stat(tree.Path)
+		return os.IsNotExist(err)
+	})
 }
 
 func TestTheOwnerRemovesAComputer(t *testing.T) {
