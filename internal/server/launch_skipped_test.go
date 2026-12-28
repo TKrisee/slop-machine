@@ -18,9 +18,7 @@ func (r *manualLaunchRecorder) Launch(_ context.Context, target store.LaunchTarg
 	return store.LaunchResult{}, nil
 }
 
-func (*manualLaunchRecorder) Stop(context.Context, store.LaunchTarget) (store.LaunchResult, error) {
-	return store.LaunchResult{}, nil
-}
+func (*manualLaunchRecorder) Stop(string) {}
 
 func (*manualLaunchRecorder) Status(string) store.LaunchResult { return store.LaunchResult{} }
 

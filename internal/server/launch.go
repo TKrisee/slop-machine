@@ -10,7 +10,7 @@ import (
 
 type LaunchController interface {
 	Launch(context.Context, store.LaunchTarget) (store.LaunchResult, error)
-	Stop(context.Context, store.LaunchTarget) (store.LaunchResult, error)
+	Stop(projectID string)
 	Status(projectID string) store.LaunchResult
 }
 
@@ -57,7 +57,7 @@ func (s *Server) launch(w http.ResponseWriter, r *http.Request) {
 	}
 	var state store.LaunchResult
 	if stop {
-		state, err = s.Launches.Stop(r.Context(), target)
+		s.Launches.Stop(input.ProjectID)
 	} else {
 		state, err = s.Launches.Launch(r.Context(), target)
 	}

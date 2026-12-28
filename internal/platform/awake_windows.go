@@ -2,7 +2,6 @@ package platform
 
 import (
 	"runtime"
-	"sync"
 	"syscall"
 )
 
@@ -13,19 +12,18 @@ const (
 
 // holdAwake asks Windows to stay awake with SetThreadExecutionState. The
 // request belongs to one locked thread and ends when it clears it or the app
-// exits.
-func holdAwake() (*awakeHold, error) {
+// exits. The returned function has it cleared and waits for that.
+func holdAwake() (func(), error) {
 	set := syscall.NewLazyDLL("kernel32.dll").NewProc("SetThreadExecutionState")
 	if err := set.Find(); err != nil {
 		return nil, err
 	}
-	release := make(chan struct{})
+	release, ended := make(chan struct{}), make(chan struct{})
 	started := make(chan error, 1)
-	hold := &awakeHold{done: make(chan struct{}), stop: sync.OnceFunc(func() { close(release) })}
 	go func() {
 		runtime.LockOSThread()
 		defer runtime.UnlockOSThread()
-		defer close(hold.done)
+		defer close(ended)
 		if previous, _, err := set.Call(esContinuous | esSystemRequired); previous == 0 {
 			started <- err
 			return
@@ -37,5 +35,8 @@ func holdAwake() (*awakeHold, error) {
 	if err := <-started; err != nil {
 		return nil, err
 	}
-	return hold, nil
+	return func() {
+		close(release)
+		<-ended
+	}, nil
 }

@@ -11,7 +11,7 @@ func TestPreviewRuntimeDoesNotManageLoginOrStartSleepKeeperWhenDisabled(t *testi
 		t.Fatal(err)
 	}
 	runtime.WorkActivity(true)
-	if runtime.sleep != nil {
+	if runtime.sleepAgain != nil {
 		t.Fatal("work kept the computer awake with the setting off")
 	}
 	runtime.Close()
@@ -42,26 +42,23 @@ func TestDiskUsesExistingAncestorForPendingDataPath(t *testing.T) {
 }
 
 func TestKeepAwakeHoldsOnlyWhileAgentsWork(t *testing.T) {
-	if hold, err := holdAwake(); err != nil {
+	sleepAgain, err := holdAwake()
+	if err != nil {
 		t.Skipf("no sleep blocker on this system: %v", err)
-	} else {
-		hold.stop()
 	}
+	sleepAgain() // it returns once the hold has ended
 	runtime := New(Config{})
 	defer runtime.Close()
 	runtime.KeepAwake(true)
-	if runtime.sleep != nil {
+	if runtime.sleepAgain != nil {
 		t.Fatal("awake without work")
 	}
 	runtime.WorkActivity(true)
-	if runtime.sleep == nil {
+	if runtime.sleepAgain == nil {
 		t.Fatal("work did not keep the computer awake")
 	}
-	hold := runtime.sleep
 	runtime.WorkActivity(false)
-	select {
-	case <-hold.done:
-	default:
+	if runtime.sleepAgain != nil {
 		t.Fatal("the hold outlived the work")
 	}
 }

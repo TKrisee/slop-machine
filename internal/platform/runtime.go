@@ -20,15 +20,8 @@ type Runtime struct {
 	cfg                   Config
 	mu                    sync.Mutex
 	active, awake, closed bool
-	sleep                 *awakeHold
+	sleepAgain            func() // ends what keeps the computer awake, or nil
 	loginMu               sync.Mutex
-}
-
-// awakeHold keeps the computer from idle sleep until stop is called. done
-// closes when the hold ends, stopped or not.
-type awakeHold struct {
-	stop func()
-	done chan struct{}
 }
 
 func New(config Config) *Runtime {
@@ -38,9 +31,6 @@ func New(config Config) *Runtime {
 func (r *Runtime) WorkActivity(active bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.active == active {
-		return
-	}
 	r.active = active
 	r.updateSleepLocked()
 }
@@ -48,38 +38,18 @@ func (r *Runtime) WorkActivity(active bool) {
 func (r *Runtime) KeepAwake(enabled bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.awake == enabled {
-		return
-	}
 	r.awake = enabled
 	r.updateSleepLocked()
 }
 
 func (r *Runtime) updateSleepLocked() {
-	if r.closed || !r.awake || !r.active {
-		if r.sleep != nil {
-			r.sleep.stop()
-			<-r.sleep.done
-			r.sleep = nil
-		}
-		return
+	needed := r.awake && r.active && !r.closed
+	if needed && r.sleepAgain == nil {
+		r.sleepAgain, _ = holdAwake()
+	} else if !needed && r.sleepAgain != nil {
+		r.sleepAgain()
+		r.sleepAgain = nil
 	}
-	if r.sleep != nil {
-		return
-	}
-	child, err := holdAwake()
-	if err != nil {
-		return
-	}
-	r.sleep = child
-	go func() {
-		<-child.done
-		r.mu.Lock()
-		defer r.mu.Unlock()
-		if r.sleep == child {
-			r.sleep = nil
-		}
-	}()
 }
 
 func (r *Runtime) Close() {

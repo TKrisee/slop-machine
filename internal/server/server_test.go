@@ -170,7 +170,7 @@ func launchURL(t *testing.T, handler *Server) *url.URL {
 func testConfig(t *testing.T, db *store.Store, host string) Config {
 	t.Helper()
 	launches := launch.New()
-	t.Cleanup(func() { _ = launches.Close() })
+	t.Cleanup(launches.Close)
 	oauth := NewMCPOAuth(db, "http://"+host)
 	t.Cleanup(oauth.Close)
 	_, port, _ := net.SplitHostPort(host)

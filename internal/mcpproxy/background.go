@@ -12,12 +12,12 @@ import (
 // reads a message only between two calls. So when one comes, the running call
 // returns early and its work goes on; a later call gets the result.
 type Background struct {
-	mu       sync.Mutex
-	turn     context.Context
-	works    map[string]*work // running, or ended with a result nobody has taken yet: the command by "", what waits by its call
-	coming   int              // messages on their way to the agent
-	unread   bool             // one came since a call last returned
-	returned chan struct{}    // closed while calls have to return early
+	mu     sync.Mutex
+	turn   context.Context
+	works  map[string]*work // running, or ended with a result nobody has taken yet: the command by "", what waits by its call
+	coming int              // messages on their way to the agent
+	unread bool             // one came since a call last returned
+	came   chan struct{}    // closed when one comes, for the calls that wait now
 }
 
 type work struct {
@@ -50,37 +50,17 @@ func (b *Background) Open(ctx context.Context) func() {
 // Message has calls return early until the agent can have read the message.
 // The returned function says that the message was handed over.
 func (b *Background) Message() func() {
-	if b == nil {
-		return func() {}
-	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.coming, b.unread = b.coming+1, true
-	b.signal()
+	if b.came != nil {
+		close(b.came)
+		b.came = nil
+	}
 	return func() {
 		b.mu.Lock()
 		defer b.mu.Unlock()
 		b.coming--
-		b.signal()
-	}
-}
-
-// signal opens or closes the channel to match what waits.
-func (b *Background) signal() {
-	if b.returned == nil {
-		b.returned = make(chan struct{})
-	}
-	open := true
-	select {
-	case <-b.returned:
-		open = false
-	default:
-	}
-	switch waits := b.coming > 0 || b.unread; {
-	case waits && open:
-		close(b.returned)
-	case !waits && !open:
-		b.returned = make(chan struct{})
 	}
 }
 
@@ -172,8 +152,14 @@ func (b *Background) begin(ctx context.Context, name string, start func(context.
 // its result. A call that is given up ends the work.
 func (b *Background) await(ctx context.Context, name string, current *work, late <-chan time.Time) (ended, own bool) {
 	b.mu.Lock()
-	b.signal()
-	returned := b.returned
+	if b.came == nil {
+		b.came = make(chan struct{})
+	}
+	came := b.came
+	if b.coming > 0 || b.unread {
+		close(b.came)
+		b.came = nil
+	}
 	b.mu.Unlock()
 	select {
 	case <-current.done:
@@ -182,11 +168,10 @@ func (b *Background) await(ctx context.Context, name string, current *work, late
 		<-current.done
 	case <-late:
 		return false, false
-	case <-returned:
+	case <-came:
 		b.mu.Lock()
 		defer b.mu.Unlock()
 		b.unread = false
-		b.signal()
 		return false, false
 	}
 	b.mu.Lock()

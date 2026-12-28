@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -30,7 +32,13 @@ type Controller struct {
 type localServer struct {
 	address string
 	ready   bool
-	stop    func() error
+	group   *platform.Group
+	ended   chan struct{} // closed once it is out of running
+}
+
+func (s *localServer) stop() {
+	_ = s.group.End()
+	<-s.ended
 }
 
 // readyTimeout bounds how long a start command may take to answer its URL.
@@ -97,27 +105,19 @@ func (c *Controller) run(ctx context.Context, target store.LaunchTarget) (store.
 		c.mu.Unlock()
 		return store.LaunchResult{}, fmt.Errorf("start %s: %w", spec.Command[0], err)
 	}
-	done := make(chan struct{})
-	current := &localServer{address: address.String()}
-	current.stop = func() error {
-		_ = group.End()
-		<-done
-		return nil
-	}
+	current := &localServer{address: address.String(), group: group, ended: make(chan struct{})}
 	c.running[target.ProjectID] = current
 	c.mu.Unlock()
 	go func() {
 		_ = cmd.Wait()
 		_ = group.End()
-		close(done)
 		c.mu.Lock()
-		defer c.mu.Unlock()
-		if c.running[target.ProjectID] == current {
-			delete(c.running, target.ProjectID)
-		}
+		delete(c.running, target.ProjectID)
+		c.mu.Unlock()
+		close(current.ended)
 	}()
-	if err := waitReady(ctx, done, ready.String()); err != nil {
-		_ = c.stopProject(target.ProjectID, current)
+	if err := waitReady(ctx, current.ended, ready.String()); err != nil {
+		current.stop()
 		if last := output.LastLine(); last != "" {
 			err = fmt.Errorf("%w: %s", err, last)
 		}
@@ -186,15 +186,6 @@ func waitReady(ctx context.Context, done <-chan struct{}, address string) error 
 	}
 }
 
-func (c *Controller) stopProject(projectID string, current *localServer) error {
-	c.mu.Lock()
-	if c.running[projectID] == current {
-		delete(c.running, projectID)
-	}
-	c.mu.Unlock()
-	return current.stop()
-}
-
 func (c *Controller) Status(projectID string) store.LaunchResult {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -204,27 +195,21 @@ func (c *Controller) Status(projectID string) store.LaunchResult {
 	return store.LaunchResult{}
 }
 
-func (c *Controller) Stop(_ context.Context, target store.LaunchTarget) (store.LaunchResult, error) {
+func (c *Controller) Stop(projectID string) {
 	c.mu.Lock()
-	current := c.running[target.ProjectID]
+	current := c.running[projectID]
 	c.mu.Unlock()
-	if current == nil {
-		return store.LaunchResult{}, nil
+	if current != nil {
+		current.stop()
 	}
-	return store.LaunchResult{}, c.stopProject(target.ProjectID, current)
 }
 
-func (c *Controller) Close() error {
+func (c *Controller) Close() {
 	c.mu.Lock()
 	c.closed = true
-	servers := make(map[string]*localServer, len(c.running))
-	for id, current := range c.running {
-		servers[id] = current
-	}
+	servers := slices.Collect(maps.Values(c.running))
 	c.mu.Unlock()
-	var err error
-	for id, current := range servers {
-		err = errors.Join(err, c.stopProject(id, current))
+	for _, current := range servers {
+		current.stop()
 	}
-	return err
 }

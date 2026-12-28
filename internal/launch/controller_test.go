@@ -101,8 +101,9 @@ func TestRunLaunchStartsTheLeadsCommandAndStopsIt(t *testing.T) {
 	if !c.Status(target.ProjectID).Running {
 		t.Fatal("running launch not reported")
 	}
-	if state, err := c.Stop(t.Context(), target); err != nil || state.Running || c.Status(target.ProjectID).Running {
-		t.Fatalf("launch did not stop: %+v %v", state, err)
+	c.Stop(target.ProjectID)
+	if c.Status(target.ProjectID).Running {
+		t.Fatal("launch did not stop")
 	}
 	if response, err := client.Get(addr); err == nil {
 		_ = response.Body.Close()
