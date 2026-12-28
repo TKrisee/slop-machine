@@ -2,26 +2,25 @@ package workspace
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
-// A program that runs in a folder keeps Windows from moving it.
-func TestAFolderMovesOnceItsProgramsHaveEnded(t *testing.T) {
+// Whoever has something in a folder open keeps Windows from moving it.
+func TestAFolderMovesOnceNobodyUsesIt(t *testing.T) {
 	from := filepath.Join(t.TempDir(), "from")
 	if err := os.Mkdir(from, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command("ping", "-n", "2", "127.0.0.1")
-	cmd.Dir = from
-	if err := cmd.Start(); err != nil {
+	file, err := os.Create(filepath.Join(from, "open"))
+	if err != nil {
 		t.Fatal(err)
 	}
-	defer cmd.Wait()
 	if err := os.Rename(from, from+"-early"); err == nil {
-		t.Fatal("Windows moves it at once")
+		t.Error("Windows moves it at once")
 	}
+	time.AfterFunc(300*time.Millisecond, func() { file.Close() })
 	if err := rename(from, from+"-moved"); err != nil {
 		t.Error(err)
 	}

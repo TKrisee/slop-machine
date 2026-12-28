@@ -258,11 +258,12 @@ func (pc *elsewhere) Drop(ctx context.Context, projectID string, tree workspace.
 	if err != nil {
 		return err
 	}
+	err = pc.Local.Drop(ctx, projectID, mine)
 	pc.mu.Lock()
+	defer pc.mu.Unlock()
 	pc.drops++
 	delete(pc.mine, tree.Path)
-	pc.mu.Unlock()
-	return pc.Local.Drop(ctx, projectID, mine)
+	return err
 }
 
 func (pc *elsewhere) folders() (kept, dropped int) {
@@ -725,6 +726,7 @@ func TestAnotherChoiceTakesABlockedPartAlong(t *testing.T) {
 	start("pc")
 	runsOn("main")
 	start("")
+	waitFor(t, "the folder there to go", func() bool { _, dropped := pc.folders(); return dropped == 1 })
 }
 
 // What a part said it lacks on the chosen computer was there after all when it
