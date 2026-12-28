@@ -22,7 +22,6 @@
 .thread-empty{color:var(--tx2);padding:10px 14px}
 .check-output{margin-top:8px}
 pre.check-output{max-height:220px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
-.part-thread .head .pill{margin:0}
 .back-thread{flex:none}
 .part-info .reqs{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px;font-size:13px;line-height:1.45;color:var(--tx1)}
 .part-info .reqs b{color:var(--acc);font-weight:650;margin-right:2px}
@@ -206,8 +205,9 @@ button.now-row:hover{background:var(--bg2)}
 .rule{display:flex;align-items:flex-start;gap:4px;border-top:1px solid var(--line)}
 .rule-text{flex:1;min-width:0;background:transparent;border:0;padding:8px 0;color:var(--tx1);font:inherit;font-size:13px;line-height:1.45;text-align:left;overflow-wrap:anywhere;white-space:pre-wrap;cursor:pointer}
 .rule-text:hover{color:var(--tx0)}
-.rule .x{flex:none;width:26px;height:26px;margin-top:4px;border:0;border-radius:6px;background:transparent;color:var(--tx3);font-size:15px;line-height:1;cursor:pointer}
-.rule .x:hover{background:var(--bg4);color:var(--tx0)}
+.rule .x,.mcp-tool .x{flex:none;width:26px;height:26px;border:0;border-radius:6px;background:transparent;color:var(--tx3);font-size:15px;line-height:1;cursor:pointer}
+.rule .x{margin-top:4px}
+.rule .x:hover,.mcp-tool .x:hover{background:var(--bg4);color:var(--tx0)}
 .rule-text:focus-visible,.rule .x:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
 .pm+.rule,.pm+.rule-field{margin-top:12px}
 .rule-field{border-top:1px solid var(--line);padding-top:8px}
@@ -242,8 +242,7 @@ button.now-row:hover{background:var(--bg2)}
 /* Round 2 fixes (operator screenshots, 2026-12-20) */
 .icon{display:inline-block;vertical-align:-3px;flex:none}
 .tools{display:flex;align-items:center;gap:2px}
-.tools .tb.acc{color:var(--acc);font-weight:600}
-.tools .tb .icon{width:16px;height:16px}
+.tools .tb.acc{color:var(--acc);font-weight:600;text-align:left}
 .tools .tb[data-tip]{position:relative}
 /* The header's buttons are icons; their label shows under them on hover. */
 .tools .tb[data-tip]:hover:not([aria-expanded=true])::after,.tools .tb[data-tip]:focus-visible:not([aria-expanded=true])::after{content:attr(data-tip);position:absolute;top:calc(100% + 6px);right:0;z-index:20;width:max-content;max-width:230px;padding:6px 10px;
@@ -271,7 +270,6 @@ button.now-row:hover{background:var(--bg2)}
 /* Inline skill reader */
 .skill-group td{background:var(--bg2);padding:7px 8px}
 .skill-group-hd{display:flex;align-items:center;gap:10px;min-width:0}
-.skill-group-hd .link-btn b{color:var(--tx0)}
 .skill-name{color:var(--tx1);display:inline-flex;gap:4px;align-items:baseline}
 .skill-name:hover b{color:var(--acc)}
 .tbl tr.reading td{background:var(--bg2)}
@@ -300,7 +298,6 @@ button.now-row:hover{background:var(--bg2)}
 .sys .tm{flex:none;width:44px;margin-left:6px;padding-top:1px;text-align:right;font-size:12px;color:var(--tx3)}
 .pop-head{display:flex;align-items:baseline;gap:8px;margin-bottom:10px}
 .pop-head b{font-size:14px;color:var(--tx0)}
-.pop-head .muted{font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .pop-head .x{margin-left:auto}
 .pop-note{font-size:12px;margin:12px 0 0}
 /* Cost profile */
@@ -325,7 +322,6 @@ button.now-row:hover{background:var(--bg2)}
 .fb-list{max-height:min(360px,50vh);overflow-y:auto;border:1px solid var(--line);border-radius:8px;padding:4px;background:var(--bg0)}
 .fb-item{display:flex;align-items:center;gap:8px;width:100%;background:transparent;border:0;color:var(--tx1);font:inherit;font-size:13px;padding:6px 10px;border-radius:6px;cursor:pointer;text-align:left}
 .fb-item:hover,.fb-item:focus-visible{background:var(--acc-bg);color:var(--tx0);outline:none}
-.fb-ico{font-size:13px}
 .fb-foot{display:flex;align-items:center;gap:8px}
 .fb-current{flex:1;min-width:0;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}
 /* A setting whose control needs the full width goes under its text */
@@ -370,7 +366,6 @@ button.now-row:hover{background:var(--bg2)}
 .look>button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 .look>.field{flex:1;min-width:0}
 .ep-none{padding:8px 4px;font-size:12.5px}
-/* Technical rows of one part fold into the latest */
 /* Markdown in chat: compact spacing, same look as the skill reader */
 .md em{font-style:italic} .md s{opacity:.7} .md a{color:var(--acc)} .md b{color:var(--tx0)}
 .md hr{border:0;border-top:1px solid var(--line);margin:10px 0}
@@ -391,7 +386,6 @@ button.now-row:hover{background:var(--bg2)}
 /* System row text is one block; labelled Markdown (pinned brief) */
 .sys .st>.sys-text{flex:1 1 100%;min-width:0}
 .sys-text .sys-label{display:block;color:var(--tx0);margin-bottom:2px}
-.sys-text .md.md-chat{color:inherit}
 /* Number setting with steppers */
 .numfield{display:inline-flex;align-items:center;height:34px;border:1px solid var(--line2);border-radius:6px;background:rgba(255,255,255,.035);flex:none;width:250px;box-shadow:0 1px 2px rgba(0,0,0,.2)}
 .numfield:focus-within{border-color:var(--acc);box-shadow:0 0 0 3px color-mix(in srgb,var(--acc) 35%,transparent)}
@@ -403,7 +397,6 @@ button.now-row:hover{background:var(--bg2)}
 .numfield .nf-step:first-child{border-right:1px solid var(--line)} .numfield .nf-step:last-child{border-left:1px solid var(--line)}
 
 .skip-note,.runs{color:var(--tx3);font-weight:450;font-size:12px}
-.tools .tb.acc{text-align:left}
 @media (max-width:1280px){.project-header .skip-note{display:none}}
 .tools .runs{display:block;max-width:160px;margin-top:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .answer-row .runs{align-self:center;min-width:0}
@@ -413,9 +406,7 @@ button.now-row:hover{background:var(--bg2)}
 .mcp-row code{color:var(--tx1);overflow-wrap:anywhere}
 .mcp-row a{color:var(--tx0);text-decoration:underline}
 .mcp-target{display:block;width:fit-content;max-width:100%;box-sizing:border-box;white-space:pre-wrap}
-.mcp-row>.btnrow{flex-shrink:0;white-space:nowrap}
 .mcp-paste{border-top:1px solid var(--line);padding-top:12px;margin-top:4px;display:flex;flex-direction:column;gap:8px}
-.mcp-paste h2{margin:0}
 .mcp-json{width:100%;min-width:0;font:12px var(--mono);resize:vertical;box-sizing:border-box}
 .mcp-paste .btnrow{justify-content:flex-end}
 .mcp-head,.mcp-switches{display:grid;grid-template-columns:minmax(0,1fr) 122px 122px;align-items:center;gap:8px;padding:4px 0;font-size:13px}
@@ -423,8 +414,6 @@ button.now-row:hover{background:var(--bg2)}
 .mcp-switches span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mcp-tools{margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
 .mcp-tool{display:grid;grid-template-columns:minmax(0,1fr) 142px 26px;align-items:center;gap:8px;padding:4px 0;font-size:13px}
-.mcp-tool .x{width:26px;height:26px;border:0;border-radius:6px;background:transparent;color:var(--tx3);font-size:15px;line-height:1;cursor:pointer}
-.mcp-tool .x:hover{background:var(--bg4);color:var(--tx0)}
 .call-arguments{max-height:220px;overflow:auto;overflow-wrap:anywhere}
 .set-layout{display:grid;grid-template-columns:190px minmax(0,950px);gap:0 24px;align-items:start;margin-top:16px}
 .set-nav{position:sticky;top:0;display:flex;flex-direction:column;gap:2px}
@@ -455,7 +444,6 @@ button.now-row:hover{background:var(--bg2)}
 .btn.bad:hover:not(:disabled){background:var(--bad);border-color:var(--bad);color:#fff}
 .btn:disabled{opacity:.55;cursor:not-allowed}
 .remove-confirm{margin-top:8px;padding:10px 12px;border:1px solid var(--bad);border-radius:var(--r-s);background:var(--bad-bg)}
-.remove-confirm p{margin:0}
 /* Settings > Projects: the list, and a project's page */
 .project-list{padding:5px 0}
 .project-row{display:grid;grid-template-columns:minmax(0,1fr) 84px 84px 16px;align-items:center;gap:12px;width:100%;padding:9px 16px;border:0;border-top:1px solid var(--line);background:transparent;color:var(--tx1);font:inherit;font-size:13px;text-align:left;cursor:pointer}
@@ -471,7 +459,7 @@ button.now-row:hover{background:var(--bg2)}
 .sectionbox>p+.setting{margin-top:10px}
 .sectionbox>.remove-confirm{margin:2px 0 12px}
 .sectionbox>.remove-confirm:last-child{margin-bottom:0}
-.mcp-head h2{margin:0}
+.mcp-head h2,.mcp-paste h2{margin:0}
 .sectionbox h2,.sectionbox code{overflow-wrap:anywhere}
 .sectionbox>.setting>.look{width:250px;flex:none}
 .mcp-device{margin-top:10px;padding:10px 12px;border:1px solid var(--line2);border-radius:8px;background:var(--bg3)}

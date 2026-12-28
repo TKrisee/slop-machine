@@ -48,7 +48,7 @@ html,body{width:100vw;height:100vh;overflow:hidden;background:var(--bg0);color:v
 .dot.work::after{content:"";position:absolute;inset:0;border-radius:50%;background:var(--acc);opacity:.75;animation:ping 1s cubic-bezier(0,0,.2,1) infinite}
 @keyframes ping{75%,100%{transform:scale(2);opacity:0}}
 @media (prefers-reduced-motion:reduce){.dot.work{box-shadow:0 0 0 3px var(--acc-bg)} .dot.work::after{content:none}}
-.dot.idle{background:var(--tx3)} .dot.pause{background:var(--men)} .dot.done{background:var(--ok)} .dot.bad{background:var(--bad)}
+.dot.pause{background:var(--men)} .dot.done{background:var(--ok)} .dot.bad{background:var(--bad)}
 .me{border-top:1px solid var(--line);height:56px;display:flex;align-items:center;gap:10px;padding:0 14px;background:var(--bg1)}
 .me .av{width:32px;height:32px}
 .me .gear{position:relative;display:grid;place-items:center;width:32px;height:32px;margin-left:auto;border:0;border-radius:8px;background:transparent;color:var(--tx2);font-size:16px;cursor:pointer}
@@ -134,7 +134,6 @@ pre{font:12.5px/1.5 var(--mono);background:var(--bg0);border:1px solid var(--lin
 .urow{position:relative;padding:7px 0 2px}
 .urow:focus-visible{outline:2px solid var(--acc);outline-offset:3px;border-radius:4px}
 .urow-top{display:flex;justify-content:space-between;align-items:baseline;gap:12px;font-size:13px}
-.urow-name{color:var(--tx1)}
 .urow-pct{color:var(--tx2);font-variant-numeric:tabular-nums;white-space:nowrap}
 .urow .bar{height:4px;margin-top:6px}
 .urow.low .urow-pct{color:var(--men)}

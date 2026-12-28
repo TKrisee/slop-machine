@@ -42,7 +42,7 @@ export function FolderBrowser({ engine, start, onPick, onClose, newFolder, onTyp
         {!at && !problem && <p class="muted">Loading…</p>}
         {at && at.dirs.length === 0 && <p class="muted">No folders here.</p>}
         {at?.dirs.map(d => <button type="button" role="option" class="fb-item" onDblClick={newFolder ? undefined : () => onPick(d.path)} onClick={() => void open(d.path)}>
-          <span class="fb-ico" aria-hidden="true">📁</span>{d.name}</button>)}
+          <span aria-hidden="true">📁</span>{d.name}</button>)}
       </div>
       {newFolder && <div class="fb-foot">
         <label>New folder name <input class="field" aria-label="New folder name" value={leaf} maxLength={120}

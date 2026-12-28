@@ -49,7 +49,7 @@ function Usage({ s }: { s: Snapshot }) {
         onMouseEnter={tip ? e => positionUsageTip(e.currentTarget) : undefined}
         onFocus={tip ? e => { const row = e.currentTarget; requestAnimationFrame(() => positionUsageTip(row)); } : undefined}>
         <div class="urow-top">
-          <span class="urow-name">{name}</span>
+          <span>{name}</span>
           <span class="urow-pct">{left} % left</span>
         </div>
         <div class="bar"><i style={`width:${left}%`}></i></div>
