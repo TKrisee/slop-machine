@@ -280,9 +280,6 @@ func (e *Engine) Run(stop context.Context) (runErr error) {
 		defer cancelCleanup()
 		runErr = errors.Join(runErr, e.reconcileCleanup(cleanup))
 	}()
-	if err := e.cfg.Store.ResetPresence(ctx); err != nil {
-		return err
-	}
 	if err := e.reconcileCleanup(ctx); err != nil {
 		return err
 	}

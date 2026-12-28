@@ -100,6 +100,9 @@ func runWithOptions(ctx context.Context, dataDirectory string, noBrowser, enable
 		return fmt.Errorf("open database: %w", err)
 	}
 	defer database.Close()
+	if err := database.ResetPresence(ctx); err != nil {
+		return err
+	}
 	// A locked store can hold this up with a question to the operator. What
 	// isn't moved stays where it is until the next start.
 	moving, stop := context.WithTimeout(ctx, 15*time.Second)
