@@ -2,6 +2,7 @@ package bench
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -34,46 +35,55 @@ func agentClient(ctx context.Context, opts runner.SessionOptions) (*mcp.ClientSe
 		Endpoint: opts.MCPProxy.URL, HTTPClient: &http.Client{Transport: bearer(opts.MCPProxy.Token)}}, nil)
 }
 
-func TestSwitchingAServerOffReachesAnAgentAtWork(t *testing.T) {
-	t.Parallel()
-	ctx, folder := t.Context(), t.TempDir()
+// servedBench is a bench whose project can have the servers "one" and "two",
+// which have the tool "check". It gives their IDs and their address.
+func servedBench(t *testing.T) (b *testBench, one, two, address string) {
+	t.Helper()
 	db, err := store.Open(filepath.Join(t.TempDir(), "mcp.sqlite"), credential.New(credentialtest.New(), t.TempDir()))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	p, _, err := db.CreateProject(ctx, "", store.ProjectInput{Name: "Project", Folder: folder})
+	b = newTestBench(t)
+	p, _, err := db.CreateProject(t.Context(), "", store.ProjectInput{Name: "Project", Folder: b.repo.Folder})
 	if err != nil {
 		t.Fatal(err)
 	}
 	upstream := mcp.NewServer(&mcp.Implementation{Name: "fixture", Version: "1"}, nil)
 	upstream.AddTool(&mcp.Tool{Name: "check", InputSchema: map[string]any{"type": "object"}}, func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		return &mcp.CallToolResult{}, nil
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "checked"}}}, nil
 	})
 	fixture := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return upstream }, nil))
 	t.Cleanup(fixture.Close)
-	servers, err := db.SaveMCPServers(ctx, "", map[string]store.MCPEdit{"one": {URL: fixture.URL}, "two": {URL: fixture.URL}})
+	servers, err := db.SaveMCPServers(t.Context(), "", map[string]store.MCPEdit{"one": {URL: fixture.URL}, "two": {URL: fixture.URL}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	one, two := servers[0].ID, servers[1].ID
-	use := func(roles map[string]store.MCPRoles) {
-		t.Helper()
-		if _, err := db.UpdateProjectSettings(ctx, p.ID, nil, roles, nil, nil); err != nil {
-			t.Fatal(err)
-		}
-	}
-	both := store.MCPRoles{Lead: true, Worker: true}
-	use(map[string]store.MCPRoles{one: both, two: both})
 	proxy := mcpproxy.New(mcpproxy.Config{})
 	t.Cleanup(func() { proxy.Close() })
 	endpoint := httptest.NewServer(proxy)
 	t.Cleanup(endpoint.Close)
-	b := newTestBench(t)
-	b.cfg.Store, b.cfg.MCPProxy, b.cfg.MCPProxyURL = db, proxy, endpoint.URL
+	b.project, b.cfg.Store, b.cfg.MCPProxy, b.cfg.MCPProxyURL = p.ID, db, proxy, endpoint.URL
+	return b, servers[0].ID, servers[1].ID, fixture.URL
+}
+
+// use has the operator set the project's servers.
+func (b *testBench) use(roles map[string]store.MCPRoles) {
+	b.t.Helper()
+	if _, err := b.cfg.Store.UpdateProjectSettings(b.t.Context(), b.project, nil, roles, nil, nil); err != nil {
+		b.t.Fatal(err)
+	}
+}
+
+func TestSwitchingAServerOffReachesAnAgentAtWork(t *testing.T) {
+	t.Parallel()
+	b, one, two, address := servedBench(t)
+	ctx, folder, db, use := t.Context(), t.TempDir(), b.cfg.Store, b.use
+	both := store.MCPRoles{Lead: store.MCPAll, Worker: store.MCPAll}
+	use(map[string]store.MCPRoles{one: both, two: both})
 	agent := func(role string, writable bool) (call func(tool string) error) {
 		t.Helper()
-		channel, err := b.open(ctx, folder, role, "", "", writable, turnScope{ProjectID: p.ID, mcpDirectory: folder})
+		channel, err := b.open(ctx, folder, role, "", "", writable, turnScope{ProjectID: b.project, mcpDirectory: folder})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -108,11 +118,11 @@ func TestSwitchingAServerOffReachesAnAgentAtWork(t *testing.T) {
 		}
 	}
 	works("switched on", lead("one__check"), lead("two__check"), worker("one__check"), worker("two__check"))
-	use(map[string]store.MCPRoles{one: {Lead: true}, two: both})
+	use(map[string]store.MCPRoles{one: {Lead: store.MCPAll}, two: both})
 	refused("switched off for the workers", worker("one__check"))
 	works("the lead's and the other server", lead("one__check"), worker("two__check"))
 
-	if _, err := db.SaveMCPServers(ctx, one, map[string]store.MCPEdit{"one": {URL: fixture.URL + "/other"}}); err != nil {
+	if _, err := db.SaveMCPServers(ctx, one, map[string]store.MCPEdit{"one": {URL: address + "/other"}}); err != nil {
 		t.Fatal(err)
 	}
 	use(map[string]store.MCPRoles{one: both, two: both})
@@ -121,6 +131,121 @@ func TestSwitchingAServerOffReachesAnAgentAtWork(t *testing.T) {
 		t.Fatal(err)
 	}
 	refused("removed from the app", worker("two__check"))
+}
+
+// An agent waits in its turn until the operator allows its call. A message
+// doesn't wait for that, and the end of the turn ends the wait.
+func TestAnAgentWaitsUntilItsCallIsAllowed(t *testing.T) {
+	t.Parallel()
+	b, one, _, _ := servedBench(t)
+	db := b.cfg.Store
+	b.use(map[string]store.MCPRoles{one: {Worker: store.MCPAsk}})
+	if err := db.UpdateMember(t.Context(), store.Member{ID: "worker:3", ProjectID: b.project, Kind: "worker", Name: "Worker 3", State: "running"}); err != nil {
+		t.Fatal(err)
+	}
+	channel, err := b.Local.open(t.Context(), t.TempDir(), "worker", "", "", true, turnScope{ProjectID: b.project, member: "worker:3", mcpDirectory: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { Close(channel) }) // when no call waits any more
+	if opts := b.opens[0]; opts.ToolTimeout <= answerTime {
+		t.Fatalf("the agent gives up after %s", opts.ToolTimeout)
+	}
+	client, err := agentClient(t.Context(), b.opens[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = client.Close() })
+	if _, err := client.ListTools(t.Context(), nil); err != nil {
+		t.Fatal(err)
+	}
+	var send func(runner.Event)
+	b.turn = func(context.Context, runner.SessionOptions, string) (inner *runner.Turn, err error) {
+		inner, send = runner.NewTurn(func(context.Context, string) error { return nil }, func(context.Context) error { return nil })
+		return inner, nil
+	}
+	turn, err := channel.Start(t.Context(), runner.TurnOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	call := func(arguments string) <-chan string {
+		said := make(chan string, 1)
+		go func() {
+			result, err := client.CallTool(t.Context(), &mcp.CallToolParams{Name: "one__check", Arguments: json.RawMessage(arguments)})
+			if err != nil {
+				said <- err.Error()
+				return
+			}
+			said <- result.Content[0].(*mcp.TextContent).Text
+		}()
+		return said
+	}
+	snapshot, err := db.Snapshot(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	chat := snapshot.Channels[len(snapshot.Channels)-1].ID
+	card := func() store.Message {
+		t.Helper()
+		for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+			cards, err := db.WaitingCalls(t.Context(), chat)
+			if err != nil {
+				t.Fatal(err)
+			} else if len(cards) == 1 {
+				return cards[0]
+			}
+		}
+		t.Fatal("nobody was asked")
+		return store.Message{}
+	}
+	first := call(`{"id":9007199254740993,"title":"Login"}`)
+	asked := card()
+	if asked.Text != "Worker 3 wants to use `check` of one." || asked.Card.Permission.Arguments != "id: 9007199254740993\ntitle: Login" {
+		t.Fatalf("the card says %q with %q", asked.Text, asked.Card.Permission.Arguments)
+	}
+	if err := turn.Steer(t.Context(), "Use green."); err != nil {
+		t.Fatal(err)
+	}
+	if said := <-first; !strings.Contains(said, "hasn't answered yet") {
+		t.Fatalf("after a message: %q", said)
+	}
+	if _, err := db.QueueAnswer(t.Context(), asked.ID, "press", "", "allow_permission"); err != nil {
+		t.Fatal(err)
+	}
+	// Another call isn't the one that was allowed, however little differs.
+	other := call(`{"id":9007199254740992,"title":"Login"}`)
+	asked = card()
+	if said := <-call(`{"title":"Login", "id":9007199254740993}`); said != "checked" {
+		t.Fatalf("the call that was allowed: %q", said)
+	}
+	// What was allowed for good and taken back again allows no later call.
+	if err := turn.Steer(t.Context(), "Use blue."); err != nil {
+		t.Fatal(err)
+	}
+	if said := <-other; !strings.Contains(said, "hasn't answered yet") {
+		t.Fatalf("after another message: %q", said)
+	}
+	if _, err := db.QueueAnswer(t.Context(), asked.ID, "always", "", "always_allow"); err != nil {
+		t.Fatal(err)
+	}
+	if said := <-call(`{"id":9007199254740992,"title":"Login"}`); said != "checked" {
+		t.Fatalf("a call that is always allowed: %q", said)
+	}
+	if err := db.DecideTool(t.Context(), b.project, store.ToolDecision{Server: one, Role: "worker", Tool: "check"}, false); err != nil {
+		t.Fatal(err)
+	}
+	other = call(`{"id":9007199254740992,"title":"Login"}`)
+	asked = card()
+	send(runner.Event{Kind: runner.EventEnd, Outcome: runner.OutcomeCompleted})
+	if event := <-turn.Events; event.Outcome != runner.OutcomeCompleted {
+		t.Fatalf("%+v", event)
+	}
+	if asked, err = db.Message(t.Context(), asked.ID); err != nil || !strings.HasPrefix(asked.Card.Answered, "Worker 3 isn't waiting") {
+		t.Fatalf("the turn is over and the card isn't: %q %v", asked.Card.Answered, err)
+	}
+	if said := <-other; said == "checked" {
+		t.Fatal("a call that nobody allowed was made")
+	}
 }
 
 // A worker reads the names of its servers and never their secrets, and its
@@ -144,7 +269,7 @@ func TestAWorkersSessionKeepsItsServersSecretsAndEndsWithIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.UpdateProjectSettings(ctx, p.ID, nil, map[string]store.MCPRoles{servers[0].ID: {Worker: true}}, nil, nil); err != nil {
+	if _, err := db.UpdateProjectSettings(ctx, p.ID, nil, map[string]store.MCPRoles{servers[0].ID: {Worker: store.MCPAll}}, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	proxy := mcpproxy.New(mcpproxy.Config{})

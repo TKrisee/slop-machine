@@ -18,8 +18,7 @@ func (q *QuestionCard) projectSetting() bool {
 
 func (req PermissionRequest) enabled(p Project) bool {
 	if req.Kind == "mcp" {
-		roles := p.MCPServers[req.ServerID]
-		return req.Role == "worker" && roles.Worker || req.Role == "lead" && roles.Lead
+		return p.MCPServers[req.ServerID].Of(req.Role) != MCPOff
 	}
 	level, ok := accessKinds[req.Kind]
 	return ok && (p.Access >= level || level == AccessMedium && p.Access.Programs())

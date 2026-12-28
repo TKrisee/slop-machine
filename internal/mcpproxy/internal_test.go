@@ -64,7 +64,7 @@ func TestClosingASessionEndsItsOpenCall(t *testing.T) {
 	downstream := httptest.NewServer(proxy)
 	t.Cleanup(downstream.CloseClientConnections)
 	for _, tool := range []string{"remote__wait", "own"} {
-		session, err := proxy.Open(Scope{CWD: t.TempDir(), Allowed: allowed, Servers: map[string]Upstream{"remote": {URL: remote.URL}}, Internal: []Internal{{
+		session, err := proxy.Open(Scope{CWD: t.TempDir(), Rules: everything, MayCall: always, Servers: map[string]Upstream{"remote": {URL: remote.URL}}, Internal: []Internal{{
 			Name: "own", InputSchema: map[string]any{"type": "object"},
 			Handle: func(ctx context.Context, _ json.RawMessage) (string, error) {
 				called <- struct{}{}
@@ -110,7 +110,7 @@ func TestASilentServerLeavesTheOtherTools(t *testing.T) {
 	defer proxy.Close()
 	downstream := httptest.NewServer(proxy)
 	defer downstream.Close()
-	session, err := proxy.Open(Scope{CWD: t.TempDir(), Allowed: allowed, Servers: map[string]Upstream{"remote": {URL: remote.URL}, "silent": {URL: silent.URL}}, Internal: []Internal{{
+	session, err := proxy.Open(Scope{CWD: t.TempDir(), Rules: everything, MayCall: always, Servers: map[string]Upstream{"remote": {URL: remote.URL}, "silent": {URL: silent.URL}}, Internal: []Internal{{
 		Name: "own", InputSchema: map[string]any{"type": "object"},
 		Handle: func(context.Context, json.RawMessage) (string, error) { return "", nil },
 	}}})
@@ -156,7 +156,7 @@ func TestAServerThatStartsSlowlyComesLater(t *testing.T) {
 			defer proxy.Close()
 			downstream := httptest.NewServer(proxy)
 			defer downstream.Close()
-			session, err := proxy.Open(Scope{CWD: t.TempDir(), Servers: map[string]Upstream{"slow": {URL: fixture.URL}}, Allowed: allowed})
+			session, err := proxy.Open(Scope{CWD: t.TempDir(), Servers: map[string]Upstream{"slow": {URL: fixture.URL}}, Rules: everything, MayCall: always})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -206,7 +206,7 @@ func TestAnotherComputerCallsOnlyWhatItWasOffered(t *testing.T) {
 	proxy := New(Config{})
 	defer fixture.Close()
 	defer proxy.Close()
-	session, err := proxy.Open(Scope{Servers: map[string]Upstream{"growing": {URL: fixture.URL}}, Allowed: allowed})
+	session, err := proxy.Open(Scope{Servers: map[string]Upstream{"growing": {URL: fixture.URL}}, Rules: everything, MayCall: always})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -110,7 +110,7 @@ func TestEngineAccessCardAllowResumesAndDontAllowIsKept(t *testing.T) {
 	db, state = restart(t, e, filename, state.ChannelID)
 	cards, err := db.OpenQuestions(ctx, state.ChannelID)
 	if err != nil || len(cards) != 1 || cards[0].ID != cardID || !strings.Contains(cards[0].Text, "fixture") ||
-		strings.Contains(cards[0].Text, "private-fixture-command") || lookup().Roles.Worker {
+		strings.Contains(cards[0].Text, "private-fixture-command") || lookup().Roles.Worker != store.MCPOff {
 		t.Fatalf("expected a safe unanswered question after restart: count=%d err=%v", len(cards), err)
 	}
 	if _, err := db.QueueAnswer(ctx, cardID, "free-text", "yes", ""); !errors.Is(err, store.ErrInvalid) {
@@ -120,7 +120,7 @@ func TestEngineAccessCardAllowResumesAndDontAllowIsKept(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := e.answerCard(ctx, state, answer); err != nil || !e.parked(ctx, state) || lookup().Roles.Worker || state.Wait.asks() {
+	if err := e.answerCard(ctx, state, answer); err != nil || !e.parked(ctx, state) || lookup().Roles.Worker != store.MCPOff || state.Wait.asks() {
 		t.Fatalf("decline altered permission or unpaused work: %v", err)
 	}
 	state.resume() // an explicit Resume retries under the same permissions
@@ -144,7 +144,7 @@ func TestEngineAccessCardAllowResumesAndDontAllowIsKept(t *testing.T) {
 	if err := e.answerCard(ctx, state, answer); err != nil {
 		t.Fatal(err)
 	}
-	if current := lookup(); !current.Roles.Worker || current.Roles.Lead || e.parked(ctx, state) || state.Wait.asks() {
+	if current := lookup(); current.Roles != (store.MCPRoles{Worker: store.MCPAsk}) || e.parked(ctx, state) || state.Wait.asks() {
 		t.Fatal("Allow did not resume with only the requested worker grant")
 	}
 	if data, err := os.ReadFile(filepath.Join(tree.Path, "in-progress.txt")); err != nil || string(data) != "unsaved work" || state.Attempts[part].Path != tree.Path {
@@ -188,7 +188,7 @@ func TestAccessCardOnlyForConcreteNeeds(t *testing.T) {
 	if wait, err := e.accessWait(ctx, state, need); err != nil || wait == nil {
 		t.Fatalf("a disabled server did not get a card: %v %v", wait, err)
 	}
-	if _, err := db.UpdateProjectSettings(ctx, state.ProjectID, nil, map[string]store.MCPRoles{servers[0].ID: {Worker: true}}, nil, nil); err != nil {
+	if _, err := db.UpdateProjectSettings(ctx, state.ProjectID, nil, map[string]store.MCPRoles{servers[0].ID: {Worker: store.MCPAll}}, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	if wait, err := e.accessWait(ctx, state, need); err != nil || wait != nil {

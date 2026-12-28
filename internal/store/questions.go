@@ -99,7 +99,11 @@ func (s *Store) saveInteractionCard(ctx context.Context, title string, message M
 		if err != nil {
 			return Message{}, err
 		}
-		return message, insertInbox(ctx, tx, message, card.Type, title)
+		err = insertInbox(ctx, tx, message, card.Type, title)
+		if card.QuestionCard != nil && card.toolCall() {
+			err = errors.Join(err, projectUpdated(ctx, tx, card.Permission.ProjectID))
+		}
+		return message, err
 	})
 }
 
@@ -147,6 +151,9 @@ func (s *Store) QueueAnswer(ctx context.Context, questionID, clientID, text, opt
 	if err := json.Unmarshal(raw, &card); err != nil {
 		return Message{}, err
 	}
+	if card.toolCall() {
+		return s.answerCall(ctx, questionID, optionID)
+	}
 	if chosen := option(card.QuestionCard, optionID); chosen != nil {
 		text = chosen.Label
 	}
@@ -160,7 +167,11 @@ func (s *Store) QueueControl(ctx context.Context, projectID, clientID, action st
 		return Message{}, err
 	}
 	switch action {
-	case "stop", "pause", "resume":
+	case "pause", "stop":
+		if err := s.write(ctx, func(tx *sql.Tx) error { return closeCalls(ctx, tx, channel.ID, pausedCall) }); err != nil {
+			return Message{}, err
+		}
+	case "resume":
 	default:
 		return Message{}, ErrInvalid
 	}
@@ -296,7 +307,19 @@ func saveResolvedQuestion(ctx context.Context, tx *sql.Tx, question Message) err
 		return err
 	}
 	_, err := changeInbox(ctx, tx, question.ID, true)
+	if question.Card.toolCall() {
+		err = errors.Join(err, projectUpdated(ctx, tx, question.Card.Permission.ProjectID))
+	}
 	return err
+}
+
+// projectUpdated tells the open pages how the project stands now.
+func projectUpdated(ctx context.Context, tx *sql.Tx, projectID string) error {
+	project, channel, err := lookupProjectChannel(ctx, tx, projectID)
+	if err != nil {
+		return err
+	}
+	return addEvent(ctx, tx, channel.ID, "project.updated", project)
 }
 
 func saveQuestionCard(ctx context.Context, tx *sql.Tx, question Message) error {
@@ -319,9 +342,10 @@ func (s *Store) OpenQuestions(ctx context.Context, channelID string) ([]Message,
 	})
 }
 
+// The card of a call isn't one of them: only its agent waits for that, in a turn.
 func openQuestions(ctx context.Context, tx *sql.Tx, channelID string) ([]Message, error) {
 	return queryMessages(ctx, tx, `
 JOIN inbox_items i ON i.message_id=m.id
-WHERE m.channel_id=? AND m.kind='question' AND NOT i.resolved
+WHERE m.channel_id=? AND m.kind='question' AND NOT i.resolved AND NOT `+cardOfCall+`
 ORDER BY m.seq`, channelID)
 }

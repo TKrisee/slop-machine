@@ -20,7 +20,7 @@ export interface Project {
   folderBehind?: number;
   /** Raw technical detail behind statusText (shown collapsed). */
   detail?: string;
-  /** MCP servers switched on for this project, by server id. Missing flags are off. */
+  /** What each role may do with an MCP server, by server id. A missing server is off. */
   mcpServers?: Record<string, McpSwitch>;
   /** What agents may use on this computer. Each level adds to the one before; low is the default. */
   access: Access;
@@ -49,9 +49,13 @@ export interface WarmFolder { path: string }
 export interface ProjectFolder { id: string; name: string; path: string }
 /** One folder's share of a milestone delivery: its local commit. */
 export interface DeliveryFolder { id: string; name: string; path: string; commit: string }
-/** The operator's project change (POST /api/project); omitted fields are kept. `mcpServers` replaces all the switches. */
+/** The operator's project change (POST /api/project); omitted fields are kept. `mcpServers` replaces the whole map. */
 export interface ProjectPatch { profile?: ProfileName | null; mcpServers?: Record<string, McpSwitch>; access?: Access; push?: ProjectPush }
-export interface McpSwitch { lead: boolean; worker: boolean }
+/** ask: a card asks the operator before a tool is used that they haven't decided about. */
+export type McpMode = 'off' | 'ask' | 'all';
+export interface McpSwitch { lead: McpMode; worker: McpMode }
+/** What the operator decided for good about a tool of an MCP server, by its id, for one role in a project. */
+export interface ToolDecision { server: string; role: keyof McpSwitch; tool: string; allow: boolean }
 /** GET /api/mcp/servers. Secret values never leave the engine: only their key names. */
 export interface McpSignIn { url?: string; flowId?: string; userCode?: string; verificationUri?: string; expiresAt?: string; installUrl?: string }
 export type McpSignInStatus = 'pending' | 'signed_in' | 'denied' | 'expired' | 'failed' | 'canceled';
@@ -85,7 +89,9 @@ export type Card =
       /** The plan's parts that wait for the answer; none on a blocking question means all the work waits. */
       waitingParts?: string[];
       // A setting grant: only its two buttons answer it, never typed text. A skill import names the skill.
-      permission?: { kind: string; projectId: string; serverId?: string; role?: string; serverRevision?: string; skillName?: string; programs?: string }; permissionGranted?: boolean;
+      permission?: { kind: string; projectId: string; serverId?: string; role?: string; serverRevision?: string; skillName?: string; programs?: string;
+        /** A call that an agent waits to make: the tool, what its server says of it, and the arguments, a line for each. */
+        tool?: string; about?: string; arguments?: string }; permissionGranted?: boolean;
       /** An operator-changes card: the uncommitted files it asks about, with Git's state of each, and the lead's message for Commit them. */
       changes?: ChangedFile[]; commitMessage?: string }
   | { type: 'delivery'; milestone: number; title: string; commit: string; folder?: string; folders?: DeliveryFolder[]; tryIt: string[]; check?: CheckSummary;
@@ -191,6 +197,8 @@ export interface Settings {
   projectComputers: Record<string, string>;
   /** Whether a project can be worked on, by project and computer. Without an entry nobody has tried it there yet. */
   projectReadiness: Record<string, Record<string, Readiness>>;
+  /** The decided tools of MCP servers, by project. */
+  projectTools: Record<string, ToolDecision[]>;
   /** What agents may use here while this computer belongs to another. */
   workAccess: Access;
 }

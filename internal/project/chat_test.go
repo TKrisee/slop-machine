@@ -68,6 +68,7 @@ type chatFixture struct {
 	stopped map[string]bool        // workers whose turn was cancelled
 	finish  map[string]chan string // ends a part's worker turn with a message; one with a question mark says that it waits for the answer
 	answer  func(prompt string) leadTurn
+	uses    func(ctx context.Context, id string, opts runner.SessionOptions) // what a part's worker does first, or nil
 }
 
 func newChatFixture(t *testing.T, parts ...string) *chatFixture {
@@ -121,6 +122,9 @@ func newChatFixture(t *testing.T, parts ...string) *chatFixture {
 						if err := os.WriteFile(filepath.Join(opts.CWD, "notes.txt"), []byte(id+f.writes), 0o600); err != nil {
 							return nil, err
 						}
+					}
+					if f.uses != nil {
+						f.uses(ctx, id, opts)
 					}
 					select {
 					case message := <-finish:
@@ -854,7 +858,7 @@ func TestTheNewsOfAConnectionSettlesTheCardThatAskedForIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.cfg.Store.UpdateProjectSettings(ctx, f.state.ProjectID, nil, map[string]store.MCPRoles{servers[0].ID: {Worker: true}}, nil, nil); err != nil {
+	if _, err := f.cfg.Store.UpdateProjectSettings(ctx, f.state.ProjectID, nil, map[string]store.MCPRoles{servers[0].ID: {Worker: store.MCPAll}}, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := answerChat(t, f.Engine, f.state); err != nil {
@@ -1552,7 +1556,7 @@ func TestANewConnectionGetsALeadTurnThatHasIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.cfg.Store.UpdateProjectSettings(ctx, f.state.ProjectID, nil, map[string]store.MCPRoles{servers[0].ID: {Lead: true}}, nil, nil); err != nil {
+	if _, err := f.cfg.Store.UpdateProjectSettings(ctx, f.state.ProjectID, nil, map[string]store.MCPRoles{servers[0].ID: {Lead: store.MCPAll}}, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	if talk, err := f.handOver(ctx, f.state, f.waiting()); err != nil || !talk || len(turn.inputs) != 0 {

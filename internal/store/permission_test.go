@@ -27,7 +27,7 @@ func TestProjectPermissionQuestions(t *testing.T) {
 		t.Fatal(err)
 	}
 	server := registry()
-	if _, err := s.UpdateProjectSettings(ctx, p.ID, nil, map[string]MCPRoles{server.ID: {Lead: true}}, nil, nil); err != nil {
+	if _, err := s.UpdateProjectSettings(ctx, p.ID, nil, map[string]MCPRoles{server.ID: {Lead: MCPAll}}, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	scope := PermissionRequest{Kind: "mcp", ProjectID: p.ID, ServerID: server.ID, ServerRevision: server.Revision, Role: "worker"}
@@ -69,7 +69,7 @@ func TestProjectPermissionQuestions(t *testing.T) {
 		t.Fatal("a non-button answer was accepted")
 	}
 	a := press(q, allowPermission)
-	if got := registry(); !got.Roles.Worker || !got.Roles.Lead {
+	if got := registry(); got.Roles != (MCPRoles{Lead: MCPAll, Worker: MCPAsk}) {
 		t.Fatalf("the press did not turn on the role at once, or lost the other role: %+v", got)
 	}
 	if again := press(q, allowPermission); again.ID != a.ID {
@@ -95,7 +95,7 @@ func TestProjectPermissionQuestions(t *testing.T) {
 	if _, err := s.SaveMCPServers(ctx, server.ID, map[string]MCPEdit{"fixture": {Command: "new-command"}}); err != nil {
 		t.Fatal(err)
 	}
-	if got := resolve(q, press(q, allowPermission), false); !strings.HasPrefix(got.Card.Answered, "Too late") || registry().Roles.Worker {
+	if got := resolve(q, press(q, allowPermission), false); !strings.HasPrefix(got.Card.Answered, "Too late") || registry().Roles.Worker != MCPOff {
 		t.Fatal("a removed server revision was turned on")
 	}
 

@@ -15,9 +15,34 @@ import (
 	"unicode"
 )
 
+// MCPMode is what a role in a project may do with a server.
+type MCPMode int
+
+const (
+	MCPOff MCPMode = iota
+	MCPAll         // it may use every tool
+	MCPAsk         // it may use a tool once the operator has allowed that
+)
+
+var mcpModes = []string{"off", "all", "ask"}
+
+func (m MCPMode) MarshalText() ([]byte, error) { return []byte(mcpModes[m]), nil }
+
+func (m *MCPMode) UnmarshalText(text []byte) error {
+	if *m = MCPMode(slices.Index(mcpModes, string(text))); *m < 0 {
+		return ErrInvalid
+	}
+	return nil
+}
+
 type MCPRoles struct {
-	Lead   bool `json:"lead"`
-	Worker bool `json:"worker"`
+	Lead   MCPMode `json:"lead"`
+	Worker MCPMode `json:"worker"`
+}
+
+// Of is what one of the roles may do.
+func (r MCPRoles) Of(role string) MCPMode {
+	return map[string]MCPMode{"lead": r.Lead, "worker": r.Worker}[role]
 }
 
 type MCPEdit struct {
@@ -342,6 +367,19 @@ func revokeMCPGrants(ctx context.Context, tx *sql.Tx, id string) error {
 	if err != nil {
 		return err
 	}
+	settings, err := readSettings(ctx, tx)
+	if err != nil {
+		return err
+	}
+	ofIt := func(tool ToolDecision) bool { return tool.Server == id }
+	for projectID, tools := range settings.ProjectTools {
+		if slices.ContainsFunc(tools, ofIt) {
+			settings.ProjectTools[projectID] = slices.DeleteFunc(tools, ofIt)
+			if err := saveProjectTools(ctx, tx, settings); err != nil {
+				return err
+			}
+		}
+	}
 	for _, projectID := range projects {
 		before, _, err := lookupProjectChannel(ctx, tx, projectID)
 		if err != nil {
@@ -379,7 +417,7 @@ func writeProjectMCP(ctx context.Context, tx *sql.Tx, projectID string, roles ma
 			}
 			return err
 		}
-		if !role.Lead && !role.Worker {
+		if role == (MCPRoles{}) {
 			continue
 		}
 		if _, err := tx.ExecContext(ctx, "INSERT INTO project_mcp(project_id,server_id,lead,worker) VALUES(?,?,?,?)", projectID, id, role.Lead, role.Worker); err != nil {
@@ -403,7 +441,9 @@ func announceMCP(ctx context.Context, tx *sql.Tx, project Project, channelID str
 	}
 	maps.Copy(servers, project.MCPServers)
 	for _, id := range slices.Sorted(maps.Keys(servers)) {
-		was, on := before[id], project.MCPServers[id]
+		type roles struct{ lead, worker bool }
+		used, uses := before[id], project.MCPServers[id]
+		was, on := roles{used.Lead != MCPOff, used.Worker != MCPOff}, roles{uses.Lead != MCPOff, uses.Worker != MCPOff}
 		if was == on {
 			continue
 		}
@@ -416,13 +456,13 @@ func announceMCP(ctx context.Context, tx *sql.Tx, project Project, channelID str
 			continue
 		}
 		for _, news := range []struct {
-			who  MCPRoles
+			who  roles
 			text string
 		}{
-			{MCPRoles{Lead: on.Lead && !was.Lead, Worker: on.Worker && !was.Worker}, " can use " + name + " now."},
-			{MCPRoles{Lead: was.Lead && !on.Lead, Worker: was.Worker && !on.Worker}, " can't use " + name + " any more."},
+			{roles{on.lead && !was.lead, on.worker && !was.worker}, " can use " + name + " now."},
+			{roles{was.lead && !on.lead, was.worker && !on.worker}, " can't use " + name + " any more."},
 		} {
-			who := map[MCPRoles]string{{Lead: true}: "The Lead", {Worker: true}: "The workers", {Lead: true, Worker: true}: "This project"}[news.who]
+			who := map[roles]string{{true, false}: "The Lead", {false, true}: "The workers", {true, true}: "This project"}[news.who]
 			if who == "" {
 				continue
 			}
@@ -432,7 +472,7 @@ func announceMCP(ctx context.Context, tx *sql.Tx, project Project, channelID str
 				return err
 			}
 		}
-		if err := tickSetup(ctx, tx, channelID, name, on.Lead && on.Worker); err != nil {
+		if err := tickSetup(ctx, tx, channelID, name, on.lead && on.worker); err != nil {
 			return err
 		}
 	}

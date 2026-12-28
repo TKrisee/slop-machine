@@ -40,8 +40,9 @@ func (p *place) Open(ctx context.Context, seat bench.Seat) (runner.Channel, erro
 	if err != nil {
 		return nil, err
 	}
-	web, servers, err := p.c.cfg.Bench.WebServers(ctx, p.project)
-	if err != nil {
+	at := &desk{tools: seat.Tools}
+	var servers []string
+	if at.web, servers, err = p.c.cfg.Bench.WebServers(ctx, p.project, seat.Member, &at.waits); err != nil {
 		return nil, err
 	}
 	asked := open{attemptID: attemptID{p.name}, Session: p.number(), Role: seat.Role, Model: seat.Model, Effort: seat.Effort,
@@ -53,10 +54,9 @@ func (p *place) Open(ctx context.Context, seat bench.Seat) (runner.Channel, erro
 		asked.Tools = append(asked.Tools, tool{one.Name, one.Description, one.InputSchema, one.Timeout, one.Aside})
 	}
 	p.mu.Lock()
-	at := &desk{tools: seat.Tools, web: web}
 	at.open, at.close = context.WithCancel(p.c.ctx)
-	if web != nil {
-		context.AfterFunc(at.open, func() { _ = web.Close() })
+	if at.web != nil {
+		context.AfterFunc(at.open, func() { _ = at.web.Close() })
 	}
 	p.sessions[asked.Session] = at
 	p.mu.Unlock()
@@ -72,7 +72,7 @@ func (p *place) Open(ctx context.Context, seat bench.Seat) (runner.Channel, erro
 	}
 	library.Used(picks)
 	p.programs = on.Programs
-	return &channel{p.attempt, asked.Session, opened{Provider: plain(on.Provider, 40), Model: plain(on.Model, 100), Effort: plain(on.Effort, 40)}}, nil
+	return &channel{p.attempt, asked.Session, at, opened{Provider: plain(on.Provider, 40), Model: plain(on.Model, 100), Effort: plain(on.Effort, 40)}}, nil
 }
 
 func (a *attempt) forget(session int) {
@@ -179,6 +179,7 @@ func (p *place) Files(ctx context.Context, paths []string) ([]store.WorkerAttach
 type channel struct {
 	*attempt
 	session int
+	at      *desk
 	on      opened
 }
 
@@ -207,7 +208,7 @@ func (s *channel) Start(ctx context.Context, options runner.TurnOptions) (*runne
 	// The end of ctx interrupts the turn. It isn't the end of the call, which
 	// brings how the turn ended.
 	calling, giveUp := context.WithCancel(context.WithoutCancel(ctx))
-	run := &running{ctx: ctx, began: make(chan error, 1), over: make(chan struct{}), steps: map[int]func(){}, active: map[string]bool{}}
+	run := &running{ctx: ctx, began: make(chan error, 1), over: make(chan struct{}), steps: map[int]func(){}, active: map[string]bool{}, waits: s.at.waits.Open(ctx)}
 	var turn *runner.Turn
 	turn, run.send = runner.NewTurn(func(ctx context.Context, input string) error {
 		more, err := s.mirror.tell(input)
@@ -218,6 +219,7 @@ func (s *channel) Start(ctx context.Context, options runner.TurnOptions) (*runne
 		asked.Input = more
 		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
+		defer s.at.waits.Message()()
 		go func() {
 			select {
 			case <-run.over: // so that an answer that never comes holds up nobody
@@ -273,6 +275,7 @@ type running struct {
 	ended  bool            // nothing counts any more
 	steps  map[int]func()  // the app's that run, and what ends each
 	active map[string]bool // the provider's
+	waits  func()          // ends the calls that wait for the operator
 }
 
 // most is how many steps of a turn can be shown at once.
@@ -341,6 +344,7 @@ func (r *running) end(event runner.Event) {
 	for _, done := range r.steps {
 		done()
 	}
+	r.waits()
 	outcomes := []string{runner.OutcomeCompleted, runner.OutcomeInterrupted, runner.OutcomeStalled, runner.OutcomeLimited, runner.OutcomeFailed, runner.OutcomeDisconnected}
 	if !slices.Contains(outcomes, event.Outcome) {
 		event.Outcome = runner.OutcomeFailed

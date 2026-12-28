@@ -433,11 +433,14 @@ func (s *Store) SetPartWorker(ctx context.Context, projectID, partID string, run
 	})
 }
 
-// ResetPresence shows no member as running, after the app started.
+// ResetPresence shows no member as running and no call as waiting, after the app started.
 func (s *Store) ResetPresence(ctx context.Context) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, "UPDATE project_milestones SET data=CAST(json_remove(CAST(data AS TEXT),'$.since') AS BLOB)"); err != nil {
 			return err // when their last run ended is unknown
+		}
+		if err := closeCalls(ctx, tx, "", "The app was started again. When the tool is still needed, you will be asked again."); err != nil {
+			return err
 		}
 		members, err := listProjectRecords[Member](ctx, tx, "project_members")
 		if err != nil {

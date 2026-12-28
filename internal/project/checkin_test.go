@@ -75,6 +75,54 @@ func TestASilentAgentSaysHowFarItIs(t *testing.T) {
 	leaveWorks()
 }
 
+// Nobody is asked how far they are while an agent waits until the customer allows
+// a call. They have to do something then, and the time counts anew after it.
+func TestNobodyIsAskedWhileACallWaits(t *testing.T) {
+	t.Parallel()
+	f := newChatFixture(t)
+	runningWorker(t, f.Engine, f.state, "codex", "gpt-main")
+	servers, err := f.cfg.Store.SaveMCPServers(t.Context(), "", map[string]store.MCPEdit{"board": {URL: "https://board.test/mcp"}})
+	if err == nil {
+		_, err = f.cfg.Store.UpdateProjectSettings(t.Context(), f.state.ProjectID, nil, map[string]store.MCPRoles{servers[0].ID: {Worker: store.MCPAsk}}, nil, nil)
+	}
+	now, nowErr := f.cfg.Store.MCPPermissionServers(t.Context(), f.state.ProjectID)
+	if err := errors.Join(err, nowErr); err != nil {
+		t.Fatal(err)
+	}
+	works := &recordedSteer{}
+	leave := f.listen(&seat{member: f.worker("p-main"), name: "Worker 1", channelID: f.state.ChannelID}, works)
+	defer leave()
+	live := f.live[f.worker("p-main")]
+	asked := func(at time.Time) int {
+		f.checkIn(t.Context(), at)
+		live.giving.Wait()
+		return strings.Count(strings.Join(works.inputs, ""), howFar)
+	}
+	ctx, answer := context.WithCancel(t.Context())
+	over := make(chan error, 1)
+	go func() {
+		_, err := f.cfg.Store.MayCall(ctx, store.ToolCall{ProjectID: f.state.ProjectID, Role: "worker", Member: f.worker("p-main"),
+			ServerID: now[0].ID, Revision: now[0].Revision, Server: "board", Tool: "add"})
+		over <- err
+	}()
+	waitFor(t, "the card", func() bool {
+		cards, err := f.cfg.Store.WaitingCalls(t.Context(), f.state.ChannelID)
+		return err == nil && len(cards) == 1
+	})
+	start := time.Now().Add(time.Hour)
+	if asked(start) != 0 {
+		t.Fatal("asked while the customer is awaited")
+	}
+	answer()
+	<-over
+	if asked(start.Add(silence-time.Second)) != 0 {
+		t.Fatal("the time that the card waited counts as silence")
+	}
+	if asked(start.Add(silence)) != 1 {
+		t.Fatal("not asked after that")
+	}
+}
+
 // When workers are free while more waits than is being done, the Lead looks at
 // its plan again, once for the same state. When that starts more work and
 // workers are still free, it looks once more.

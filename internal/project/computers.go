@@ -103,7 +103,7 @@ func (e *Engine) ownRules(ctx context.Context, projectID string, list []bench.Co
 	list[0].Access, list[0].Servers = own.Access, nil
 	for _, server := range servers {
 		for i, c := range list {
-			if server.Roles.Worker && (i == 0 || server.Web) {
+			if server.Roles.Worker != store.MCPOff && (i == 0 || server.Web) {
 				list[i].Servers = append(slices.DeleteFunc(slices.Clone(c.Servers), func(own string) bool { return strings.EqualFold(own, server.Name) }), server.Name)
 			}
 		}

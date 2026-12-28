@@ -1218,7 +1218,11 @@ func TestAProjectsWebServersCountOnEveryComputer(t *testing.T) {
 	}
 	roles := map[string]store.MCPRoles{}
 	for _, server := range servers {
-		roles[server.ID] = store.MCPRoles{Lead: true, Worker: server.Name != "plans"}
+		role := store.MCPRoles{Lead: store.MCPAll, Worker: store.MCPAsk}
+		if server.Name == "plans" {
+			role.Worker = store.MCPOff
+		}
+		roles[server.ID] = role
 	}
 	if _, err := p.db.UpdateProjectSettings(ctx, p.state.ProjectID, nil, roles, nil, nil); err != nil {
 		t.Fatal(err)

@@ -161,8 +161,8 @@ func (a allowed) MCPRuntimeCatalog(ctx context.Context, _, role string) (map[str
 	return a.store.MCPRuntimeCatalog(ctx, store.AnyProject, role)
 }
 
-func (a allowed) MCPAllowed(ctx context.Context, _, role, id, revision string) (bool, error) {
-	return a.store.MCPAllowed(ctx, store.AnyProject, role, id, revision)
+func (a allowed) MCPRules(ctx context.Context, _, role, id, revision string) (store.MCPRules, error) {
+	return a.store.MCPRules(ctx, store.AnyProject, role, id, revision)
 }
 
 func (a allowed) ResolveMCPRuntime(ctx context.Context, _, role, id, revision string) (store.MCPRuntimeServer, error) {

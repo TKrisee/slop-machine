@@ -43,7 +43,7 @@ func (n *accessNeed) Error() string {
 }
 
 func connectorOff(server store.MCPPermissionServer, role string) bool {
-	return role == "lead" && !server.Roles.Lead || role == "worker" && !server.Roles.Worker
+	return server.Roles.Of(role) == store.MCPOff
 }
 
 func connectorPlanningNote(servers []store.MCPPermissionServer) string {
@@ -135,7 +135,7 @@ func (e *Engine) accessWait(ctx context.Context, s *projectState, need *accessNe
 		server := servers[index]
 		grant.Kind, grant.ServerID, grant.ServerRevision, grant.Role = "mcp", server.ID, server.Revision, need.role
 		what = "your connection to " + server.Name
-		card.Assumption = "The agents can see and change there whatever that connection lets you see and change."
+		card.Assumption = "The agents can then work there in your name. A card asks you before they use a tool you haven't decided about."
 	default:
 		return nil, nil
 	}

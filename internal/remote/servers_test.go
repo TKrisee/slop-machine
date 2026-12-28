@@ -127,8 +127,8 @@ func TestTheProjectsWebServersOnAnotherComputer(t *testing.T) {
 	o := newOffice(t)
 	site, hidden, theirs := newWebsite(t), newWebsite(t), newWebsite(t)
 	ids := o.main.use(map[string]store.MCPEdit{"tracker": site.edit(), "plans": hidden.edit(), "program": {Command: "no-such-program"}})
-	worker := store.MCPRoles{Worker: true}
-	o.allow(map[string]store.MCPRoles{ids["tracker"]: worker, ids["program"]: worker, ids["plans"]: {Lead: true}})
+	worker := store.MCPRoles{Worker: store.MCPAll}
+	o.allow(map[string]store.MCPRoles{ids["tracker"]: worker, ids["program"]: worker, ids["plans"]: {Lead: store.MCPAll}})
 	// The other computer has one of that name too, and one of its own.
 	o.helper.use(map[string]store.MCPEdit{"Tracker": theirs.edit(), "design": theirs.edit()})
 	there, tree := o.part()
@@ -157,7 +157,7 @@ func TestTheProjectsWebServersOnAnotherComputer(t *testing.T) {
 			t.Errorf("an answer that is too large: %.200q", said)
 		}
 		before := site.calls.Load()
-		o.allow(map[string]store.MCPRoles{ids["tracker"]: {Lead: true}})
+		o.allow(map[string]store.MCPRoles{ids["tracker"]: {Lead: store.MCPAll}})
 		if said := a.tool("tracker__find", nil); !strings.Contains(said, "The customer switched tracker off") || site.calls.Load() != before {
 			t.Errorf("switched off in the middle of the work: %q", said)
 		}
@@ -207,7 +207,7 @@ func TestAServersAddressStaysOnTheMainComputer(t *testing.T) {
 	_, others := o.part()
 	site, leads := newWebsite(t), newWebsite(t)
 	ids := o.main.use(map[string]store.MCPEdit{"tracker": site.edit(), "plans": leads.edit()})
-	o.allow(map[string]store.MCPRoles{ids["tracker"]: {Worker: true}, ids["plans"]: {Lead: true}})
+	o.allow(map[string]store.MCPRoles{ids["tracker"]: {Worker: store.MCPAll}, ids["plans"]: {Lead: store.MCPAll}})
 	var heard lockedText
 	answers := func(out string) link.Handler {
 		return func(_ context.Context, _ *link.Peer, in json.RawMessage, _ func(any) error) (any, error) {
@@ -341,7 +341,7 @@ func TestTheConnectionBreaksInACallOfAWebServer(t *testing.T) {
 	t.Parallel()
 	o := newOffice(t)
 	site := newWebsite(t)
-	o.allow(map[string]store.MCPRoles{o.main.use(map[string]store.MCPEdit{"tracker": site.edit()})["tracker"]: {Worker: true}})
+	o.allow(map[string]store.MCPRoles{o.main.use(map[string]store.MCPEdit{"tracker": site.edit()})["tracker"]: {Worker: store.MCPAll}})
 	there, tree := o.part()
 	place := o.sit(there, tree)
 	said := make(chan string, 1)
@@ -373,4 +373,184 @@ func TestTheConnectionBreaksInACallOfAWebServer(t *testing.T) {
 		}
 	}
 	eventually(t, "the main computer has let go of the server", func() bool { return site.open.Load() == 0 })
+}
+
+// card waits until the operator is asked once, on the main computer.
+func (o *office) card() store.Message {
+	o.t.Helper()
+	var cards []store.Message
+	eventually(o.t, "the operator is asked", func() bool {
+		var err error
+		if cards, err = o.main.bench.Store.WaitingCalls(context.Background(), o.chat); err != nil {
+			o.t.Fatal(err)
+		}
+		return len(cards) == 1
+	})
+	return cards[0]
+}
+
+func (o *office) press(card store.Message, option string) {
+	o.t.Helper()
+	if _, err := o.main.bench.Store.QueueAnswer(context.Background(), card.ID, "press-"+card.ID, "", option); err != nil {
+		o.t.Error(err)
+	}
+}
+
+// settled waits until a card is closed and gives what it says then.
+func (o *office) settled(card store.Message) string {
+	o.t.Helper()
+	eventually(o.t, "the card is closed", func() bool {
+		var err error
+		if card, err = o.main.bench.Store.Message(context.Background(), card.ID); err != nil {
+			o.t.Fatal(err)
+		}
+		return card.Card.Answered != ""
+	})
+	return card.Card.Answered
+}
+
+// waiting is a turn of a worker on the other computer, with a web server of the
+// project's that the operator has to be asked about.
+type waiting struct {
+	*website
+	place bench.Place
+	turn  *runner.Turn
+	stop  func()
+	over  chan error
+}
+
+func (o *office) asks(does func(*agent)) waiting {
+	o.t.Helper()
+	w := waiting{website: newWebsite(o.t), over: make(chan error, 1)}
+	o.allow(map[string]store.MCPRoles{o.main.use(map[string]store.MCPEdit{"tracker": w.edit()})["tracker"]: {Worker: store.MCPAsk}})
+	if err := o.main.bench.Store.UpdateMember(o.t.Context(), store.Member{ID: "worker:3", ProjectID: o.project, Kind: "worker", Name: "Worker 3", State: "running"}); err != nil {
+		o.t.Fatal(err)
+	}
+	there, tree := o.part()
+	w.place = o.sit(there, tree)
+	o.helper.agent = func(a *agent) (any, string) {
+		a.tools()
+		does(a)
+		return nil, runner.OutcomeCompleted
+	}
+	ctx, stop := context.WithCancel(o.t.Context())
+	w.stop = stop
+	began := make(chan *runner.Turn, 1)
+	go func() {
+		_, err := o.ask(ctx, w.place, bench.Seat{Member: "worker:3"}, "Begin", func(turn *runner.Turn) { began <- turn })
+		w.over <- err
+	}()
+	w.turn = <-began
+	return w
+}
+
+// An agent on another computer waits for the same answer as one on the main
+// computer, where the card is and the call is made.
+func TestTheOperatorIsAskedForAnAgentOnAnotherComputer(t *testing.T) {
+	t.Parallel()
+	said := make(chan string)
+	o := newOffice(t)
+	site := o.asks(func(a *agent) {
+		for range 3 {
+			said <- a.tool("tracker__find", nil)
+		}
+		said <- a.tool("tracker__refuse", nil)
+	})
+	defer site.stop()
+	card := o.card()
+	if card.Text != "Worker 3 wants to use `find` of tracker." || site.calls.Load() != 0 {
+		t.Fatalf("%q, after %d calls", card.Text, site.calls.Load())
+	}
+	if limit := o.helper.opens[0].ToolTimeout; limit <= time.Hour {
+		t.Errorf("the agent there gives up after %s", limit)
+	}
+	o.press(card, "decline_permission")
+	if text := <-said; !strings.Contains(text, "doesn't allow this call") || site.calls.Load() != 0 {
+		t.Errorf("denied: %q", text)
+	}
+	o.press(o.card(), "always_allow")
+	for range 2 {
+		if text := <-said; text != "found" {
+			t.Errorf("always allowed: %q", text)
+		}
+	}
+	o.press(o.card(), "never_allow")
+	if text := <-said; !strings.Contains(text, "never allows") || site.calls.Load() != 2 {
+		t.Errorf("never allowed: %q", text)
+	}
+	if err := <-site.over; err != nil {
+		t.Fatal(err)
+	}
+	o.helper.agent = func(a *agent) (any, string) {
+		if names := a.tools(); !slices.Contains(names, "tracker__find") || slices.Contains(names, "tracker__refuse") {
+			t.Errorf("the next one has %q", names)
+		}
+		return nil, runner.OutcomeCompleted
+	}
+	if _, err := o.ask(t.Context(), site.place, bench.Seat{Member: "worker:3"}, "Again", nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A message for the agent sets its call aside there too, a short break of the
+// connection does nothing to the card, and a stop closes it.
+func TestACallWaitsOnTheMainComputer(t *testing.T) {
+	t.Parallel()
+	o, said := patientOffice(t, 20*time.Second), make(chan string)
+	o.helper.Close()
+	o.helper.cfg.Grace = 20 * time.Second
+	o.helper.start()
+	site := o.asks(func(a *agent) {
+		said <- a.tool("tracker__find", nil)
+		<-a.steered
+		said <- a.tool("tracker__find", nil)
+		a.tool("tracker__refuse", nil)
+	})
+	defer site.stop()
+	o.card()
+	if err := site.turn.Steer(t.Context(), "Use green."); err != nil {
+		t.Fatal(err)
+	}
+	if text := <-said; !strings.Contains(text, "hasn't answered yet") {
+		t.Fatalf("after a message: %q", text)
+	}
+	o.cable.set(true)
+	time.Sleep(200 * time.Millisecond)
+	o.cable.set(false)
+	o.press(o.card(), "allow_permission")
+	if text := <-said; text != "found" || site.calls.Load() != 1 {
+		t.Fatalf("allowed after a break: %q", text)
+	}
+	card := o.card()
+	if card.Card.Permission.Tool != "refuse" {
+		t.Fatalf("%+v", card.Card.Permission)
+	}
+	site.stop()
+	if note := o.settled(card); !strings.Contains(note, "isn't waiting") {
+		t.Errorf("the card says %q", note)
+	}
+	if <-site.over; site.calls.Load() != 1 {
+		t.Error("a call that nobody allowed was made")
+	}
+}
+
+// The card is gone when the other computer is, and the agent there doesn't wait
+// for good.
+func TestTheConnectionBreaksWhileACardWaits(t *testing.T) {
+	t.Parallel()
+	said := make(chan string, 1)
+	o := newOffice(t)
+	site := o.asks(func(a *agent) { said <- a.tool("tracker__find", nil) })
+	defer site.stop()
+	card := o.card()
+	o.cable.set(true)
+	if note := o.settled(card); !strings.HasPrefix(note, "Worker 3 isn't waiting") {
+		t.Errorf("the card says %q", note)
+	}
+	if err := <-site.over; !errors.Is(err, bench.ErrAway) {
+		t.Errorf("the turn ended with %v", err)
+	}
+	if text := <-said; !strings.Contains(text, bench.ErrAway.Error()) || site.calls.Load() != 0 {
+		t.Errorf("the agent reads %q", text)
+	}
 }

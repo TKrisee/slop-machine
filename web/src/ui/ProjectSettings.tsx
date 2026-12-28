@@ -48,7 +48,7 @@ export function ProjectPage({ s, engine, project, back, go }: { s: Snapshot; eng
       {note && <p class="muted pop-note" role="status">{note}</p>}
     </section>
     <ProjectWorkspace engine={engine} project={project} pushDefault={s.settings.allowPush} />
-    <ProjectMcp engine={engine} project={project} />
+    <ProjectMcp engine={engine} project={project} tools={s.settings.projectTools[project.id] ?? []} />
     <ProjectFolders engine={engine} project={project} />
     <ProjectRemove engine={engine} project={project} onRemoved={back} />
   </>;

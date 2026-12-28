@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -10,6 +11,67 @@ import (
 	"github.com/TKrisee/slop-machine/internal/credential/credentialtest"
 	"github.com/TKrisee/slop-machine/internal/store"
 )
+
+// The press on a call's card settles it without a message, and Settings changes
+// what was decided for good.
+func TestTheOperatorDecidesAboutATool(t *testing.T) {
+	db := openStore(t, credential.New(credentialtest.New(), t.TempDir()))
+	ctx := t.Context()
+	project, chat, err := db.CreateProject(ctx, "", store.ProjectInput{Name: "Project", Folder: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.SaveMCPServers(ctx, "", map[string]store.MCPEdit{"board": {URL: "https://board.example.test"}}); err != nil {
+		t.Fatal(err)
+	}
+	handler := newHandler(t, db, "127.0.0.1:8412")
+	cookie := signIn(t, handler)
+	servers, err := db.MCPPermissionServers(ctx, project.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	board := servers[0]
+	apiCall(t, handler, cookie, "POST", "/api/project", `{"projectId":"`+project.ID+`","mcpServers":{"`+board.ID+`":{"lead":"ask"}}}`, 200)
+	apiCall(t, handler, cookie, "POST", "/api/project", `{"projectId":"`+project.ID+`","mcpServers":{"`+board.ID+`":{"lead":true}}}`, 400)
+	may := make(chan store.ToolAnswer, 1)
+	go func() {
+		answer, err := db.MayCall(ctx, store.ToolCall{ProjectID: project.ID, Role: "lead", ServerID: board.ID, Revision: board.Revision, Server: board.Name, Tool: "add"})
+		if err != nil {
+			t.Error(err)
+		}
+		may <- answer
+	}()
+	var card store.Message
+	for card.ID == "" {
+		cards, err := db.WaitingCalls(ctx, chat.ID)
+		if err != nil {
+			t.Fatal(err)
+		} else if len(cards) == 1 {
+			card = cards[0]
+		}
+	}
+	apiCall(t, handler, cookie, "POST", "/api/answer", `{"messageId":"`+card.ID+`","clientId":"1","optionId":"always_allow"}`, 200)
+	if answer := <-may; answer != store.ToolAllowed {
+		t.Fatalf("the agent hears %q", answer)
+	}
+	decided := func(body string, status int, want ...store.ToolDecision) {
+		t.Helper()
+		if body != "" {
+			apiCall(t, handler, cookie, "POST", "/api/project/tool", `{"projectId":"`+project.ID+`","server":"`+board.ID+`",`+body+`}`, status)
+		}
+		settings, err := db.Settings(ctx)
+		if err != nil || !slices.Equal(settings.ProjectTools[project.ID], want) {
+			t.Fatalf("after %s: %+v %v", body, settings.ProjectTools, err)
+		}
+	}
+	add := store.ToolDecision{Server: board.ID, Role: "lead", Tool: "add", Allow: true}
+	decided("", 0, add)
+	decided(`"role":"reviewer","tool":"add","allow":true`, 400, add)
+	never := add
+	never.Allow = false
+	decided(`"role":"lead","tool":"add","allow":false`, 200, never)
+	decided(`"role":"lead","tool":"add","allow":null`, 200)
+}
 
 func TestMCPRegistryProjectSwitchesAndCredentialEdits(t *testing.T) {
 	vault := credentialtest.New()
@@ -70,7 +132,7 @@ func TestMCPRegistryProjectSwitchesAndCredentialEdits(t *testing.T) {
 		t.Fatal("new MCP server is enabled by default")
 	}
 	projectBody := `{"projectId":"` + project.ID + `"`
-	call("POST", "/api/project", projectBody+`,"mcpServers":{"`+server.ID+`":{"lead":true}}}`, 200)
+	call("POST", "/api/project", projectBody+`,"mcpServers":{"`+server.ID+`":{"lead":"all"}}}`, 200)
 	if records, _ := config("worker"); len(records) != 0 {
 		t.Fatal("lead switch also enabled workers")
 	}
@@ -121,7 +183,7 @@ func TestMCPRegistryProjectSwitchesAndCredentialEdits(t *testing.T) {
 	if strings.Contains(afterEdit.Body.String(), server.ID) {
 		t.Fatal("snapshot still shows a revoked grant")
 	}
-	call("POST", "/api/project", projectBody+`,"mcpServers":{"`+server.ID+`":{"lead":true}}}`, 200)
+	call("POST", "/api/project", projectBody+`,"mcpServers":{"`+server.ID+`":{"lead":"all"}}}`, 200)
 	if records, _ := config("lead"); records["toolbox"].Env["TOKEN"] != "secret-example-2" {
 		t.Fatal("fresh credentials did not replace the old definition after explicit reapproval")
 	}
@@ -142,7 +204,7 @@ func TestMCPRegistryProjectSwitchesAndCredentialEdits(t *testing.T) {
 	if strings.Contains(after.Body.String(), server.ID) {
 		t.Fatal("deletion left a project switch")
 	}
-	call("POST", "/api/project", projectBody+`,"mcpServers":{"`+server.ID+`":{"lead":true}}}`, 400)
+	call("POST", "/api/project", projectBody+`,"mcpServers":{"`+server.ID+`":{"lead":"all"}}}`, 400)
 	for _, target := range []struct{ url, headers string }{
 		{"http://mcp.example.test/mcp", ""},
 		{"http://mcp.example.test/mcp", `,"headers":{"Authorization":"secret-example"}`},

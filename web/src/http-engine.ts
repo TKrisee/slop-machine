@@ -1,4 +1,4 @@
-import type { FolderListing, SkillFile, Attachment, ControlAction, EngineEvent, LocalSkill, McpServer, McpSignIn, McpSignInStatus, Message, ProjectFile, ProjectPatch, SearchHit, SendCommand, SettingsPatch, SkillRow, Snapshot, UpdateStatus } from './contract';
+import type { FolderListing, SkillFile, Attachment, ControlAction, EngineEvent, LocalSkill, McpServer, McpSignIn, McpSignInStatus, Message, ProjectFile, ProjectPatch, SearchHit, SendCommand, SettingsPatch, SkillRow, Snapshot, ToolDecision, UpdateStatus } from './contract';
 
 const eventTypes = [
   'message.created', 'message.updated', 'project.updated', 'channel.updated',
@@ -263,6 +263,10 @@ export function httpEngine() {
     /** Changes one rule. Without an id it is a new one, and without a text it goes. */
     async changeRule(projectId: string, id: string, text: string) {
       await post('/api/project/rule', { projectId, id, text });
+    },
+    /** Decides about a tool for good. With null, what was decided is forgotten. */
+    async decideTool(projectId: string, { server, role, tool }: ToolDecision, allow: boolean | null) {
+      await post('/api/project/tool', { projectId, server, role, tool, allow });
     },
     /** Gives the project another name or icon. An empty icon brings the letters of its name back. */
     async changeLook(projectId: string, look: { name?: string; icon?: string }) {

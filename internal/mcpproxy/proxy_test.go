@@ -2,7 +2,9 @@ package mcpproxy
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -17,6 +19,7 @@ import (
 	"time"
 
 	"github.com/TKrisee/slop-machine/internal/shell/shelltest"
+	"github.com/TKrisee/slop-machine/internal/store"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -24,7 +27,13 @@ type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
-func allowed(context.Context, string) (bool, error) { return true, nil }
+func everything(context.Context, string) (store.MCPRules, error) {
+	return store.MCPRules{Mode: store.MCPAll}, nil
+}
+
+func always(context.Context, store.ToolCall, json.RawMessage) (store.ToolAnswer, error) {
+	return store.ToolAllowed, nil
+}
 
 func TestScopedMCPProxyHTTPAndStdioIsolation(t *testing.T) {
 	t.Setenv("HOME", t.TempDir()) // Windows may have no HOME, and $HOME must expand
@@ -48,7 +57,7 @@ func TestScopedMCPProxyHTTPAndStdioIsolation(t *testing.T) {
 	downstream := httptest.NewServer(proxy)
 	defer downstream.Close()
 	var activity atomic.Int32
-	lead, err := proxy.Open(Scope{CWD: t.TempDir(), Allowed: allowed, Servers: map[string]Upstream{
+	lead, err := proxy.Open(Scope{CWD: t.TempDir(), Rules: everything, MayCall: always, Servers: map[string]Upstream{
 		"remote": {URL: fixture.URL, Headers: map[string]string{"Authorization": "Bearer synthetic-upstream-finance-secret"}},
 	}, Activity: func(server string) func() {
 		if server == "remote" {
@@ -61,7 +70,7 @@ func TestScopedMCPProxyHTTPAndStdioIsolation(t *testing.T) {
 	}
 	defer lead.Close()
 	cwd := t.TempDir()
-	worker, err := proxy.Open(Scope{CWD: cwd, Allowed: allowed, Servers: map[string]Upstream{
+	worker, err := proxy.Open(Scope{CWD: cwd, Rules: everything, MayCall: always, Servers: map[string]Upstream{
 		"local": {Command: os.Args[0], Args: []string{"-test.run=^TestMCPStdioFixture$", "$HOME/x"}, Env: map[string]string{"SLOP_MACHINE_MCP_FIXTURE": "child"}},
 	}})
 	if err != nil {
@@ -184,7 +193,18 @@ func TestAServerSwitchedOffIsRefusedInAnOpenSession(t *testing.T) {
 	defer downstream.Close()
 	var off atomic.Bool
 	session, err := proxy.Open(Scope{CWD: t.TempDir(), Servers: map[string]Upstream{"one": {URL: fixture.URL}, "two": {URL: fixture.URL}},
-		Allowed: func(_ context.Context, server string) (bool, error) { return server != "one" || !off.Load(), nil }})
+		Rules: func(_ context.Context, server string) (store.MCPRules, error) {
+			if server == "one" && off.Load() {
+				return store.MCPRules{}, nil
+			}
+			return store.MCPRules{Mode: store.MCPAll}, nil
+		},
+		MayCall: func(_ context.Context, call store.ToolCall, _ json.RawMessage) (store.ToolAnswer, error) {
+			if call.Server == "one" && off.Load() {
+				return store.ToolOff, nil
+			}
+			return store.ToolAllowed, nil
+		}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -245,6 +265,98 @@ func TestAServerSwitchedOffIsRefusedInAnOpenSession(t *testing.T) {
 	}
 }
 
+// Each tool has its own answer. The operator reads what a call would do, and
+// never a stored secret or a password.
+func TestAToolIsCalledOnlyWithTheOperatorsAnswer(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	var calls atomic.Int32
+	upstream := mcp.NewServer(&mcp.Implementation{Name: "fixture", Version: "1"}, nil)
+	for _, tool := range []*mcp.Tool{{Name: "add", Title: "Add a card", Description: "Puts a card on the board."}, {Name: "list"}, {Name: "remove"}, {Name: "rename"}} {
+		tool.InputSchema = map[string]any{"type": "object"}
+		upstream.AddTool(tool, func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			calls.Add(1)
+			return &mcp.CallToolResult{}, nil
+		})
+	}
+	fixture := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return upstream }, nil))
+	defer fixture.Close()
+	proxy := New(Config{})
+	defer proxy.Close()
+	downstream := httptest.NewServer(proxy)
+	defer downstream.Close()
+	var answer atomic.Value
+	answer.Store(store.ToolDenied)
+	asked := make(chan store.ToolCall, 9)
+	session, err := proxy.Open(Scope{CWD: t.TempDir(), Servers: map[string]Upstream{"board": {Resolve: func(context.Context) (Upstream, error) {
+		return Upstream{URL: fixture.URL, Headers: map[string]string{"X-Key": "synthetic-stored-secret"}}, nil
+	}}},
+		Rules: func(context.Context, string) (store.MCPRules, error) {
+			return store.MCPRules{Mode: store.MCPAsk, Decided: map[string]bool{"list": true, "remove": false}}, nil
+		},
+		MayCall: func(_ context.Context, call store.ToolCall, _ json.RawMessage) (store.ToolAnswer, error) {
+			asked <- call
+			return answer.Load().(store.ToolAnswer), nil
+		}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	client := agentClient(t, downstream.URL, session)
+	catalog, err := client.ListTools(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	offered := map[string]string{}
+	for _, tool := range catalog.Tools {
+		offered[tool.Name] = tool.Description
+	}
+	if want := map[string]string{"board__add": "Puts a card on the board." + asksFirst, "board__list": "", "board__rename": strings.TrimSpace(asksFirst)}; !maps.Equal(offered, want) {
+		t.Fatalf("the agent is offered %q, not %q", offered, want)
+	}
+	call := func(tool string) string {
+		t.Helper()
+		result, err := client.CallTool(ctx, &mcp.CallToolParams{Name: "board__" + tool, Arguments: map[string]any{
+			"title": "Fix the login page", "labels": []string{"bug"}, "key": "synthetic-stored-secret", "password": "correct-horse-7", "text": strings.Repeat("long ", 200)}})
+		if err != nil {
+			t.Fatal(err)
+		} else if !result.IsError {
+			return ""
+		}
+		return result.Content[0].(*mcp.TextContent).Text
+	}
+	if said := call("add"); !strings.Contains(said, "doesn't allow this call") || calls.Load() != 0 {
+		t.Fatalf("a denied call: %q, %d calls reached the server", said, calls.Load())
+	}
+	got := <-asked
+	if got.Server != "board" || got.Tool != "add" || got.About != "Add a card: Puts a card on the board." ||
+		!strings.HasPrefix(got.Arguments, "key: [hidden]\nlabels: [\"bug\"]\npassword: [hidden]\ntext: long long") || !strings.HasSuffix(got.Arguments, " … (shortened)\ntitle: Fix the login page") {
+		t.Fatalf("the operator reads %+v", got)
+	}
+	// The same for an agent on another computer.
+	if offers := session.Offers(ctx); len(offers) != 3 || offers[0].Tool.Description != offered["board__add"] {
+		t.Fatalf("it is offered %+v", offers)
+	}
+	if _, err := session.Call(ctx, "board__add", nil); err != nil {
+		t.Fatal(err)
+	}
+	if elsewhere := <-asked; elsewhere.About != got.About {
+		t.Fatalf("the operator reads %q of a call from another computer", elsewhere.About)
+	}
+	answer.Store(store.ToolAnswer(""))
+	if said := call("add"); !strings.Contains(said, "hasn't answered yet") || !strings.Contains(said, "call board__add again") || calls.Load() != 0 {
+		t.Fatalf("a call without an answer yet: %q, %d calls reached the server", said, calls.Load())
+	}
+	answer.Store(store.ToolAllowed)
+	if said := call("add"); said != "" || calls.Load() != 1 {
+		t.Fatalf("an allowed call: %q, %d calls reached the server", said, calls.Load())
+	}
+	answer.Store(store.ToolNever)
+	if said := call("rename"); !strings.Contains(said, "never allows") || calls.Load() != 1 {
+		t.Fatalf("a call that is never allowed: %q, %d calls reached the server", said, calls.Load())
+	}
+}
+
 func TestGitHubMCPToolsAreReadOnly(t *testing.T) {
 	var writes atomic.Int32
 	upstream := mcp.NewServer(&mcp.Implementation{Name: "github", Version: "1"}, nil)
@@ -270,7 +382,7 @@ func TestGitHubMCPToolsAreReadOnly(t *testing.T) {
 	defer proxy.Close()
 	downstream := httptest.NewServer(proxy)
 	defer downstream.Close()
-	session, err := proxy.Open(Scope{CWD: t.TempDir(), Allowed: allowed, Servers: map[string]Upstream{
+	session, err := proxy.Open(Scope{CWD: t.TempDir(), Rules: everything, MayCall: always, Servers: map[string]Upstream{
 		"github": {URL: "https://api.githubcopilot.com/mcp/"},
 	}})
 	if err != nil {
@@ -315,7 +427,7 @@ func TestUpstreamSecretsNeverReachAgents(t *testing.T) {
 	defer proxy.Close()
 	downstream := httptest.NewServer(proxy)
 	defer downstream.Close()
-	session, err := proxy.Open(Scope{CWD: t.TempDir(), Allowed: allowed, Servers: map[string]Upstream{
+	session, err := proxy.Open(Scope{CWD: t.TempDir(), Rules: everything, MayCall: always, Servers: map[string]Upstream{
 		"echo": {URL: fixture.URL, Resolve: func(context.Context) (Upstream, error) {
 			return Upstream{URL: fixture.URL, Headers: map[string]string{"Authorization": "Bearer " + token}}, nil
 		}},
@@ -356,7 +468,7 @@ func TestStoredShortValuesDontHideTools(t *testing.T) {
 	downstream := httptest.NewServer(proxy)
 	defer downstream.Close()
 	command := Upstream{Command: os.Args[0], Args: []string{"-test.run=^TestMCPStdioFixture$"}}
-	session, err := proxy.Open(Scope{CWD: t.TempDir(), Allowed: allowed, Servers: map[string]Upstream{
+	session, err := proxy.Open(Scope{CWD: t.TempDir(), Rules: everything, MayCall: always, Servers: map[string]Upstream{
 		"local": {Command: command.Command, Args: command.Args, Resolve: func(context.Context) (Upstream, error) {
 			stored := command
 			stored.Env = map[string]string{"SLOP_MACHINE_MCP_FIXTURE": "child", "DEBUG": "true", "SLOP_MACHINE_FIXTURE_TOKEN": token}

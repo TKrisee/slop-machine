@@ -133,7 +133,7 @@ func (r *partReview) try(ctx context.Context, input string) (found finding, err 
 	if err := errors.Join(changesErr, chatErr, rulesErr); err != nil {
 		return found, err
 	}
-	channel, err := r.place.Open(ctx, bench.Seat{Role: "reviewer", Tries: r.result.provider + ":" + r.result.model,
+	channel, err := r.place.Open(ctx, bench.Seat{Role: "reviewer", Member: reviewerID(r.state.ProjectID), Tries: r.result.provider + ":" + r.result.model,
 		Tools: r.chatTools(r.state.ProjectID, reviewerID(r.state.ProjectID))[1:]}) // to read the chat
 	if err != nil {
 		return found, err

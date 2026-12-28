@@ -17,6 +17,11 @@ type PermissionRequest struct {
 	ServerRevision string `json:"serverRevision,omitempty"`
 	SkillName      string `json:"skillName,omitempty"`
 	Programs       string `json:"programs,omitempty"` // names, with spaces between
+	// The call that an agent waits to make: the tool, what its server says of
+	// it, and the arguments, a line for each.
+	Tool      string `json:"tool,omitempty"`
+	About     string `json:"about,omitempty"`
+	Arguments string `json:"arguments,omitempty"`
 }
 
 type MCPPermissionServer struct {
@@ -75,8 +80,11 @@ func resolvePermission(ctx context.Context, tx *sql.Tx, channelID string, req Pe
 		_, err = tx.ExecContext(ctx, "UPDATE projects SET checks_outside_sandbox=?, use_home_folder=? WHERE id=?", outside, home, project.ID)
 	} else {
 		roles := project.MCPServers[req.ServerID]
-		roles.Lead = roles.Lead || req.Role == "lead"
-		roles.Worker = roles.Worker || req.Role == "worker"
+		if req.Role == "lead" {
+			roles.Lead = MCPAsk
+		} else {
+			roles.Worker = MCPAsk
+		}
 		_, err = tx.ExecContext(ctx, `
 INSERT INTO project_mcp(project_id,server_id,lead,worker) VALUES(?,?,?,?)
 ON CONFLICT(project_id,server_id) DO UPDATE SET lead=excluded.lead,worker=excluded.worker`,

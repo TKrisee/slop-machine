@@ -208,7 +208,7 @@ func (e *Engine) runPart(ctx context.Context, s *projectState, part partSpec, be
 		model, effort, role = "", "low", "narrow"
 	}
 	limited := s.known(part.ID).limited
-	who := bench.Seat{Role: role, Model: model, Effort: effort, Image: part.Image, Skills: part.Skills, Chat: e.chatGuidance(ctx, s),
+	who := bench.Seat{Role: role, Member: member, Model: model, Effort: effort, Image: part.Image, Skills: part.Skills, Chat: e.chatGuidance(ctx, s),
 		Tools: append(e.chatTools(s.ProjectID, member), e.updateTool(s, part, place), e.historyTool(s.ProjectID))}
 	if limited != nil {
 		who.Avoid = limited.Provider
@@ -378,7 +378,7 @@ func (e *Engine) combine(ctx context.Context, s *projectState, r partResult, pac
 		if err != nil {
 			return err
 		}
-		seat := bench.Seat{Model: r.provider + ":" + r.model, Effort: "low", Skills: r.part.Skills}
+		seat := bench.Seat{Member: workerID(partID), Model: r.provider + ":" + r.model, Effort: "low", Skills: r.part.Skills}
 		if r.part.Model != nil && r.part.Effort != nil && *r.part.Model == seat.Model { // one that took over works at low effort
 			seat.Effort = *r.part.Effort
 		}

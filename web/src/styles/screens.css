@@ -418,10 +418,14 @@ button.now-row:hover{background:var(--bg2)}
 .mcp-paste h2{margin:0}
 .mcp-json{width:100%;min-width:0;font:12px var(--mono);resize:vertical;box-sizing:border-box}
 .mcp-paste .btnrow{justify-content:flex-end}
-.mcp-head,.mcp-switches{display:grid;grid-template-columns:minmax(0,1fr) 64px 64px;align-items:center;gap:8px;padding:4px 0;font-size:13px}
-.mcp-head span{font-size:11px;color:var(--tx3);text-transform:uppercase;letter-spacing:.5px;text-align:center}
+.mcp-head,.mcp-switches{display:grid;grid-template-columns:minmax(0,1fr) 122px 122px;align-items:center;gap:8px;padding:4px 0;font-size:13px}
+.mcp-head span{font-size:11px;color:var(--tx3);text-transform:uppercase;letter-spacing:.5px;padding-left:11px}
 .mcp-switches span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.mcp-switches .sw{justify-self:center}
+.mcp-tools{margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+.mcp-tool{display:grid;grid-template-columns:minmax(0,1fr) 142px 26px;align-items:center;gap:8px;padding:4px 0;font-size:13px}
+.mcp-tool .x{width:26px;height:26px;border:0;border-radius:6px;background:transparent;color:var(--tx3);font-size:15px;line-height:1;cursor:pointer}
+.mcp-tool .x:hover{background:var(--bg4);color:var(--tx0)}
+.call-arguments{max-height:220px;overflow:auto;overflow-wrap:anywhere}
 .set-layout{display:grid;grid-template-columns:190px minmax(0,950px);gap:0 24px;align-items:start;margin-top:16px}
 .set-nav{position:sticky;top:0;display:flex;flex-direction:column;gap:2px}
 .set-nav [role=tablist]{display:flex;flex-direction:column;gap:2px}

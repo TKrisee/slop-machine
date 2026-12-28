@@ -189,7 +189,7 @@ func (e *Engine) testOn(ctx context.Context, run *testRun, on bench.Computer) (s
 	e.activeMu.Lock()
 	run.found = found
 	e.activeMu.Unlock()
-	err := e.visit(ctx, on, run.projectID, run.folders, tryLimit, bench.Seat{Role: "tester", Tools: []mcpproxy.Internal{found.tool()}}, func(ctx context.Context, place bench.Place, channel runner.Channel) (bool, error) {
+	err := e.visit(ctx, on, run.projectID, run.folders, tryLimit, bench.Seat{Role: "tester", Member: testerID(run.projectID), Tools: []mcpproxy.Internal{found.tool()}}, func(ctx context.Context, place bench.Place, channel runner.Channel) (bool, error) {
 		setComputer(ctx, on.ID)
 		run.provider, run.model, run.effort = bench.Choice(channel, "")
 		if run.computer = ""; on.ID != store.MainComputer {

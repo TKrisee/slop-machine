@@ -22,6 +22,7 @@ type turnScope struct {
 	UseHomeFolder              bool
 	AllowOutsideWorkerCommands bool
 	ProjectID, AvoidProvider   string
+	member                     string // whose session it is, as a Seat has it
 	ReadRoots                  []string
 	Picks, Given               []skills.Skill // to read and follow in this turn; Given aren't in the library here
 	PicksOnly                  bool           // without the role's skills and the library

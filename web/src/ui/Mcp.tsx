@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import type { Engine, McpServer, McpSignIn, McpSwitch, Project } from '../contract';
+import type { Engine, McpMode, McpServer, McpSignIn, McpSwitch, Project, ToolDecision } from '../contract';
 import { withDay } from './when';
 import { tildeHome } from './format';
-import { mcpDraft, parseMcpConfig } from './sources';
-import { Switch } from './Switch';
+import { Select } from './Select';
+import { decidedTools, mcpDraft, parseMcpConfig } from './sources';
 
 const EXAMPLE = `{
   "mcpServers": {
@@ -134,9 +134,13 @@ export function McpSection({ engine, everywhere = false }: {
   </section>;
 }
 
-/** Per-project switches: which MCP servers this project's lead and workers get. The project's map from the engine
- * is the truth (it changes when a server's target is edited); saves run one at a time from the latest map. */
-export function ProjectMcp({ engine, project }: { engine: Engine; project: Project }) {
+const MODES = [{ value: 'off', label: 'Off' }, { value: 'ask', label: 'Ask first' }, { value: 'all', label: 'Everything' }];
+const DECISIONS = [{ value: 'yes', label: 'Always allow' }, { value: 'no', label: 'Never allow' }];
+const ROLES = { lead: 'the lead', worker: 'workers' };
+
+/** What a project's lead and workers may use of each MCP server, and the tools the operator decided about. The project's
+ * map from the engine is the truth (it changes when a server's target is edited); saves run one at a time from the latest map. */
+export function ProjectMcp({ engine, project, tools }: { engine: Engine; project: Project; tools: ToolDecision[] }) {
   const [servers, setServers] = useState<McpServer[] | null>(null);
   const [on, setOn] = useState<Record<string, McpSwitch>>(project.mcpServers ?? {});
   const [note, setNote] = useState('');
@@ -145,26 +149,35 @@ export function ProjectMcp({ engine, project }: { engine: Engine; project: Proje
   useEffect(() => { void engine.mcpServers().then(setServers).catch(() => setServers([])); }, []);
   const incoming = JSON.stringify(project.mcpServers ?? {});
   useEffect(() => { latest.current = project.mcpServers ?? {}; setOn(latest.current); }, [project.id, incoming]);
-  const flip = (id: string, role: keyof McpSwitch, value: boolean) => {
+  const choose = (id: string, role: keyof McpSwitch, mode: McpMode) => {
     const projectId = project.id;
     queue.current = queue.current.then(async () => {
       const before = latest.current;
-      const current = before[id] ?? { lead: false, worker: false };
-      const next = { ...before, [id]: { ...current, [role]: value } };
-      if (!next[id].lead && !next[id].worker) delete next[id];
+      const current = before[id] ?? { lead: 'off', worker: 'off' };
+      const next = { ...before, [id]: { ...current, [role]: mode } };
       latest.current = next; setOn(next);
-      try { await engine.updateProject(projectId, { mcpServers: next }); setNote('Saved. Agents pick this up when they next start.'); }
+      try { await engine.updateProject(projectId, { mcpServers: next }); setNote(current[role] === 'off' ? 'Saved. Agents get the server when they next start.' : 'Saved.'); }
       catch (e) { latest.current = before; setOn(before); setNote(e instanceof Error ? e.message : 'Could not save'); }
     });
   };
+  const decide = (tool: ToolDecision, allow: boolean | null) =>
+    engine.decideTool(project.id, tool, allow).then(() => setNote('Saved.')).catch(e => setNote(e instanceof Error ? e.message : 'Could not save'));
   if (servers === null) return null;
+  const decided = decidedTools(tools, servers);
   return <section class="sectionbox">
     <div class="mcp-head"><h2>MCP servers</h2>{servers.length > 0 && <><span>Lead</span><span>Workers</span></>}</div>
-    {servers.length === 0 && <p>None yet. Add them in the MCP servers section first.</p>}
-    {servers.map(s => <div class="mcp-switches"><span title={target(s)}>{s.name}</span>
-      {(['lead', 'worker'] as const).map(role => { const value = Boolean(on[s.id]?.[role]);
-        return <Switch on={value} label={`${s.name} for ${role === 'lead' ? 'the lead' : 'workers'}`} set={v => flip(s.id, role, v)} />; })}
+    {servers.length === 0 ? <p>None yet. Add them in the MCP servers section first.</p>
+      : <p>With <b>Ask first</b>, a card asks you when an agent wants to use a tool you haven't decided about.</p>}
+    {servers.map(s => <div class="mcp-switches" key={s.id}><span title={target(s)}>{s.name}</span>
+      {(['lead', 'worker'] as const).map(role =>
+        <Select key={role} label={`${s.name} for ${ROLES[role]}`} value={on[s.id]?.[role] ?? 'off'} options={MODES} onChange={mode => choose(s.id, role, mode as McpMode)} />)}
     </div>)}
+    {decided.length > 0 && <div class="mcp-tools"><h2>Tools you decided about</h2>
+      {decided.map(t => <div class="mcp-tool" key={`${t.server} ${t.role} ${t.tool}`}>
+        <span><code>{t.tool}</code> <span class="muted">{t.name}, {ROLES[t.role]}</span></span>
+        <Select label={`${t.tool} of ${t.name} for ${ROLES[t.role]}`} value={t.allow ? 'yes' : 'no'} options={DECISIONS} onChange={v => void decide(t, v === 'yes')} />
+        <button type="button" class="x" title="Forget this decision" aria-label={`Forget the decision about ${t.tool} of ${t.name} for ${ROLES[t.role]}`} onClick={() => void decide(t, null)}>×</button>
+      </div>)}</div>}
     {note && <p class="muted pop-note" role="status">{note}</p>}
   </section>;
 }

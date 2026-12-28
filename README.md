@@ -278,7 +278,7 @@ When Git can't put a folder back, for example because a merge or rebase is in pr
 - **Worker limit**: share what the other projects leave, or give this one its own.
 - **Runs on**: which of your computers do its tasks, once you have [more than one](#several-computers).
 - **Folders**: add or remove the project's repositories.
-- **MCP servers**: switch each server on for the lead, the workers, or both.
+- **MCP servers**: for each server, what the lead and the workers may do with it: **Off**, **Ask first** or **Everything**. Below them are the [tools you decided about](#which-tools-agents-may-use).
 - **Access level**: what agents may use on your computer. Each level adds to the one before:
   - **Low: the project only** (the default). Agents work in a sandbox. On Windows, their commands and checks run within the limits of [commands outside the sandbox](#commands-outside-the-sandbox) instead, as with Medium.
   - **Medium: also your programs.** Agents' commands and checks also run outside the sandbox, for tools that need system services, such as a game engine's editor. They can then read any file your account can, but still write only in their own folders.
@@ -311,7 +311,7 @@ A task runs on one computer, with its checks and its Reviewer, in a copy of the 
 
 Another computer only gets tasks of projects that can be worked on there. You don't have to set that up: the first time a project has work, an agent on the other computer, the Scout, tries it out in a copy, with what is installed there. Until it says yes, the project's tasks run on the main computer, except one that needs something only the other computer has: that one waits for the answer. When the agent can't find out, such as without any allowance left there, the app asks again after an hour. **Runs on**, in the project's settings, shows for each computer whether it can work on the project and what is missing. A single task that can't be done there goes to another computer; only the third in a row counts against the whole project, unless you chose that computer yourself. When you have installed that, press **Check again**. **Runs on** can also name one computer, and then all of the project's tasks run there. That is for a project so heavy that it slows down the computer you work on.
 
-So the other computer needs the programs that your projects need, such as a game engine or a database. It also has its own access level. The web servers that a project has among its [MCP servers](#mcp-servers) work on every computer: the main one makes the calls for the agents there, and the address, the keys and the sign-ins stay with it. An MCP server that is a program runs only on the computer where you set it up. A task that needs more than a computer has goes to another one. So does a task whose worker hits a usage limit there and that no other provider can take over, because each computer uses its own sign-ins. The project waits only when the main computer is out of usage too, or no other computer may do the task.
+So the other computer needs the programs that your projects need, such as a game engine or a database. It also has its own access level. The web servers that a project has among its [MCP servers](#mcp-servers) work on every computer: the main one makes the calls for the agents there, and the address, the keys and the sign-ins stay with it. An MCP server that is a program runs only on the computer where you set it up. When an agent there has to [ask you first](#which-tools-agents-may-use), the card is in the project's chat as always. A task that needs more than a computer has goes to another one. So does a task whose worker hits a usage limit there and that no other provider can take over, because each computer uses its own sign-ins. The project waits only when the main computer is out of usage too, or no other computer may do the task.
 
 **Settings** > **Computers** lists all of them with what they do now and how busy they are. In a project's **Now** tab, every agent at work has its computer behind its model, and so does the Scout that tries the project out on another one. When a computer is switched off or can't be reached, another one takes over its tasks after ten minutes and goes on from where they were. While the main computer is off, the others wait for it. **Remove** ends its connection for good.
 
@@ -320,7 +320,7 @@ So the other computer needs the programs that your projects need, such as a game
 The other computer has no Shop and no projects. Its page shows which computer it belongs to, what it does now and how busy it is. There you set:
 
 - its **Access level**, which counts for everything agents do on this computer, whatever the project's own level is. The levels are [the same as a project's](#access-cards-and-project-settings), and it starts at Low;
-- its **MCP servers**, such as one that works with a program on that computer. Every project that runs there can use them. A project's web servers work there without being set up. When one of them has the same name, the agents get the project's;
+- its **MCP servers**, such as one that works with a program on that computer. Setting one up here allows all its tools for every project that runs there, and no card asks. A project's web servers work there without being set up. When one of them has the same name, the agents get the project's;
 - **Disconnect**. The main computer then takes it off its list, and another computer goes on with its tasks. After that you can connect it again with a new code, or make it a main computer of its own.
 
 It also shows whether Codex and Claude are signed in there. **App & storage** and **About** are the same as on the main computer. Both need the same version of Slop Machine: with different ones no tasks go there, and both pages say which version each has.
@@ -370,12 +370,31 @@ Paste a standard `mcpServers` JSON object in **Settings** > **MCP servers**. Eac
 
 - A command-line server has `command`, `args` and `env`. Put its secrets in `env`. `command` and `args` can use `$HOME`, `$PATH`, `$TMPDIR`, `$LANG` and `$LC_ALL` (also as `${HOME}`), which the server receives anyway. Any other variable, or an unset one, stops the server from starting, so no secret shows in the process list. `env` values are used exactly as written.
 - A web server has an `http` or `https` `url` and optional `headers`. Put its secrets in `headers`.
-- When you edit a server, a secret you leave out keeps its value. Changing its command, arguments or URL needs every secret again and switches the server off in every project.
+- When you edit a server, a secret you leave out keeps its value. Changing its command, arguments or URL needs every secret again, switches the server off in every project and forgets what you decided about its tools.
 - For a web server without headers, **Check sign-in** finds out how it signs in. When it uses OAuth, **Sign in** appears. This needs a server that supports discovery and client registration.
 - GitHub's server (`https://api.githubcopilot.com/mcp/`) signs in through the Slop Machine MCP GitHub App: press **Sign in** and enter the code on GitHub. **Choose repos** installs the app on your account or organization. Agents' GitHub tools are read-only.
 - When a sign-in runs out, the Shop shows "MCP sign-in required".
 
-A new server is off in every project. Switching it on for the lead or the workers approves all its tools for that role. A command-line server runs with your normal permissions and can write outside the project. A web server's tools can change data in that service. The project's chat then tells the lead, which gives you a new start card or changes the plan when the server matters for the work. When your request names a tool or service the lead can't use yet, the lead looks on the web for how agents can use it. A card in the chat then tells you step by step what to set up, or you go on without it. For an MCP server you don't have to report back: the card ticks its steps off when the server is switched on in the project, and the lead hears it. The lead also hears it when a server can't be used any more, because you switched it off or removed it, or its sign-in ran out, and asks again if the work needs it.
+A new server is off in every project. Switch it on in the project's settings, for the lead, the workers or both. A command-line server runs with your normal permissions and can write outside the project. A web server's tools can change data in that service. The project's chat then tells the lead, which gives you a new start card or changes the plan when the server matters for the work. When your request names a tool or service the lead can't use yet, the lead looks on the web for how agents can use it. A card in the chat then tells you step by step what to set up, or you go on without it. For an MCP server you don't have to report back: the card ticks its steps off when the server is switched on in the project, and the lead hears it. The lead also hears it when a server can't be used any more, because you switched it off or removed it, or its sign-in ran out, and asks again if the work needs it.
+
+### Which tools agents may use
+
+For the lead and for the workers of a project, each server is at one of these:
+
+- **Off**: they can't use it.
+- **Ask first**: a card asks you when an agent wants to use a tool you haven't decided about. A server that you allow on a card, such as "This project needs your connection to X. Allow it?", starts here.
+- **Everything**: they use all its tools without asking. A server that you had switched on in an older version is here.
+
+The card is in the project's chat and in the **Inbox**. It says which agent wants to use which tool and what it wants to send. Passwords and the server's stored secrets are hidden. Only that agent waits, the others go on. A pressed button isn't a message in the chat:
+
+- **Allow once** and **Deny** count for this one call. After **Deny** the agent goes on without it, or says what is missing.
+- **Always allow** and **Never allow** count for this tool from now on, for the lead or for all workers of this project. The Reviewer and the Tester count as workers. Agents no longer see a tool that is never allowed, and that also holds with **Everything**.
+
+The project's settings list the tools you decided about. Change a decision there, or remove it with **×** to be asked again.
+
+**Pause**, **Stop** and a restart of Slop Machine close such a card. When the tool is still needed after that, a new one asks. In a paused project only the lead can ask, because it still answers you there.
+
+### Changes while agents work
 
 Switching a server off, changing it or removing it also reaches the agents that are working, on other computers too: their next call to it is refused, and they go on without it. A call that is already running finishes. A server that was off when an agent started reaches it only in its next session.
 
@@ -465,7 +484,7 @@ Slop Machine never handles your provider logins: Codex and Claude use their own 
 - Agents can't change `.lfsconfig`.
 - Agents' GitHub tools are read-only.
 - MCP secrets stay in the credential store. Anything that would show one to an agent is withheld.
-- MCP servers, a higher access level and pushing stay off per project until you allow them. What you set up on the [page of another computer](#the-page-on-the-other-computer) counts for every project that runs there.
+- MCP servers, a higher access level and pushing stay off per project until you allow them. A server at **Ask first** asks you about each of its tools. What you set up on the [page of another computer](#the-page-on-the-other-computer) counts for every project that runs there.
 - Below the access level Full, commands outside the sandbox can write only in the copy and their own folders. Your operating system enforces it.
 - Checks run in the worker's copy with a private home folder and their own temporary folder.
 - Remove saves an added folder's state on a backup branch before resetting it.

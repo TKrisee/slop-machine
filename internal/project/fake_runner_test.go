@@ -145,6 +145,9 @@ func useTool(ctx context.Context, opts runner.SessionOptions, name string, args 
 		return "", err
 	}
 	defer client.Close()
+	if _, err := client.ListTools(ctx, nil); err != nil {
+		return "", err
+	}
 	result, err := client.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: args})
 	if err != nil {
 		return "", err

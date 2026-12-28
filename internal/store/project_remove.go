@@ -20,14 +20,19 @@ func (s *Store) QueueProjectRemoval(ctx context.Context, projectID, clientID str
 
 // ProjectRemovalPending reports a removal the engine hasn't finished yet.
 func (s *Store) ProjectRemovalPending(ctx context.Context, projectID string) (bool, error) {
+	return s.pressed(ctx, projectID, "remove", "remove")
+}
+
+// pressed reports a press of one of two controls that the engine hasn't followed yet.
+func (s *Store) pressed(ctx context.Context, projectID, one, other string) (bool, error) {
 	var pending bool
 	err := s.db.QueryRowContext(ctx, `
 SELECT EXISTS (
  SELECT 1 FROM channels c JOIN messages m ON m.channel_id=c.id
  LEFT JOIN handled_inputs h ON h.message_id=m.id
  WHERE c.project_id=? AND m.author_kind='operator' AND h.message_id IS NULL
- AND json_extract(CAST(m.interaction AS TEXT),'$.Action.kind')='remove'
-)`, projectID).Scan(&pending)
+ AND json_extract(CAST(m.interaction AS TEXT),'$.Action.kind') IN (?,?)
+)`, projectID, one, other).Scan(&pending)
 	return pending, recordError(err)
 }
 
@@ -59,6 +64,7 @@ func (s *Store) DeleteProject(ctx context.Context, projectID string) error {
 		delete(settings.ProjectWorkers, projectID)
 		delete(settings.ProjectComputers, projectID)
 		delete(settings.ProjectReadiness, projectID)
+		delete(settings.ProjectTools, projectID)
 		return writeSettings(ctx, tx, settings)
 	})
 	if err == nil {

@@ -184,10 +184,18 @@ WHERE instr(r.emoji,' ')=0 GROUP BY r.emoji ORDER BY count(*) DESC,max(m.seq) DE
 	})
 }
 
-const projectColumns = `id,name,initials,color,folder,status,status_text,milestone_index,milestone_total,milestone_title,rev,detail,cost_profile,` + accessSQL + `,warm_folders,
+// A project at work whose agent waits until the operator allows a call says so,
+// without a word of the engine's: the rest of the work goes on.
+const (
+	callWaits = `status IN ('running','done') AND EXISTS (SELECT 1 FROM inbox_items i JOIN messages m ON m.id=i.message_id JOIN channels c ON c.id=m.channel_id
+ WHERE NOT i.resolved AND c.project_id=projects.id AND ` + cardOfCall + `)`
+	statusSQL = `CASE WHEN ` + callWaits + ` THEN 'waiting' ELSE status END,CASE WHEN ` + callWaits + ` THEN 'Waiting for your answer' ELSE status_text END`
+)
+
+const projectColumns = `id,name,initials,color,folder,` + statusSQL + `,milestone_index,milestone_total,milestone_title,rev,detail,cost_profile,` + accessSQL + `,warm_folders,
  push, ` + projectPushAllowedSQL + `,
  COALESCE((SELECT json_extract(CAST(state AS TEXT),'$.Repository.AppCreated') FROM project_states WHERE project_id=projects.id),0),
- (SELECT json_group_object(server_id,json_object('lead',json(CASE WHEN lead THEN 'true' ELSE 'false' END),'worker',json(CASE WHEN worker THEN 'true' ELSE 'false' END))) FROM project_mcp WHERE project_id=projects.id), ` + projectRulesSQL
+ (SELECT json_group_object(server_id,json_object('lead',CASE lead+0 WHEN 1 THEN 'all' WHEN 2 THEN 'ask' ELSE 'off' END,'worker',CASE worker+0 WHEN 1 THEN 'all' WHEN 2 THEN 'ask' ELSE 'off' END)) FROM project_mcp WHERE project_id=projects.id), ` + projectRulesSQL
 
 func scanProject(row scanner) (Project, error) {
 	var project Project

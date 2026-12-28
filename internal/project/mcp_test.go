@@ -1,6 +1,7 @@
 package project
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -9,10 +10,13 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/TKrisee/slop-machine/internal/bench"
 	"github.com/TKrisee/slop-machine/internal/credential"
 	"github.com/TKrisee/slop-machine/internal/credential/credentialtest"
 	"github.com/TKrisee/slop-machine/internal/mcpproxy"
+	"github.com/TKrisee/slop-machine/internal/runner"
 	"github.com/TKrisee/slop-machine/internal/store"
 	"github.com/TKrisee/slop-machine/internal/workspace"
 )
@@ -60,7 +64,7 @@ func TestMCPProjectSessionIsRoleScopedAndRevokedOnQuietRestart(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	use(store.MCPRoles{Lead: true})
+	use(store.MCPRoles{Lead: store.MCPAll})
 	proxy := mcpproxy.New(mcpproxy.Config{})
 	defer proxy.Close()
 	const endpoint = "http://127.0.0.1:8412/api/mcp/proxy"
@@ -101,7 +105,7 @@ func TestMCPProjectSessionIsRoleScopedAndRevokedOnQuietRestart(t *testing.T) {
 	if err != nil || reused != lead {
 		t.Fatalf("stable grants did not reuse the lead: %v", err)
 	}
-	use(store.MCPRoles{Worker: true})
+	use(store.MCPRoles{Worker: store.MCPAll})
 	e.leave(at)
 	next, _, err := e.lead(ctx, s, folder)
 	if err != nil || next == lead || strings.Contains(backend.opens[len(backend.opens)-1].DeveloperInstructions, "role: fixture") {
@@ -113,4 +117,97 @@ func TestMCPProjectSessionIsRoleScopedAndRevokedOnQuietRestart(t *testing.T) {
 	if promptReads.Load() != 0 {
 		t.Fatal("opening or restarting a project channel read connector credentials")
 	}
+}
+
+// A worker waits until the customer allows its call, and the others work on. A
+// pause and a stop end the wait and leave no card behind.
+func TestAWorkersCallWaitsForTheCustomer(t *testing.T) {
+	t.Parallel()
+	ctx, f := t.Context(), newChatFixture(t)
+	board := mcp.NewServer(&mcp.Implementation{Name: "board", Version: "1"}, nil)
+	board.AddTool(&mcp.Tool{Name: "add", InputSchema: map[string]any{"type": "object"}}, func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "added"}}}, nil
+	})
+	served := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return board }, nil))
+	t.Cleanup(served.Close)
+	servers, err := f.cfg.Store.SaveMCPServers(ctx, "", map[string]store.MCPEdit{"board": {URL: served.URL}})
+	if err == nil {
+		_, err = f.cfg.Store.UpdateProjectSettings(ctx, f.state.ProjectID, nil, map[string]store.MCPRoles{servers[0].ID: {Worker: store.MCPAsk}}, nil, nil)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls, said := make(chan bool, 1), make(chan string, 9)
+	f.uses = func(ctx context.Context, id string, opts runner.SessionOptions) {
+		for id == "p-main" {
+			select {
+			case <-calls:
+			case <-ctx.Done():
+				return
+			}
+			text, err := useTool(ctx, opts, "board__add", map[string]any{"title": "Login"})
+			if err != nil {
+				text = err.Error()
+			}
+			said <- text
+		}
+	}
+	press := func(action string) {
+		t.Helper()
+		message, err := f.cfg.Store.QueueControl(ctx, f.state.ProjectID, action, action)
+		if err = errors.Join(err, f.Submit(ctx, message)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	card := func() store.Message {
+		t.Helper()
+		var cards []store.Message
+		waitFor(t, "the card", func() bool {
+			cards, err = f.cfg.Store.WaitingCalls(ctx, f.state.ChannelID)
+			return err == nil && len(cards) == 1
+		})
+		return cards[0]
+	}
+	status := func() string {
+		t.Helper()
+		snapshot, err := f.cfg.Store.Snapshot(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return snapshot.Projects[0].Status + ": " + snapshot.Projects[0].StatusText
+	}
+	runEngine(t, f.Engine)
+	calls <- true
+	if text := card().Text; !strings.HasSuffix(text, " wants to use `add` of board.") || !strings.HasPrefix(text, "Worker ") {
+		t.Fatalf("the card says %q", text)
+	}
+	f.finish["p-tests"] <- "Wrong input is refused now."
+	waitFor(t, "the other worker to finish", func() bool { return f.workersDone("p-tests") })
+	if now := status(); now != "waiting: Waiting for your answer" {
+		t.Fatalf("the project is %s", now)
+	}
+	press("pause")
+	if text := <-said; !strings.Contains(text, "The project is paused") {
+		t.Fatalf("after a pause: %q", text)
+	}
+	press("resume")
+	waitFor(t, "the project to go on", func() bool { return strings.HasPrefix(status(), "running") })
+	calls <- true
+	if _, err := f.cfg.Store.QueueAnswer(ctx, card().ID, "press", "", "allow_permission"); err != nil {
+		t.Fatal(err)
+	}
+	if text := <-said; text != "added" {
+		t.Fatalf("allowed: %q", text)
+	}
+	calls <- true
+	last := card()
+	press("stop")
+	if text := <-said; text == "added" {
+		t.Fatal("a call that nobody allowed was made")
+	}
+	waitFor(t, "the card to close", func() bool {
+		last, err = f.cfg.Store.Message(ctx, last.ID)
+		return err == nil && strings.HasPrefix(last.Card.Answered, "The work was paused or stopped.")
+	})
+	waitFor(t, "the stop", func() bool { return status() == "paused: Stopped" })
 }

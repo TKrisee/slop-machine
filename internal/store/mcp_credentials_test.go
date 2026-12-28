@@ -307,9 +307,9 @@ func TestTheLeadHearsWhichServersTheProjectCanUse(t *testing.T) {
 			t.Fatalf("the Lead heard %q, want %q", got, want)
 		}
 	}
-	use(map[string]MCPRoles{levels: {Lead: true}, tasks: {Lead: true, Worker: true}})
+	use(map[string]MCPRoles{levels: {Lead: MCPAll}, tasks: {Lead: MCPAll, Worker: MCPAll}})
 	heard("The Lead can use levels now.")
-	use(map[string]MCPRoles{levels: {Lead: true, Worker: true}, tasks: {Lead: true, Worker: true}})
+	use(map[string]MCPRoles{levels: {Lead: MCPAll, Worker: MCPAll}, tasks: {Lead: MCPAll, Worker: MCPAll}})
 	heard("The Lead can use levels now.", "The workers can use levels now.")
 	<-st.ProjectAccessChanges()
 	signIn(token)
@@ -351,7 +351,7 @@ func TestTheSetupStepsFollowTheConnection(t *testing.T) {
 		_, err := st.UpdateProjectSettings(ctx, p.ID, nil, roles, nil, nil)
 		return err
 	}
-	both := MCPRoles{Lead: true, Worker: true}
+	both := MCPRoles{Lead: MCPAll, Worker: MCPAll}
 	after := func(news string, done ...bool) {
 		t.Helper()
 		waiting, err := st.PendingProjectInputs(ctx)
@@ -368,7 +368,7 @@ func TestTheSetupStepsFollowTheConnection(t *testing.T) {
 			}
 		}
 	}
-	must(use(map[string]MCPRoles{levels: {Lead: true}}))
+	must(use(map[string]MCPRoles{levels: {Lead: MCPAll}}))
 	after("The Lead can use levels now.", false, false, false)
 	must(use(map[string]MCPRoles{levels: both}))
 	after("The workers can use levels now.", true, false, false)

@@ -38,14 +38,6 @@ func (s *Store) MCPRuntimeCatalog(ctx context.Context, projectID, role string) (
 	return servers, strings.Join(revisions, ","), nil
 }
 
-// MCPAllowed reports whether a role in a project may use a server now, as it was
-// at that revision: the server is switched on for the role and hasn't been
-// changed or removed since.
-func (s *Store) MCPAllowed(ctx context.Context, projectID, role, id, revision string) (bool, error) {
-	rows, err := s.mcpRows(ctx, mcpRoleScope+" AND m.id=? AND m.revision=?", projectID, role, id, revision)
-	return len(rows) == 1, err
-}
-
 // ResolveMCPRuntime never holds a database cursor or the editing lock over a
 // native unlock prompt.
 func (s *Store) ResolveMCPRuntime(ctx context.Context, projectID, role, id, revision string) (MCPRuntimeServer, error) {

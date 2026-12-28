@@ -58,10 +58,12 @@ type attempt struct {
 const mostRead = 2 << 30
 
 // desk is what a session has here, whose calls end with it: the engine's tools,
-// and the project's web servers, nil without any.
+// and the project's web servers, nil without any. Those may wait in a turn until
+// the operator allows a call.
 type desk struct {
 	tools []mcpproxy.Internal
 	web   *mcpproxy.Session
+	waits mcpproxy.Background
 	open  context.Context
 	close context.CancelFunc
 }

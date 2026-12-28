@@ -116,39 +116,29 @@ ON CONFLICT(project_id) DO UPDATE SET state=excluded.state`, state, projectID)
 
 func (s *Store) SetProjectProgress(ctx context.Context, projectID string, progress ProjectProgress) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
-		project, channel, err := lookupProjectChannel(ctx, tx, projectID)
-		if err != nil {
+		if _, _, err := lookupProjectChannel(ctx, tx, projectID); err != nil {
 			return err
 		}
-		return persistProgress(ctx, tx, project, channel.ID, progress)
+		return persistProgress(ctx, tx, projectID, progress)
 	})
 }
 
-func persistProgress(ctx context.Context, tx *sql.Tx, project Project, channelID string, progress ProjectProgress) error {
+func persistProgress(ctx context.Context, tx *sql.Tx, projectID string, progress ProjectProgress) error {
 	var milestone MilestoneSummary
 	if progress.Milestone != nil {
 		milestone = *progress.Milestone
 	}
-	if progress.Status == project.Status && progress.StatusText == project.StatusText && progress.Detail == project.Detail && progress.Rev == project.Rev &&
-		equalMilestone(progress.Milestone, project.Milestone) {
-		return nil
-	}
-	if _, err := tx.ExecContext(ctx, `
-UPDATE projects SET status=?,status_text=?,detail=?,milestone_index=?,milestone_total=?,milestone_title=?,rev=? WHERE id=?`,
-		progress.Status, progress.StatusText, progress.Detail, milestone.Index, milestone.Total, milestone.Title, progress.Rev, project.ID); err != nil {
+	result, err := tx.ExecContext(ctx, `
+UPDATE projects SET (status,status_text,detail,milestone_index,milestone_total,milestone_title,rev)=(?1,?2,?3,?4,?5,?6,?7)
+WHERE id=?8 AND (status,status_text,detail,milestone_index,milestone_total,milestone_title,rev) IS NOT (?1,?2,?3,?4,?5,?6,?7)`,
+		progress.Status, progress.StatusText, progress.Detail, milestone.Index, milestone.Total, milestone.Title, progress.Rev, projectID)
+	if err != nil {
 		return err
 	}
-	project.Detail = progress.Detail
-	project.Status, project.StatusText, project.Milestone, project.Rev =
-		progress.Status, progress.StatusText, progress.Milestone, progress.Rev
-	return addEvent(ctx, tx, channelID, "project.updated", project)
-}
-
-func equalMilestone(left, right *MilestoneSummary) bool {
-	if left == nil || right == nil {
-		return left == right
+	if changed, err := result.RowsAffected(); err != nil || changed == 0 {
+		return err
 	}
-	return *left == *right
+	return projectUpdated(ctx, tx, projectID)
 }
 
 func (s *Store) SaveDelivery(ctx context.Context, input DeliveryInput) (Message, error) {
@@ -204,7 +194,7 @@ func (s *Store) SaveDelivery(ctx context.Context, input DeliveryInput) (Message,
 		if input.Done {
 			progress.Status, progress.StatusText = "done", "Delivered"
 		}
-		if err := persistProgress(ctx, tx, project, channel.ID, progress); err != nil {
+		if err := persistProgress(ctx, tx, project.ID, progress); err != nil {
 			return Message{}, err
 		}
 		return message, nil

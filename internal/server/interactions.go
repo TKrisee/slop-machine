@@ -38,7 +38,9 @@ func (s *Server) queued(ctx context.Context) func(store.Message, error) (any, er
 		if err != nil {
 			return nil, err
 		}
-		s.wake(ctx, message)
+		if message.Author.Kind == "operator" { // the press on a call's card is no message
+			s.wake(ctx, message)
+		}
 		return map[string]any{"ok": true, "message": message}, nil
 	}
 }
@@ -157,6 +159,19 @@ func (s *Server) projectRule(ctx context.Context, input projectRuleInput) (any, 
 		s.RulesChanged(ctx, message.ChannelID, message.Text)
 	}
 	return map[string]any{"ok": true}, err
+}
+
+type projectToolInput struct {
+	ProjectID string `json:"projectId"`
+	store.ToolDecision
+	Allow *bool `json:"allow"` // null forgets the decision
+}
+
+func (s *Server) projectTool(ctx context.Context, input projectToolInput) (any, error) {
+	if input.Allow != nil {
+		input.ToolDecision.Allow = *input.Allow
+	}
+	return map[string]any{"ok": true}, s.Store.DecideTool(ctx, input.ProjectID, input.ToolDecision, input.Allow != nil)
 }
 
 type messageMenuInput struct {

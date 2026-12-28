@@ -36,7 +36,10 @@ func (e *Engine) checkIn(ctx context.Context, now time.Time) {
 		}
 	}
 	for id, live := range longest {
+		calls, err := e.cfg.Store.WaitingCalls(ctx, id)
 		switch {
+		case err == nil && len(calls) != 0: // it is the customer who is awaited
+			live.spoke, live.asked = now, time.Time{}
 		case live.asked.IsZero() && now.Sub(last[id]) >= silence:
 			live.asked = now
 			live.giving.Go(func() {

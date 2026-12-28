@@ -6,7 +6,7 @@ import { beside } from './beside';
 import type { Message as M, Card, ChannelKind, Engine, Project } from '../contract';
 import { bytes, fmt, partLabel, partPill, time } from './format';
 import { Markdown, isBlock } from './Markdown';
-import { changedFiles, grantCard, startLines } from './cards';
+import { answeredByYou, changedFiles, grantCard, startLines } from './cards';
 import { withDay } from './when';
 
 const avClass = (k: M['author']['kind']) => k === 'operator' ? 'op' : k === 'lead' ? 'lead' : k === 'intake' ? 'in' : k === 'worker' ? 'w' : 'sysav';
@@ -104,10 +104,12 @@ function CardView({ c, onChannel, onAnswer, onChooseFolder, onOpenPart, onLaunch
       <div class={`card ${c.blocking ? 'bad' : 'men'}`}>{isBlock(c.question) ? <Markdown text={c.question} chat onChannel={onChannel} /> : <div class="ct"><span>{fmt(c.question, onChannel)}</span></div>}
         {files.length > 0 ? <p>Files: {files.map((f, i) => <>{i > 0 && ', '}<code>{f.path}</code> {f.change}</>)}</p>
           : c.assumption && <p>{!c.blocking && 'Until you answer, I go on with this: '}{fmt(c.assumption, onChannel)}</p>}
+        {c.permission?.about && <p class="muted">{c.permission.about}</p>}
+        {c.permission?.arguments && <pre class="call-arguments">{c.permission.arguments}</pre>}
         {!c.answered && c.setup && <ol>{c.setup.map(step => <li key={step.text} class={step.done ? 'done' : ''}>{fmt(step.text, onChannel)}{step.done && <b> ✓ Done</b>}</li>)}</ol>}
         {!c.answered && explained && <ul>{c.options?.map(o => <li key={o.id}><b>{o.label}:</b> {fmt(o.detail, onChannel)}</li>)}</ul>}
         {c.answered
-          ? <div class="note" style="margin-top:8px">{c.answerMessageId && '✓ '}{fmt(c.answered, onChannel)}</div>
+          ? <div class="note" style="margin-top:8px">{answeredByYou(c) && '✓ '}{fmt(c.answered, onChannel)}</div>
           : received ? <Received c={c} text={received} />
           : <AnswerRow c={c} onAnswer={onAnswer} onChooseFolder={c.folderPicker ? onChooseFolder : undefined} typed={!grantCard(c) && files.length === 0} />}
         {!c.answered && c.continuing && <p class="muted">{fmt(c.continuing, onChannel)}</p>}

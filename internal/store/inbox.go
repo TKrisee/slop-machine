@@ -26,10 +26,13 @@ func insertInbox(ctx context.Context, tx *sql.Tx, message Message, kind, title s
 	return addEvent(ctx, tx, channel.ID, "inbox.updated", item)
 }
 
+// pressedSQL holds for a card that one of its own buttons answered.
+const pressedSQL = `coalesce(json_extract(CAST(m.card AS TEXT),'$.answered') IN (SELECT json_extract(value,'$.label') FROM json_each(CAST(m.card AS TEXT),'$.options')),0)`
+
 func listInbox(ctx context.Context, q querier, channel string, after, before int64) ([]InboxItem, error) {
 	return queryAll(ctx, q, scanInboxItem, `
 SELECT i.message_id,m.channel_id,coalesce(c.project_id,''),m.seq,m.author_name,i.kind,i.title,m.body,m.created_at,
-       CASE WHEN a.id IS NULL THEN '' ELSE json_extract(CAST(m.card AS TEXT),'$.answered') END,
+       CASE WHEN a.id IS NOT NULL OR `+pressedSQL+` THEN json_extract(CAST(m.card AS TEXT),'$.answered') ELSE '' END,
        m.seq>coalesce(r.seq,0) AND NOT i.opened, i.resolved
 FROM inbox_items i
 JOIN messages m ON m.id=i.message_id

@@ -25,6 +25,9 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/TKrisee/slop-machine/internal/secret"
+	"github.com/TKrisee/slop-machine/internal/store"
 )
 
 type Config struct {
@@ -44,9 +47,12 @@ type Upstream struct {
 type Scope struct {
 	CWD     string
 	Servers map[string]Upstream
-	// Allowed answers whether the agent may use a server now. The settings can
-	// change while it works, so every call asks.
-	Allowed func(ctx context.Context, server string) (bool, error)
+	// Rules are what counts for a server now. A tool that is never allowed isn't
+	// offered.
+	Rules func(ctx context.Context, server string) (store.MCPRules, error)
+	// MayCall answers whether the agent may make a call now, or "" as long as the
+	// operator hasn't. The settings can change while it works, so every call asks.
+	MayCall func(ctx context.Context, call store.ToolCall, arguments json.RawMessage) (store.ToolAnswer, error)
 	// Main has the servers that the main computer calls for an agent on this one.
 	Main *Main
 	// Internal tools are served by the app itself under their bare name, next
@@ -68,6 +74,7 @@ type Main struct {
 type Offer struct {
 	Server string
 	Tool   *mcp.Tool
+	own    *mcp.Tool // with the server's own text, which the operator reads
 }
 
 // Internal is an app-served tool. Handle returns the text the agent sees; an
@@ -131,7 +138,7 @@ func (p *Proxy) Open(scope Scope) (*Session, error) {
 	if len(scope.Servers)+len(scope.Internal) == 0 && scope.Main == nil {
 		return nil, errors.New("MCP session has no servers or tools")
 	}
-	if len(scope.Servers) != 0 && scope.Allowed == nil {
+	if len(scope.Servers) != 0 && (scope.Rules == nil || scope.MayCall == nil) {
 		return nil, errors.New("MCP session doesn't say who may use its servers")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -223,7 +230,8 @@ func (s *Session) list(ctx context.Context) (missing bool) {
 	}
 	for server, u := range s.upstreams {
 		servers.Go(func() {
-			if allowed, err := s.scope.Allowed(ctx, server); err != nil || !allowed {
+			rules, err := s.scope.Rules(ctx, server)
+			if err != nil || rules.Mode == store.MCPOff {
 				return
 			}
 			client, err := u.connect(ctx, s)
@@ -237,9 +245,14 @@ func (s *Session) list(ctx context.Context) (missing bool) {
 				}
 				name := server + "__" + tool.Name
 				public := &mcp.Tool{Name: name, Title: tool.Title, Description: tool.Description, InputSchema: tool.InputSchema, OutputSchema: tool.OutputSchema, Annotations: tool.Annotations}
-				if u.allows(public) && !u.containsKnownSecret(public) {
-					offer(Offer{server, public}, s.upstreamHandler(server, public))
+				answer, offered := rules.Answer(tool.Name), *public
+				if answer == store.ToolNever || !u.allows(public) || u.containsKnownSecret(public) {
+					continue
 				}
+				if answer != store.ToolAllowed {
+					offered.Description = strings.TrimSpace(offered.Description + asksFirst)
+				}
+				offer(Offer{server, &offered, public}, s.upstreamHandler(server, public))
 			}
 		})
 	}
@@ -287,7 +300,7 @@ func (s *Session) Call(ctx context.Context, tool string, arguments json.RawMessa
 	if !offered {
 		return refusal("You can't use " + tool + " now. Go on without it, or say what is missing."), nil
 	}
-	result, err := s.upstreamHandler(one.Server, one.Tool)(ctx, &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{Name: tool, Arguments: arguments}})
+	result, err := s.upstreamHandler(one.Server, one.own)(ctx, &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{Name: tool, Arguments: arguments}})
 	said := (*jsonrpc.Error)(nil)
 	switch {
 	case err == nil || errors.Is(err, errWithheld):
@@ -312,14 +325,15 @@ func (s *Session) mainHandler(one Offer) mcp.ToolHandler {
 	}
 }
 
-// drop takes a server's tools off the agent's list, without asking the others.
-func (s *Session) drop(server string) {
+// drop takes a tool off the agent's list, or all of a server's when only is "",
+// without asking the other servers.
+func (s *Session) drop(server, only string) {
 	s.refreshMu.Lock()
 	defer s.refreshMu.Unlock()
 	s.toolsMu.Lock()
 	defer s.toolsMu.Unlock()
 	for name, tool := range s.tools {
-		if tool.Server == server {
+		if tool.Server == server && (only == "" || name == only) {
 			s.downstream.RemoveTools(name)
 			delete(s.tools, name)
 		}
@@ -337,17 +351,34 @@ func (s *Session) add(tool *mcp.Tool, handler mcp.ToolHandler) (added bool) {
 // errWithheld is an answer that agents don't get.
 var errWithheld = errors.New("contained one of its own secrets, so it wasn't passed on")
 
+// asksFirst is what the agents read of a tool when the operator is asked about
+// its calls. Otherwise they would take the long wait for a fault.
+const asksFirst = "\n\nThe customer is asked before this runs, so a call can take an hour or longer. Keep waiting for it: that is no fault, and nothing to report."
+
 func (s *Session) upstreamHandler(server string, public *mcp.Tool) mcp.ToolHandler {
 	u, tool := s.upstreams[server], strings.TrimPrefix(public.Name, server+"__")
 	return func(ctx context.Context, request *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		if allowed, err := s.scope.Allowed(ctx, server); err != nil {
-			return nil, err
-		} else if !allowed {
-			go s.drop(server) // a listing can hold it up
-			return refusal("The customer switched " + server + " off or changed it while you were working, so you can't use its tools any more. Go on without it, or say what is missing."), nil
-		}
 		if !u.allows(public) {
 			return nil, errors.New(tool + " isn't a read-only GitHub tool, and agents can only read from GitHub")
+		}
+		about := strings.Trim(public.Title+": "+public.Description, ": ")
+		answer, err := s.scope.MayCall(ctx, store.ToolCall{Server: server, Tool: tool, About: shortened(about, 400), Arguments: u.readable(request.Params.Arguments)}, request.Params.Arguments)
+		if err != nil {
+			return nil, err
+		}
+		switch answer { // a listing can hold up what drop does
+		case store.ToolOff:
+			go s.drop(server, "")
+			return refusal("The customer switched " + server + " off or changed it while you were working, so you can't use its tools any more. Go on without it, or say what is missing."), nil
+		case store.ToolNever:
+			go s.drop(server, public.Name)
+			return refusal("The customer never allows " + public.Name + " in this project. Go on without it, or say what is missing."), nil
+		case store.ToolDenied:
+			return refusal("The customer doesn't allow this call. Don't make it again: go on without it, or say what is missing."), nil
+		case store.ToolPaused:
+			return refusal("The project is paused, so the customer isn't asked about " + public.Name + " now. Go on without it, and say what is missing."), nil
+		case "":
+			return refusal("The customer was asked whether you may make this call and hasn't answered yet. If a message came for you, read it, and answer it now if it needs an answer. Then call " + public.Name + " again with the same arguments: that waits for the customer's answer."), nil
 		}
 		client, err := u.connect(ctx, s)
 		if err != nil {
@@ -396,6 +427,35 @@ func (u *upstream) containsKnownSecret(value any) bool {
 		}
 	}
 	return false
+}
+
+// readable is what the operator reads of a call's arguments: a line for each,
+// shortened, without passwords and stored secrets.
+func (u *upstream) readable(arguments json.RawMessage) string {
+	var given map[string]any
+	decoder := json.NewDecoder(bytes.NewReader(arguments))
+	decoder.UseNumber()        // a long ID keeps all its digits
+	_ = decoder.Decode(&given) // the server refuses what isn't an object
+	var lines []string
+	for _, name := range slices.Sorted(maps.Keys(given)) {
+		text, isText := given[name].(string)
+		if !isText {
+			encoded, _ := json.Marshal(given[name])
+			text = string(encoded)
+		}
+		if u.containsKnownSecret(map[string]any{name: given[name]}) {
+			text = "[hidden]"
+		}
+		lines = append(lines, shortened(secret.Hide(name+": "+text), 400))
+	}
+	return shortened(strings.Join(lines, "\n"), 2000)
+}
+
+func shortened(text string, limit int) string {
+	if letters := []rune(text); len(letters) > limit {
+		return strings.TrimSpace(string(letters[:limit])) + " … (shortened)"
+	}
+	return text
 }
 
 // remember adds a stored value of eight characters or more; for a Bearer

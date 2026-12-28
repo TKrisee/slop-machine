@@ -7,6 +7,9 @@ type StartCard = NonNullable<Extract<Card, { type: 'question' }>['start']>;
  *  the start of a project. A typed reply to one is a normal message. */
 export const grantCard = (c?: Card) => c?.type === 'question' && Boolean(c.permission || c.start);
 
+/** Whether the operator answered a card, in words or with one of its buttons. The app may also have closed it. */
+export const answeredByYou = (c: Extract<Card, { type: 'question' }>) => Boolean(c.answerMessageId || c.options?.some(o => o.label === c.answered));
+
 /** The Inbox's number: what is new, and every question until it is answered, also one that was read in the chat. */
 export const waitsForYou = (inbox: InboxItem[]) => inbox.filter(i => !i.resolved && (i.unread || i.kind === 'question')).length;
 

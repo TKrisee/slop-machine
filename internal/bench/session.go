@@ -226,7 +226,10 @@ func (l *Local) openMCP(ctx context.Context, s *session, opts *runner.SessionOpt
 	if !l.serves() {
 		return errors.New("project MCP proxy is unavailable")
 	}
-	with := l.cfg.servers(scope.ProjectID, role, records)
+	if len(records)+len(main) != 0 {
+		opts.ToolTimeout = max(opts.ToolTimeout, answerTime+longestWait)
+	}
+	with := l.cfg.servers(store.ToolCall{ProjectID: scope.ProjectID, Role: role, Member: scope.member}, records, &s.commands)
 	with.CWD, with.Main, with.Internal = scope.mcpDirectory, scope.main, tools
 	with.Activity = func(server string) func() {
 		if turn := s.turn.Load(); turn != nil {
@@ -241,31 +244,53 @@ func (l *Local) openMCP(ctx context.Context, s *session, opts *runner.SessionOpt
 	return nil
 }
 
-// servers has a session use these servers for as long as the role may.
-func (c *Config) servers(projectID, role string, records map[string]store.MCPRuntimeDefinition) mcpproxy.Scope {
+// answerTime is how long one call waits for the operator to allow it. After that
+// the agent has to make it again, so that its turn shows a sign of life.
+const answerTime = time.Hour
+
+// servers has a session use these servers as far as the operator allows who
+// calls: when they have to be asked, waits holds the call until they answer.
+func (c *Config) servers(who store.ToolCall, records map[string]store.MCPRuntimeDefinition, waits *mcpproxy.Background) mcpproxy.Scope {
 	upstreams := make(map[string]mcpproxy.Upstream, len(records))
 	for name, record := range records {
 		upstreams[name] = mcpproxy.Upstream{ID: record.ID, URL: record.URL, Resolve: func(ctx context.Context) (mcpproxy.Upstream, error) {
-			resolved, err := c.projects().ResolveMCPRuntime(ctx, projectID, role, record.ID, record.Revision)
+			resolved, err := c.projects().ResolveMCPRuntime(ctx, who.ProjectID, who.Role, record.ID, record.Revision)
 			return mcpproxy.Upstream{ID: resolved.ID, Command: resolved.Command, Args: resolved.Args, URL: resolved.URL,
 				Env: resolved.Env, Headers: resolved.Headers, RequireOAuth: record.OAuth}, err
 		}}
 	}
-	return mcpproxy.Scope{Servers: upstreams, Allowed: func(ctx context.Context, server string) (bool, error) {
-		return c.projects().MCPAllowed(ctx, projectID, role, records[server].ID, records[server].Revision)
+	rules := func(ctx context.Context, server string) (store.MCPRules, error) {
+		return c.projects().MCPRules(ctx, who.ProjectID, who.Role, records[server].ID, records[server].Revision)
+	}
+	return mcpproxy.Scope{Servers: upstreams, Rules: rules, MayCall: func(ctx context.Context, call store.ToolCall, arguments json.RawMessage) (store.ToolAnswer, error) {
+		var given map[string]json.RawMessage
+		_ = json.Unmarshal(arguments, &given) // the next time they may come in another order
+		same, _ := json.Marshal([]any{call.Server, call.Tool, given})
+		now, err := rules(ctx, call.Server)
+		if answer := now.Answer(call.Tool); err != nil || answer != "" {
+			waits.Forget(string(same))
+			return answer, err
+		}
+		call.ProjectID, call.Role, call.Member = who.ProjectID, who.Role, who.Member
+		call.ServerID, call.Revision = records[call.Server].ID, records[call.Server].Revision
+		answer, err := waits.Ask(ctx, string(same), answerTime, func(ctx context.Context) (string, error) {
+			answer, err := c.Store.MayCall(ctx, call)
+			return string(answer), err
+		})
+		return store.ToolAnswer(answer), err
 	}}
 }
 
-// WebServers opens a session with the project's web servers for an agent in a
-// part's folder on another computer, where everyone has a worker's. Without
-// any it is nil.
-func (c *Config) WebServers(ctx context.Context, projectID string) (*mcpproxy.Session, []string, error) {
+// WebServers opens a session with the project's web servers for a member that
+// works in a part's folder on another computer, where everyone has a worker's.
+// waits holds its calls as those of an agent here. Without any server it is nil.
+func (c *Config) WebServers(ctx context.Context, projectID, member string, waits *mcpproxy.Background) (*mcpproxy.Session, []string, error) {
 	records, _, err := c.projects().MCPRuntimeCatalog(ctx, projectID, "worker")
 	maps.DeleteFunc(records, func(_ string, record store.MCPRuntimeDefinition) bool { return record.URL == "" })
 	if err != nil || len(records) == 0 {
 		return nil, nil, err
 	}
-	session, err := c.MCPProxy.Open(c.servers(projectID, "worker", records))
+	session, err := c.MCPProxy.Open(c.servers(store.ToolCall{ProjectID: projectID, Role: "worker", Member: member}, records, waits))
 	return session, slices.Sorted(maps.Keys(records)), err
 }
 

@@ -507,6 +507,9 @@ type Settings struct {
 	// ProjectReadiness is whether a project can be worked on, by project and
 	// computer.
 	ProjectReadiness map[string]map[string]Readiness `json:"projectReadiness"`
+	// ProjectTools is what the operator decided for good about tools of MCP
+	// servers, by project.
+	ProjectTools map[string][]ToolDecision `json:"projectTools"`
 }
 
 // WorkersAtOnce is how many workers of a project can work at once: its own
@@ -558,6 +561,7 @@ func defaultSettings() Settings {
 		Computers:            []Computer{},
 		ProjectComputers:     map[string]string{},
 		ProjectReadiness:     map[string]map[string]Readiness{},
+		ProjectTools:         map[string][]ToolDecision{},
 	}
 }
 

@@ -98,6 +98,7 @@ type Job struct {
 // Seat is an agent that a session is for.
 type Seat struct {
 	Role, Model, Effort string              // the model as provider:model
+	Member              string              // a worker's, the Reviewer's or the Tester's ID in the project
 	Avoid               string              // a provider that shall not have it
 	Tries               string              // the model whose work a Reviewer tries: it gets another one if it can
 	Image               bool                // its work is pictures
@@ -137,7 +138,7 @@ type CheckExecutor interface {
 type Projects interface {
 	ProjectWorkspace(ctx context.Context, projectID string) (store.ProjectWorkspace, error)
 	MCPRuntimeCatalog(ctx context.Context, projectID, role string) (map[string]store.MCPRuntimeDefinition, string, error)
-	MCPAllowed(ctx context.Context, projectID, role, id, revision string) (bool, error)
+	MCPRules(ctx context.Context, projectID, role, id, revision string) (store.MCPRules, error)
 	ResolveMCPRuntime(ctx context.Context, projectID, role, id, revision string) (store.MCPRuntimeServer, error)
 }
 
@@ -311,7 +312,7 @@ func (l *Local) Cost(ctx context.Context, projectID string) (*costprofile.Policy
 
 func (l *Local) scope(s Session) turnScope {
 	picks, _ := l.cfg.Skills.Pick(s.Skills)
-	return turnScope{ProjectID: s.Project, ReadRoots: s.Reads, Picks: picks, PicksOnly: s.OnlyPicks, ReplyOnly: s.ReplyOnly,
+	return turnScope{ProjectID: s.Project, member: s.Member, ReadRoots: s.Reads, Picks: picks, PicksOnly: s.OnlyPicks, ReplyOnly: s.ReplyOnly,
 		Narrow: s.Narrow, Chat: s.Chat, mcpDirectory: s.Servers, appTools: s.Tools}
 }
 
@@ -342,7 +343,7 @@ func (p *place) Open(ctx context.Context, seat Seat) (runner.Channel, error) {
 	}
 	p.access = settings.Access
 	picks, _ := p.cfg.Skills.Pick(seat.Skills)
-	scope := turnScope{ProjectID: p.job.Project, AvoidProvider: seat.Avoid, Image: seat.Image, Picks: picks, Given: seat.Given, Chat: seat.Chat, ReadRoots: []string{p.notes},
+	scope := turnScope{ProjectID: p.job.Project, member: seat.Member, AvoidProvider: seat.Avoid, Image: seat.Image, Picks: picks, Given: seat.Given, Chat: seat.Chat, ReadRoots: []string{p.notes},
 		CompositeReadRoots: p.tree.SiblingFolders(), GitData: p.tree.GitData(), UseHomeFolder: p.access >= store.AccessHigh,
 		mcpDirectory: p.tree.Path, appTools: slices.Clone(seat.Tools), main: seat.Main}
 	if seat.Role != "tester" && seat.Role != "ready" {
