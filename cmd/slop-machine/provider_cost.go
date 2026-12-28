@@ -32,6 +32,16 @@ func (p *providerRuntime) seededPolicy(ctx context.Context, projectID, seed stri
 	return costprofile.New(name, seed, settings.Profiles[name], p.catalog()), err
 }
 
+// settings are the ones that count for the work in ctx. What to do when usage
+// runs out comes along with the work of another computer, like its profile.
+func (p *providerRuntime) settings(ctx context.Context) (store.Settings, error) {
+	settings, err := p.database.Settings(ctx)
+	if came, ok := costprofile.ChoiceOf(ctx); ok {
+		settings.SwitchWorkersOnLimit, settings.ReservePct = came.SwitchWorkers, came.Reserve
+	}
+	return settings, err
+}
+
 func isLead(opts runner.SessionOptions) bool { return opts.Role == "lead" || opts.Role == "intake" }
 
 // on is opts on another model, "provider:model".
@@ -43,7 +53,7 @@ func on(opts runner.SessionOptions, model, effort string) runner.SessionOptions 
 
 // resolve chooses the provider, model and effort of a new session.
 func (p *providerRuntime) resolve(ctx context.Context, opts runner.SessionOptions) (runner.SessionOptions, error) {
-	settings, err := p.database.Settings(ctx)
+	settings, err := p.settings(ctx)
 	if err != nil {
 		return opts, err
 	}
@@ -110,7 +120,7 @@ func check(policy costprofile.Policy, opts runner.SessionOptions) error {
 // validate runs before each turn of an open session. A session whose choice
 // the settings no longer allow opens again.
 func (p *providerRuntime) validate(ctx context.Context, bound runner.SessionOptions) error {
-	settings, err := p.database.Settings(ctx)
+	settings, err := p.settings(ctx)
 	if err != nil {
 		return err
 	}
