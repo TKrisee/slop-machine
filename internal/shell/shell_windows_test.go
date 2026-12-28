@@ -51,6 +51,7 @@ func TestGitsUnixToolsAreFound(t *testing.T) {
 		`touch a.x b.x && find . -name '*.x' | sort | tr '\n' ,; rm a.x b.x`:      "./a.x,./b.x,",
 		`printf '%s\n' "it's {a,b} \"c\" d\\e" | grep -F "it's {a,b} \"c\" d\\e"`: `it's {a,b} "c" d\e`,
 		`printf 'x y\n' | awk '{print$2}' | sed 's/y/\\\\/'`:                      `\\`,
+		`printenv GIVEN; unset GIVEN; printenv GIVEN || echo unset`:               "1\nunset",
 		`cp -a 'two words.txt' c && mv -f c d && ls -1 | tr '\n' ,`:               "d,two words.txt,",
 	} {
 		argv, err := Argv(line)
@@ -59,7 +60,7 @@ func TestGitsUnixToolsAreFound(t *testing.T) {
 		}
 		cmd := exec.Command(argv[0], argv[1:]...)
 		cmd.Dir = dir
-		cmd.Env = append(cmd.Environ(), "PATH="+filepath.Join(os.Getenv("SystemRoot"), "System32")+string(os.PathListSeparator)+filepath.Dir(git))
+		cmd.Env = append(cmd.Environ(), "GIVEN=1", "PATH="+filepath.Join(os.Getenv("SystemRoot"), "System32")+string(os.PathListSeparator)+filepath.Dir(git))
 		if out, err := cmd.CombinedOutput(); err != nil || strings.TrimSpace(string(out)) != want {
 			t.Errorf("%s: %q %v", line, out, err)
 		}

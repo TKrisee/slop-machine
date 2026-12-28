@@ -180,10 +180,15 @@ func unix(next interp.ExecHandlerFunc) interp.ExecHandlerFunc {
 		cmd := exec.CommandContext(ctx, path)
 		cmd.SysProcAttr = &syscall.SysProcAttr{CmdLine: line}
 		cmd.Dir, cmd.Stdin, cmd.Stdout, cmd.Stderr = at.Dir, at.Stdin, at.Stdout, at.Stderr
-		for name, value := range at.Env.Each {
+		env := map[string]string{}
+		for name, value := range at.Env.Each { // the newest value of one comes last
+			delete(env, name)
 			if value.Exported && value.Kind == expand.String {
-				cmd.Env = append(cmd.Env, name+"="+value.String())
+				env[name] = value.String()
 			}
+		}
+		for name, value := range env {
+			cmd.Env = append(cmd.Env, name+"="+value)
 		}
 		err = cmd.Run()
 		if exit := (*exec.ExitError)(nil); errors.As(err, &exit) {
