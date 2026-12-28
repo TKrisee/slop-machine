@@ -190,6 +190,7 @@ func runWithOptions(ctx context.Context, dataDirectory string, noBrowser, enable
 	config = server.Config{
 		Store: database, Host: address, Assets: web.Assets(), Logger: slog.Default(), StartPort: prefs.Port,
 		Updates: updates, Launches: projectLauncher, MCPOAuth: oauth, MCPProxy: proxy, Skills: library, OpenFolder: openOnScreen, Quit: quit,
+		ServerTools: (&bench.Config{Store: database, MCPProxy: proxy}).ServerTools,
 		UsageView:   providers.usageView,
 		RuntimeView: providers.view,
 		SettingsChanged: func(_ context.Context, patch store.SettingsPatch, settings store.Settings) error {
@@ -230,7 +231,6 @@ func runWithOptions(ctx context.Context, dataDirectory string, noBrowser, enable
 			config.FolderBehind = agents.engine.FolderBehind
 			config.Returned = agents.engine.LookOnline
 			config.Computers = agents.computers
-			config.ServerTools = agents.bench.ServerTools
 			config.InspectFolder = func(inspectCtx context.Context, path string) (string, string, error) {
 				repo, err := agents.workspaces.InspectExisting(inspectCtx, path)
 				return repo.Folder, repo.CommonDir, err

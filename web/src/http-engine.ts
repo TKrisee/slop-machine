@@ -221,8 +221,8 @@ export function httpEngine() {
       return (await get<{ servers: McpServer[] }>('/api/mcp/servers')).servers ?? [];
     },
     /** What a server has for agents. The app starts it for that. */
-    async mcpTools(id: string) {
-      return (await get<{ tools: McpTool[] }>(`/api/mcp/servers/tools?id=${encodeURIComponent(id)}`)).tools;
+    async mcpTools(projectId: string, id: string) {
+      return (await get<{ tools: McpTool[] }>(`/api/mcp/servers/tools?projectId=${encodeURIComponent(projectId)}&id=${encodeURIComponent(id)}`)).tools;
     },
     /** Add servers from a standard `{ mcpServers: {...} }` object, or with `id`, replace that server (one entry).
      * On edit, secret keys left out keep their value, a string replaces it and null removes it. */

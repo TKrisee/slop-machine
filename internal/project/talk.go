@@ -323,7 +323,8 @@ func (e *Engine) applyChange(ctx context.Context, s *projectState, change leadCh
 
 // speak posts the Lead's replies, each to the customer or to the agents it
 // names, and closes the questions the messages answered. The project's rules
-// change before that, so that whoever hears of it finds them changed.
+// change before that, so that whoever hears of it finds them changed. When the
+// customer wants all work to pause, that is as if they had pressed the button.
 func (e *Engine) speak(ctx context.Context, s *projectState, out *leadTurn, key string, heard []store.Message) error {
 	if err := e.keepRules(ctx, s, out); err != nil {
 		return err
@@ -353,6 +354,12 @@ func (e *Engine) speak(ctx context.Context, s *projectState, out *leadTurn, key 
 	}
 	if err := e.letWait(ctx, s, out.Waiting, heard); err != nil {
 		return err
+	}
+	if (out.Pause == "pause" || out.Pause == "pause-now") && operatorMessage(heard).ID != "" && !s.Starting && !s.Done {
+		if _, err := e.cfg.Store.QueueControl(ctx, s.ProjectID, key+":pause", out.Pause); err != nil {
+			return err
+		}
+		e.Wake()
 	}
 	out.Replies, out.Answered, out.Waiting = nil, nil, nil
 	return nil

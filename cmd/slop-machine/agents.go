@@ -29,7 +29,6 @@ type agentRuns struct {
 	engine     *project.Engine
 	workspaces *workspace.Manager
 	computers  *remote.Computers
-	bench      *bench.Config
 }
 
 type mcpBinding struct {
@@ -110,5 +109,5 @@ func openAgentRuns(ctx context.Context, providers *providerRuntime, platformRunt
 		WorkActivity: platformRuntime.WorkActivity, Programs: programs, AdmitWork: admit, Gate: gate,
 	})
 	keepProviders = true
-	return &agentRuns{engine: engine, workspaces: workspaces, computers: computers, bench: &here}, nil
+	return &agentRuns{engine: engine, workspaces: workspaces, computers: computers}, nil
 }

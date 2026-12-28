@@ -72,8 +72,8 @@ type Config struct {
 	FolderBehind func(projectID string) int
 	// Returned hears that the operator is back at the page.
 	Returned func()
-	// ServerTools lists what an MCP server has for agents.
-	ServerTools func(ctx context.Context, serverID string) ([]*mcp.Tool, error)
+	// ServerTools lists what an MCP server has for a project's agents.
+	ServerTools func(ctx context.Context, projectID, serverID string) ([]*mcp.Tool, error)
 	// OpenFolder shows a folder on the operator's screen.
 	OpenFolder func(context.Context, string) error
 	// Quit ends the app.
@@ -474,6 +474,8 @@ func (s *Server) writeStoreError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusBadRequest, "Switch the Lead model before removing it from the profile.")
 	case errors.Is(err, mcpproxy.ErrNoAnswer):
 		writeError(w, http.StatusBadGateway, "The server didn't answer.")
+	case errors.Is(err, store.ErrMCPSignInRequired):
+		writeError(w, http.StatusConflict, "Sign in to this server first, in the MCP servers section.")
 	case errors.Is(err, store.ErrMCPCredentialsLocked):
 		writeError(w, http.StatusServiceUnavailable, mcpCredentialsLocked)
 	case errors.Is(err, store.ErrWorkerLimits):

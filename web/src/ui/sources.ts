@@ -18,7 +18,6 @@ export function mcpDraft(server: McpServer): string {
 
 /** A server's tools by name, with those the operator decided about that it doesn't have (now). */
 export function serverTools(listed: McpTool[], decided: ToolDecision[]): McpTool[] {
-  const names = new Set(listed.map(t => t.name));
-  return [...listed, ...[...new Set(decided.map(d => d.tool))].filter(name => !names.has(name)).map(name => ({ name }))]
-    .sort((a, b) => a.name.localeCompare(b.name));
+  const byName = new Map<string, McpTool>([...decided.map(d => ({ name: d.tool })), ...listed].map(t => [t.name, t]));
+  return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name));
 }

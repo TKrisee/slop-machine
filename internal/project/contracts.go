@@ -171,6 +171,7 @@ type leadTurn struct {
 	Roadmap     *roadmapChange `json:"roadmap,omitempty"`
 	Done        bool           `json:"done"`
 	GoOn        bool           `json:"go_on"` // the customer wants stopped or paused work to go on
+	Pause       string         `json:"pause"` // the button that does what they want: "pause" or "pause-now"
 	Start       *startProposal `json:"start,omitempty"`
 	Waiting     []partWait     `json:"waiting"`
 }

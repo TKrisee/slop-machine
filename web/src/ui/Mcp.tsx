@@ -140,12 +140,12 @@ const DECISIONS = [{ value: '', label: 'Default' }, { value: 'yes', label: 'Alwa
 const ROLES = { lead: 'the lead', worker: 'workers' };
 
 /** A server's tools, each with what the operator decided about it. */
-function ServerTools({ engine, server, decided, decide }: {
-  engine: Engine; server: McpServer; decided: ToolDecision[]; decide: (tool: ToolDecision, allow: boolean | null) => void;
+function ServerTools({ engine, projectId, server, decided, decide }: {
+  engine: Engine; projectId: string; server: McpServer; decided: ToolDecision[]; decide: (tool: ToolDecision, allow: boolean | null) => void;
 }) {
   const [listed, setListed] = useState<McpTool[] | null>(null);
   const [problem, setProblem] = useState('');
-  const ask = () => { setProblem(''); engine.mcpTools(server.id).then(setListed).catch(e => setProblem(e instanceof Error ? e.message : 'The server didn’t answer.')); };
+  const ask = () => { setProblem(''); engine.mcpTools(projectId, server.id).then(setListed).catch(e => setProblem(e instanceof Error ? e.message : 'The server didn’t answer.')); };
   useEffect(ask, [server.id]);
   return <div class="mcp-tools">
     <p>{problem ? <>{problem} <button type="button" class="link-btn accent" onClick={ask}>Try again</button></> : !listed ? 'Asking the server for its tools…'
@@ -197,7 +197,7 @@ export function ProjectMcp({ engine, project, tools }: { engine: Engine; project
           {decided.length > 0 && <span class="muted"> {new Set(decided.map(t => t.tool)).size} decided</span>}</span>
         {(['lead', 'worker'] as const).map(role =>
           <Select key={role} label={`${s.name} for ${ROLES[role]}`} value={on[s.id]?.[role] ?? 'off'} options={MODES} onChange={mode => choose(s.id, role, mode as McpMode)} />)}
-      </div>{open === s.id && <ServerTools engine={engine} server={s} decided={decided} decide={decide} />}</Fragment>;
+      </div>{open === s.id && <ServerTools engine={engine} projectId={project.id} server={s} decided={decided} decide={decide} />}</Fragment>;
     })}
     {note && <p class="muted pop-note" role="status">{note}</p>}
   </section>;

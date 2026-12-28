@@ -244,6 +244,7 @@ func (s *Session) list(ctx context.Context) (missing bool) {
 			}
 			for tool, err := range client.Tools(ctx, nil) {
 				if err != nil {
+					misses()
 					return
 				}
 				name := server + "__" + tool.Name
@@ -300,6 +301,8 @@ func (s *Session) Tools(ctx context.Context) ([]*mcp.Tool, error) {
 	if s.list(ctx) {
 		return nil, ErrNoAnswer
 	}
+	s.toolsMu.Lock()
+	defer s.toolsMu.Unlock()
 	var tools []*mcp.Tool
 	for _, one := range s.tools {
 		tool := *one.own

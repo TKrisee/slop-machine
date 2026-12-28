@@ -4,11 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -421,19 +421,34 @@ func TestAgentsAttachOnlyFilesOfTheirOwn(t *testing.T) {
 func TestTheSettingsListAServersTools(t *testing.T) {
 	t.Parallel()
 	b, one, _, _ := servedBench(t)
-	tools, err := b.cfg.ServerTools(t.Context(), one)
+	tools, err := b.cfg.ServerTools(t.Context(), b.project, one)
 	if err != nil || len(tools) != 1 || tools[0].Name != "check" {
 		t.Fatalf("tools: %+v, %v", tools, err)
 	}
-	if _, err := b.cfg.ServerTools(t.Context(), "gone"); !errors.Is(err, store.ErrNotFound) {
+	if _, err := b.cfg.ServerTools(t.Context(), b.project, "gone"); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("a server that is gone: %v", err)
 	}
-	servers, err := b.cfg.Store.SaveMCPServers(t.Context(), "", map[string]store.MCPEdit{"broken": {Command: "/nowhere/server"}})
+	refuses := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var asked struct{ ID, Method any }
+		_ = json.NewDecoder(r.Body).Decode(&asked)
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case asked.ID == nil:
+			w.WriteHeader(http.StatusAccepted)
+		case asked.Method == "initialize":
+			fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%v,"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"refuses","version":"1"}}}`, asked.ID)
+		default:
+			fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%v,"error":{"code":-32603,"message":"no list today"}}`, asked.ID)
+		}
+	}))
+	t.Cleanup(refuses.Close)
+	servers, err := b.cfg.Store.SaveMCPServers(t.Context(), "", map[string]store.MCPEdit{"broken": {Command: "/nowhere/server"}, "refuses": {URL: refuses.URL}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	broken := servers[slices.IndexFunc(servers, func(s store.MCPDescriptor) bool { return s.Name == "broken" })]
-	if _, err := b.cfg.ServerTools(t.Context(), broken.ID); !errors.Is(err, mcpproxy.ErrNoAnswer) {
-		t.Fatalf("a server that can't start: %v", err)
+	for _, server := range servers {
+		if _, err := b.cfg.ServerTools(t.Context(), b.project, server.ID); (server.Name == "broken" || server.Name == "refuses") && !errors.Is(err, mcpproxy.ErrNoAnswer) {
+			t.Fatalf("the server that is %s: %v", server.Name, err)
+		}
 	}
 }

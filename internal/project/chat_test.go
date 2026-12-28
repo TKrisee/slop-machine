@@ -601,6 +601,23 @@ func TestAMessageStartsStoppedWorkAgain(t *testing.T) {
 	f.waitFor("both workers", func() bool { return len(f.workers) == 2 })
 }
 
+// When the customer asks the Lead for it, all work pauses as with the button.
+// Another agent can't have that.
+func TestTheLeadPausesTheWorkWhenAsked(t *testing.T) {
+	t.Parallel()
+	f := newChatFixture(t)
+	f.answer = func(string) leadTurn {
+		return leadTurn{Pause: "pause-now", Replies: []reply{{Text: "Everyone stops now."}}}
+	}
+	heard := []store.Message{{ID: "m", Author: store.Author{Kind: "worker"}}}
+	if err := f.speak(t.Context(), f.state, &leadTurn{Pause: "pause"}, "turn", heard); err != nil || len(f.waiting()) != 0 {
+		t.Fatalf("a worker had the work paused: %v", err)
+	}
+	f.send("Stop all work", "")
+	runEngine(t, f.Engine)
+	waitFor(t, "the pause", func() bool { return loadState(t, f.Engine, f.state.ChannelID).Control == "pause" })
+}
+
 // A message from before the Stop can't undo it, also when the Lead was still
 // reading it.
 func TestAnOlderMessageCannotUndoAStop(t *testing.T) {

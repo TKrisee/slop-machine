@@ -288,19 +288,26 @@ func (c *Config) servers(who store.ToolCall, records map[string]store.MCPRuntime
 	}}
 }
 
-// ServerTools lists what an MCP server has for agents, by the names that the
-// operator's decisions have, whatever they are.
-func (c *Config) ServerTools(ctx context.Context, id string) ([]*mcp.Tool, error) {
+// ServerTools lists what an MCP server has for a project's agents, by the names
+// that the operator's decisions have, whatever they are.
+func (c *Config) ServerTools(ctx context.Context, projectID, id string) ([]*mcp.Tool, error) {
+	folders, err := c.Store.ProjectFolders(ctx, projectID)
+	if err != nil {
+		return nil, err
+	}
 	records, _, err := c.Store.MCPRuntimeCatalog(ctx, store.AnyProject, "worker")
 	maps.DeleteFunc(records, func(_ string, record store.MCPRuntimeDefinition) bool { return record.ID != id })
 	if err == nil && len(records) == 0 {
 		err = store.ErrNotFound
 	}
+	for _, record := range records { // says why, when it can't be used
+		_, err = c.Store.ResolveMCPRuntime(ctx, store.AnyProject, "worker", id, record.Revision)
+	}
 	if err != nil {
 		return nil, err
 	}
 	with := c.servers(store.ToolCall{ProjectID: store.AnyProject, Role: "worker"}, records, nil)
-	with.CWD = c.Store.ContextDir // of no project
+	with.CWD = folders[0].Path // some servers belong to the project, such as Laravel's
 	session, err := c.MCPProxy.Open(with)
 	if err != nil {
 		return nil, err

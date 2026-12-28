@@ -38,10 +38,7 @@ func (s *Server) mcpTools(ctx context.Context, query url.Values) (any, error) {
 		Name  string `json:"name"`
 		About string `json:"about,omitempty"`
 	}
-	if s.ServerTools == nil {
-		return nil, store.ErrUnsupported
-	}
-	tools, err := s.ServerTools(ctx, query.Get("id"))
+	tools, err := s.ServerTools(ctx, query.Get("projectId"), query.Get("id"))
 	rows := make([]row, len(tools))
 	for i, tool := range tools {
 		rows[i] = row{tool.Name, cmp.Or(tool.Description, tool.Title)}

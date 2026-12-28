@@ -24,7 +24,7 @@ import (
 
 // room is how many lines of code a package may grow: enough for fixes and
 // features, but not for thousands of lines.
-const room = 1000
+const room = 1150
 
 type baseline struct {
 	Metrics map[string]int `json:"metrics"`

@@ -13,6 +13,7 @@
     "roadmap",
     "done",
     "go_on",
+    "pause",
     "answered",
     "waiting"
   ],
@@ -618,6 +619,10 @@
     "go_on": {
       "type": "boolean",
       "description": "true only when the prompt says that the work is stopped or paused, and the customer wants it to go on now"
+    },
+    "pause": {
+      "enum": ["none", "pause", "pause-now"],
+      "description": "Only when the customer wants all work to stop or pause: pause-now when it should stop, pause when everyone should finish what they are at first. none otherwise"
     }
   }
 }
