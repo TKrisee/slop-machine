@@ -121,6 +121,10 @@ func TestCodexImageFrameDropsInlineAndKeepsOrdinaryLimit(t *testing.T) {
 	if _, err := decodeFrame(raw); err == nil {
 		t.Fatal("oversized ordinary frame accepted")
 	}
+	// An error here would end every session.
+	if f, err := decodeFrame([]byte(`{"method":"item/started","params":{"item":{"id":"1","type":"new","status":{"at":2}}}}`)); err != nil || f.kind != "new" {
+		t.Fatal("a newer Codex's item isn't read:", err)
+	}
 }
 
 func TestUnavailableImageStagingDoesNotBlockOrdinaryCodexWorkers(t *testing.T) {

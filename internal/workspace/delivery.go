@@ -33,10 +33,13 @@ func (m *Manager) DeliverAsIs(ctx context.Context, project Project, anchor, tip,
 		return delivery, err
 	}
 	old, links, err := m.LinkPair(ctx, project, "HEAD", candidate)
+	if err != nil {
+		return delivery, err
+	}
 	for _, s := range project.Submodules {
 		delivery.Children = append(delivery.Children, ChildDelivery{Path: s.Path, Repository: s.Repository, Parent: old[s.Path], Candidate: links[s.Path]})
 	}
-	return delivery, err
+	return delivery, nil
 }
 
 // CatchUp puts a delivery's work on the operator's branches as they are now,

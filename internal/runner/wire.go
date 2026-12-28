@@ -180,7 +180,10 @@ func decodeFrame(data []byte) (frame, error) {
 			ID, Status string
 			Error      json.RawMessage
 		}
-		Item struct{ ID, Type, Phase, Text, Status, SavedPath string }
+		Item struct {
+			ID, Type, Phase, Text string
+			Status, SavedPath     any // strings in an image's item, the only one they are read from
+		}
 	}
 	if f.rawID == "" && len(envelope.Params) != 0 && slices.Contains(codexNotifications, f.method) {
 		if err := json.Unmarshal(envelope.Params, &params); err != nil {
@@ -199,7 +202,8 @@ func decodeFrame(data []byte) (frame, error) {
 		return f, nil
 	}
 	if image {
-		f.image = imageItem{status: params.Item.Status, savedPath: params.Item.SavedPath}
+		f.image.status, _ = params.Item.Status.(string)
+		f.image.savedPath, _ = params.Item.SavedPath.(string)
 	}
 	f.thread, f.turn, f.willRetry = params.ThreadID, params.TurnID, params.WillRetry
 	if f.turn == "" {
