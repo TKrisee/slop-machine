@@ -23,7 +23,7 @@ description: "Apply when splitting a request into MVP milestones, planning the n
 - Parts run in parallel in separate worktrees, so make them independent: different files or modules wherever possible. Use `depends_on` only when a part truly needs another's merged code.
 - When parts would edit the same registry, route table or configuration, give each part a separate file and assign one part to wire them together.
 - Each part has one goal, its requirement ids and a check that can fail (see `check-commands`).
-- Every requirement of the milestone is covered by at least one part.
+- Every requirement of the milestone you plan is covered by at least one part. Of the next one, only what can begin now needs parts.
 - Give a part `narrow: true` only when it's a small edit that its check proves: a small model does it and no Reviewer tries it.
 - Name at most 3 skills per part, from the library.
 

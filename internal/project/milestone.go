@@ -191,7 +191,7 @@ func validateReview(state *projectState, output leadTurn) error {
 func applyRevision(s *projectState, next plan) {
 	begins := next.Milestone.Number != s.Plan.Milestone.Number
 	if begins {
-		s.Turns, s.Allowance, s.Repairs, s.Failures = 0, 3*len(next.Parts)+6, 0, 0
+		s.Turns, s.Allowance, s.Repairs, s.Failures = 0, 3*len(next.current().Parts)+6, 0, 0
 	} else if s.Failures == 0 && !s.milestoneDone() {
 		s.Allowance = max(s.Allowance, 3*len(next.current().Parts)+6)
 	}
@@ -201,8 +201,7 @@ func applyRevision(s *projectState, next plan) {
 		receipt, done := s.Completed[id]
 		if begins {
 			receipt.Early, receipt.Integration = true, workspace.Integration{Worktree: workspace.Worktree{Project: receipt.Integration.Worktree.Project}}
-			system := cmp.Or(next.part(id).System, runtime.GOOS)
-			done = done && system == runtime.GOOS // elsewhere only a worker can check it again
+			done = done && cmp.Or(next.part(id).System, runtime.GOOS) == runtime.GOOS // elsewhere only a worker can check it again
 		}
 		if done {
 			kept[id] = receipt

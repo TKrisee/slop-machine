@@ -16,8 +16,9 @@ import (
 // runningPart is a part whose worker is at work, until its result is in.
 type runningPart struct {
 	stop    context.CancelFunc
-	dropped bool // the plan has no use for it any more
-	yields  bool // it is of the next milestone, and makes room for one of this
+	leave   func() // gives its place back
+	dropped bool   // the plan has no use for it any more
+	yields  bool   // it is of the next milestone, and makes room for one of this
 }
 
 // runParts builds the milestone. It starts every part whose dependencies are
@@ -111,7 +112,7 @@ func (e *Engine) runParts(ctx context.Context, s *projectState, packet string) e
 					}
 				}
 				partCtx, stop := context.WithCancel(work)
-				running[part.ID] = &runningPart{stop: stop}
+				running[part.ID] = &runningPart{stop: stop, leave: at.leave}
 				go func() { finished <- e.startPart(partCtx, s, part, packet, at) }()
 			}
 		}
@@ -161,6 +162,7 @@ func (e *Engine) runParts(ctx context.Context, s *projectState, packet string) e
 		case item := <-finished:
 			part := running[item.result.part.ID]
 			part.stop()
+			part.leave()
 			delete(running, item.result.part.ID)
 			if stopped := item.result; ctx.Err() == nil && !part.dropped && (ending || part.yields) && errors.Join(item.setup, stopped.err) != nil {
 				failures = errors.Join(failures, e.partProgress(ctx, s, stopped.part, "queued", "It stopped, as the milestone before it comes first", stopped.tree, stopped.provider, stopped.model))
@@ -234,7 +236,6 @@ type startedPart struct {
 // startPart waits for its worker's place, prepares the part's folder and runs
 // the worker.
 func (e *Engine) startPart(ctx context.Context, s *projectState, part partSpec, packet string, at *place) startedPart {
-	defer at.leave()
 	if err := at.wait(ctx); err != nil {
 		return startedPart{result: partResult{part: part, err: err}}
 	}

@@ -138,7 +138,7 @@ func (e *Engine) applyStart(ctx context.Context, s *projectState, out leadTurn, 
 	s.Requirements, s.Roadmap, s.Assumptions = start.Requirements, start.Milestones, nil
 	s.setPlan(*out.Plan)
 	s.Done = false
-	s.Turns, s.Allowance = 0, 3*len(s.Plan.Parts)+6
+	s.Turns, s.Allowance = 0, 3*len(s.Plan.current().Parts)+6
 	err := e.saveLocked(ctx, s, messageIDs(source.messages)...)
 	s.mu.Unlock()
 	if err != nil || !s.Starting {

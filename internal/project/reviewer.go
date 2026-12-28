@@ -32,7 +32,7 @@ type finding struct {
 }
 
 func (f finding) String() string {
-	return strings.TrimSpace(f.Message + "\n" + f.Detail)
+	return strings.TrimSpace(f.Message+"\n"+f.Detail) + "\nWhat it tried: " + f.Tried
 }
 
 type partReview struct {

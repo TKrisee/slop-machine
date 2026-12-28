@@ -41,12 +41,6 @@ func (s *projectState) stopped(pending []store.Message) (parts []string) {
 	return parts
 }
 
-// repairing reports that a turn heard of work that failed. What repairs it may
-// make the milestone larger.
-func (s *projectState) repairing(heard []store.Message) bool {
-	return len(s.stopped(heard)) != 0 || slices.ContainsFunc(heard, func(m store.Message) bool { return strings.HasPrefix(m.ClientID, onlineNote) })
-}
-
 // partStopped has the Lead decide at once how a part goes on, while the rest
 // of the milestone runs. The third failure in a row, with no part finished in
 // between, pauses the project: a large milestone may have more of them, but not
@@ -55,7 +49,8 @@ func (s *projectState) repairing(heard []store.Message) bool {
 // and its worker can't solve it alone. One that only waits rests then, as long as
 // another part goes on. For another worker it does so at once, without the Lead.
 // One that waits for its turn on its computer may go on on another one instead.
-// One of the next milestone rests until that begins, as nothing waits for it.
+// One of the next milestone rests until its worker's question is answered or that
+// begins, as nothing waits for it.
 func (e *Engine) partStopped(ctx context.Context, s *projectState, r partResult) error {
 	if r.turn && errors.Is(r.err, errBlocked) {
 		to, err := e.freer(ctx, s, r.part)
@@ -69,8 +64,12 @@ func (e *Engine) partStopped(ctx context.Context, s *projectState, r partResult)
 		}
 	}
 	if r.part.Milestone != 0 && (r.workerName != "" || len(limitedProviders(r.err)) != 0) {
-		return e.cfg.Store.UpdatePart(ctx, store.Part{ID: s.partID(r.part), ProjectID: s.ProjectID, Status: "queued",
-			Note: "It stopped, and goes on when its milestone begins", WaitsFor: store.MilestoneID(s.ProjectID, r.part.Milestone)})
+		note, on := "It stopped, and goes on when its milestone begins", store.MilestoneID(s.ProjectID, r.part.Milestone)
+		asks, err := e.cfg.Store.WaitForAnswer(ctx, s.ChannelID, workerID(s.partID(r.part)), r.part.ID)
+		if asks { // the card holds it
+			note, on = "Waits for your answer", ""
+		}
+		return errors.Join(err, e.cfg.Store.UpdatePart(ctx, store.Part{ID: s.partID(r.part), ProjectID: s.ProjectID, Status: "queued", Note: note, WaitsFor: on}))
 	}
 	waits, waitsErr := e.waits(ctx, s)
 	on, onErr := e.cfg.Store.PartOfWorker(ctx, s.ProjectID, s.Plan.Milestone.Number, r.awaits)

@@ -221,7 +221,7 @@ On finish, `runPart` requires a passing result for the commit that holds the fin
 **Early parts.** A plan can hold parts of the next milestone, never of a later one. `partSpec.Milestone` has its number, and their rows and threads carry it from the beginning (`partID`), so nothing is renamed when it begins.
 
 - They start only when a worker's place is free at once. A part of the milestone that finds none stops one of them, which goes on in its folder later. No part of the milestone may need one (`validatePlan`), and it waits for none (`canWait`).
-- One whose worker can't go on, or has no allowance left, rests until its milestone begins, without a note to the Lead.
+- One whose worker can't go on or has no allowance left, or whose finished work clashes with what is there already, rests until its milestone begins, without a note to the Lead. When it has asked the operator something, it waits for that answer instead (`WaitForAnswer`).
 - `milestoneDone` counts only the milestone's own parts. When it is true, `runParts` starts nothing more and ends what still runs as **Pause now** does. The job then returns, and the next one reviews and delivers. An app that restarts there goes straight to that.
 - What is finished by then is on the integration branch, so it is delivered too, and the review is told. Its receipt stays with the plan (`partReceipt.Early`), so later parts can build on it. It can't be cancelled or redone any more, only followed by a new part (`validateRevision`).
 - The plan for the next milestone revises what was planned of it (`before`): the app keeps all that the Lead doesn't cancel or write anew (`fillKept`), with its folders. A part that isn't finished gets what the milestone before it brought into its folder, and its check has to pass again (`bringIn`). One that is finished is checked again when its milestone is done, if nothing builds on it (`prepareDelivery`). When only another system can run its check, a worker there does the part again instead (`applyRevision`).
@@ -248,7 +248,7 @@ A Stop ends a look. `finishedBefore` in `parts.go` then takes the part up at its
 `combine` (`parts.go`):
 
 1. puts the part's changes on the folder's integration branch as one commit, with `git merge-tree` and without a copy (`workspace.Combine` in `workspace/combine.go`). A submodule's changes are combined in its own repository;
-2. on a conflict, sets up a copy with Git's conflict marks (`PrepareConflict`) and gives a worker a turn to resolve it (`resolveConflicts`).
+2. on a conflict, unless it is an early part's, sets up a copy with Git's conflict marks (`PrepareConflict`) and gives a worker a turn to resolve it (`resolveConflicts`).
 
 A part whose check passes without changing a file is finished and has nothing to combine. A milestone in which no part changed anything is reviewed like any other, and the Lead decides whether that was all it was for.
 
@@ -258,7 +258,7 @@ A part whose check passes without changing a file is finished and has nothing to
 
 ### 7. Review and delivery
 
-`prepareDelivery` turns the milestone into one candidate commit per changed folder, with the files the workers checked (`workspace.PrepareDelivery`), and sets up one copy of each for the review. When early parts are among them, or a merge conflict changed the files of the milestone's last part after its check, it first runs that check once more on all of it (`checkOnce`). A milestone that only tried something changes no folder, and gets them all as they are. Then `deliver` runs these steps:
+`prepareDelivery` turns the milestone into one candidate commit per changed folder, with the files the workers checked (`workspace.PrepareDelivery`), and sets up one copy of each for the review. When early parts are among them, or a merge conflict changed the files of a last part of the milestone after its check, it first runs that check once more on all of it (`checkOnce`). A milestone that only tried something changes no folder, and gets them all as they are. Then `deliver` runs these steps:
 
 1. **Review.** `reviewDelivery` asks the Lead to review the candidates (`accept` or `rework`), with the check's result and what the Reviewer said about each part. An accept on a non-final milestone must include the next plan. Every milestone gets a Lead review.
 2. **Catching up.** `catchUp` is the one path for a branch the operator moved while the agents worked. `DeliveryState` asks Git, for each folder, whether the candidate is already delivered or no longer goes on the operator's branch. `workspace.CatchUp` puts a moved folder's work on the branch's newest commit. Then the check of every finished part that no finished one builds on runs once more in the part's own copy, moved to those commits (`checkAgain`), with the folders the milestone didn't change as the operator has them now. A part that was built on another computer gets a new copy here for it, and one that only another system can do has no such check: the delivery then says "merged check skipped". A conflict or a failed check restarts the milestone on the new base and goes to the Lead like any failed work (`restart`). Parts that went online as they finished stay as they are and no check runs again: they only join what the operator has (`joinFolders`).

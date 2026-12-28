@@ -271,8 +271,9 @@ func (e *Engine) readChat(ctx context.Context, s *projectState, at *seat) (chang
 		if !slices.ContainsFunc(at.heard, func(m store.Message) bool { return !strings.HasPrefix(m.ClientID, offerNote) }) {
 			most = 0 // free workers are no reason to add to this milestone
 		}
+		repairs := len(s.stopped(at.heard)) != 0 || slices.ContainsFunc(at.heard, func(m store.Message) bool { return strings.HasPrefix(m.ClientID, onlineNote) })
 		err := s.validateRevision(*out, number)
-		if err == nil && !s.repairing(at.heard) {
+		if err == nil && !repairs {
 			err = out.Plan.tooLarge(s.before(number), most)
 		}
 		return err

@@ -136,6 +136,7 @@ func TestAPlaceGivenToWorkThatEndsIsFreeAgain(t *testing.T) {
 		first.leave()
 		end()
 		<-over
+		at.leave()
 		if n := e.places.taken[s.ProjectID]; n != 0 {
 			t.Fatalf("%d places are still taken", n)
 		}

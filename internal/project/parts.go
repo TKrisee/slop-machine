@@ -407,7 +407,7 @@ func (e *Engine) combine(ctx context.Context, s *projectState, r partResult, pac
 		return err
 	}
 	integration, err := e.cfg.Workspaces.Combine(ctx, r.tree.Project, tip, r.tree.Base, r.commit, r.part.subject())
-	if conflict := (*workspace.ConflictError)(nil); errors.As(err, &conflict) {
+	if conflict := (*workspace.ConflictError)(nil); errors.As(err, &conflict) && r.part.Milestone == 0 { // an early part rests with it
 		integration, err = e.cfg.Workspaces.PrepareConflict(ctx, r.tree.Project, conflict)
 		defer e.dropCopy(ctx, s, integration.Worktree)
 		if err != nil {

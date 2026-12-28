@@ -150,7 +150,7 @@ func (e *Engine) validateSystems(s *projectState, next *plan) error {
 		return nil
 	}
 	for _, part := range next.Parts {
-		if _, done := s.Completed[part.ID]; !done && part.System != "" && !slices.ContainsFunc(e.computers(), func(c bench.Computer) bool { return c.System == part.System }) {
+		if _, done := s.Completed[part.ID]; !(done && slices.Contains(next.Changes.Keep, part.ID)) && part.System != "" && !slices.ContainsFunc(e.computers(), func(c bench.Computer) bool { return c.System == part.System }) {
 			return fmt.Errorf("part %s: none of the customer's computers has the system %s, so leave system null", part.ID, part.System)
 		}
 	}

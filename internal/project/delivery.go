@@ -126,7 +126,7 @@ func (e *Engine) prepareDelivery(ctx context.Context, s *projectState) error {
 	mixed := len(s.built().Parts) > len(s.Plan.current().Parts)
 	again := slices.DeleteFunc(slices.Clone(ends), func(part partSpec) bool {
 		done := s.Completed[part.ID]
-		return !done.Early && (len(ends) > 1 || !mixed && done.Check.Passed)
+		return !done.Early && done.Check.Passed && (len(ends) > 1 || !mixed)
 	})
 	var err error
 	if intent.Check, err = e.checkOnce(ctx, s, again, commits, nil, "a part was checked again with everything that is finished now, and failed"); err != nil {

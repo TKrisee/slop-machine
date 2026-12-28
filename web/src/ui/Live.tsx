@@ -182,7 +182,7 @@ function Now({ s, project: p, engine, go, onOpenPart, onPlan }: {
   const limit = workerLimits(s.settings, p.id);
   const now = s.parts.filter(x => x.projectId === p.id && x.milestone === p.milestone?.index);
   const { done, all, percent } = partsDone(now);
-  const waiting = partsWaiting(s.parts.filter(x => x.projectId === p.id && isAhead(x, p) || now.includes(x)));
+  const waiting = partsWaiting(s.parts.filter(x => x.projectId === p.id && (isAhead(x, p) || x.milestone === p.milestone?.index)));
   const milestone = milestoneOf(s, p);
   const asks = s.inbox.filter(i => i.projectId === p.id && i.kind === 'question' && !i.resolved);
   const members = s.members.filter(m => m.projectId === p.id);

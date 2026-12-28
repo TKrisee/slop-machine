@@ -58,13 +58,12 @@ func TestAPictureForTheShopDoesNotHoldTheUpdateUp(t *testing.T) {
 	e, _, _ := checkedDelivery(t)
 	r := setImageTestRunner(t, e, false, false)
 	gate := &update.Gate{Step: bench.Step}
-	e.cfg.Gate, r.planning = gate, gate.Close
+	began := make(chan struct{})
+	e.cfg.Gate, r.planning = gate, func() { gate.Close(); close(began) }
 	msg := say(t, e, store.ShopID, "Draw this in red and show it here.")
 	done := make(chan error, 1)
 	go func() { done <- e.intake(t.Context(), msg, nil) }()
-	for r.roles == nil {
-		time.Sleep(time.Millisecond)
-	}
+	<-began
 	nobodyWorks(t, e)
 	gate.Open()
 	if err := <-done; err != nil || len(r.roles) != 2 {

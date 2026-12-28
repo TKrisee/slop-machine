@@ -150,6 +150,42 @@ func TestEarlyWorkTakesNoTurns(t *testing.T) {
 	waitFor(t, "the project", func() bool { return loadState(t, f.Engine, f.state.ChannelID).Done })
 }
 
+// When early work clashes with what is finished, nobody sorts that out before its
+// milestone begins.
+func TestEarlyWorkThatClashesRests(t *testing.T) {
+	t.Parallel()
+	f := earlyFixture(t, partSpec{ID: "p-next"})
+	f.writes = " was here\n"
+	f.answer = func(prompt string) leadTurn { return f.second(prompt) }
+	f.state.Plan.Parts = slices.Delete(f.state.Plan.Parts, 1, 2)
+	f.state.Plan.Revision++
+	more := f.state.Plan.Parts[0]
+	more.ID, more.Dependencies = "p-tests", []string{"p-main"}
+	f.state.Plan.Parts = append(f.state.Plan.Parts, more)
+	if err := errors.Join(f.projectPlan(t.Context(), f.state), f.save(t.Context(), f.state)); err != nil {
+		t.Fatal(err)
+	}
+	runEngine(t, f.Engine)
+	f.waitFor("the first two", func() bool { return f.began("p-main", "p-next") })
+	f.finish["p-main"] <- "Done."
+	f.waitFor("the second part", func() bool { return f.began("p-tests") })
+	f.finish["p-next"] <- "Done."
+	waitFor(t, "the clash", func() bool {
+		part, _ := storedPart(t, f, "p-next")
+		return part.Status == "queued" && strings.HasPrefix(part.Note, "It stopped")
+	})
+	f.mu.Lock()
+	if f.folders["conflict"] != "" {
+		t.Error("an agent resolves a conflict of the next milestone")
+	}
+	delete(f.workers, "p-next")
+	f.mu.Unlock()
+	f.finish["p-tests"] <- "Done."
+	f.waitFor("its worker to go on", func() bool { return f.began("p-next") })
+	f.finish["p-next"] <- "Done."
+	waitFor(t, "the project", func() bool { return loadState(t, f.Engine, f.state.ChannelID).Done })
+}
+
 // milestoneEnds waits until those who work on the next one are told to stop.
 func (f *chatFixture) milestoneEnds() {
 	f.t.Helper()
@@ -415,6 +451,38 @@ func TestEarlyWorkWithoutAllowanceRests(t *testing.T) {
 	}
 }
 
+// One that has asked the customer something waits for that, also once its
+// milestone has begun.
+func TestEarlyWorkWaitsForItsAnswer(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	f := earlyFixture(t, partSpec{ID: "p-next"})
+	part := f.state.Plan.part("p-next")
+	question, _, err := f.say(ctx, store.ChatPost{ProjectID: f.state.ProjectID, From: workerID(f.state.partID(part)), Text: "Which name should it print?", Ask: []string{"Any"}})
+	if err := errors.Join(err, f.partStopped(ctx, f.state, partResult{part: part, workerName: "Worker 3", err: errBlocked})); err != nil {
+		t.Fatal(err)
+	}
+	if part, _ := storedPart(t, f, "p-next"); part.Note != "Waits for your answer" {
+		t.Errorf("the page shows %q", part.Note)
+	}
+	next := f.state.before(2)
+	next.Revision++
+	next.Changes = planChanges{Keep: []string{"p-next"}}
+	applyRevision(f.state, next)
+	if err := f.projectPlan(ctx, f.state); err != nil {
+		t.Fatal(err)
+	}
+	if !f.hasOpenQuestion(ctx, f.state) {
+		t.Error("the part goes on without the answer")
+	}
+	if _, err := f.cfg.Store.QueueAnswer(ctx, question.ID, "press", "", "1"); err != nil {
+		t.Fatal(err)
+	}
+	if f.hasOpenQuestion(ctx, f.state) {
+		t.Error("the part waits for an answer that is there")
+	}
+}
+
 // Only a worker on another computer can check again what only that one runs, so
 // the part goes to one when its milestone begins.
 func TestEarlyWorkOfAnotherSystemIsDoneAgain(t *testing.T) {
@@ -423,11 +491,14 @@ func TestEarlyWorkOfAnotherSystemIsDoneAgain(t *testing.T) {
 	for _, part := range f.state.Plan.Parts {
 		f.state.Completed[part.ID] = partReceipt{ID: part.ID}
 	}
-	if err := f.validateSystems(f.state, &f.state.Plan); err != nil {
+	next := f.state.before(2)
+	if f.validateSystems(f.state, &next) == nil {
+		t.Error("a new part with the ID of a finished one needs no computer")
+	}
+	next.Changes = planChanges{Keep: []string{"p-next", "p-there"}}
+	if err := f.validateSystems(f.state, &next); err != nil {
 		t.Errorf("a finished part needs a computer: %v", err)
 	}
-	next := f.state.before(2)
-	next.Changes = planChanges{Keep: []string{"p-next", "p-there"}}
 	applyRevision(f.state, next)
 	if _, again := f.state.Completed["p-there"]; again || !f.state.Completed["p-next"].Early || f.state.milestoneDone() {
 		t.Errorf("finished are %v", f.state.Completed)
