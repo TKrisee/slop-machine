@@ -6,7 +6,7 @@ The user may not be a programmer. Tell them in plain words what you are about to
 
 ## 1. See what is there
 
-Read **Requirements** in [README.md](README.md), and **On Linux** on a Linux computer. It has the versions this app needs. Skip Git LFS and `gh` unless the user needs them. In WSL, set everything up in Windows itself. Then check:
+Read **Requirements** in [docs/install.md](docs/install.md), and **On Linux** on a Linux computer. It has the versions this app needs. Skip Git LFS and `gh` unless the user needs them. In WSL, set everything up in Windows itself. Then check:
 
 - The system: a Mac with an Apple chip, Windows on Intel or AMD, or Linux on Intel, AMD or ARM. There is no download for others: say so and stop.
 - `git --version`

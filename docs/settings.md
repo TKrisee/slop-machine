@@ -1,0 +1,57 @@
+# Settings
+
+## Access cards and project settings
+
+**Settings** > **Projects** lists your projects with their access level and worker limit. Click one for its own page. **Settings** in the project's header and `/model` open that page too, and **Open the chat** leads back. It holds:
+
+- **Name and icon**: how the project appears in the sidebar. The icon is an emoji, a picture of yours or the first letters of the name. The folder keeps its name.
+- **Cost profile**: follow Settings, or choose one for this project.
+- **Worker limit**: share what the other projects leave, or give this one its own.
+- **Runs on**: which of your computers do its tasks, once you have [more than one](computers.md#several-computers).
+- **Folders**: add or remove the project's repositories.
+- **MCP servers**: for each server, what the lead and the workers may do with it: **Off**, **Ask first** or **Everything**. Below them are the [tools you decided about](mcp-servers.md#which-tools-agents-may-use).
+- **Access level**: what agents may use on your computer. Each level adds to the one before:
+  - **Low: the project only** (the default). Agents work in a sandbox. On Windows, their commands and checks run within the limits of [commands outside the sandbox](safety.md#commands-outside-the-sandbox) instead, as with Medium.
+  - **Medium: also your programs.** Agents' commands and checks also run outside the sandbox, for tools that need system services, such as a game engine's editor. They can then read any file your account can, but still write only in their own folders.
+  - **High: also your sign-ins.** They run with your real home folder too, so tools find their licences and sign-ins. They can't change it. The project's code can then read your other sign-ins too.
+  - **Full: everything, no protection.** Nothing limits what these commands change or delete, in any file your account can change. Some programs need it because they talk to another program that is already running, which Windows otherwise refuses. Choose it only on a computer that holds nothing you would miss. The settings ask once more before they turn it on.
+- **Upload finished work**: Default, Allowed or Not allowed.
+- **Remove project**.
+
+The access level is Low and all switches are off by default. They apply only to that project. A new access level counts from the next command, other changes from the next turn.
+
+When work needs a setting that is off, the chat shows one card, such as "This project needs Unity on your computer. Allow it?", with **Allow** and **Deny**. It says what allowing means for you. Only a button answers it. **Allow** turns the setting on at once, or sets the access level the card names, and the settings show it too. Changing it there yourself also settles the card. Only the parts that need it wait; the rest keep running. With **Deny**, the lead plans without it. A **Deny** on uploading during a delivery delivers on your computer only.
+
+The same kind of card asks before an agent uses one of your own skills: "An agent wants to use your own skill X. Allow it?", with **Allow** and **Deny**. **Allow** copies the skill into Slop Machine. After **Deny**, the work goes on without it.
+
+## Missing programs
+
+When a project needs a program that isn't on your computer, or only an old one, Slop Machine installs it. The start card lists such programs, and **Start** allows them. When a later milestone needs another, a card asks with **Allow** and **Deny**. After **Deny** the work goes on without it, and the lead says what is missing.
+
+The programs go in a folder of the app's own, without a password, and nothing else on your computer changes. Only agents and the app use them, and they come before a program of yours with the same name. The app uses [mise](https://mise.jdx.dev) for this, a free tool that knows about a thousand programs, and downloads it (about 80 MB) when a project first needs one. PHP comes without its MySQL and GD extensions.
+
+What can't be installed this way, such as a program with a licence, the lead explains step by step in the chat.
+
+## Usage and provider switching
+
+The Shop's right side shows each provider's usage windows with the percentage left. Hover for the reset time. Old or low readings are marked.
+
+**Settings** > **Providers & limits**:
+
+- Each provider's CLI, version and sign-in.
+- **Reserve** per provider (default 5%). At or below it, no new workers start on that provider.
+- **Switch workers on limit** (default on): a worker that hits a limit starts again on the other provider. When it's off, the project waits: "The AI allowance is used up for now. Work goes on by itself on Monday at 15:04." The lead goes on with another provider too, except when a limit stops it in the middle of a turn: then it waits. If your allowance is back earlier, for example because you changed your plan, the work goes on within a minute or two.
+
+## Models and cost profiles
+
+**Settings** > **Models & cost** holds three profiles: **Budget**, **Balanced** (default) and **All-in**. Each sets the allowed models, the most effort for parts, the lead model and its effort, and the small-edit model. A project follows the app's profile unless you choose another for it. Providers are treated as equals: the lead picks models by fit, with remaining usage as one input.
+
+The models and their efforts are the ones your CLIs offer. The lead model **Automatic** never picks a small model, on any profile. A lead model you choose yourself is always used. You can't remove the chosen lead model from a profile's allowed models; switch the lead model first. To keep a project on one provider, give it a profile whose models all come from that provider.
+
+## Updates, start on login, keep awake and storage
+
+- **Settings** > **About** shows the version, commit and CLI versions. With **Check for updates** on (default), the app checks GitHub for a new release a minute after starting and then twice a day, and offers a **Download** button with the release notes. **Check now** checks at once. It never installs anything: open the new version yourself. The one that runs then quits, and the work goes on in the new one.
+- **Start on login** (default on) adds the system's own login entry for the installed app: a launch agent on macOS, an autostart entry on Linux, a Run entry on Windows. The entry is renewed at each start and starts the app in the background, without opening the browser, with the `PATH` of its last start (on Windows, the one you have by then), so the provider CLIs are found. An app started with `--enable-agent-runs=false` also starts that way at login. A build or data folder in a temporary folder, such as a test run or a preview, is never registered.
+- **Keep the computer awake while working** (default on) keeps the computer from idle sleep while agents work, using the system's own tool: `caffeinate` on macOS, `systemd-inhibit` on Linux, the power request on Windows. Closing the lid still sleeps.
+- **Debug logs** (default off) write down everything the app and its agents do, for finding a fault: see [Debugging](../ARCHITECTURE.md#debugging). The switch works at once. The files are in the `debug` folder of the app's data, which **Open the folder** shows, and each goes after three days. They hold your projects' content and your account's email address, so send them only to someone you trust. A long day of many agents can fill a gigabyte.
+- **Settings** > **App & storage** sets the port (default 47800, used from the next start; another free port is used when it's taken). It shows how much space app data uses and sets the free-space floor (automatic by default). When free space falls below the floor, new work waits and the Shop shows "Waiting for free disk space".

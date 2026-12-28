@@ -1,0 +1,31 @@
+# Several computers
+
+Your computers can share the work on your projects, as many as you like. One is the main computer. The chat, the plan and your project folders are there, and all finished work comes together there. Tasks run on every computer, the main one too.
+
+## Add a computer
+
+1. On the other computer, install the same version of Slop Machine, and Codex or Claude Code (see [Requirements](install.md#requirements)). Sign in to the CLI there: each computer uses its own sign-ins.
+2. On the main computer, press **Add a computer** in **Settings** > **Computers**. It shows an address and a code, which works for ten minutes and for one computer.
+3. Open Slop Machine on the other computer, choose **This computer works along with another one**, and type in the address and the code. If it was set up before, first press **Change** in its **Settings** > **Computers**. That works as long as it has no projects.
+
+Both computers have to be in the same home or office network. The main computer answers there only while it shows a code or other computers belong to it, and only to those. The connection is encrypted. No computer can start a command on another one: they pass on tasks and files, and the agents on each computer decide which commands to run there.
+
+## What runs where
+
+A task runs on one computer, with its checks and its Reviewer, in a copy of the project there. The app gives it to the computer with the most free processor time and memory. When its worker only waits for its turn at something that one agent at a time can use, such as the screen, the task moves to another computer that can do it, if that one has clearly fewer of the project's tasks or none, and goes on there from where it was. The **Worker limit** counts the workers on all computers together.
+
+Another computer only gets tasks of projects that can be worked on there. You don't have to set that up: the first time a project has work, an agent on the other computer, the Scout, tries it out in a copy, with what is installed there. Until it says yes, the project's tasks run on the main computer, except one that needs something only the other computer has: that one waits for the answer. When the agent can't find out, such as without any allowance left there, the app asks again after an hour. **Runs on**, in the project's settings, shows for each computer whether it can work on the project and what is missing. A single task that can't be done there goes to another computer; only the third in a row counts against the whole project, unless you chose that computer yourself. When you have installed that, press **Check again**. **Runs on** can also name one computer, and then all of the project's tasks run there. That is for a project so heavy that it slows down the computer you work on.
+
+So the other computer needs the programs that your projects need, such as a game engine or a database. It also has its own access level. The web servers that a project has among its [MCP servers](mcp-servers.md#mcp-servers) work on every computer: the main one makes the calls for the agents there, and the address, the keys and the sign-ins stay with it. An MCP server that is a program runs only on the computer where you set it up. When an agent there has to [ask you first](mcp-servers.md#which-tools-agents-may-use), the card is in the project's chat as always. A task that needs more than a computer has goes to another one. So does a task whose worker hits a usage limit there and that no other provider can take over, because each computer uses its own sign-ins. The project waits only when the main computer is out of usage too, or no other computer may do the task.
+
+**Settings** > **Computers** lists all of them with what they do now and how busy they are. In a project's **Now** tab, every agent at work has its computer behind its model, and so does the Scout that tries the project out on another one. When a computer is switched off or can't be reached, another one takes over its tasks after ten minutes and goes on from where they were. While the main computer is off, the others wait for it. **Remove** ends its connection for good.
+
+## The page on the other computer
+
+The other computer has no Shop and no projects. Its page shows which computer it belongs to, what it does now and how busy it is. There you set:
+
+- its **Access level**, which counts for everything agents do on this computer, whatever the project's own level is. The levels are [the same as a project's](settings.md#access-cards-and-project-settings), and it starts at Low;
+- its **MCP servers**, such as one that works with a program on that computer. Setting one up here allows all its tools for every project that runs there, and no card asks. A project's web servers work there without being set up. When one of them has the same name, the agents get the project's;
+- **Disconnect**. The main computer then takes it off its list, and another computer goes on with its tasks. After that you can connect it again with a new code, or make it a main computer of its own.
+
+It also shows whether Codex and Claude are signed in there. **App & storage** and **About** are the same as on the main computer. Both need the same version of Slop Machine: with different ones no tasks go there, and both pages say which version each has.

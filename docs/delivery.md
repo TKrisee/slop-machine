@@ -1,0 +1,78 @@
+# Checks and delivery
+
+## Checks and proof
+
+Every part has one check command. The worker runs exactly that check after its last edit, and its passing run is the proof. Nothing runs it again unless your branch moved meanwhile. The lead then reviews the commits. Every milestone gets a lead review.
+
+A check runs in the worker's own copy on exactly what the worker submitted, which Slop Machine commits there first. Whatever the check changes is undone afterwards, except in folders Git ignores, so build caches carry over to the next run. For a milestone with several parts, the lead can add an integration part that depends on all the others. It starts once they are combined, so its check runs on the combined code, and it needn't change a file. Without such a part, the delivery says "merged check skipped". Check cards show the command, its exit code and the end of its output.
+
+Checks have network access. They run with a private home folder unless the project's access level is High or Full. Each run gets its own temporary folder, removed when it ends. Workers install the packages the project needs themselves, inside their copy. They and the checks share the project's package caches (Go, npm and pip), so nothing is downloaded twice. The project's caches go when its last copy does. In Codex's sandbox a check can read your computer except your home folder, apart from the toolchains your `PATH` runs from there, and writes only to its copy and its own folders. On Windows it runs within the limits of [commands outside the sandbox](safety.md#commands-outside-the-sandbox) instead, so there it can read your home folder.
+
+The worker runs its own check and fixes what fails within its turn, as you would by hand. When a part still fails its check, stalls or needs an answer, the lead decides at once how it goes on, and asks you if only you can say. The other parts run on meanwhile. When three fail in a row and nothing gets finished in between, the project pauses, and the chat says why. So it does when the same part stops for the third time and you haven't written anything in between: the agents can't solve it alone then. A worker that only waits, for another one or for the lead, doesn't pause anything while others work: it goes on when it gets a message or the work it waits for is finished. It also pauses when the finished parts still don't work together after two repairs. Choose **Resume** when you're ready: the count starts again.
+
+## Your uncommitted files
+
+Agents work from commits only. Before each milestone the lead looks at the files you haven't committed:
+
+- Real work the milestone needs is committed for you, with your own Git, so your hooks run.
+- Leftovers from your editor or tools are left alone.
+- When the lead isn't sure, the chat asks once and lists the files, each with what changed (changed, new, deleted and so on): **Commit them**, **Put them aside** (Git's stash), **Throw them away** (names any new files it would delete: "This can't be undone.") or **Leave them**. The app runs exactly that Git command. It throws nothing away when a file changed after it asked, and looks again. **Leave them** waits until those files change.
+- If a merge or rebase is unfinished in your folder, finish or cancel it first. The chat says so.
+
+## Delivery
+
+When a milestone passes its checks and the lead's review, Slop Machine brings it into the branch you have checked out with a plain Git fast-forward:
+
+- Uncommitted files stay as long as Git doesn't have to overwrite them.
+- If Git refuses because of your uncommitted files, the lead judges exactly those files, as above. It commits real work and re-applies the milestone on top. It stashes leftovers and brings them back right after. When it isn't sure, it asks the same question. If your stashed files clash with the milestone, Git keeps them in its stash and the chat names the stash.
+- Any other refusal from Git goes to the lead as failed work, with Git's message. There is no "try again" card.
+- If your branch moved meanwhile, Slop Machine puts the milestone on its newest commit right before the delivery and runs the check once more. In a project with several folders, a folder the milestone didn't change is checked as you have it now. If the work no longer fits, it goes to the lead like any failed work, and the milestone starts over on your new branch.
+- With several folders, each folder gets its own commit. Git first tries the delivery in every folder, and only then do the folders change. If one still can't take its commit after others have, the project pauses with Git's message and **Resume** finishes the rest.
+
+The delivery card shows the commit, how to run the result and what to try.
+
+Submodules:
+
+- Initialize each submodule at the commit the main repository records.
+- Agents can read a submodule on a detached HEAD. To let them change it, check out a branch in it.
+- Nested submodules are not supported.
+- A delivery commits each changed submodule on its branch first, then the main repository with the new submodule versions.
+
+Git LFS:
+
+- Before a delivery writes anything, Slop Machine runs `git lfs fsck` to check that every large file is on your computer. If one is missing, the lead gets Git LFS's message as failed work.
+- Git LFS's own pre-push hook uploads large files when finished work is pushed.
+- Agents can't change `.lfsconfig`. A worker's change to it isn't committed.
+
+Disk space: each worker gets its own copy, a `git worktree` of your repository with no branch checked out, so you can switch to any of your branches meanwhile. `git worktree list` shows the copies while they are in use. Only Slop Machine runs Git: agents never run `git` or `gh`, and their commands can read your repository's Git data but not change it, so they can't move your branches, tags or stash. The folders of a project with several folders lie side by side in the copy, as on your disk, so relative paths between them work. A worker gets only the submodules its part needs. Git LFS files come from your repository's own large-file store, never downloaded again, and the checked-out ones are copy-on-write clones of it where the disk supports it (`git lfs dedup`), so a copy's large files take almost no extra space. Copied ignored folders use copy-on-write where the disk supports it, as APFS does. Otherwise the chat says once how much space each worker's copy of that folder uses.
+
+## Packed games, installers and other files
+
+What you get as a file and not as source, such as a packed game, an installer or a film, comes whole into the folder `Finished` in your project folder, as soon as its task is finished. Each task gets a folder of its own there, named by the time and the task. The message in the chat has a button that opens it.
+
+Git ignores `Finished`, so nothing in it is committed or uploaded. Slop Machine never changes what is in it: delete what you don't need any more. It goes only with the whole folder, when you remove a project that Slop Machine created.
+
+## Branches, pushing and pull requests
+
+Pushing is off by default. Turn on **Settings** > **General** > **Upload finished work** for every project, or set a project to **Default**, **Allowed** or **Not allowed** in its settings.
+
+When pushing is allowed and your checked-out branch follows a branch on a remote (its upstream, such as `main` on GitHub), your upstream gets each task as soon as it is finished, and your project folder gets the whole milestone:
+
+- **A task is finished.** It has passed its check and the Reviewer has tried it. Slop Machine pushes it to its own branch, `slop-machine/milestone-1-1a2b3c`, and on GitHub opens a pull request and merges it at once. Tasks that finish meanwhile go into the next pull request together. So your upstream can hold half of a milestone.
+- **A milestone is finished.** The lead has reviewed all of it together. The same commits then go into your project folder, joined with commits you made there yourself.
+- **In between.** When finished tasks, or changes others made online, aren't in your folder yet, **Now** in the project's sidebar says how many, and **Update my folder** brings them in. Files that you changed and didn't save in Git are listed first and put aside for the update only when you say so. They come back after it. When a program has the project open, such as an editor, it is named first too, so that you can save your work there. A finished milestone doesn't wait for that: its message names the program and says what to do when it asks about changed files. Slop Machine only sees programs that keep a file of the project open, as most big editors do, and none on Windows.
+- **Others change the upstream.** Their commits join the agents' work, and an agent brings conflicts together. The lead is told and looks at what it means for the plan. What others add to the tasks' own branch joins too, such as the commit of a GitHub job that formats the code. Slop Machine then uploads the work once more, because GitHub runs no checks for such a commit.
+
+The lead knows what is merged and what your folder has, also when you merge or pull yourself, because Slop Machine asks Git each time. Every merge, failed merge and update of your folder is in the project's chat. When something fails, the chat says why once, and Slop Machine tries again when you come back to its page, and every ten minutes.
+
+- Pushing uses plain `git push` and your own Git setup. Slop Machine pushes only its own branches, only forward, and never overwrites or deletes a branch. The first milestone starts from the remote version of your branch, so your unpushed local commits stay out unless you chose **Commit them**. When you allow pushing later, after a milestone was delivered on your computer only, what that work was built on goes online with it, your own commits included.
+- Every folder of the project, and every changed submodule, needs a branch with an upstream. A submodule goes before the project that uses it.
+- With GitLab, Bitbucket or another host, finished tasks arrive on Slop Machine's branch and you merge it there.
+- On GitHub, Slop Machine waits for the checks. When one fails, or GitHub refuses the merge, the lead gets the reviews, comments and check results and plans a fix.
+- GitHub needs the [Slop Machine MCP GitHub App](https://github.com/apps/slop-machine-mcp). Install it for the repository with **Choose repos** and sign in under **Settings** > **MCP servers**. It needs read and write access to **Contents** and **Pull requests**, and read access to **Checks** and **Commit statuses**. Slop Machine runs `gh` with that sign-in's token, so your own `gh` login isn't used or changed.
+
+With pushing off, or no upstream, every milestone is delivered into your project folder only.
+
+## Opening the app
+
+When a milestone is delivered, the lead says how to open the result: a file to open, or a command that starts the app and the local address it serves. **Open project** or **Run project** in the project header (or `/open`) opens the file, or runs the command in the project folder with your environment plus `HOST` and `PORT`. The header button and **Open the app** on the delivery card show the exact command first, such as "Runs: npm start"; when the header has no room for all of it, hover to read the rest. The app opens the address once it answers, waiting up to two minutes. **Stop app** stops it. A program with a window of its own, such as a game, just opens; close its window when you're done. Only the newest delivery card offers **Open the app**.

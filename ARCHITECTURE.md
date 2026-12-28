@@ -1,6 +1,6 @@
 # Slop Machine architecture
 
-Read this before you change the code. It describes how Slop Machine works today and the rules every change follows. `README.md` lists every user-facing feature. `contract/api.md` is the HTTP and event API. Those two files and this one are the whole documentation.
+Read this before you change the code. It describes how Slop Machine works today and the rules every change follows. `docs/` describes every user-facing feature. `contract/api.md` is the HTTP and event API. Those files and this one are the whole documentation.
 
 ## The big picture
 
@@ -413,7 +413,7 @@ The operator's cache folder is open too (`checks.launch`): programs such as Unit
 
 .NET builds share a compiler server, found by a fixed name in `/tmp`. Started inside a fence it would serve other copies and the operator's own builds, and be refused their files. So checks and commands get `UseSharedCompilation=false` and `MSBUILDDISABLENODEREUSE=1`. Unity asks for the server whatever those say, so on macOS the fence refuses that server's locks in .NET's `global` folders in `/tmp`, and the compiler then works alone. The locks of other .NET programs are allowed: the licence service of Unity's editor doesn't start without one.
 
-The fence covers what the app starts itself. Codex's own shell runs in Codex's sandbox, which on Windows doesn't stop deletes outside the copy. So there every agent in a copy of the project has only `run_host_command` (`shell_tool` off in `Codex.Open`), also the one that resolves a merge conflict. Read-only agents and the one that makes a picture in a folder of its own keep Codex's shell. README "Commands outside the sandbox" lists what else the fence doesn't cover.
+The fence covers what the app starts itself. Codex's own shell runs in Codex's sandbox, which on Windows doesn't stop deletes outside the copy. So there every agent in a copy of the project has only `run_host_command` (`shell_tool` off in `Codex.Open`), also the one that resolves a merge conflict. Read-only agents and the one that makes a picture in a folder of its own keep Codex's shell. "Commands outside the sandbox" in `docs/safety.md` lists what else the fence doesn't cover.
 
 `platform.Group` ends a command together with everything it started: a process group on macOS and Linux, a job object on Windows. A program that starts a session of its own leaves the group; it stays behind the fence.
 
@@ -528,7 +528,7 @@ MCP secrets and OAuth tokens, including the GitHub App sign-in, live in the syst
 - On macOS the app makes and reads its Keychain items in its own process. macOS then ties them to the app's signature (the signing team, and the program's identifier), so an update still reads them and another program can't without the operator's password. `go-keyring` uses Apple's `security` program there, and an item made with it is open to every command that runs `security`, also inside our fence, Claude's sandbox and, with network access, Codex's. Don't close this in the fence: at Low the CLIs' own sandboxes apply, and refusing the Keychain would break the operator's own sign-ins at High.
 - A build nobody signed (`go build`, or `make app` without `SIGN`) is known only by its exact content, so macOS asks for the password after each new build. Give a trial build a data folder of its own.
 - What versions up to 0.4.0 saved through `security` moves at the start, before any agent runs (`Vault.TakeOver`). The old value goes only once the new one has been read back. One that couldn't be moved, because the Keychain was locked, shows as locked until the next start, and saving or removing it clears the old place too.
-- The Secret Service and the Windows Credential Manager usually answer every program of the operator, so there a command may read the values. README "Commands outside the sandbox" says so.
+- The Secret Service and the Windows Credential Manager usually answer every program of the operator, so there a command may read the values. "Commands outside the sandbox" in `docs/safety.md` says so.
 - Secrets are written before the row that names them, so a refused write changes nothing.
 - When the credential store is locked, the MCP routes return 503, also for removing a server with a secret.
 - Where there is no credential store, saving secrets fails.
@@ -630,5 +630,5 @@ A computer that belongs to another one shows only `ThisComputer`, **App & storag
   It compares them with `internal/structure/baseline.json`. A number above the baseline fails. A number below it also fails until you lower the baseline in the same commit; the failure names the new value. Only the Go lines have room: they may grow by up to 1,000 (`room`), for fixes and features. Identifiers in `gone` may never return. Raise a number only when the task truly needs it, and only by the minimum.
 
   To re-measure, run `STRUCTURE_WRITE=/tmp/measured.json go test ./internal/structure` and copy the `metrics` it writes into `baseline.json`. Keep the `gone` list.
-- **Docs change with the feature.** `README.md` lists every user-facing feature and `contract/api.md` every route, event and type. Update them in the same commit as the change. Do the same for this file when the architecture changes.
+- **Docs change with the feature.** `docs/` describes every user-facing feature and `contract/api.md` lists every route, event and type. Update them in the same commit as the change. Do the same for this file when the architecture changes.
 - **Commits.** Each commit has one purpose, every changed file and passing tests.

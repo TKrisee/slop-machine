@@ -13,7 +13,7 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-env: # the oldest ones the README allows
+env: # the oldest ones docs/install.md allows
   CODEX: "@openai/codex@0.177.1"
   CLAUDE: "@anthropic-ai/claude-code@2.1.353"
 
