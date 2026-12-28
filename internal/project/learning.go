@@ -112,7 +112,7 @@ func (e *Engine) learnFrom(ctx context.Context, s *projectState) error {
 	worth := len(s.LearningEvidence) != 0 || len(s.LearningCorrections) != 0
 	var seen strings.Builder
 	fmt.Fprintf(&seen, "Milestone %d: %s\n", s.Plan.Milestone.Number, s.Plan.Milestone.Title)
-	for _, part := range s.built().Parts {
+	for _, part := range s.Plan.current().Parts {
 		worth = worth || !part.Narrow
 		fmt.Fprintf(&seen, "\n%s (skills: %s)\n%s\n", part.Title, strings.Join(part.Skills, ", "), s.Completed[part.ID].Summary)
 	}

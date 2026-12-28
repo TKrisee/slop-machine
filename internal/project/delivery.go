@@ -86,7 +86,7 @@ func (s *projectState) checkedAgain(p plan) []partSpec {
 	if s.online() {
 		return nil
 	}
-	return append(p.sinks(), p.current().sinks()...) // early parts can build on these
+	return p.current().sinks()
 }
 
 func (s *projectState) setStart(id, base, carried string) {
@@ -101,8 +101,7 @@ func (s *projectState) setStart(id, base, carried string) {
 
 // prepareDelivery makes the milestone one commit in every folder it changed,
 // or takes the parts' own commits when they go online, and saves them as one
-// draft, which the Lead then reviews. They hold the files the workers checked,
-// also of parts of the next milestone that are finished already.
+// draft, which the Lead then reviews. They hold the files the workers checked.
 func (e *Engine) prepareDelivery(ctx context.Context, s *projectState) error {
 	intent := &deliveryIntent{}
 	var folders []workspace.Checkout
@@ -150,11 +149,10 @@ func (e *Engine) prepareDelivery(ctx context.Context, s *projectState) error {
 	return e.save(ctx, s)
 }
 
-// gaveFiles says whether the customer got files out of this folder's parts in
-// this milestone.
+// gaveFiles says whether the customer got files out of this folder's parts.
 func (s *projectState) gaveFiles(member memberState) bool {
 	for _, receipt := range s.Completed {
-		if len(receipt.Files) != 0 && !receipt.Early && receipt.Attempt.Project.Equal(member.Repository) {
+		if len(receipt.Files) != 0 && receipt.Attempt.Project.Equal(member.Repository) {
 			return true
 		}
 	}
@@ -333,9 +331,6 @@ func (e *Engine) restart(ctx context.Context, s *projectState, moved map[string]
 			return errors.Join(err, e.save(ctx, s))
 		}
 		for part, receipt := range s.Completed {
-			if receipt.Early {
-				continue // it is in what was delivered
-			}
 			if len(s.Members) < 2 || receipt.Integration.Worktree.Project.Equal(member.Repository) {
 				s.reopen(s.Plan, part)
 			}
@@ -375,29 +370,23 @@ func (e *Engine) reviewDelivery(ctx context.Context, s *projectState) error {
 	if intent.Check != nil {
 		evidence = fmt.Sprintf("The verified check %q succeeded; output:\n%s\n%s", intent.Check.Command, intent.Check.Stdout, intent.Check.Stderr)
 	}
-	var unchanged, ahead []string
-	for _, part := range s.built().Parts {
-		if part.Milestone != 0 {
-			ahead = append(ahead, fmt.Sprintf("%s (%s)", part.ID, part.Title))
-		}
+	var unchanged []string
+	for _, part := range s.Plan.current().Parts {
 		if receipt := s.Completed[part.ID]; len(receipt.Files) != 0 {
 			evidence += fmt.Sprintf("\nThe customer has these files of %s in the folder %s of their project folder: %s.", part.ID, workspace.FinishedFolder, strings.Join(receipt.Files, ", "))
-		} else if receipt.Integration.Commit == "" && !receipt.Early {
+		} else if receipt.Integration.Commit == "" {
 			unchanged = append(unchanged, fmt.Sprintf("%s (%s)", part.ID, part.Title))
 		}
 	}
 	if len(unchanged) != 0 {
 		evidence += "\nThese parts changed no file, whatever their summary says: " + strings.Join(unchanged, ", ") + ". That is right for a part that only tests or tries something. If one was meant to change something, ask for rework."
 	}
-	if len(ahead) != 0 {
-		evidence += "\nThese parts of the next milestone are finished already and in the candidate, too: " + strings.Join(ahead, ", ") + ". Its goal isn't what you review now, but nothing of this milestone may be broken by them."
-	}
 	evidence += s.reviews()
 	goal := ""
 	if done := s.Roadmap[s.Plan.Milestone.Number-1].Goal; done != "" {
 		goal = "\nIt's done when: " + done
 	}
-	prompt := fmt.Sprintf("Review milestone %d revision %d against the candidate: %s. Context: %s.%s\n%s\nReturn review with the exact current revision. On acceptance include launch when the project can be tried: kind open with the path of a file to open, or kind run with the start command as argv (run in the project folder) and the local http://127.0.0.1:PORT URL it serves, and the folder it is in. Otherwise set launch to null. On accept and remaining milestones, return the very next plan with revision+1 and current based_on_revision. Its parts that are planned already go on by themselves, so write only those that are missing. To change one that isn't finished, write it again with the same id; to drop one, put it in changes.cancel. On final success use done=true and plan=null. On rework return a new revision of the same milestone.",
+	prompt := fmt.Sprintf("Review milestone %d revision %d against the candidate: %s. Context: %s.%s\n%s\nReturn review with the exact current revision. On acceptance include launch when the project can be tried: kind open with the path of a file to open, or kind run with the start command as argv (run in the project folder) and the local http://127.0.0.1:PORT URL it serves, and the folder it is in. Otherwise set launch to null. On accept and remaining milestones, return the very next plan with revision+1 and current based_on_revision. Its parts that are planned already go on by themselves, so write only those that are missing. To change one, write it again with the same id; to drop one, put it in changes.cancel. On final success use done=true and plan=null. On rework return a new revision of the same milestone.",
 		s.Plan.Milestone.Number, s.Plan.Revision, intent.describe(s), packet, goal, evidence)
 	var output leadTurn
 	key := fmt.Sprintf("review:%d:%s", s.Plan.Revision, intent.Members[0].Candidate.Candidate)

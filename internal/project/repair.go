@@ -50,7 +50,7 @@ func (s *projectState) stopped(pending []store.Message) (parts []string) {
 // another part goes on. For another worker it does so at once, without the Lead.
 // One that waits for its turn on its computer may go on on another one instead.
 // One of the next milestone rests until its worker's question is answered or that
-// begins, as nothing waits for it.
+// begins, as nothing waits for it. So does one that is ready.
 func (e *Engine) partStopped(ctx context.Context, s *projectState, r partResult) error {
 	if r.turn && errors.Is(r.err, errBlocked) {
 		to, err := e.freer(ctx, s, r.part)

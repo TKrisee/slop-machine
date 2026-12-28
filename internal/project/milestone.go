@@ -159,7 +159,7 @@ func validateReview(state *projectState, output leadTurn) error {
 	switch review.Verdict {
 	case "accept":
 		if last {
-			if len(state.built().Parts) < len(current.Parts) {
+			if len(current.current().Parts) < len(current.Parts) {
 				return errors.New("parts of the next milestone are planned already, so that milestone stays in the roadmap: return its plan, and cancel there what isn't needed")
 			}
 			if output.Done && output.Plan == nil {
@@ -189,12 +189,10 @@ func validateReview(state *projectState, output leadTurn) error {
 }
 
 // applyRevision makes next the plan. A new milestone starts with fresh
-// turn and repair counts, and what was finished of it before is delivered. Work
-// the Lead adds to this one brings its turns. What a failure or the Lead's
-// review adds doesn't, or that could go on for ever.
+// turn and repair counts. Work the Lead adds to this one brings its turns. What
+// a failure or the Lead's review adds doesn't, or that could go on for ever.
 func applyRevision(s *projectState, next plan) {
-	begins := next.Milestone.Number != s.Plan.Milestone.Number
-	if begins {
+	if next.Milestone.Number != s.Plan.Milestone.Number {
 		s.Turns, s.Allowance, s.Repairs, s.Failures = 0, 3*len(next.current().Parts)+6, 0, 0
 	} else if s.Failures == 0 && !s.milestoneDone() {
 		s.Allowance = max(s.Allowance, 3*len(next.current().Parts)+6)
@@ -202,11 +200,7 @@ func applyRevision(s *projectState, next plan) {
 	kept := map[string]partReceipt{}
 	attempts := map[string]workspace.Worktree{}
 	for _, id := range next.Changes.Keep {
-		receipt, done := s.Completed[id]
-		if begins {
-			receipt.Early, receipt.Integration = true, workspace.Integration{Worktree: workspace.Worktree{Project: receipt.Integration.Worktree.Project}}
-		}
-		if done {
+		if receipt, ok := s.Completed[id]; ok {
 			kept[id] = receipt
 		}
 	}

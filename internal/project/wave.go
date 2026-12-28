@@ -296,7 +296,7 @@ func (e *Engine) settlePart(ctx context.Context, s *projectState, item startedPa
 		}
 		return e.partStopped(ctx, s, result)
 	}
-	if result.part.Milestone != 0 && s.closing() {
+	if result.part.Milestone != 0 { // it comes in with its milestone
 		return e.partStopped(ctx, s, result)
 	}
 	err := e.combine(ctx, s, result, packet)

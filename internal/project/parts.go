@@ -50,29 +50,9 @@ func (s *projectState) ready() []partSpec {
 	return readyParts(s.Plan, s.Completed)
 }
 
-// closing reports whether nothing is left of the milestone but the one part that
-// builds on all others. Its check proves what is delivered, so from then on
-// nothing else comes in.
-func (s *projectState) closing() bool {
-	p := s.Plan.current()
-	last := p.sinks()
-	return len(last) == 1 && !slices.ContainsFunc(p.Parts, func(part partSpec) bool { _, done := s.Completed[part.ID]; return !done && part.ID != last[0].ID })
-}
-
 // milestoneDone reports whether every part of the milestone is finished.
 func (s *projectState) milestoneDone() bool {
 	return !slices.ContainsFunc(s.Plan.current().Parts, func(part partSpec) bool { _, done := s.Completed[part.ID]; return !done })
-}
-
-// built is what a milestone that is done delivers: the plan without the next
-// one's unfinished parts.
-func (s *projectState) built() plan {
-	p := s.Plan
-	p.Parts = slices.DeleteFunc(slices.Clone(p.Parts), func(part partSpec) bool {
-		_, done := s.Completed[part.ID]
-		return part.Milestone != 0 && !done
-	})
-	return p
 }
 
 // building reports whether the milestone has begun and some of its parts can
@@ -416,7 +396,7 @@ func (e *Engine) combine(ctx context.Context, s *projectState, r partResult, pac
 		return err
 	}
 	integration, err := e.cfg.Workspaces.Combine(ctx, r.tree.Project, tip, r.tree.Base, r.commit, r.part.subject())
-	if conflict := (*workspace.ConflictError)(nil); errors.As(err, &conflict) && r.part.Milestone == 0 { // an early part rests with it
+	if conflict := (*workspace.ConflictError)(nil); errors.As(err, &conflict) {
 		integration, err = e.cfg.Workspaces.PrepareConflict(ctx, r.tree.Project, conflict)
 		defer e.dropCopy(ctx, s, integration.Worktree)
 		if err != nil {
@@ -515,9 +495,7 @@ func (e *Engine) finishPart(ctx context.Context, s *projectState, item partRecei
 	part := s.Plan.part(item.ID)
 	s.mu.Lock()
 	s.Completed[item.ID] = item
-	if part.Milestone == 0 {
-		s.Failures = 0
-	}
+	s.Failures = 0
 	delete(s.Attempts, item.ID)
 	err := e.saveLocked(ctx, s)
 	s.mu.Unlock()

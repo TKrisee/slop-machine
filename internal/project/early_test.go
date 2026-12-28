@@ -67,11 +67,11 @@ func (f *chatFixture) second(prompt string, parts ...partSpec) leadTurn {
 }
 
 // The next milestone's first parts are built on free places. When the current
-// milestone is done, they stop, it is delivered with what is finished of them,
+// milestone is done, they stop, it is delivered without what is ready of them,
 // and they go on in their folders.
 func TestEarlyWorkStopsForTheReviewAndGoesOn(t *testing.T) {
 	t.Parallel()
-	f := earlyFixture(t, partSpec{ID: "p-next"}, partSpec{ID: "p-long"}, partSpec{ID: "p-after", Dependencies: []string{"p-next"}})
+	f := earlyFixture(t, partSpec{ID: "p-next"}, partSpec{ID: "p-long"}, partSpec{ID: "p-after"}, partSpec{ID: "p-last", Dependencies: []string{"p-next"}})
 	review := make(chan struct{})
 	goOn := sync.OnceFunc(func() { close(review) })
 	defer goOn()
@@ -84,7 +84,11 @@ func TestEarlyWorkStopsForTheReviewAndGoesOn(t *testing.T) {
 	ctx := runEngine(t, f.Engine)
 	f.waitFor("four workers", func() bool { return f.began("p-main", "p-tests", "p-next", "p-long") })
 	f.finish["p-next"] <- "The second command is there."
-	f.waitFor("what follows from it", func() bool { return f.began("p-after") })
+	waitFor(t, "it to rest", func() bool {
+		part, _ := storedPart(t, f, "p-next")
+		return part.Status == "queued" && strings.HasPrefix(part.Note, "It is ready")
+	})
+	f.waitFor("another one", func() bool { return f.began("p-after") })
 	f.finish["p-after"] <- "Which name should it print?"
 	waitFor(t, "the part to rest", func() bool {
 		waits, err := f.waits(ctx, loadState(t, f.Engine, f.state.ChannelID))
@@ -94,6 +98,7 @@ func TestEarlyWorkStopsForTheReviewAndGoesOn(t *testing.T) {
 	worker := store.Message{TargetMemberID: workerID(store.ProjectPartID(f.state.ProjectID, 2, "p-after")), Author: store.Author{Kind: "operator"}}
 	f.mu.Lock()
 	delete(f.workers, "p-after")
+	delete(f.workers, "p-next")
 	f.mu.Unlock()
 	if _, _, err := f.cfg.Store.Post(ctx, store.ChatPost{ProjectID: f.state.ProjectID, From: leadID(f.state.ProjectID), To: worker.TargetMemberID, Text: "Print its own name."}); err != nil {
 		t.Fatal(err)
@@ -119,10 +124,10 @@ func TestEarlyWorkStopsForTheReviewAndGoesOn(t *testing.T) {
 	}
 	f.waitFor("the review", func() bool { return len(f.lead) == 1 })
 	f.mu.Lock()
-	if f.began("p-after") {
-		t.Error("a message started a part that waits for its milestone")
+	if f.began("p-after") || f.began("p-next") || f.began("p-last") {
+		t.Error("a part that waits for its milestone started")
 	}
-	if !f.stopped["p-long"] || !strings.Contains(f.lead[0], "p-next (p-next)") || strings.Contains(f.lead[0], "p-long (") {
+	if !f.stopped["p-long"] || strings.Contains(f.lead[0], "p-next (p-next)") {
 		t.Errorf("stopped=%v, the Lead reads:\n%s", f.stopped, f.lead[0])
 	}
 	clear(f.workers)
@@ -131,21 +136,22 @@ func TestEarlyWorkStopsForTheReviewAndGoesOn(t *testing.T) {
 		t.Errorf("the page shows it as %q, %q", part.Status, part.Note)
 	}
 	goOn()
-	f.waitFor("both to go on", func() bool { return f.began("p-long", "p-after") })
+	f.waitFor("all to go on", func() bool { return f.began("p-long", "p-after", "p-next") })
 	f.mu.Lock()
-	if f.folders["p-long"] != long || !strings.Contains(f.workers["p-long"], "What this part builds on has changed") || f.began("p-next") {
+	if f.folders["p-long"] != long || !strings.Contains(f.workers["p-long"], "What this part builds on has changed") || f.began("p-last") {
 		t.Errorf("in %s after %s, with\n%s", f.folders["p-long"], long, f.workers["p-long"])
 	}
 	f.mu.Unlock()
 	s := loadState(t, f.Engine, f.state.ChannelID)
-	if s.Plan.Milestone.Number != 2 || len(s.Plan.current().Parts) != 3 || !s.Completed["p-next"].Early || s.Repository.Folder == "" {
+	if s.Plan.Milestone.Number != 2 || len(s.Plan.current().Parts) != 4 || s.Repository.Folder == "" {
 		t.Errorf("milestone 2 began with %+v", s.Plan)
 	}
-	if _, err := os.Stat(filepath.Join(s.Repository.Folder, "p-next.txt")); err != nil {
-		t.Errorf("what was finished wasn't delivered: %v", err)
+	if _, err := os.Stat(filepath.Join(s.Repository.Folder, "p-next.txt")); err == nil {
+		t.Error("work of the next milestone was delivered")
 	}
-	f.finish["p-long"] <- "Done."
-	f.finish["p-after"] <- "Done."
+	for _, id := range []string{"p-next", "p-long", "p-after", "p-last"} {
+		f.finish[id] <- "Done."
+	}
 	waitFor(t, "the project", func() bool { return loadState(t, f.Engine, f.state.ChannelID).Done })
 }
 
@@ -159,48 +165,41 @@ func TestEarlyWorkTakesNoTurns(t *testing.T) {
 	if s := loadState(t, f.Engine, f.state.ChannelID); s.Turns != 2 {
 		t.Errorf("%d turns count", s.Turns)
 	}
-	for _, id := range []string{"p-next", "p-main", "p-tests"} {
+	for _, id := range []string{"p-next", "p-main", "p-tests", "p-next"} { // once more in its milestone
 		f.finish[id] <- "Done."
 	}
 	waitFor(t, "the project", func() bool { return loadState(t, f.Engine, f.state.ChannelID).Done })
 }
 
-// When early work clashes with what is finished, nobody sorts that out before its
-// milestone begins.
-func TestEarlyWorkThatClashesRests(t *testing.T) {
+// Early work that clashes with the milestone before it is sorted out by its own
+// worker, once that is delivered.
+func TestEarlyWorkThatClashes(t *testing.T) {
 	t.Parallel()
 	f := earlyFixture(t, partSpec{ID: "p-next"})
 	f.writes = " was here\n"
 	f.answer = func(prompt string) leadTurn { return f.second(prompt) }
 	f.state.Plan.Parts = slices.Delete(f.state.Plan.Parts, 1, 2)
 	f.state.Plan.Revision++
-	more := f.state.Plan.Parts[0]
-	more.ID, more.Dependencies = "p-tests", []string{"p-main"}
-	last := more
-	last.ID, last.Dependencies = "p-last", []string{"p-tests"}
-	f.state.Plan.Parts = append(f.state.Plan.Parts, more, last)
-	f.finish[last.ID] = make(chan string, 2)
 	if err := errors.Join(f.projectPlan(t.Context(), f.state), f.save(t.Context(), f.state)); err != nil {
 		t.Fatal(err)
 	}
 	runEngine(t, f.Engine)
-	f.waitFor("the first two", func() bool { return f.began("p-main", "p-next") })
-	f.finish["p-main"] <- "Done."
-	f.waitFor("the second part", func() bool { return f.began("p-tests") })
+	f.waitFor("both", func() bool { return f.began("p-main", "p-next") })
 	f.finish["p-next"] <- "Done."
-	waitFor(t, "the clash", func() bool {
+	waitFor(t, "it to rest", func() bool {
 		part, _ := storedPart(t, f, "p-next")
-		return part.Status == "queued" && strings.HasPrefix(part.Note, "It stopped")
+		return part.Status == "queued" && strings.HasPrefix(part.Note, "It is ready")
 	})
 	f.mu.Lock()
-	if f.folders["conflict"] != "" {
-		t.Error("an agent resolves a conflict of the next milestone")
-	}
 	delete(f.workers, "p-next")
 	f.mu.Unlock()
-	f.finish["p-tests"] <- "Done."
-	f.finish["p-last"] <- "Done."
+	f.finish["p-main"] <- "Done."
 	f.waitFor("its worker to go on", func() bool { return f.began("p-next") })
+	f.mu.Lock()
+	if f.folders["conflict"] != "" || !strings.Contains(f.workers["p-next"], "What this part builds on has changed") {
+		t.Errorf("its worker reads:\n%s", f.workers["p-next"])
+	}
+	f.mu.Unlock()
 	f.finish["p-next"] <- "Done."
 	waitFor(t, "the project", func() bool { return loadState(t, f.Engine, f.state.ChannelID).Done })
 }
@@ -289,7 +288,7 @@ func TestEarlyWorkMakesRoom(t *testing.T) {
 	if f.folders["p-next"] != was {
 		t.Errorf("in %s after %s", f.folders["p-next"], was)
 	}
-	for _, id := range []string{"p-more", "p-next"} {
+	for _, id := range []string{"p-next", "p-more", "p-next"} { // once more in its milestone
 		f.finish[id] <- "Done."
 	}
 	waitFor(t, "the project", func() bool { return loadState(t, f.Engine, f.state.ChannelID).Done })
@@ -344,67 +343,13 @@ func TestAQuestionAboutEarlyWorkHoldsUpNothing(t *testing.T) {
 	}
 }
 
-// What is delivered is what the milestone's last part was checked on. So early
-// work comes in before that part begins, and what is ready later waits until its
-// own milestone begins, and has to pass its check again then.
-func TestNothingComesInAfterTheLastPartBegan(t *testing.T) {
-	t.Parallel()
-	for name, c := range map[string]struct {
-		order []string // in which the parts of the milestone and the early one finish
-		in    bool     // the early one is delivered with it
-	}{
-		"early work before the last part": {[]string{"p-next", "p-main", "p-tests"}, true},
-		"early work beside the last part": {[]string{"p-main", "p-next", "p-tests"}, false},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			f := earlyFixture(t, partSpec{ID: "p-next"})
-			f.state.Plan.Parts[1].Dependencies = []string{"p-main"}
-			if err := f.save(t.Context(), f.state); err != nil {
-				t.Fatal(err)
-			}
-			f.answer = func(prompt string) leadTurn { return f.second(prompt) }
-			runEngine(t, f.Engine)
-			for i, id := range c.order {
-				f.waitFor(id, func() bool { return f.began(id) })
-				f.finish[id] <- "Done."
-				if i < 2 && (id != "p-next" || c.in) {
-					waitFor(t, id+" to come in", func() bool { _, done := loadState(t, f.Engine, f.state.ChannelID).Completed[id]; return done })
-				} else if i < 2 {
-					waitFor(t, "it to rest", func() bool {
-						part, _ := storedPart(t, f, id)
-						return part.Status == "queued" && strings.HasPrefix(part.Note, "It is ready")
-					})
-					f.mu.Lock()
-					delete(f.workers, id)
-					f.mu.Unlock()
-				}
-			}
-			f.waitFor("the review", func() bool { return len(f.lead) == 1 })
-			f.mu.Lock()
-			if strings.Contains(f.lead[0], "p-next (p-next)") != c.in || !strings.Contains(f.lead[0], "The verified check") {
-				t.Errorf("the Lead reads:\n%s", f.lead[0])
-			}
-			f.mu.Unlock()
-			if !c.in {
-				f.waitFor("its worker to go on", func() bool { return f.began("p-next") })
-				f.finish["p-next"] <- "Done."
-			}
-			waitFor(t, "the project", func() bool { return loadState(t, f.Engine, f.state.ChannelID).Done })
-			if _, err := os.Stat(filepath.Join(f.state.Repository.Folder, "p-next.txt")); err != nil {
-				t.Error(err)
-			}
-		})
-	}
-}
-
 // What of a plan the app takes when a part begins early, or its milestone does.
 func TestWhatAPlanCanSayAboutEarlyParts(t *testing.T) {
 	t.Parallel()
 	base, first := initialPlan()
 	base.Parts = append(base.Parts, partSpec{ID: "p-next", Goal: "a", Milestone: 2, Requirements: []string{"r3"}, Dependencies: []string{"p-main"}, Check: base.Parts[0].Check},
 		partSpec{ID: "p-after", Goal: "b", Milestone: 2, Requirements: []string{"r3"}, Dependencies: []string{"p-next"}, Check: base.Parts[0].Check})
-	s := &projectState{Plan: base, Completed: map[string]partReceipt{"p-main": {ID: "p-main"}, "p-tests": {ID: "p-tests"}, "p-next": {ID: "p-next"}},
+	s := &projectState{Plan: base, Completed: map[string]partReceipt{"p-main": {ID: "p-main"}, "p-tests": {ID: "p-tests"}},
 		Requirements: []requirement{{ID: "r1"}, {ID: "r2"}, {ID: "r3"}, {ID: "r4"}},
 		Roadmap:      []milestone{first, {Number: 2, Requirements: []string{"r3"}}, {Number: 3, Requirements: []string{"r4"}}}}
 	part := func(id, requirement string, change func(*partSpec)) partSpec {
@@ -421,18 +366,15 @@ func TestWhatAPlanCanSayAboutEarlyParts(t *testing.T) {
 		changes planChanges
 		wrong   string // what the refusal says, "" for a plan that is fine
 	}{
-		"another early part":        {1, []partSpec{part("p-new", "r3", func(p *partSpec) { p.Milestone = 2 })}, planChanges{Keep: all}, ""},
-		"the current number":        {1, []partSpec{part("p-new", "r1", func(p *partSpec) { p.Milestone = 1 })}, planChanges{Keep: all}, ""},
-		"a later milestone":         {1, []partSpec{part("p-new", "r4", func(p *partSpec) { p.Milestone = 3 })}, planChanges{Keep: all}, "of its own milestone and of the next one"},
-		"another's requirement":     {1, []partSpec{part("p-new", "r1", func(p *partSpec) { p.Milestone = 2 })}, planChanges{Keep: all}, "unknown requirement r1"},
-		"the current one needs it":  {1, []partSpec{part("p-new", "r1", func(p *partSpec) { p.Dependencies = []string{"p-next"} })}, planChanges{Keep: all}, "for the next milestone"},
-		"without the finished one":  {1, nil, planChanges{Keep: []string{"p-main", "p-tests", "p-after"}, Cancel: []string{"p-next"}}, "is finished already"},
-		"its milestone begins":      {2, nil, planChanges{}, ""},
-		"with more parts":           {2, []partSpec{part("p-new", "r3", func(p *partSpec) { p.Dependencies = []string{"p-next"} })}, planChanges{}, ""},
-		"without the open one":      {2, nil, planChanges{Cancel: []string{"p-after"}}, ""},
-		"with another open one":     {2, []partSpec{part("p-after", "r3", nil)}, planChanges{}, ""},
-		"without the delivered one": {2, nil, planChanges{Cancel: []string{"p-next"}}, "is finished already"},
-		"the delivered one anew":    {2, []partSpec{part("p-next", "r3", nil)}, planChanges{}, "is finished already"},
+		"another early part":       {1, []partSpec{part("p-new", "r3", func(p *partSpec) { p.Milestone = 2 })}, planChanges{Keep: all}, ""},
+		"the current number":       {1, []partSpec{part("p-new", "r1", func(p *partSpec) { p.Milestone = 1 })}, planChanges{Keep: all}, ""},
+		"a later milestone":        {1, []partSpec{part("p-new", "r4", func(p *partSpec) { p.Milestone = 3 })}, planChanges{Keep: all}, "of its own milestone and of the next one"},
+		"another's requirement":    {1, []partSpec{part("p-new", "r1", func(p *partSpec) { p.Milestone = 2 })}, planChanges{Keep: all}, "unknown requirement r1"},
+		"the current one needs it": {1, []partSpec{part("p-new", "r1", func(p *partSpec) { p.Dependencies = []string{"p-next"} })}, planChanges{Keep: all}, "for the next milestone"},
+		"its milestone begins":     {2, nil, planChanges{}, ""},
+		"with more parts":          {2, []partSpec{part("p-new", "r3", func(p *partSpec) { p.Dependencies = []string{"p-next"} })}, planChanges{}, ""},
+		"without the open one":     {2, nil, planChanges{Cancel: []string{"p-after"}}, ""},
+		"with another open one":    {2, []partSpec{part("p-after", "r3", nil)}, planChanges{}, ""},
 	} {
 		revision := base.Revision
 		next := plan{Milestone: milestone{Number: tc.number}, Revision: revision + 1, BasedOn: &revision, Parts: tc.parts, Changes: tc.changes}
@@ -447,10 +389,6 @@ func TestWhatAPlanCanSayAboutEarlyParts(t *testing.T) {
 	accept := leadTurn{Done: true, Review: &review{Milestone: 1, Revision: short.Revision, Verdict: "accept", Summary: "Ready."}}
 	if err := validateReview(s, accept); err == nil || !strings.Contains(err.Error(), "cancel there") {
 		t.Errorf("the project ended with an open part: %v", err)
-	}
-	s.Completed["p-after"] = partReceipt{ID: "p-after"}
-	if err := validateReview(s, accept); err != nil {
-		t.Errorf("finished early parts keep it from ending: %v", err)
 	}
 }
 

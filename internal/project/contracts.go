@@ -326,11 +326,6 @@ func (s *projectState) validateRevision(out leadTurn, number int) error {
 		return errors.New("a changed roadmap comes with a plan revision; keep the parts that go on")
 	}
 	before := s.before(number)
-	for _, part := range before.Parts {
-		if receipt, done := s.Completed[part.ID]; done && (receipt.Early || part.Milestone != 0 || number != s.Plan.Milestone.Number) && !slices.Contains(out.Plan.Changes.Keep, part.ID) {
-			return fmt.Errorf("part %s is finished already: keep it, and plan a new part for what should change", part.ID)
-		}
-	}
 	return validatePlan(*out.Plan, &before, roadmap[number-1], roadmap[number:]...)
 }
 
