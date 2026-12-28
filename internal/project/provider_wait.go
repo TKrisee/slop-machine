@@ -114,16 +114,3 @@ func (e *Engine) wakeEarly(ctx context.Context, resting map[string]*leadRests) e
 	}
 	return err
 }
-
-// waitOn turns a failure into the wait it calls for and says which it chose:
-// the access card, the provider's reset as a pause, or none. On a wait the
-// caller stops there and returns err.
-func (e *Engine) waitOn(ctx context.Context, s *projectState, cause error) (holdKind, error) {
-	if handled, err := e.pauseForPermission(ctx, s, cause, ""); handled || err != nil {
-		return waitAccess, err
-	}
-	if handled, err := e.waitForProvider(ctx, s, cause); handled {
-		return waitPaused, err
-	}
-	return "", nil
-}

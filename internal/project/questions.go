@@ -211,14 +211,11 @@ func (e *Engine) answerCard(ctx context.Context, s *projectState, message store.
 	if cause == nil || ctx.Err() != nil {
 		return cause
 	}
-	switch wait, err := e.waitOn(ctx, s, cause); {
-	case wait == waitPaused && s.until().IsZero():
-		// A provider wait with no known reset holds the answer until Resume.
-		return errors.Join(cause, err)
-	case wait != "":
+	limited, err := e.waitForProvider(ctx, s, cause)
+	if limited && !s.until().IsZero() {
 		return err
 	}
-	return cause
+	return errors.Join(cause, err) // without a known reset the answer waits for Resume
 }
 
 func (e *Engine) applyAnswer(ctx context.Context, s *projectState, message store.Message) error {

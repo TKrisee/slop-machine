@@ -557,7 +557,7 @@ func TestRevisionRebuildPreservesKeptPartAndDropsCanceledPart(t *testing.T) {
 	}
 	// A crash after the revision moved the ref but before the plan was saved:
 	// the restart goes back to the saved parts' chain.
-	if err := engine.stageRevision(ctx, state, next); err != nil {
+	if _, err := engine.lineUp(ctx, state, next, next.Changes.Keep); err != nil {
 		t.Fatal(err)
 	}
 	state = loadState(t, engine, state.ChannelID)
@@ -567,7 +567,7 @@ func TestRevisionRebuildPreservesKeptPartAndDropsCanceledPart(t *testing.T) {
 	if tip, err := git.InternalTip(ctx, state.Repository); err != nil || tip != second.Commit {
 		t.Fatalf("restart did not go back to the saved chain: %s %v", tip, err)
 	}
-	if err := engine.stageRevision(ctx, state, next); err != nil {
+	if _, err := engine.lineUp(ctx, state, next, next.Changes.Keep); err != nil {
 		t.Fatal(err)
 	}
 	applyRevision(state, next)
@@ -726,7 +726,7 @@ func TestKeptPartConflictingInRevisionDoesNotBlockCleanup(t *testing.T) {
 	// re-apply it on the milestone's start.
 	r := newKeptPartRevision(t, engine, state, "result.txt", "synthetic\nkept\n")
 	kept, next := r.kept, r.next
-	if err := engine.stageRevision(ctx, state, next); err != nil {
+	if _, err := engine.lineUp(ctx, state, next, next.Changes.Keep); err != nil {
 		t.Fatal(err)
 	}
 	if _, done := state.Completed[kept.ID]; done {

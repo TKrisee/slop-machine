@@ -343,9 +343,9 @@ func validatePlan(next plan, previous *plan, expected milestone) error {
 	} else if next.BasedOn == nil || *next.BasedOn != previous.Revision || next.Revision != previous.Revision+1 {
 		return fmt.Errorf("new plan must advance revision %d by one", previous.Revision)
 	}
-	byID := make(map[string]partSpec)
+	known := make(map[string]bool)
 	for _, part := range next.Parts {
-		if !partID.MatchString(part.ID) || byID[part.ID].ID != "" {
+		if !partID.MatchString(part.ID) || known[part.ID] {
 			return fmt.Errorf("part id %q must be unique and match p-[a-z0-9-]", part.ID)
 		}
 		if err := validateCheck(part.Check); err != nil {
@@ -356,28 +356,20 @@ func validatePlan(next plan, previous *plan, expected milestone) error {
 				return fmt.Errorf("part %s covers unknown requirement %s", part.ID, id)
 			}
 		}
-		byID[part.ID] = part
-	}
-	pending := make(map[string]bool)
-	for id := range byID {
-		pending[id] = true
-	}
-	for len(pending) > 0 {
-		before := len(pending)
-		for id := range pending {
-			ready := true
-			for _, dep := range byID[id].Dependencies {
-				if byID[dep].ID == "" {
-					return fmt.Errorf("part %s depends on unknown part %s", id, dep)
-				}
-				ready = ready && !pending[dep]
-			}
-			if ready {
-				delete(pending, id)
+		for _, dep := range part.Dependencies {
+			if next.part(dep).ID == "" {
+				return fmt.Errorf("part %s depends on unknown part %s", part.ID, dep)
 			}
 		}
-		if len(pending) == before {
+		known[part.ID] = true
+	}
+	for done := map[string]bool{}; len(done) < len(next.Parts); {
+		ready := readyParts(next, done)
+		if len(ready) == 0 {
 			return fmt.Errorf("part dependencies contain a cycle")
+		}
+		for _, part := range ready {
+			done[part.ID] = true
 		}
 	}
 	return validateChanges(next, previous)
@@ -387,24 +379,18 @@ func validatePlan(next plan, previous *plan, expected milestone) error {
 // finished work is reused, so it must be unchanged; every other part of the
 // previous revision must be cancelled, so its worker stops.
 func validateChanges(next plan, before *plan) error {
-	old := make(map[string]partSpec)
+	var old plan
 	if before != nil && next.Milestone.Number == before.Milestone.Number {
-		for _, part := range before.Parts {
-			old[part.ID] = part
-		}
-	}
-	current := make(map[string]partSpec)
-	for _, part := range next.Parts {
-		current[part.ID] = part
+		old = *before
 	}
 	for _, id := range next.Changes.Keep {
-		if old[id].ID == "" || !samePart(old[id], current[id]) {
+		if part := old.part(id); part.ID == "" || !samePart(part, next.part(id)) {
 			return fmt.Errorf("kept part %q must be unchanged from the previous revision", id)
 		}
 	}
-	for id := range old {
-		if !slices.Contains(next.Changes.Keep, id) && !slices.Contains(next.Changes.Cancel, id) {
-			return fmt.Errorf("previous part %q must be kept or cancelled", id)
+	for _, part := range old.Parts {
+		if !slices.Contains(next.Changes.Keep, part.ID) && !slices.Contains(next.Changes.Cancel, part.ID) {
+			return fmt.Errorf("previous part %q must be kept or cancelled", part.ID)
 		}
 	}
 	return nil

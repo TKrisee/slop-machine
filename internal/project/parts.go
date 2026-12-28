@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -32,22 +33,12 @@ type partResult struct {
 	failures        []learningFailure
 }
 
-func readyParts(p plan, completed map[string]partReceipt) []partSpec {
-	ready := []partSpec{}
-	for _, part := range p.Parts {
-		if _, ok := completed[part.ID]; ok {
-			continue
-		}
-		canRun := true
-		for _, dep := range part.Dependencies {
-			_, ok := completed[dep]
-			canRun = canRun && ok
-		}
-		if canRun {
-			ready = append(ready, part)
-		}
-	}
-	return ready
+// readyParts are the parts that can start once those in completed are done.
+func readyParts[T any](p plan, completed map[string]T) []partSpec {
+	open := func(id string) bool { _, done := completed[id]; return !done }
+	return slices.DeleteFunc(slices.Clone(p.Parts), func(part partSpec) bool {
+		return !open(part.ID) || slices.ContainsFunc(part.Dependencies, open)
+	})
 }
 
 // building reports whether the milestone has begun and some of its parts can
@@ -540,11 +531,7 @@ func (s *projectState) waitForDrops() {
 // parts the saved milestone counts as done: the saved parts are the record,
 // and Git's ref follows them after a crash or once a part was reopened.
 func (e *Engine) syncIntegration(ctx context.Context, s *projectState) error {
-	kept := make(map[string]bool, len(s.Completed))
-	for id := range s.Completed {
-		kept[id] = true
-	}
-	changed, err := e.lineUp(ctx, s, s.Plan, kept)
+	changed, err := e.lineUp(ctx, s, s.Plan, slices.Collect(maps.Keys(s.Completed)))
 	if err != nil || !changed {
 		return err
 	}
@@ -559,7 +546,7 @@ func (e *Engine) syncIntegration(ctx context.Context, s *projectState) error {
 // no longer done, so its worker builds it again.
 // It reports whether the finished parts changed, which the caller saves; after
 // a crash before that, syncIntegration does the same from the saved ones.
-func (e *Engine) lineUp(ctx context.Context, s *projectState, next plan, kept map[string]bool) (changed bool, err error) {
+func (e *Engine) lineUp(ctx context.Context, s *projectState, next plan, kept []string) (changed bool, err error) {
 	for _, member := range s.Members {
 		expected, err := e.cfg.Workspaces.InternalTip(ctx, member.Repository)
 		if err != nil {
@@ -571,7 +558,7 @@ func (e *Engine) lineUp(ctx context.Context, s *projectState, next plan, kept ma
 			receipt, done := s.Completed[part.ID]
 			project := receipt.Integration.Worktree.Project
 			here := project.Equal(member.Repository) || len(s.Members) == 1 && project.Equal(workspace.Project{})
-			if done && kept[part.ID] && here && receipt.Integration.Commit != receipt.Integration.Worktree.Base &&
+			if done && slices.Contains(kept, part.ID) && here && receipt.Integration.Commit != receipt.Integration.Worktree.Base &&
 				!e.cfg.Workspaces.Contains(ctx, member.Repository, member.start(), receipt.Integration.Commit) { // not one that is online
 				parts = append(parts, part)
 				if depth[part.ID], err = e.cfg.Workspaces.Depth(ctx, member.Repository, receipt.Integration.Commit); err != nil {
@@ -622,9 +609,6 @@ func checkFailure(result checks.Result) error {
 func workerPartInput(packet, worktree, needs string, part partSpec) string {
 	input := fmt.Sprintf("Your part is %s (%s). Work only in %s.\nGoal: %s\nRequirements:\n- %s\nThe rest of the project's state is in %s: the request, the plan, the Lead's notes and the finished parts. It is long, so search it for what you miss here.",
 		part.ID, part.Title, worktree, part.Goal, needs, packet)
-	if len(part.Submodules)+len(part.ReadSubmodules) > 0 {
-		input += fmt.Sprintf("\nWritable submodules: %v. Read-only submodules: %v. These are local paths under your checkout; the app commits child changes and records the pointers.", part.Submodules, part.ReadSubmodules)
-	}
 	if part.Image {
 		input += "\nYou have this part because you can generate pictures yourself, with image_gen. Use it where it gives the best result, and draw with code where that does. First open each reference picture the goal names with your tool for viewing images, view_image: image_gen goes by what you have looked at. The app puts what it makes into generated_images/ of your worktree: move it to the project's requested path. Then run the check. Show it in the chat."
 	}

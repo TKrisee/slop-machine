@@ -46,7 +46,7 @@ func (e *Engine) execute(ctx context.Context, s *projectState) error {
 		if errors.Is(err, errInputPending) {
 			return err // the run loop hands the queued message to the Lead first
 		}
-		if wait, waitErr := e.waitOn(ctx, s, err); wait != "" {
+		if limited, waitErr := e.waitForProvider(ctx, s, err); limited {
 			return waitErr
 		}
 		if handled, repairErr := e.repairWorkFailure(ctx, s, err); handled {

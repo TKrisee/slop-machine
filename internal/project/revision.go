@@ -32,7 +32,8 @@ func (e *Engine) applyLead(ctx context.Context, s *projectState, out leadTurn, s
 		out.Plan.settleChanges()
 	}
 	if revise && !s.Done {
-		if err := e.stageRevision(ctx, s, *out.Plan); err != nil {
+		// The parts it cancels leave the combined work before the plan is saved.
+		if _, err := e.lineUp(ctx, s, *out.Plan, out.Plan.Changes.Keep); err != nil {
 			return err
 		}
 	}
@@ -66,15 +67,4 @@ func (e *Engine) applyLead(ctx context.Context, s *projectState, out leadTurn, s
 		return err
 	}
 	return e.projectPlan(ctx, s)
-}
-
-// stageRevision takes the parts the Lead cancels out of the combined work,
-// before the caller saves the revised plan.
-func (e *Engine) stageRevision(ctx context.Context, s *projectState, next plan) error {
-	kept := make(map[string]bool, len(next.Changes.Keep))
-	for _, id := range next.Changes.Keep {
-		kept[id] = true
-	}
-	_, err := e.lineUp(ctx, s, next, kept)
-	return err
 }

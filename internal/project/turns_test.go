@@ -155,7 +155,7 @@ func TestPartThatChangesNothingIsFinishedWhenItsCheckPasses(t *testing.T) {
 	// saved plan, as after a crash, the next pass restores the saved parts.
 	revised := p.state.Plan
 	revised.Changes.Keep = []string{"p-together"}
-	if err := p.engine.stageRevision(ctx, p.state, revised); err != nil {
+	if _, err := p.engine.lineUp(ctx, p.state, revised, revised.Changes.Keep); err != nil {
 		t.Fatal(err)
 	}
 	p.run(t)
