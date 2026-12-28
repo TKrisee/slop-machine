@@ -6,7 +6,7 @@ Slop Machine is a local app for macOS, Linux and Windows. You say in a chat what
 
 **[Download it for Mac, Windows or Linux](https://tkrisee.github.io/slop-machine/)**, or let Codex or Claude Code set it up: `Set up Slop Machine from https://github.com/TKrisee/slop-machine and follow its SETUP.md.`
 
-You need Git and the Codex CLI, and Claude Code if you want Claude agents too. [Install and start](docs/install.md) has the versions and what each system needs.
+You need Git, the Codex CLI, and an account for Codex or Claude. For Claude agents you also need Claude Code. With Claude alone, Codex only lends its sandbox and nobody has to sign in to it. [Install and start](docs/install.md) has the versions and what each system needs.
 
 ## What it does
 

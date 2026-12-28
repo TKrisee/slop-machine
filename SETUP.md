@@ -10,8 +10,9 @@ Read **Requirements** in [docs/install.md](docs/install.md), and **On Linux** on
 
 - The system: a Mac with an Apple chip, Windows on Intel or AMD, or Linux on Intel, AMD or ARM. There is no download for others: say so and stop.
 - `git --version`
-- `codex --version` and `codex login status`. Codex is needed even if Claude does all the work.
-- `claude --version` and `claude auth status`, if the user wants Claude agents too.
+- `codex --version`. Codex has to be installed even if Claude does all the work, because the app uses its sandbox. `codex login status` only matters if the user wants Codex agents.
+- `claude --version` and `claude auth status`, if the user wants Claude agents.
+- At least one of the two has to be signed in. Ask the user which subscriptions they have, and never have them open an account only for this.
 - Whether Slop Machine is already here. Look for a running one too: `pgrep -fl slop-machine`, on Windows `Get-Process 'Slop Machine'`. If there is one, this is an update: the user presses **Update now** under **Settings** > **About**, and the app does the rest. A computer that helps another one has no such button and gets that one's version by itself, so do it on the main one. Go on here only for a version before 0.7.0, which has no button either, or when it can't do it, and give all their computers the same version. Then the user first presses **Stop Slop Machine** under **Settings** > **App & storage**, when no agent is at work.
 
 Install what is missing or too old in the way its own documentation says. For a sign-in, `codex login` or `claude auth login`, tell the user how to open a terminal and give them one line at a time to paste.
