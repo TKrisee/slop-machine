@@ -203,9 +203,15 @@ type office struct {
 	folders       []workspace.Checkout
 }
 
-func newOffice(t *testing.T) *office {
+func newOffice(t *testing.T) *office { return patientOffice(t, grace) }
+
+// patientOffice has a main computer that bridges breaks of this length.
+func patientOffice(t *testing.T, breaks time.Duration) *office {
 	t.Helper()
 	o := &office{t: t, main: newComputer(t), helper: newComputer(t)}
+	o.main.Close()
+	o.main.cfg.Grace = breaks
+	o.main.start()
 	root := t.TempDir()
 	for name, files := range map[string]gittest.Files{"game": {"a.txt": "one\n", ".gitignore": "/Finished/\n/cache/\n/built/\n"}, "notes": {"n.txt": "first\n"}} {
 		gittest.Repo(t, filepath.Join(root, name), files)
@@ -931,6 +937,29 @@ func TestTheOwnerRemovesAComputer(t *testing.T) {
 	}
 	if err := there.Drop(t.Context(), o.project, tree); err != nil {
 		t.Error(err)
+	}
+}
+
+// The app ends only once the sessions are closed, and one on a computer that
+// has just gone away can't be.
+func TestTheAppEndsWhileAComputerIsAway(t *testing.T) {
+	t.Parallel()
+	o := patientOffice(t, time.Hour) // it may come back at any time
+	there, tree := o.part()
+	o.helper.agent = func(a *agent) (any, string) {
+		<-a.stopped.Done()
+		return nil, runner.OutcomeInterrupted
+	}
+	ctx, end := context.WithCancel(t.Context())
+	var ended time.Time
+	_, err := o.ask(ctx, o.sit(there, tree), bench.Seat{}, "Begin", func(*runner.Turn) {
+		o.cable.set(true)
+		ended = time.Now()
+		o.main.stop()
+		end()
+	})
+	if took := time.Since(ended); err == nil || took > 30*time.Second {
+		t.Errorf("the app waits %v for it: %v", took, err)
 	}
 }
 

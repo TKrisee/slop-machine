@@ -116,6 +116,9 @@ func New(ctx context.Context, cfg Config) (*Computers, error) {
 		// 20 GB is more than a part should ever make, and less than would fill a disk.
 		files: transfer.Main{Root: filepath.Join(cfg.Data, "away"), Workspaces: cfg.Bench.Workspaces, Limit: 20 << 30}}
 	c.ctx, c.stop = context.WithCancel(ctx)
+	// When the app ends, the engine closes its sessions before it has this
+	// closed. Those on a computer that has just gone away end there by themselves.
+	context.AfterFunc(c.ctx, func() { time.AfterFunc(5*time.Second, c.Close) })
 	settings, err := c.store.Settings(ctx)
 	if err != nil {
 		return nil, err
