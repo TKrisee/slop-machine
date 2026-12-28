@@ -105,7 +105,7 @@ func (e *Engine) offerWork(ctx context.Context, now time.Time) error {
 				Text: "Workers are free while a lot still waits. The Lead looks at what can start now."}); err != nil {
 				return err
 			}
-			e.signal()
+			e.Wake()
 		}
 	}
 	return nil

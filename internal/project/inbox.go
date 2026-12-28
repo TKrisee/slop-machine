@@ -53,13 +53,13 @@ func (e *Engine) listen(at *seat, turn steerer) func() {
 	e.activeMu.Lock()
 	e.live[at.member] = &liveTurn{seat: at, turn: turn, offered: map[string]bool{}, spoke: time.Now(), began: time.Now()}
 	e.activeMu.Unlock()
-	e.signal()
+	e.Wake()
 	return func() {
 		e.activeMu.Lock()
 		delete(e.live, at.member)
 		e.activeMu.Unlock()
 		at.giving.Wait()
-		e.signal()
+		e.Wake()
 	}
 }
 
@@ -83,7 +83,7 @@ func (e *Engine) leave(at *seat) {
 	delete(e.seats, at.channelID)
 	e.wakeBuild(at.channelID)
 	e.activeMu.Unlock()
-	e.signal()
+	e.Wake()
 }
 
 // letGo makes messages wait again, unless they are handled.
@@ -144,7 +144,7 @@ func (e *Engine) handOver(ctx context.Context, s *projectState, messages []store
 // waiting. A worker's message is handled then; the Lead's is once its result
 // is saved, because that can carry the answer or a new plan.
 func (e *Engine) give(ctx context.Context, s *projectState, live *liveTurn, message store.Message) {
-	defer e.signal()
+	defer e.Wake()
 	_, text, err := e.invocation(ctx, message)
 	if err != nil {
 		_ = e.rejectSkillCommand(ctx, message, err)
@@ -207,7 +207,7 @@ func (e *Engine) leadLine(ctx context.Context, s *projectState, message store.Me
 // Lead alone, and the author would ask what they mean.
 func (e *Engine) Reacted(ctx context.Context, on store.Message, emoji string) {
 	if on.Card.AgentQuestion() && on.Card.Answered == emoji {
-		e.signal() // the answer to their question reaches them as a message
+		e.Wake() // the answer to their question reaches them as a message
 		return
 	}
 	meant := "When the message has more than one thing in it and you can't tell which they mean, ask them in a sentence."
@@ -289,7 +289,7 @@ func (e *Engine) hand(channelID string, change stateChange) {
 	if !building {
 		e.preempt(channelID, "stop")
 	}
-	e.signal()
+	e.Wake()
 }
 
 // applyHanded applies the changes that wait for the project's job.

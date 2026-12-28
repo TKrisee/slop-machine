@@ -218,13 +218,10 @@ func TestStopAndRemoveEndTheTester(t *testing.T) {
 	folder := next(t, trying)
 	command := func(kind string) {
 		t.Helper()
-		message, err := e.cfg.Store.QueueControl(ctx, s.ProjectID, kind, kind)
-		if err == nil {
-			err = e.Submit(ctx, message)
-		}
-		if err != nil {
+		if _, err := e.cfg.Store.QueueControl(ctx, s.ProjectID, kind, kind); err != nil {
 			t.Fatal(err)
 		}
+		e.Wake()
 	}
 	command("stop")
 	waitFor(t, "Stop to end the Tester", func() bool { return gone(folder) })

@@ -295,7 +295,7 @@ func (e *Engine) settleAccess(ctx context.Context, s *projectState, allowed bool
 	if errors.Is(err, errInputPending) { // the Lead is busy: it reads this next
 		_, err = e.cfg.Store.SendAppMessage(ctx, store.AppMessageInput{ChannelID: s.ChannelID, ClientID: stoppedNote + ":" + rand.Text(), TargetMemberID: leadID(s.ProjectID),
 			Text: "The Lead is still busy with something else and plans around this next.", Detail: declined + " Return a revised plan that neither needs nor names it."})
-		e.signal()
+		e.Wake()
 	}
 	if handled {
 		return err

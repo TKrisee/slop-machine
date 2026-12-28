@@ -53,7 +53,7 @@ func (e *Engine) answerOnce(ctx context.Context, s *projectState, message store.
 			e.unheard[message.ID] = false
 			e.activeMu.Unlock()
 			e.letGo(message)
-			e.signal()
+			e.Wake()
 		}()
 	}
 	answer, err := e.leadAnswer(ctx, s, message)

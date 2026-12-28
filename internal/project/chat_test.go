@@ -163,12 +163,10 @@ func (f *chatFixture) worker(part string) string {
 func (f *chatFixture) send(text, to string) store.Message {
 	f.t.Helper()
 	message, err := f.cfg.Store.Send(f.t.Context(), store.SendInput{ClientID: text, ChannelID: f.state.ChannelID, Text: text, TargetMemberID: to})
-	if err == nil {
-		err = f.Submit(f.t.Context(), message)
-	}
 	if err != nil {
 		f.t.Fatal(err)
 	}
+	f.Wake()
 	return message
 }
 
@@ -345,10 +343,8 @@ func TestAPauseAtTheEndOfTheBuildHolds(t *testing.T) {
 		if !last {
 			return nil
 		}
-		message, err := f.cfg.Store.QueueControl(t.Context(), f.state.ProjectID, "late", "pause")
-		if err == nil {
-			err = f.Submit(t.Context(), message)
-		}
+		_, err := f.cfg.Store.QueueControl(t.Context(), f.state.ProjectID, "late", "pause")
+		f.Wake()
 		time.Sleep(300 * time.Millisecond)
 		return err
 	}
@@ -643,13 +639,10 @@ func TestTheChatGoesOnWhileAPauseWaits(t *testing.T) {
 	f := newChatFixture(t)
 	runEngine(t, f.Engine)
 	press := func(id, action string) {
-		message, err := f.cfg.Store.QueueControl(t.Context(), f.state.ProjectID, id, action)
-		if err == nil {
-			err = f.Submit(t.Context(), message)
-		}
-		if err != nil {
+		if _, err := f.cfg.Store.QueueControl(t.Context(), f.state.ProjectID, id, action); err != nil {
 			t.Fatal(err)
 		}
+		f.Wake()
 	}
 	f.waitFor("both workers", func() bool { return len(f.workers) == 2 })
 	control := func(want string) {
@@ -1319,7 +1312,7 @@ func TestAPartWaitsForTheAnswerToItsWorker(t *testing.T) {
 		} else if _, err := f.cfg.Store.QueueAnswer(t.Context(), question.ID, "press", "", "1"); err != nil {
 			t.Fatal(err)
 		}
-		f.signal()
+		f.Wake()
 		f.waitFor("the worker to go on", func() bool { return f.workers["p-main"] != "" })
 		context, err := os.ReadFile(filepath.Join(f.cfg.Store.ProjectDir(f.state.ProjectID), "context.json"))
 		if err != nil || !strings.Contains(string(context), map[bool]string{false: "Looks good", true: "The door is fine."}[typed]) {
@@ -1363,7 +1356,7 @@ func TestAStoppedPartWaitsForAnotherOne(t *testing.T) {
 				return err == nil && len(waits) == 1 && len(f.waiting()) == 0
 			})
 			for range 5 { // a look of the engine starts nothing
-				f.signal()
+				f.Wake()
 				time.Sleep(20 * time.Millisecond)
 			}
 			f.mu.Lock()
@@ -1391,7 +1384,7 @@ func TestAStoppedPartWaitsForAnotherOne(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			f.signal()
+			f.Wake()
 			f.waitFor("the worker to go on", func() bool { return strings.Contains(f.workers["p-main"], brief) })
 			if waits, err := f.waits(t.Context(), f.state); err != nil || len(waits) != 0 {
 				t.Errorf("it still waits: %v, %v", waits, err)

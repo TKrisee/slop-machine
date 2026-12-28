@@ -98,7 +98,7 @@ func (e *Engine) wakeEarly(ctx context.Context, resting map[string]*leadRests) e
 	for channel, rest := range resting {
 		if slices.ContainsFunc(rest.providers, back) {
 			delete(resting, channel)
-			e.signal()
+			e.Wake()
 		}
 	}
 	states, err := e.load(ctx)

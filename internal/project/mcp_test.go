@@ -154,10 +154,10 @@ func TestAWorkersCallWaitsForTheCustomer(t *testing.T) {
 	}
 	press := func(action string) {
 		t.Helper()
-		message, err := f.cfg.Store.QueueControl(ctx, f.state.ProjectID, action, action)
-		if err = errors.Join(err, f.Submit(ctx, message)); err != nil {
+		if _, err := f.cfg.Store.QueueControl(ctx, f.state.ProjectID, action, action); err != nil {
 			t.Fatal(err)
 		}
+		f.Wake()
 	}
 	card := func() store.Message {
 		t.Helper()

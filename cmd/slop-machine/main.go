@@ -220,7 +220,7 @@ func runWithOptions(ctx context.Context, dataDirectory string, noBrowser, enable
 			}
 			config.AgentProblem = reportAgentStartupProblem(serviceContext, database, err)
 		} else {
-			config.SubmitProjectInput = agents.engine.Submit
+			config.WakeProjects = agents.engine.Wake
 			config.Reacted = agents.engine.Reacted
 			config.RulesChanged = agents.engine.RulesChanged
 			config.RemoveProject = agents.engine.RemoveProject
@@ -255,13 +255,7 @@ func runWithOptions(ctx context.Context, dataDirectory string, noBrowser, enable
 	if err != nil {
 		return fmt.Errorf("listen for local relaunches: %w", err)
 	}
-	open := func() error {
-		url, err := handler.LaunchURL()
-		if err != nil {
-			return err
-		}
-		return openOnScreen(serviceContext, url)
-	}
+	open := func() error { return openOnScreen(serviceContext, handler.LaunchURL()) }
 	launcherDone := make(chan struct{})
 	go func() {
 		defer close(launcherDone)
@@ -291,11 +285,7 @@ func runWithOptions(ctx context.Context, dataDirectory string, noBrowser, enable
 		}
 	}
 	if updated.port != port && (updated.port != 0 || !loginLaunch) {
-		url, err := handler.LaunchURL()
-		if err != nil {
-			_ = httpServer.Close()
-			return fmt.Errorf("create launch URL: %w", err)
-		}
+		url := handler.LaunchURL()
 		if noBrowser {
 			fmt.Println(url)
 		} else if err := openOnScreen(ctx, url); err != nil {

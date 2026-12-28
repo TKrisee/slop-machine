@@ -18,7 +18,7 @@ type answerInput struct {
 }
 
 func (s *Server) answer(ctx context.Context, input answerInput) (any, error) {
-	return s.queued(ctx)(s.Store.QueueAnswer(ctx, input.MessageID, input.ClientID, input.Text, input.OptionID))
+	return s.queued(s.Store.QueueAnswer(ctx, input.MessageID, input.ClientID, input.Text, input.OptionID))
 }
 
 type controlInput struct {
@@ -28,29 +28,17 @@ type controlInput struct {
 }
 
 func (s *Server) control(ctx context.Context, input controlInput) (any, error) {
-	return s.queued(ctx)(s.Store.QueueControl(ctx, input.ProjectID, input.ClientID, input.Action))
+	return s.queued(s.Store.QueueControl(ctx, input.ProjectID, input.ClientID, input.Action))
 }
 
-// queued wakes the project engine for a sent message, answer or control. It
-// is already committed, so a failed wake is left to startup recovery.
-func (s *Server) queued(ctx context.Context) func(store.Message, error) (any, error) {
-	return func(message store.Message, err error) (any, error) {
-		if err != nil {
-			return nil, err
-		}
-		if message.Author.Kind == "operator" { // the press on a call's card is no message
-			s.wake(ctx, message)
-		}
-		return map[string]any{"ok": true, "message": message}, nil
+// queued wakes the project engine for a sent message, answer or control, which
+// is already saved.
+func (s *Server) queued(message store.Message, err error) (any, error) {
+	// The press on a call's card is no message.
+	if err == nil && message.Author.Kind == "operator" && s.WakeProjects != nil {
+		s.WakeProjects()
 	}
-}
-
-func (s *Server) wake(ctx context.Context, message store.Message) {
-	if s.SubmitProjectInput != nil {
-		if err := s.SubmitProjectInput(context.WithoutCancel(ctx), message); err != nil {
-			s.Logger.Error("could not wake project engine", "error", err)
-		}
-	}
+	return map[string]any{"ok": true, "message": message}, err
 }
 
 type idInput struct {

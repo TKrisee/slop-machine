@@ -56,11 +56,11 @@ type Config struct {
 
 	// Set when agent runs started. Without them the chat stays usable and
 	// AgentProblem says why work is paused.
-	SubmitProjectInput func(context.Context, store.Message) error
-	Reacted            func(ctx context.Context, on store.Message, emoji string)
-	RulesChanged       func(ctx context.Context, channelID, news string)
-	RemoveProject      func(context.Context, string) error
-	FolderRemoved      func(ctx context.Context, projectID string)
+	WakeProjects  func() // to look at the messages they haven't handled
+	Reacted       func(ctx context.Context, on store.Message, emoji string)
+	RulesChanged  func(ctx context.Context, channelID, news string)
+	RemoveProject func(context.Context, string) error
+	FolderRemoved func(ctx context.Context, projectID string)
 	// UpdateFolder brings the finished work into the project's folder, and
 	// FolderBehind counts what isn't in there yet.
 	UpdateFolder func(ctx context.Context, projectID string, anyway bool, seen []string) (store.FolderUpdate, error)
@@ -113,25 +113,20 @@ func (s *Server) applyRuntime(ctx context.Context, settings *store.Settings) []s
 	return view.Usage
 }
 
-func randomToken() (string, error) {
+func randomToken() string {
 	var token [32]byte
-	if _, err := rand.Read(token[:]); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(token[:]), nil
+	_, _ = rand.Read(token[:]) // never fails
+	return hex.EncodeToString(token[:])
 }
 
-func (s *Server) LaunchURL() (string, error) {
-	token, err := randomToken()
-	if err != nil {
-		return "", err
-	}
+func (s *Server) LaunchURL() string {
+	token := randomToken()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := time.Now()
 	maps.DeleteFunc(s.bootstrap, func(_ string, expiry time.Time) bool { return !expiry.After(now) })
 	s.bootstrap[token] = now.Add(bootstrapTTL)
-	return s.origin + "/#t=" + token, nil
+	return s.origin + "/#t=" + token
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -332,11 +327,7 @@ func (s *Server) startSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !s.authenticated(r) {
-		value, err := randomToken()
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "Could not start the browser session")
-			return
-		}
+		value := randomToken()
 		if err := s.Store.SaveBrowserSession(r.Context(), sha256.Sum256([]byte(value)), time.Now().Add(sessionIdle)); err != nil {
 			s.Logger.Error("could not save browser session", "error", err)
 			writeError(w, http.StatusInternalServerError, "Could not start the browser session")
@@ -390,7 +381,7 @@ func (s *Server) snapshot(w http.ResponseWriter, r *http.Request) {
 		AgentProblem string               `json:"agentProblem,omitempty"`
 		SessionKey   string               `json:"sessionKey"`
 		Computers    *store.ComputersView `json:"computers,omitempty"`
-	}{snapshot, s.SubmitProjectInput != nil, s.AgentProblem, key, s.computersView()})
+	}{snapshot, s.WakeProjects != nil, s.AgentProblem, key, s.computersView()})
 }
 
 func (s *Server) messages(w http.ResponseWriter, r *http.Request) {
@@ -409,7 +400,7 @@ func (s *Server) messages(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) send(ctx context.Context, input store.SendInput) (any, error) {
-	return s.queued(ctx)(s.Store.Send(ctx, input))
+	return s.queued(s.Store.Send(ctx, input))
 }
 
 func cursor(raw string) (int64, bool) {

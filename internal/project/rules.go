@@ -91,7 +91,7 @@ func (e *Engine) keepRules(ctx context.Context, s *projectState, out *leadTurn) 
 // the news at its next step, when the talk it came from may be over.
 func (e *Engine) RulesChanged(ctx context.Context, channelID, news string) {
 	ctx = context.WithoutCancel(ctx)
-	e.signal()
+	e.Wake()
 	e.activeMu.Lock()
 	defer e.activeMu.Unlock()
 	for _, live := range e.live {

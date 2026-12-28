@@ -67,13 +67,11 @@ func TestRunLoopAnswersStatusWhileBusyAndStopPreempts(t *testing.T) {
 		}
 		t.Fatalf("timed out waiting for %s", what)
 	}
-	status, err := db.Send(ctx, store.SendInput{ClientID: "busy-status", ChannelID: state.ChannelID, Skill: "status"})
+	_, err := db.Send(ctx, store.SendInput{ClientID: "busy-status", ChannelID: state.ChannelID, Skill: "status"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := e.Submit(ctx, status); err != nil {
-		t.Fatal(err)
-	}
+	e.Wake()
 	await("the status reply", func(messages []store.Message) bool {
 		return slices.ContainsFunc(messages, func(m store.Message) bool {
 			return m.Author.Kind == "lead" && m.Text == "One part is being built."
@@ -85,13 +83,11 @@ func TestRunLoopAnswersStatusWhileBusyAndStopPreempts(t *testing.T) {
 	if !working {
 		t.Fatal("the status reply stopped the running work")
 	}
-	stop, err := db.QueueControl(ctx, state.ProjectID, "busy-stop", "stop")
+	_, err = db.QueueControl(ctx, state.ProjectID, "busy-stop", "stop")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := e.Submit(ctx, stop); err != nil {
-		t.Fatal(err)
-	}
+	e.Wake()
 	await("the stop", func(messages []store.Message) bool {
 		return slices.ContainsFunc(messages, func(m store.Message) bool { return strings.HasPrefix(m.Text, "Project stopped.") })
 	})
@@ -144,13 +140,10 @@ func TestPauseLetsTheRunningTurnFinishAndResumeContinues(t *testing.T) {
 	ctx = runEngine(t, p.engine)
 	press := func(action string) {
 		t.Helper()
-		message, err := p.db.QueueControl(ctx, p.state.ProjectID, action, action)
-		if err == nil {
-			err = p.engine.Submit(ctx, message)
-		}
-		if err != nil {
+		if _, err := p.db.QueueControl(ctx, p.state.ProjectID, action, action); err != nil {
 			t.Fatal(err)
 		}
+		p.engine.Wake()
 	}
 	await := func(what string, done func(*projectState) bool) *projectState {
 		t.Helper()
@@ -238,10 +231,10 @@ func TestResumeFillsTheFreePlacesBesideAWorkerThatIsStillAtIt(t *testing.T) {
 	ctx := runEngine(t, p.engine)
 	press := func(action string) {
 		t.Helper()
-		message, err := p.db.QueueControl(ctx, p.state.ProjectID, action, action)
-		if err = errors.Join(err, p.engine.Submit(ctx, message)); err != nil {
+		if _, err := p.db.QueueControl(ctx, p.state.ProjectID, action, action); err != nil {
 			t.Fatal(err)
 		}
+		p.engine.Wake()
 	}
 	<-started["p-long"]
 	<-started["p-short"]

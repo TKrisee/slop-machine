@@ -154,11 +154,7 @@ func TestBootstrapIsSingleUseAndCookieOnly(t *testing.T) {
 
 func launchURL(t *testing.T, handler *Server) *url.URL {
 	t.Helper()
-	address, err := handler.LaunchURL()
-	if err != nil {
-		t.Fatal(err)
-	}
-	launch, err := url.Parse(address)
+	launch, err := url.Parse(handler.LaunchURL())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1569,10 +1569,10 @@ func (c seenChecks) Run(ctx context.Context, request checks.Request) (checks.Res
 
 func press(t *testing.T, e *Engine, projectID, action string) {
 	t.Helper()
-	message, err := e.cfg.Store.QueueControl(t.Context(), projectID, action, action)
-	if err = errors.Join(err, e.Submit(t.Context(), message)); err != nil {
+	if _, err := e.cfg.Store.QueueControl(t.Context(), projectID, action, action); err != nil {
 		t.Fatal(err)
 	}
+	e.Wake()
 }
 
 // Stop ends the agent there too. Resume, and the next start of the app, go on

@@ -32,7 +32,7 @@ func (e *Engine) say(ctx context.Context, post store.ChatPost) (store.Message, *
 	message, target, err := e.cfg.Store.Post(ctx, post)
 	e.alive(post.From)
 	if err == nil && target != nil {
-		e.signal()
+		e.Wake()
 	}
 	return message, target, err
 }

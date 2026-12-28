@@ -92,7 +92,7 @@ func (e *Engine) partStopped(ctx context.Context, s *projectState, r partResult)
 	}
 	_, sendErr := e.cfg.Store.SendAppMessage(ctx, store.AppMessageInput{ChannelID: s.ChannelID, ClientID: note + rand.Text(), TargetMemberID: leadID(s.ProjectID),
 		Text: "The work on “" + r.part.Title + "” can't go on yet. The Lead looks at it.", Detail: "Part " + r.part.ID + ": " + learningTail(r.err.Error())})
-	e.signal()
+	e.Wake()
 	return errors.Join(err, sendErr)
 }
 

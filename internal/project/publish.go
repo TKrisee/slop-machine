@@ -205,7 +205,7 @@ func (e *Engine) LookOnline() {
 		e.wakeBuild(channel)
 	}
 	e.activeMu.Unlock()
-	e.signal()
+	e.Wake()
 }
 
 func (e *Engine) publishAgain(s *projectState, wait time.Duration) {
@@ -435,7 +435,7 @@ func (e *Engine) sayNotOnline(ctx context.Context, s *projectState, member membe
 func (e *Engine) sayOnce(ctx context.Context, s *projectState, number int, to, text, detail string) error {
 	_, err := e.cfg.Store.SendAppMessage(ctx, store.AppMessageInput{ChannelID: s.ChannelID, TargetMemberID: to, Text: text, Detail: detail,
 		ClientID: fmt.Sprintf("online:%d:%s", number, safeID(text+detail)), MentionOperator: to == ""})
-	e.signal()
+	e.Wake()
 	return err
 }
 
@@ -486,7 +486,7 @@ func (e *Engine) sayNews(ctx context.Context, s *projectState, member memberStat
 
 func (e *Engine) sayNew(ctx context.Context, s *projectState, id, to, text, detail string) error {
 	_, err := e.cfg.Store.SendAppMessage(ctx, store.AppMessageInput{ChannelID: s.ChannelID, ClientID: id, TargetMemberID: to, Text: text, Detail: detail})
-	e.signal()
+	e.Wake()
 	return err
 }
 

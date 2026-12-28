@@ -17,11 +17,9 @@ import (
 // RemoveProject queues Remove. The engine does it once the project's work
 // has stopped, also after a restart, and says in the chat how it went.
 func (e *Engine) RemoveProject(ctx context.Context, projectID string) error {
-	message, err := e.cfg.Store.QueueProjectRemoval(ctx, projectID, "remove-"+rand.Text())
-	if err != nil {
-		return err
-	}
-	return e.Submit(context.WithoutCancel(ctx), message)
+	_, err := e.cfg.Store.QueueProjectRemoval(ctx, projectID, "remove-"+rand.Text())
+	e.Wake()
+	return err
 }
 
 // handleRemoval removes the project, or says in its chat why it stays.

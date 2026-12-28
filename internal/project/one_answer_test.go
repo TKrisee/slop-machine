@@ -126,13 +126,11 @@ func TestATaggedRunningWorkerAnswersStatusItself(t *testing.T) {
 	f.waitFor("the worker", func() bool { return f.workers["p-main"] != "" })
 	turn := &recordedSteer{}
 	defer f.listen(&seat{member: f.worker("p-main"), channelID: f.state.ChannelID}, turn)()
-	status, err := f.cfg.Store.Send(t.Context(), store.SendInput{ClientID: "status", ChannelID: f.state.ChannelID, Skill: "status", TargetMemberID: f.worker("p-main")})
+	_, err := f.cfg.Store.Send(t.Context(), store.SendInput{ClientID: "status", ChannelID: f.state.ChannelID, Skill: "status", TargetMemberID: f.worker("p-main")})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := f.Submit(t.Context(), status); err != nil {
-		t.Fatal(err)
-	}
+	f.Wake()
 	waitFor(t, "the worker to get the question", func() bool { return len(f.waiting()) == 0 })
 	if len(turn.inputs) != 1 || !strings.Contains(turn.inputs[0], `skill "status"`) {
 		t.Fatalf("the worker heard %q", turn.inputs)

@@ -243,23 +243,12 @@ func newEngine(cfg Config) *Engine {
 	return engine
 }
 
-func (e *Engine) signal() {
+// Wake has the run loop look at what is new in the database.
+func (e *Engine) Wake() {
 	select {
 	case e.wake <- struct{}{}:
 	default:
 	}
-}
-
-// Submit wakes the durable outbox. The database, not the HTTP retry, owns delivery.
-func (e *Engine) Submit(ctx context.Context, message store.Message) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if message.ID == "" || message.Author.Kind != "operator" {
-		return errors.New("project input must be a saved operator message")
-	}
-	e.signal()
-	return nil
 }
 
 // Run executes at most one writer per project while other projects keep running.
@@ -338,7 +327,7 @@ func (e *Engine) Run(stop context.Context) (runErr error) {
 			}
 		}()
 	}
-	e.signal()
+	e.Wake()
 	wakeTimer := time.NewTimer(time.Hour)
 	wakeTimer.Stop()
 	defer wakeTimer.Stop()
@@ -350,7 +339,7 @@ func (e *Engine) Run(stop context.Context) (runErr error) {
 		case <-ctx.Done():
 			return nil
 		case <-wakeTimer.C:
-			e.signal()
+			e.Wake()
 		case now := <-checkIns.C:
 			e.checkIn(ctx, now)
 			if err := errors.Join(e.offerWork(ctx, now), e.wakeEarly(ctx, resting)); err != nil {
@@ -363,7 +352,7 @@ func (e *Engine) Run(stop context.Context) (runErr error) {
 				e.wakeBuild(channel)
 			}
 			e.activeMu.Unlock()
-			e.signal()
+			e.Wake()
 		case <-e.cfg.Store.ProjectAccessChanges():
 			if err := e.changePlaces(ctx, func(*places) {}); err != nil {
 				return err
@@ -375,7 +364,7 @@ func (e *Engine) Run(stop context.Context) (runErr error) {
 			for _, channel := range building { // the others look below
 				e.hand(channel, e.reconcileManualAccessQuestions)
 			}
-			e.signal()
+			e.Wake()
 		case result := <-finished:
 			delete(busy, result.key)
 			if result.foreground {
@@ -390,7 +379,7 @@ func (e *Engine) Run(stop context.Context) (runErr error) {
 				failed[result.id] = true
 			}
 			deferred[result.key] = errors.Is(result.err, errInputPending)
-			e.signal()
+			e.Wake()
 		case <-e.wake:
 			states, err := e.load(ctx)
 			if err != nil {

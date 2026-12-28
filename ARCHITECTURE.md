@@ -74,7 +74,7 @@ Each run and each agent turn gets its own temporary folder, `/tmp/ac-<hash of da
 
 ### 1. Chat message to the engine
 
-`POST /api/send` saves the operator's message (`store.Send`) and then calls `Engine.Submit`, which only wakes the engine. The database is the outbox. A message is pending until a row in `handled_inputs` marks it handled. `Store.PendingProjectInputs` lists the pending ones, and `SaveProjectState(…, inputs, …)` marks the messages a turn heard handled in the same write that saves the state.
+`POST /api/send` saves the operator's message (`store.Send`) and then calls `Engine.Wake`. The database is the outbox. A message is pending until a row in `handled_inputs` marks it handled. `Store.PendingProjectInputs` lists the pending ones, and `SaveProjectState(…, inputs, …)` marks the messages a turn heard handled in the same write that saves the state.
 
 `Engine.Run` (`internal/project/engine.go`) is the single loop. Each time it wakes, it:
 
