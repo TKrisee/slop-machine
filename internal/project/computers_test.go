@@ -876,55 +876,44 @@ func TestAPartFinishedThereLackedNothing(t *testing.T) {
 	says(store.Readiness{Ready: true})
 }
 
-// The allowance is an account's, and each computer has its own. So a part that
-// runs into the limit elsewhere goes to another computer. The project waits
-// once nobody else has an allowance or can do the part.
-func TestALimitElsewhereGivesThePartToAnotherComputer(t *testing.T) {
+// All computers work with the same accounts. So a part that runs into the limit
+// elsewhere goes on there with another provider, or the project waits.
+func TestALimitElsewhereCountsLikeOneHere(t *testing.T) {
 	t.Parallel()
-	const there, here = true, false
-	for _, c := range []struct {
-		name          string
-		stays         bool // no other provider takes over
-		system, only  string
-		usedUp, waits bool // the main computer's allowance too, so the project waits
-		turns         []bool
+	for name, c := range map[string]struct {
+		switches, other bool // to another provider, which has an allowance
+		turns           int  // of the workers, all there
 	}{
-		{name: "nobody of another provider there", turns: []bool{there, here}},
-		{name: "without switching", stays: true, turns: []bool{there, here}},
-		{name: "the main computer's is used up too", usedUp: true, waits: true, turns: []bool{there, here}},
-		{name: "the customer chose it", only: "pc", waits: true, turns: []bool{there}},
-		{name: "nobody else has the system", system: "plan9", waits: true, turns: []bool{there}},
+		"another provider takes over": {switches: true, other: true, turns: 2},
+		"nobody of another provider":  {switches: true, turns: 1},
+		"without switching":           {other: true, turns: 1},
 	} {
-		t.Run(c.name, func(t *testing.T) {
+		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			turns := make(chan bool, 8)
 			limit := &runner.LimitError{Provider: "codex", Reason: "reached its usage limit"}
-			p, pc := sharedParts(t, 1, func(_ context.Context, w at) (*workerReport, error) {
-				turns <- w.there
-				if w.there || c.usedUp {
+			p, _ := sharedParts(t, 1, func(_ context.Context, w at) (*workerReport, error) {
+				if turns <- w.there; len(turns) == 1 {
 					return nil, limit
 				}
 				return nil, nil
 			}, "p-one")
-			p.engine.cfg.Runner.(*testRouter).Resolve = func(_ context.Context, opts runner.SessionOptions) (runner.SessionOptions, error) {
+			router := p.engine.cfg.Runner.(*testRouter)
+			router.Providers["claude"] = router.Providers["codex"]
+			router.Resolve = func(_ context.Context, opts runner.SessionOptions) (runner.SessionOptions, error) {
 				if opts.Provider = "codex"; opts.AvoidProvider == "codex" {
-					return opts, limit
+					if !c.other {
+						return opts, limit
+					}
+					opts.Provider = "claude"
 				}
 				return opts, nil
 			}
-			patch := store.SettingsPatch{SwitchWorkersOnLimit: new(!c.stays), ProjectComputers: map[string]string{p.state.ProjectID: c.only}}
-			if _, err := p.db.UpdateSettingsWithCatalog(t.Context(), patch, nil); err != nil {
+			if _, err := p.db.UpdateSettingsWithCatalog(t.Context(), store.SettingsPatch{SwitchWorkersOnLimit: new(c.switches)}, nil); err != nil {
 				t.Fatal(err)
 			}
-			if c.system != "" {
-				pc.change(func(on *bench.Computer) { on.System = c.system })
-				p.state.Plan.Parts[0].System = c.system
-				if err := p.engine.save(t.Context(), p.state); err != nil {
-					t.Fatal(err)
-				}
-			}
 			runEngine(t, p.engine)
-			if !c.waits {
+			if c.switches && c.other {
 				delivered(t, p)
 			} else {
 				waitFor(t, "the pause", func() bool { return loadState(t, p.engine, p.state.ChannelID).Wait != nil })
@@ -932,12 +921,13 @@ func TestALimitElsewhereGivesThePartToAnotherComputer(t *testing.T) {
 					t.Fatalf("it waits for %+v after %d failures", s.Wait, s.Failures)
 				}
 			}
-			var got []bool
-			for len(turns) != 0 {
-				got = append(got, <-turns)
+			if len(turns) != c.turns {
+				t.Errorf("%d turns", len(turns))
 			}
-			if !slices.Equal(got, c.turns) {
-				t.Fatalf("its workers were there: %v", got)
+			for len(turns) != 0 {
+				if !<-turns {
+					t.Error("its worker was here")
+				}
 			}
 		})
 	}

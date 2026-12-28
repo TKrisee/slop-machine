@@ -355,7 +355,6 @@ func (e *Engine) notThere(ctx context.Context, s *projectState, item *startedPar
 	}
 	settings, settingsErr := e.cfg.Store.Settings(ctx)
 	only := settings.ProjectComputers[s.ProjectID] == item.on
-	limited := len(limitedProviders(err)) != 0
 	missing := "" // for the settings or the Lead
 	var need *accessNeed
 	switch {
@@ -370,17 +369,14 @@ func (e *Engine) notThere(ctx context.Context, s *projectState, item *startedPar
 		if s.known(item.on, func(f *partFacts) { f.lost++ }).lost >= mostLost || only {
 			_ = e.cfg.Store.SaveReadiness(ctx, s.ProjectID, item.on, store.Readiness{Missing: missing, At: time.Now()}) // the computer may have been removed
 		}
-	case e.switchProvider(ctx, s, *r):
-		return again()
-	case r.workerName != "" && !limited: // its worker began, so this is about the work
+	case r.workerName != "" || len(limitedProviders(err)) != 0: // about the work, or the accounts, which are the same everywhere
 		return false, nil
 	}
 	if settingsErr != nil || only && missing == "" {
 		return false, settingsErr
 	}
-	before := s.known(r.part.ID)
 	s.known(r.part.ID, func(f *partFacts) {
-		f.not, f.lost, f.limited = append(f.not, item.on), 0, nil // other computers have accounts of their own
+		f.not, f.lost = append(f.not, item.on), 0
 		if need != nil && need.access != "program" {
 			f.lacked = append(f.lacked, accessRequest{Access: need.access, What: need.what})
 		}
@@ -388,12 +384,6 @@ func (e *Engine) notThere(ctx context.Context, s *projectState, item *startedPar
 	if only { // no card on the main computer can change that
 		r.err = fmt.Errorf("%w on %s, the computer the customer chose for all of the project's work. %s They can change that computer, or in the project's settings which one does the work", errBlocked, c.Name, missing)
 		return false, nil
-	}
-	if limited {
-		if next, err := e.partComputer(ctx, s, r.part, false); err != nil || next.ID == "" { // the project waits for the allowance there
-			s.known(r.part.ID, func(f *partFacts) { *f = before })
-			return false, err
-		}
 	}
 	slog.Warn("A part goes to another computer", "project", s.ProjectID, "part", r.part.ID, "from", c.Name, "error", err)
 	return again()
