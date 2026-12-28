@@ -6,6 +6,7 @@ import { Select } from './Select';
 import { NumberField } from './NumberField';
 import { FolderBrowser } from './FolderBrowser';
 import { usageWindowNotes, withDay, windowName } from './when';
+import { RELEASES, updateWords, updating } from './update-words';
 import type { UpdateState } from './useUpdate';
 import { TAB_KEY, initialSettingsTab, settingsTabs, type SettingsTab } from './settings-tabs';
 import { ComputersSection, ThisComputer } from './Computers';
@@ -117,16 +118,11 @@ export function SettingsView({ s, engine, update, projectId, openProject, go }: 
   const providerRows = [...st.providers].sort((a, b) => byProviderName(a.provider, b.provider)).map(provider);
   const providerAlert = st.providers.some(p => !p.installed || p.signInState === 'signed_out')
     || s.usage.some(u => u.atReserve);
-  const alerts: Partial<Record<SettingsTab, boolean>> = { providers: providerAlert, app: st.storage.atFreeFloor, about: update.status?.state === 'available' };
+  const alerts: Partial<Record<SettingsTab, boolean>> = { providers: providerAlert, app: st.storage.atFreeFloor, about: update.status?.state === 'available' || Boolean(update.status?.install),
+    computers: s.computers?.computers.some(c => c.state === 'outdated') };
   const u = update.status;
-  const checked = u?.checkedAt ? ` Checked ${withDay(u.checkedAt)}.` : '';
-  const [headline, detail] = !u || u.state === 'unchecked' ? ['Not checked yet', 'The first check runs a minute after the app starts.']
-    : u.state === 'off' ? ['Update checks are off', 'Check now still asks GitHub once.']
-    : u.state === 'checking' ? ['Checking…', 'Asking GitHub for the latest release.']
-    : u.state === 'current' ? ['You’re up to date', `${u.current} is the latest release.${checked}`]
-    : u.state === 'available' ? [`${u.latest} is available`, `You have ${u.current}.${u.publishedAt ? ` Released ${withDay(u.publishedAt)}.` : ''} Download it from the release page and replace the app.`]
-    : u.state === 'development' ? ['Built from source', `${u.latest ? `The latest release is ${u.latest}.` : 'Release builds are offered updates.'}${checked}`]
-    : ['Couldn’t check', `${u.problem ?? 'Something went wrong.'}${checked}`];
+  const failed = u?.install?.step === 'failed';
+  const [headline, detail] = updateWords(u, s.computers?.main?.name, (s.computers?.computers.length ?? 0) > 1);
   const panels: Record<SettingsTab, preact.JSX.Element> = {
     general: <>
       <section class="sectionbox"><h2>Work</h2>
@@ -224,11 +220,13 @@ export function SettingsView({ s, engine, update, projectId, openProject, go }: 
     <section class="sectionbox"><h2>Updates</h2>
       <div class="setting"><div><h2>{headline}</h2><p>{detail}</p></div>
         <div class="about-update">
-          {u?.state === 'available' && u.url && <a class="bt pri" href={u.url} target="_blank" rel="noreferrer">Download {u.latest}</a>}
-          <button type="button" class="bt" disabled={u?.state === 'checking'} onClick={() => void update.check()}>{u?.state === 'checking' ? 'Checking…' : 'Check now'}</button>
+          {failed && <a class="bt" href={u.url ?? RELEASES} target="_blank" rel="noreferrer">Download</a>}
+          {(failed || u?.state === 'available' && !u.install && !s.computers?.main) && <button type="button" class="bt pri" onClick={() => void update.install()}>{failed ? 'Try again' : 'Update now'}</button>}
+          {!updating(u) ? !failed && <button type="button" class="bt" disabled={u?.state === 'checking'} onClick={() => void update.check()}>{u?.state === 'checking' ? 'Checking…' : 'Check now'}</button>
+            : u?.install?.step !== 'restarting' && !s.computers?.main && <button type="button" class="bt" onClick={() => void update.cancel()}>Cancel</button>}
         </div></div>
       {u?.state === 'available' && u.notes && <div class="about-notes"><Markdown text={u.notes} /></div>}
-      <div class="setting"><div><h2>Check for updates</h2><p>Twice a day. It only tells you and never installs anything itself.</p></div>
+      <div class="setting"><div><h2>Check for updates</h2><p>Twice a day. {s.computers?.main ? `It only tells you: this computer waits until ${s.computers.main.name} has a new version.` : 'It only tells you: nothing is installed before you press Update now.'}</p></div>
         <Switch on={st.checkUpdates} label="Check for updates" set={v => { void save({ checkUpdates: v }, 'Update checks'); if (v) void update.check(); }} /></div>
     </section></>,
   };

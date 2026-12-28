@@ -133,14 +133,17 @@ The launch link carries a one-time token in the `#t=` fragment. The app opens it
 | `POST /api/computers/leave` | `{}`. The main computer takes this one off its list, when it can be reached | `{ok}` |
 
 - What a change did arrives as a `computers` event, and what is saved of it also as `settings.updated`.
-- `ComputerNow`: `id`, `name`, `system` (`darwin`, `linux`, `windows`), `state`, `since` (of being away), `version` of the app there, `busy` (`processor` and `memory` in percent, once measured), `work` (`{project, who, doing, since?}[]`, names for the operator; trying out a project is work too) and `trying` (the IDs of the projects it is trying out now).
+- `ComputerNow`: `id`, `name`, `system` (`darwin`, `linux`, `windows`), `state`, `since` (of being away), `version` of the app there, `problem` (why it couldn't get the main computer's newer version), `busy` (`processor` and `memory` in percent, once measured), `work` (`{project, who, doing, since?}[]`, names for the operator; trying out a project is work too) and `trying` (the IDs of the projects it is trying out now).
 - `state` is `connected`, `connecting`, `away`, `outdated` (it has another version of the app) or `removed` (only of `main`: it has removed this computer).
 - When something doesn't work the answer is `400` with a sentence for the operator: a wrong code, one that doesn't work any more, nothing at the address, an address in another network, or another version.
 - Removing a computer also removes its entries in `projectComputers` and `projectReadiness`.
 
 ## Updates
 
-`GET /api/update` returns the last `UpdateStatus` without contacting GitHub. `POST /api/update/check` checks now. `state` is `off`, `unchecked`, `checking`, `current`, `available`, `development` or `failed`, with `current`, and when known `latest`, `url` (the release page), `notes`, `publishedAt`, `checkedAt` and `problem`. The app checks one minute after start and then every 12 hours while `checkUpdates` is on. It never installs.
+`GET /api/update` returns the last `UpdateStatus` without contacting GitHub. `POST /api/update/check` checks now. `state` is `off`, `unchecked`, `checking`, `current`, `available`, `development` or `failed`, with `current`, and when known `latest`, `url` (the release page), `notes`, `publishedAt`, `checkedAt` and `problem`. The app checks one minute after start and then every 12 hours while `checkUpdates` is on.
+
+- `POST /api/update/install` puts the newest release in the app's place, and `POST /api/update/cancel` stops that until the new version is in place. Both return the `UpdateStatus` at once.
+- `install` in the status says how far it is: `step` is `downloading`, `waiting` (for the agents at work, named in `waitsFor`), `restarting` or `failed` (with a `problem` for the operator). There is no answer while the app restarts. Then `current` is the new version, on the same port, and the page loads itself again. If something else has taken the port meanwhile, the app opens the browser at another one. After a restart that failed, `current` is the old one and `install` has the `problem`.
 
 ## Attachments
 

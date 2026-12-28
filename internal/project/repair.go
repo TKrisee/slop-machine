@@ -215,6 +215,7 @@ func (e *Engine) repairWorkFailure(ctx context.Context, s *projectState, cause e
 		return true, err
 	}
 	defer e.leave(at)
+	e.cfg.Gate.Admit(ctx)
 	s.mu.Lock()
 	s.Repairs++
 	err = e.saveLocked(ctx, s)

@@ -43,9 +43,11 @@ func callTime(ctx context.Context, turn steerer) func() bool {
 }
 
 func (e *Engine) ask(ctx context.Context, channel runner.Channel, state *projectState, schema, input string, out any) error {
-	if err := ctx.Err(); err != nil {
+	leave, err := e.cfg.Gate.Enter(ctx)
+	if err != nil {
 		return err
 	}
+	defer leave()
 	runID := "run-" + rand.Text()
 	if state != nil && !state.copied {
 		select {
@@ -74,7 +76,7 @@ func (e *Engine) ask(ctx context.Context, channel runner.Channel, state *project
 	}
 	at, seated := ctx.Value(seatKey{}).(*seat)
 	charged := state != nil && !state.copied && !state.Done
-	err := bench.Turn(ctx, channel, runner.TurnOptions{Input: input, Schema: e.schemas[schema]}, out, func(turn *runner.Turn) func() {
+	err = bench.Turn(ctx, channel, runner.TurnOptions{Input: input, Schema: e.schemas[schema]}, out, func(turn *runner.Turn) func() {
 		stop := callTime(ctx, turn)
 		if !seated {
 			return func() { stop() }

@@ -1,0 +1,113 @@
+package update
+
+import (
+	"context"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+	"time"
+)
+
+func TestAnUpdateWaitsUntilNobodyWorks(t *testing.T) {
+	gate := &Gate{Step: func(context.Context, string) func() { return func() {} }}
+	i := &Installer{Checker: New("v1.0.0", nil), Gate: gate, Calm: 50 * time.Millisecond, Working: func() []string { return nil }}
+	leave, err := gate.Enter(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	timed := gate.Admit(t.Context())
+	gate.Close()
+	quiet := make(chan error, 1)
+	go func() { quiet <- i.quiet(t.Context()) }()
+	entered := make(chan func(), 1)
+	go func() { next, _ := gate.Enter(t.Context()); entered <- next }()
+	select {
+	case <-quiet:
+		t.Fatal("the update didn't wait for the turn that ran")
+	case <-entered:
+		t.Fatal("a turn began")
+	case <-time.After(200 * time.Millisecond):
+	}
+	if status := i.Status(t.Context()); status.Install == nil || status.Install.Step != "waiting" {
+		t.Fatalf("the page has %+v", status.Install)
+	}
+	// One whose time already runs isn't held back.
+	last, err := gate.Enter(timed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leave()
+	last()
+	if err := <-quiet; err != nil {
+		t.Fatal(err)
+	}
+	gate.Open()
+	(<-entered)()
+}
+
+func TestCancelLetsTheWorkGoOn(t *testing.T) {
+	gate := &Gate{}
+	i := &Installer{Checker: New("v1.0.0", nil), Gate: gate, Calm: time.Minute, Working: func() []string { return []string{"Kiln"} }}
+	ctx, cancel := context.WithCancel(t.Context())
+	i.cancel = cancel
+	quiet := make(chan error, 1)
+	go func() { quiet <- i.quiet(ctx) }()
+	for {
+		if now := i.Status(ctx).Install; now != nil {
+			if !slices.Equal(now.WaitsFor, []string{"Kiln"}) {
+				t.Fatalf("waits for %q", now.WaitsFor)
+			}
+			break
+		}
+	}
+	i.Cancel()
+	if err := <-quiet; err == nil {
+		t.Fatal("the update went on")
+	}
+}
+
+func TestCancelLeavesWhatIsKnownOfTheRelease(t *testing.T) {
+	c := checker(t, "v1.0.0", http.StatusOK, `{"tag_name":"v1.1.0","html_url":"https://github.com/TKrisee/slop-machine/releases/tag/v1.1.0"}`)
+	if status := c.Check(t.Context()); status.State != "available" {
+		t.Fatalf("%+v", status)
+	}
+	cancelled, cancel := context.WithCancel(t.Context())
+	cancel()
+	c.Client = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) { return nil, r.Context().Err() })}
+	if status := c.Check(cancelled); status.State != "available" {
+		t.Fatalf("the page says %+v", status)
+	}
+}
+
+// When a move went wrong, and the way back too, the old version is still there.
+func TestTheOnlyCopyOfTheAppIsNotTidiedAway(t *testing.T) {
+	i := &Installer{Program: filepath.Join(t.TempDir(), "Slop Machine.app", "Contents", "MacOS", "slop-machine")}
+	old := filepath.Join(i.room(), "old")
+	if err := os.MkdirAll(old, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	i.Tidy()
+	if _, err := os.Stat(old); err != nil {
+		t.Fatal("the app is gone")
+	}
+	if err := os.MkdirAll(i.app(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	i.Tidy()
+	if _, err := os.Stat(i.room()); err == nil {
+		t.Fatal("what the update left is still there")
+	}
+}
+
+func TestNewerNeedsTwoReleases(t *testing.T) {
+	for _, tc := range []struct {
+		tag, than string
+		want      bool
+	}{{"v0.10.0", "v0.9.0", true}, {"v0.9.0", "v0.9.0", false}, {"v0.8.0", "v0.9.0", false}, {"development build x", "v0.9.0", false}, {"v0.9.0", "", false}} {
+		if Newer(tc.tag, tc.than) != tc.want {
+			t.Errorf("%q than %q: want %t", tc.tag, tc.than, tc.want)
+		}
+	}
+}

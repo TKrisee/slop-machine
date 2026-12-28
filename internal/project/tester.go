@@ -247,7 +247,7 @@ func (e *Engine) visit(ctx context.Context, on bench.Computer, projectID string,
 	if err != nil {
 		return err
 	}
-	ctx, cancel := tryFor(ctx, limit) // the first copy on another computer may take long to get there
+	ctx, cancel := tryFor(e.cfg.Gate.Admit(ctx), limit) // the first copy on another computer may take long to get there
 	defer cancel()
 	channel, err := place.Open(ctx, seat)
 	if err != nil {

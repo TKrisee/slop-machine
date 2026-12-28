@@ -28,6 +28,19 @@ Slop Machine is one Go program, `cmd/slop-machine`, that runs on the operator's 
 
 `make build` builds the real app. `make build-service` builds without the UI, and agents stay off in that build unless you pass `--enable-agent-runs` (`startup_development.go`, `startup_frontend.go`).
 
+### Updates
+
+`update.Installer` does the work after **Update now**, in this order:
+
+1. It asks GitHub for the newest release and downloads this system's archive, from an address it puts together itself. The file has to have the SHA-256 in GitHub's list. On a Mac the unpacked app also needs the signature of the own team. The new program has to run and say its version.
+2. It closes the `update.Gate`. Every turn that the engine starts passes it in `Engine.ask`, on whatever computer it runs, and waits there from now on. A turn that has begun ends normally. What a turn uses up is passed before that: a time limit, the messages that a worker reads at its start, a try at a repair (`Gate.Admit`). Nothing is paused or saved for this, so after the restart everything goes on as after any other.
+3. Once nobody has worked for three seconds, the old app moves to `.slop-machine-update` beside it and the new one to its place: two renames in one folder. A Mac app is a folder, so libraries that replace one file don't help here.
+4. The app ends. When the lock, the database and the port are free, the old process starts the new version with its own arguments and `--updated-port`, so that the open page finds it again (`cmd/slop-machine/update.go`). It stays until the new one has written `.up` into the data folder and has run for five seconds. If that doesn't happen within two minutes, or if agents can't work with the new version but could with the old one, it puts the old app back and starts that with `--update-problem`.
+
+A release that can't read the data of the one before it is undone by the last step.
+
+No computer tells another one to update. A helping computer sees the main one's version in each greeting (`link`). When that is a newer release than its own, and still is ten seconds later, it does all of the above by itself (`keepUp`), so it only ever installs what GitHub lists as the newest. Why it couldn't goes back in its greeting (`Problem`), for the main one's page. The main computer goes first: if its update fails, nothing has changed anywhere.
+
 ### Debugging
 
 While **Debug logs** are on in Settings, or in a run started with `--debug`, `internal/debug` writes to `debug/` in the data folder, for people and agents who look for a fault. The switch works at once, also for agents already at work: each time the logs go on, new files begin. While they are off nothing is written, and the page (`web/src/debug.ts`) tells the app only its errors, which the app drops.
@@ -601,7 +614,7 @@ A computer that belongs to another one shows only `ThisComputer`, **App & storag
 
 - `internal/launch` runs **Open project** and **Run project**.
 - `internal/transfer` moves a part's files between the main computer and one that helps it. The main computer keeps repositories of its own for each attempt at a part, apart from the operator's, and serves only those: `out` has the commits the other computer may read, without their history, and `in` takes its work on one ref. Git itself would hand out anything it finds by its hash, so the server reads what a request asks for first. `Attempt.Take` brings the work into the operator's repositories after `workspace.Adopt` has checked it as `Commit` checks a copy here. Large files and those for the customer go by their hash, so a broken transfer goes on where it was.
-- `internal/update` reads the public release list and never installs anything.
+- `internal/update` reads the public release list, and puts a new version in the app's place when the operator asks for it: see [Updates](#updates).
 - `internal/platform` covers start on login, keep awake, free disk space (`AdmitWork`), file locks and process groups, for each OS.
 - `packaging/macos` is the Mac app around the program (`make app`). The Finder starts its script `open`, which gives the program the `PATH` of the operator's shell and ends. The program runs on its own then, so opening the app again is a second start. The login entry starts the program itself and names the app's bundle ID, which `Info.plist` and `login_darwin.go` share, so macOS can show the app's name and icon.
 - `packaging/linux` is the download for Linux (`make tarball`): a plain folder, because an AppImage runs from another temporary folder each time, and the login entry and the second start need one place. Its script `open` does what the one on macOS does, and writes the applications menu's entry with the folder it is in. `.github/workflows/linux.yml` tests, builds and packs it for amd64 and arm64 on the oldest Ubuntu GitHub has, and `smoke-test` there opens the packed one from its folder, the menu and the login entry.

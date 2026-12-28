@@ -181,7 +181,7 @@ func testConfig(t *testing.T, db *store.Store, host string) Config {
 	}
 	return Config{
 		Store: db, Host: host, Assets: fstest.MapFS{}, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), StartPort: startPort,
-		Updates: update.New("", func(context.Context) bool { return false }), Launches: launches,
+		Updates: &update.Installer{Checker: update.New("", func(context.Context) bool { return false })}, Launches: launches,
 		MCPOAuth: oauth, MCPProxy: http.NotFoundHandler(), Skills: library,
 		RuntimeView: func(context.Context) store.RuntimeView { return store.RuntimeView{} },
 		UsageView:   func(context.Context) []store.ProviderUsage { return nil },

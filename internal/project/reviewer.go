@@ -125,7 +125,7 @@ func (r *partReview) look(ctx context.Context, input string) (*finding, error) {
 }
 
 func (r *partReview) try(ctx context.Context, input string) (found finding, err error) {
-	ctx, cancel := tryFor(ctx, tryLimit)
+	ctx, cancel := tryFor(r.cfg.Gate.Admit(ctx), tryLimit)
 	defer cancel()
 	changes, changesErr := r.place.Changes(ctx)
 	chat, chatErr := r.chatLog(ctx, r.state.ProjectID, r.member, "", nil)

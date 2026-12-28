@@ -3,6 +3,7 @@ package store
 import (
 	"cmp"
 	"context"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -215,6 +216,22 @@ func (s *Store) AtWork(ctx context.Context) (map[string][]Work, error) {
 		})
 	}
 	return at, err
+}
+
+// Working names the agents at work, without those that only do except, such as
+// waiting for something.
+func (s *Store) Working(except string) []string {
+	s.activity.mu.Lock()
+	defer s.activity.mu.Unlock()
+	names := map[string]bool{}
+	for _, c := range s.activity.channels {
+		for _, h := range c.work {
+			if h.who != "" && h.who != "App" && !strings.HasSuffix(h.line().Text, except) {
+				names[h.who] = true
+			}
+		}
+	}
+	return slices.Sorted(maps.Keys(names))
 }
 
 func (s *Store) VisibleActivity(ctx context.Context) (map[string]Activity, <-chan struct{}, error) {

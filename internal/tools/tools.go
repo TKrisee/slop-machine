@@ -6,13 +6,9 @@ package tools
 import (
 	"cmp"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -250,49 +246,13 @@ func (t *Tools) ready(ctx context.Context) error {
 	}
 	archive := filepath.Join(t.dir, "mise.download")
 	defer os.Remove(archive)
-	if err := download(ctx, release+asset[0], asset[1], archive); err != nil {
+	if err := platform.Download(ctx, release+asset[0], asset[1], archive); err != nil {
 		return fmt.Errorf("download the installer: %w", err)
 	}
 	// Unpacked beside its place, so an interrupted run leaves no half of it.
 	unpacked := filepath.Join(t.dir, "mise.new")
-	if err := errors.Join(os.RemoveAll(unpacked), os.Mkdir(unpacked, 0o700)); err != nil {
+	if err := platform.Unpack(ctx, archive, unpacked); err != nil {
 		return err
-	}
-	tar := "tar"
-	if runtime.GOOS == "windows" { // the one of Git for Windows can't read a zip
-		tar = filepath.Join(os.Getenv("SystemRoot"), "System32", "tar.exe")
-	}
-	if out, err := exec.CommandContext(ctx, tar, "-xf", archive, "-C", unpacked).CombinedOutput(); err != nil {
-		return fmt.Errorf("unpack the installer: %w: %s", err, out)
 	}
 	return errors.Join(os.Rename(filepath.Join(unpacked, "mise"), filepath.Join(t.dir, "mise")), os.RemoveAll(unpacked))
-}
-
-// download saves what is at url in a file, if it is what sum says.
-func download(ctx context.Context, url, sum, file string) error {
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return err
-	}
-	response, err := http.DefaultClient.Do(request)
-	if err != nil {
-		return err
-	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		return fmt.Errorf("%s answered %s", url, response.Status)
-	}
-	out, err := os.OpenFile(file, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
-	if err != nil {
-		return err
-	}
-	hash := sha256.New()
-	_, err = io.Copy(io.MultiWriter(out, hash), response.Body)
-	if err = errors.Join(err, out.Close()); err != nil {
-		return err
-	}
-	if got := hex.EncodeToString(hash.Sum(nil)); got != sum {
-		return fmt.Errorf("%s isn't the file the app expects", url)
-	}
-	return nil
 }

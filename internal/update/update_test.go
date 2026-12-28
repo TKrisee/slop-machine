@@ -96,7 +96,7 @@ func TestUpdateNeverFollowsRedirect(t *testing.T) {
 	calls := 0
 	c.Client.Transport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
 		calls++
-		if req.URL.String() != LatestRelease {
+		if req.URL.String() != "https://api.github.com/repos/TKrisee/slop-machine/releases/latest" {
 			t.Fatal("redirect target received an update request")
 		}
 		return &http.Response{StatusCode: http.StatusFound, Header: http.Header{

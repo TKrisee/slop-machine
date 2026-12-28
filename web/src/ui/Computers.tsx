@@ -130,7 +130,7 @@ export function ThisComputer({ s, view, engine, signIns }: { s: Snapshot; view: 
     {s.agentProblem && <p class="send-error" role="alert">Agents can’t work here now: {s.agentProblem}</p>}
     {main ? <section class="sectionbox">
       <div class="setting computer"><div><h2>{main.state === 'removed' ? `${main.name} has removed this computer` : <>This computer belongs to {main.name} <State c={main} /></>}</h2>
-        <p>{stateHelp(main, s.settings.appVersion) || (main.state === 'connecting' ? 'This takes a moment.' : `Your projects and the chat are on ${main.name}. This computer takes on tasks from there.`)}</p></div>
+        <p>{stateHelp(main, s.settings.appVersion, true) || (main.state === 'connecting' ? 'This takes a moment.' : `Your projects and the chat are on ${main.name}. This computer takes on tasks from there.`)}</p></div>
         {!leaving && <button type="button" class="btn bad" disabled={busy} onClick={() => main.state === 'removed' ? leave() : setLeaving(true)}>Disconnect</button>}</div>
       {leaving && <div class="remove-confirm" ref={intoView} role="group" aria-label={`Disconnect from ${main.name}?`}>
         <p>Disconnect from <b>{main.name}</b>? Another computer takes over the tasks this one works on now. To connect again you need a new code.</p>

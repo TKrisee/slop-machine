@@ -41,6 +41,7 @@ import (
 type Config struct {
 	Vault   *credential.Vault // has this computer's key, once it needs one
 	Version string            // of the app: only computers with the same one work together
+	Problem func() string     // why this computer couldn't get its main one's version, or ""
 	Data    string            // the app's folder
 	// Listen is where a main computer waits for the others: link.DefaultPort in
 	// the whole local network, unless it is a host and a port. With 127.0.0.1
@@ -172,7 +173,7 @@ func (c *Computers) ends() (*link.Main, *helper) {
 
 func (c *Computers) link(ctx context.Context, methods map[string]link.Handler, began func(*link.Peer)) (link.Config, error) {
 	identity, err := link.LoadIdentity(ctx, c.cfg.Vault)
-	return link.Config{Identity: identity, Name: hostName(), Version: c.cfg.Version, Methods: methods, Began: began, Changed: c.update, Grace: c.cfg.Grace}, err
+	return link.Config{Identity: identity, Name: hostName(), Version: c.cfg.Version, Problem: c.cfg.Problem, Methods: methods, Began: began, Changed: c.update, Grace: c.cfg.Grace}, err
 }
 
 // hostName is what this computer is called while the app runs.
@@ -533,7 +534,7 @@ func (c *Computers) now() (store.ComputersView, []bench.Computer) {
 			State: store.ComputerAway, Since: client.Seen, Version: c.cfg.Version, Work: c.workOn(id), Trying: slices.Sorted(maps.Keys(c.trying[id]))}
 		switch {
 		case client.Version != "":
-			computer.State, computer.Version = store.ComputerOutdated, plain(client.Version, 40)
+			computer.State, computer.Version, computer.Problem = store.ComputerOutdated, plain(client.Version, 40), plain(client.Problem, 300)
 		case client.Connected && there.here():
 			busy := there.Busy
 			client.Seen = time.Now()

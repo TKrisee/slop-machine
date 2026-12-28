@@ -14,14 +14,17 @@ async function responseData<T>(response: Response): Promise<T> {
   return await response.json() as T;
 }
 
-/** After an update of the app an open page is the old one, which may not fit the app any more. It loads again, once
- * nothing the operator writes or looks at gets lost by it. */
+/** Loads the page again, once nothing the operator writes or looks at gets lost by it. */
+export function loadAgain() {
+  const busy = () => document.querySelector('.viewer,.upchip') || [...document.querySelectorAll<HTMLInputElement>('textarea,input')].some(x => x.type !== 'checkbox' && x.value);
+  setInterval(() => { if (!busy()) location.reload(); }, 1000);
+}
+
+/** After an update of the app an open page is the old one, which may not fit the app any more. */
 async function renewPage() {
   const script = document.querySelector<HTMLScriptElement>('script[type="module"]')?.src;
   const page = await fetch('/').then(r => r.ok ? r.text() : '').catch(() => '');
-  if (!script || !page || page.includes(new URL(script).pathname)) return;
-  const busy = () => document.querySelector('.viewer,.upchip') || [...document.querySelectorAll<HTMLInputElement>('textarea,input')].some(x => x.type !== 'checkbox' && x.value);
-  setInterval(() => { if (!busy()) location.reload(); }, 1000);
+  if (script && page && !page.includes(new URL(script).pathname)) loadAgain();
 }
 
 export function httpEngine() {
@@ -227,6 +230,13 @@ export function httpEngine() {
     /** Ask GitHub for the latest release now. */
     async checkForUpdate() {
       return post<UpdateStatus>('/api/update/check', {});
+    },
+    /** Put the newest release in this one's place, once no agent is at work. */
+    async installUpdate() {
+      return post<UpdateStatus>('/api/update/install', {});
+    },
+    async cancelUpdate() {
+      return post<UpdateStatus>('/api/update/cancel', {});
     },
     async skills() {
       return (await get<{ skills: SkillRow[] }>('/api/skills')).skills;

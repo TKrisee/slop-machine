@@ -98,6 +98,7 @@ func (e *Engine) intake(ctx context.Context, message store.Message, states map[s
 	}
 	switch out := out.Destinations[0]; out.Route {
 	case "image":
+		clear() // or an update of the app would wait for the Shop, and the picture for the update
 		return e.operatorImage(ctx, message, *out.Image)
 	case "answer":
 		return e.shopReply(ctx, message, *out.Reply)

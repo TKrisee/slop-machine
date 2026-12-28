@@ -17,10 +17,21 @@ export const STATES: Record<ComputerNow['state'], { label: string; look: string 
   removed: { label: 'Removed', look: 'bad' },
 };
 
-/** What to do about a computer that isn't connected, or nothing. `here` is the version of the app on this one. */
-export function stateHelp(c: ComputerNow, here = '', now = new Date()): string {
+/** Whether a release is a later one than another. */
+const newer = (tag: string, than: string) => /^v\d/.test(tag) && /^v\d/.test(than) && tag.localeCompare(than, 'en', { numeric: true }) > 0;
+
+/** What to do about a computer that isn't connected, or nothing. `here` is the version of the app on this one, and `main` says that this one belongs to it. */
+export function stateHelp(c: ComputerNow, here = '', main = false, now = new Date()): string {
   if (c.state === 'away') return `${c.since ? `Not reachable since ${withDay(c.since, now)}. ` : ''}It connects again by itself once it is on and Slop Machine is open there.`;
-  if (c.state === 'outdated') return `${c.name} has ${c.version || 'another version'}, this computer has ${here || 'another one'}. Put the newer one on both. Until then they don’t share any work.`;
+  if (c.state === 'outdated') {
+    const byItself = main ? newer(c.version, here) && 'This computer' : newer(here, c.version) && 'It';
+    const help = c.problem ? `It couldn’t get the new version: ${c.problem} It tries again every half hour, or at once if you press Try again there, in Settings under About.`
+      : byItself ? `${byItself} gets the new version by itself, in a minute or two. If it doesn’t, open the new version there once.`
+      : newer(c.version, here) ? 'Press Update now here, under About.'
+      : newer(here, c.version) ? 'Press Update now there, in Settings under About.'
+      : 'Put the newer one on both.';
+    return `${c.name} has ${c.version || 'another version'}, this computer has ${here || 'another one'}. ${help} Until then they don’t share any work.`;
+  }
   if (c.state === 'removed') return 'Press Disconnect to finish. Then you can connect it again with a new code, or make it your main computer.';
   return '';
 }

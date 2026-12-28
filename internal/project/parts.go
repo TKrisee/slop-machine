@@ -261,6 +261,8 @@ func (e *Engine) runPart(ctx context.Context, s *projectState, part partSpec, be
 	// turn has the worker work until its check passes. Its message is for the
 	// customer, or for the member it answers.
 	turn := func(input, to string) error {
+		// Before it counts as told what waits for it.
+		e.cfg.Gate.Admit(ctx)
 		defer func() { result.tree = place.Tree() }() // it may have been brought up to date
 		setActor(ctx, actor, "is working on the part")
 		if !briefed {

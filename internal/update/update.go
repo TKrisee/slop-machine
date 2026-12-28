@@ -1,6 +1,5 @@
 // Package update tells the operator when a newer release of Slop Machine is
-// published. It only reads the public release list: it never downloads or
-// installs anything.
+// published, and installs it when they press Update now.
 package update
 
 import (
@@ -9,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -16,10 +16,12 @@ import (
 	"golang.org/x/mod/semver"
 )
 
-// LatestRelease is the GitHub endpoint for the newest published, non-draft,
-// non-prerelease release of this app.
-const LatestRelease = "https://api.github.com/repos/TKrisee/slop-machine/releases/latest"
-const releaseTagURL = "https://github.com/TKrisee/slop-machine/releases/tag/"
+// Where the releases are. A build for a test can name other places, as with
+// server.Version: -ldflags "-X github.com/TKrisee/slop-machine/internal/update.api=…".
+var (
+	api  = "https://api.github.com/repos/TKrisee/slop-machine"
+	home = "https://github.com/TKrisee/slop-machine"
+)
 
 const (
 	firstDelay = time.Minute
@@ -39,12 +41,15 @@ type Status struct {
 	PublishedAt string `json:"publishedAt,omitempty"`
 	CheckedAt   string `json:"checkedAt,omitempty"`
 	Problem     string `json:"problem,omitempty"`
+	// Install is nil unless the operator has pressed Update now.
+	Install *Install `json:"install,omitempty"`
+	digest  string   // of the archive for this computer
 }
 
 // Checker keeps the latest known release.
 type Checker struct {
 	Current  string
-	Endpoint string
+	Endpoint string // the newest published release that is no draft and no prerelease
 	Client   *http.Client
 	// Enabled reports the operator's "Check for updates" setting.
 	Enabled func(context.Context) bool
@@ -63,7 +68,7 @@ func New(current string, enabled func(context.Context) bool) *Checker {
 		Timeout:       20 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
-	return &Checker{Current: current, Endpoint: LatestRelease, Client: client, Enabled: enabled, Now: time.Now}
+	return &Checker{Current: current, Endpoint: api + "/releases/latest", Client: client, Enabled: enabled, Now: time.Now}
 }
 
 // Status returns the last result without contacting GitHub.
@@ -129,7 +134,9 @@ func (c *Checker) check(ctx context.Context, manual bool) Status {
 	status := c.fetch(ctx)
 	status.CheckedAt = c.Now().UTC().Format(time.RFC3339)
 	c.mu.Lock()
-	c.status, c.manual = status, c.checkingManual
+	if ctx.Err() == nil {
+		c.status, c.manual = status, c.checkingManual
+	}
 	c.checking, c.checkingManual = nil, false
 	c.mu.Unlock()
 	close(done)
@@ -141,6 +148,19 @@ type release struct {
 	HTMLURL     string `json:"html_url"`
 	Body        string `json:"body"`
 	PublishedAt string `json:"published_at"`
+	Assets      []struct{ Name, Digest string }
+}
+
+// archive is the download for this computer.
+func archive(tag string) string {
+	system, end := runtime.GOOS, ".zip"
+	switch system {
+	case "darwin":
+		system = "macos"
+	case "linux":
+		end = ".tar.gz"
+	}
+	return "slop-machine-" + tag + "-" + system + "-" + runtime.GOARCH + end
 }
 
 func (c *Checker) fetch(ctx context.Context) Status {
@@ -168,14 +188,19 @@ func (c *Checker) fetch(ctx context.Context) Status {
 	if err := json.NewDecoder(io.LimitReader(response.Body, maxBody)).Decode(&latest); err != nil {
 		return failed("GitHub's answer could not be read.")
 	}
-	if !Stable(latest.TagName) || latest.HTMLURL != releaseTagURL+latest.TagName {
+	if !Stable(latest.TagName) || latest.HTMLURL != home+"/releases/tag/"+latest.TagName {
 		return failed("The latest release has no usable version.")
 	}
 	status := Status{Latest: latest.TagName, URL: latest.HTMLURL, PublishedAt: latest.PublishedAt, Notes: truncate(latest.Body, maxNotes)}
+	for _, asset := range latest.Assets {
+		if asset.Name == archive(latest.TagName) {
+			status.digest = asset.Digest
+		}
+	}
 	switch {
 	case !Stable(c.Current):
 		status.State = "development"
-	case semver.Compare(c.Current, latest.TagName) < 0:
+	case Newer(latest.TagName, c.Current):
 		status.State = "available"
 	default:
 		status.State = "current"
@@ -187,6 +212,11 @@ func (c *Checker) fetch(ctx context.Context) Status {
 // pre-release or build suffix.
 func Stable(tag string) bool {
 	return semver.Canonical(tag) == tag && semver.Prerelease(tag) == "" && tag != ""
+}
+
+// Newer reports whether a release is a later one than another.
+func Newer(tag, than string) bool {
+	return Stable(tag) && Stable(than) && semver.Compare(tag, than) > 0
 }
 
 // truncate cuts text to limit bytes without splitting a character.

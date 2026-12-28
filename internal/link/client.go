@@ -82,7 +82,7 @@ func (c *Client) talk(ctx context.Context) (met bool, err error) {
 	defer context.AfterFunc(ctx, func() { conn.Close() })()
 	line := newAlive(conn, c.cfg.tempo.silence)
 	in := lines(line, maxMessage+64<<10)
-	mine, old := hello{Version: c.cfg.Version}, c.Peer()
+	mine, old := hello{Version: c.cfg.Version, Problem: c.cfg.Problem()}, c.Peer()
 	if old != nil {
 		mine.Conversation, mine.Got = old.id, old.received()
 	}

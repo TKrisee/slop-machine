@@ -39,6 +39,7 @@ type imageTestRunner struct {
 	input         string            // of the image worker
 	references    map[string][]byte // the files in its folder when it starts
 	unsure        bool              // reports that it has no picture
+	planning      func()            // called in the Shop's turn, if set
 }
 
 func (r *imageTestRunner) Open(_ context.Context, opts runner.SessionOptions) (runner.Channel, error) {
@@ -73,6 +74,9 @@ func (r *imageTestRunner) turn(ctx context.Context, opts runner.SessionOptions, 
 	request := &imageRequest{Prompt: "Draw a red tile."}
 	switch opts.Role {
 	case "intake":
+		if r.planning != nil {
+			r.planning()
+		}
 		response = goesTo(destination{Route: "image", Image: request})
 	case "worker":
 		r.input, r.references = input, map[string][]byte{}

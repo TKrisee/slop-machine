@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"flag"
@@ -15,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/TKrisee/slop-machine/internal/bench"
 	"github.com/TKrisee/slop-machine/internal/credential"
 	"github.com/TKrisee/slop-machine/internal/debug"
 	"github.com/TKrisee/slop-machine/internal/launch"
@@ -38,21 +40,30 @@ func main() {
 
 	computersAt := flag.String("computers-at", "", "address and port where other computers reach this one (default: port 47810 in the local network). With 127.0.0.1 only copies of the app on this computer can, for a test")
 	debugLogs := flag.Bool("debug", false, "write the debug logs in this run, whatever the settings say")
+	version := flag.Bool("version", false, "print the version and end")
+	var updated restart
+	flag.IntVar(&updated.port, "updated-port", 0, "set by the app when it has updated itself: the port of the page that waits for it")
+	flag.StringVar(&updated.problem, "update-problem", "", "set by the app when an update failed: what the page says about it")
 
 	flag.Parse()
 	if flag.NArg() != 0 {
 		flag.Usage()
 		os.Exit(2)
 	}
+	if *version {
+		version, _ := server.AppVersion()
+		fmt.Println(version)
+		return
+	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
-	if err := runWithOptions(ctx, *dataDirectory, *noBrowser, *enableAgentRuns, *loginLaunch, *debugLogs, *computersAt, credential.NewSystem()); err != nil {
+	if err := runWithOptions(ctx, *dataDirectory, *noBrowser, *enableAgentRuns, *loginLaunch, *debugLogs, *computersAt, updated, credential.NewSystem()); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
 
-func runWithOptions(ctx context.Context, dataDirectory string, noBrowser, enableAgentRuns, loginLaunch, debugLogs bool, computersAt string, credentials credential.Backend) error {
+func runWithOptions(ctx context.Context, dataDirectory string, noBrowser, enableAgentRuns, loginLaunch, debugLogs bool, computersAt string, updated restart, credentials credential.Backend) (err error) {
 	ctx, quit := context.WithCancel(ctx)
 	defer quit()
 	if dataDirectory == "" {
@@ -62,7 +73,7 @@ func runWithOptions(ctx context.Context, dataDirectory string, noBrowser, enable
 		}
 		dataDirectory = filepath.Join(configDirectory, "SlopMachine")
 	}
-	dataDirectory, err := privateDataDirectory(dataDirectory)
+	dataDirectory, err = privateDataDirectory(dataDirectory)
 	if err != nil {
 		return err
 	}
@@ -71,9 +82,17 @@ func runWithOptions(ctx context.Context, dataDirectory string, noBrowser, enable
 			slog.Warn("started at login without the last start's PATH", "error", err)
 		}
 	}
+	var updates *update.Installer
+	var config server.Config
+	port := 0
+	defer func() { // after everything below has ended
+		if updates != nil && updates.Replaced() {
+			err = errors.Join(err, startNew(updates, dataDirectory, port, config.AgentProblem))
+		}
+	}()
 	lock, err := lockDirectory(dataDirectory)
 	if errors.Is(err, errInstanceRunning) {
-		if loginLaunch {
+		if loginLaunch || updated.port != 0 {
 			return nil
 		}
 		if noBrowser {
@@ -118,16 +137,13 @@ func runWithOptions(ctx context.Context, dataDirectory string, noBrowser, enable
 	if err := debug.Turn(prefs.DebugLogs); err != nil {
 		slog.Warn("no debug logs", "error", err)
 	}
-	listener, err := listenPreview(prefs.Port)
+	listener, err := listenPreview(cmp.Or(updated.port, prefs.Port))
 	if err != nil {
 		return fmt.Errorf("listen on localhost: %w", err)
 	}
 	defer listener.Close()
 	address := listener.Addr().String()
-	updates := update.New(server.Version, func(checkCtx context.Context) bool {
-		settings, err := database.Settings(checkCtx)
-		return err == nil && settings.CheckUpdates
-	})
+	port = listener.Addr().(*net.TCPAddr).Port
 	oauth := server.NewMCPOAuth(database, "http://"+address)
 	defer oauth.Close()
 	proxy := mcpproxy.New(mcpproxy.Config{HTTPClient: oauth.HTTPClient})
@@ -135,6 +151,19 @@ func runWithOptions(ctx context.Context, dataDirectory string, noBrowser, enable
 	executable, err := os.Executable()
 	if err != nil {
 		return fmt.Errorf("resolve app executable: %w", err)
+	}
+	place, err := filepath.EvalSymlinks(executable)
+	if err != nil {
+		return fmt.Errorf("resolve app executable: %w", err)
+	}
+	updates = &update.Installer{Context: ctx, Program: place, Gate: &update.Gate{Step: bench.Step}, Calm: 3 * time.Second, Quit: quit,
+		Working: func() []string { return database.Working(update.Held) },
+		Checker: update.New(server.Version, func(checkCtx context.Context) bool {
+			settings, err := database.Settings(checkCtx)
+			return err == nil && settings.CheckUpdates
+		})}
+	if updated.problem != "" {
+		updates.Failed(updated.problem, false)
 	}
 	platformRuntime := platform.New(platform.Config{Executable: executable, DataDirectory: dataDirectory, ManageLogin: fullApp, AgentRuns: enableAgentRuns})
 	defer platformRuntime.Close()
@@ -158,7 +187,7 @@ func runWithOptions(ctx context.Context, dataDirectory string, noBrowser, enable
 	}
 	providers := &providerRuntime{database: database, data: dataDirectory}
 	go providers.watchStorage(serviceContext)
-	config := server.Config{
+	config = server.Config{
 		Store: database, Host: address, Assets: web.Assets(), Logger: slog.Default(), StartPort: prefs.Port,
 		Updates: updates, Launches: projectLauncher, MCPOAuth: oauth, MCPProxy: proxy, Skills: library, OpenFolder: openOnScreen, Quit: quit,
 		UsageView:   providers.usageView,
@@ -184,7 +213,7 @@ func runWithOptions(ctx context.Context, dataDirectory string, noBrowser, enable
 		if !update.Stable(server.Version) {
 			same += " " + commit
 		}
-		agents, err := openAgentRuns(serviceContext, providers, platformRuntime, library, binding, remote.Config{Vault: vault, Version: same, Listen: computersAt})
+		agents, err := openAgentRuns(serviceContext, providers, platformRuntime, library, binding, updates.Gate, remote.Config{Vault: vault, Version: same, Problem: updates.Problem, Listen: computersAt})
 		if err != nil {
 			if serviceContext.Err() != nil {
 				return serviceContext.Err()
@@ -206,6 +235,7 @@ func runWithOptions(ctx context.Context, dataDirectory string, noBrowser, enable
 			}
 			runtimeDone := make(chan struct{})
 			go func() { defer close(runtimeDone); providers.monitor(serviceContext) }()
+			go keepUp(serviceContext, agents.computers, updates)
 
 			done := make(chan error, 1)
 			agentDone = done
@@ -250,7 +280,16 @@ func runWithOptions(ctx context.Context, dataDirectory string, noBrowser, enable
 	go func() { serveDone <- httpServer.Serve(listener) }()
 	go updates.Run(serviceContext)
 
-	if !loginLaunch {
+	time.AfterFunc(time.Minute, updates.Tidy)
+	if updated.port != 0 {
+		go updates.Check(serviceContext) // for the page, which says at once what became of the update
+	}
+	if updated.port != 0 && updated.problem == "" {
+		if err := platform.Replace(filepath.Join(dataDirectory, upName), []byte(config.AgentProblem)); err != nil {
+			return err
+		}
+	}
+	if updated.port != port && (updated.port != 0 || !loginLaunch) {
 		url, err := handler.LaunchURL()
 		if err != nil {
 			_ = httpServer.Close()

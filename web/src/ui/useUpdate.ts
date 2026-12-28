@@ -1,22 +1,35 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Engine, UpdateStatus } from '../contract';
+import { loadAgain } from '../http-engine';
+import { updating } from './update-words';
 
-export interface UpdateState { status: UpdateStatus | null; check: () => Promise<void> }
+export interface UpdateState { status: UpdateStatus | null; check: () => Promise<void>; install: () => Promise<void>; cancel: () => Promise<void> }
 
-/** The release check, read from the app now and every 15 minutes; check() asks GitHub right away. */
+/** The release check and the update, read from the app twice a minute, and every second while it updates itself. */
 export function useUpdate(engine: Engine): UpdateState {
   const [status, setStatus] = useState<UpdateStatus | null>(null);
+  const version = useRef<string>();
+  const busy = updating(status);
   useEffect(() => {
     let live = true;
-    const load = () => engine.updateStatus().then(next => { if (live) setStatus(next); }).catch(() => undefined);
+    const load = () => engine.updateStatus().then(next => {
+      if (!live) return;
+      if (version.current && version.current !== next.current) loadAgain();
+      version.current = next.current;
+      setStatus(next);
+    }).catch(() => { // there is no answer while the app starts again
+      if (live) setStatus(now => updating(now) ? { ...now!, install: { step: 'restarting' } } : now);
+    });
     void load();
-    const timer = setInterval(load, 15 * 60_000);
+    const timer = setInterval(load, busy ? 1000 : 30_000);
     return () => { live = false; clearInterval(timer); };
-  }, [engine]);
+  }, [engine, busy]);
   const check = async () => {
     setStatus(current => current && { ...current, state: 'checking' });
     try { setStatus(await engine.checkForUpdate()); }
     catch { setStatus(current => current && { ...current, state: 'failed', problem: 'The app could not check. Try again.' }); }
   };
-  return { status, check };
+  const install = async () => setStatus(await engine.installUpdate());
+  const cancel = async () => setStatus(await engine.cancelUpdate());
+  return { status, check, install, cancel };
 }

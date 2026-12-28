@@ -70,6 +70,8 @@ type Config struct {
 	// Began gets each new conversation, in a goroutine of its own. One that
 	// goes on after a short break is the same.
 	Began func(*Peer)
+	// Problem says why this computer couldn't get the main one's version, or "".
+	Problem func() string
 	// Changed says that what Clients or State returns is different now. It can
 	// come from several goroutines at once.
 	Changed func()
@@ -101,6 +103,9 @@ func (c Config) ready() Config {
 	}
 	if c.Began == nil {
 		c.Began = func(*Peer) {}
+	}
+	if c.Problem == nil {
+		c.Problem = func() string { return "" }
 	}
 	// Whoever is told may want to close what tells it.
 	changed := c.Changed
@@ -215,6 +220,7 @@ type hello struct {
 	Version      string `json:"version"`
 	Conversation string `json:"conversation,omitempty"`
 	Got          uint64 `json:"got,omitempty"`
+	Problem      string `json:"problem,omitempty"` // Config.Problem
 }
 
 // maxMessage is the longest message. Files go as requests.

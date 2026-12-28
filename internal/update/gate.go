@@ -1,0 +1,82 @@
+package update
+
+import (
+	"context"
+	"sync"
+)
+
+// Held is what an agent does whose turn can't begin, after its name.
+const Held = " waits for the app’s update"
+
+// Gate is where agents' turns begin. While the app wants to start again as a
+// new version it is closed: the turns that run come to their end, and no new
+// one begins. Nil is always open.
+type Gate struct {
+	// Step shows what an agent does until done is called.
+	Step func(ctx context.Context, doing string) (done func())
+
+	mu    sync.Mutex
+	turns int
+	opens chan struct{} // closes when the gate opens again; nil while it is open
+}
+
+type admitted struct{}
+
+// Admit waits until the gate is open. Turns in the context it returns don't wait
+// any more: for one with a time limit, which begins after this.
+func (g *Gate) Admit(ctx context.Context) context.Context {
+	if g != nil && ctx.Value(admitted{}) == nil {
+		g.mu.Lock()
+		opens := g.opens
+		g.mu.Unlock()
+		if opens != nil {
+			defer g.Step(ctx, Held)()
+			select {
+			case <-opens:
+			case <-ctx.Done():
+			}
+		}
+	}
+	return context.WithValue(ctx, admitted{}, true)
+}
+
+// Enter begins a turn once the gate is open. leave ends it.
+func (g *Gate) Enter(ctx context.Context) (leave func(), err error) {
+	if g == nil {
+		return func() {}, ctx.Err()
+	}
+	if ctx = g.Admit(ctx); ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	g.count(1)
+	return func() { g.count(-1) }, nil
+}
+
+func (g *Gate) count(change int) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.turns += change
+}
+
+func (g *Gate) busy() bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.turns != 0
+}
+
+func (g *Gate) Close() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.opens == nil {
+		g.opens = make(chan struct{})
+	}
+}
+
+func (g *Gate) Open() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.opens != nil {
+		close(g.opens)
+		g.opens = nil
+	}
+}

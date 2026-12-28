@@ -162,7 +162,7 @@ export interface Settings {
   debugLogs: boolean;
   /** This run was started with --debug, so it writes the logs either way. */
   debugFlag?: boolean;
-  /** Look for newer releases on GitHub. The app only tells the operator; it never installs. Default on. */
+  /** Look for newer releases on GitHub. This only tells the operator. Default on. */
   checkUpdates: boolean;
   /** "Upload finished work": each finished task goes online (and on GitHub into the main branch), unless a project says otherwise. Default off. */
   allowPush: boolean;
@@ -208,7 +208,7 @@ export interface Computer { id: string; name: string; /** windows, darwin or lin
 export interface Readiness { ready: boolean; /** What isn't there, in the agent's words. */ missing?: string; at: string }
 /** A computer and what it does at this moment. */
 export interface ComputerNow extends Computer {
-  state: 'connected' | 'connecting' | 'away' | 'outdated' | 'removed'; /** Of being away. */ since?: string; version: string;
+  state: 'connected' | 'connecting' | 'away' | 'outdated' | 'removed'; /** Of being away. */ since?: string; version: string; /** Why it couldn't get this computer's version. */ problem?: string;
   /** How much of it is in use, in percent. */
   busy?: { processor: number; memory: number };
   work?: { project: string; who: string; doing: string; since?: string }[];
@@ -296,6 +296,8 @@ export interface UpdateStatus {
   publishedAt?: string;
   checkedAt?: string;
   problem?: string;
+  /** Set after Update now, until the app has started again or the operator has cancelled. */
+  install?: { step: 'downloading' | 'waiting' | 'restarting' | 'failed'; /** The agents still at work. */ waitsFor?: string[]; problem?: string };
 }
 /** The engine client; httpEngine is its only implementation. */
 export type Engine = ReturnType<typeof import('./http-engine').httpEngine>;

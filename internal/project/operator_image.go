@@ -29,7 +29,7 @@ func (e *Engine) operatorImage(ctx context.Context, message store.Message, reque
 		}
 		references = append(references, bench.Picture{Name: file.Name, Use: "the customer sent it with the request", Data: data})
 	}
-	made, err := e.local.Draw(ctx, "", request.Prompt, references)
+	made, err := e.local.Draw(e.cfg.Gate.Admit(ctx), "", request.Prompt, references)
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}

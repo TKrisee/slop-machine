@@ -36,6 +36,16 @@ it('names both versions when they differ', () => {
   assert.equal(stateHelp(pc, 'v0.5.0'), '');
 });
 
+it('says how the older computer gets the newer version', () => {
+  const older = { ...pc, state: 'outdated', version: 'v0.9.0' }, newer = { ...pc, state: 'outdated', version: 'v0.11.0' };
+  assert.match(stateHelp(older, 'v0.10.0'), / It gets the new version by itself, /);
+  assert.match(stateHelp({ ...older, problem: 'There isn’t enough room.' }, 'v0.10.0'), / It couldn’t get the new version: There isn’t enough room\. /);
+  assert.match(stateHelp(newer, 'v0.10.0'), / Press Update now here, /);
+  assert.match(stateHelp(newer, 'v0.10.0', true), / This computer gets the new version by itself, /);
+  assert.match(stateHelp(older, 'v0.10.0', true), / Press Update now there, /);
+  assert.match(stateHelp({ ...older, version: 'development build abc' }, 'v0.10.0'), / Put the newer one on both\. /);
+});
+
 it('says where every agent works once there are several computers', () => {
   const both = { computers: [{ ...pc, id: 'main', name: 'Studio Mac' }, pc] };
   assert.equal(worksOn(both, 'Studio PC'), 'on Studio PC');

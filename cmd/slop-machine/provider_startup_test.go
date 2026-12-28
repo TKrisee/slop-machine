@@ -41,7 +41,7 @@ func TestStartupReportsMissingAndOldProviderVersions(t *testing.T) {
 			}
 			defer db.Close()
 			providers := &providerRuntime{database: db, data: root}
-			if _, err := openAgentRuns(t.Context(), providers, nil, nil, mcpBinding{}, remote.Config{}); err == nil {
+			if _, err := openAgentRuns(t.Context(), providers, nil, nil, mcpBinding{}, nil, remote.Config{}); err == nil {
 				t.Fatal("startup passed without a usable provider")
 			}
 			for name, want := range map[string]string{"codex": test.wantCodex, "claude": test.wantClaude} {

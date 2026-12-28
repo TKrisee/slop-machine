@@ -171,17 +171,21 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("POST /api/session", s.startSession)
 	mux.HandleFunc("GET "+oauthCallbackPath, s.mcpOAuthCallback)
 	handlers := map[string]http.HandlerFunc{
-		"GET /api/snapshot":                   s.snapshot,
-		"GET /api/events":                     s.events,
-		"GET /api/messages":                   s.messages,
-		"GET /api/messages/{id}/collection":   s.collection,
-		"POST /api/messages/{id}/folder":      s.openFolder,
-		"GET /api/search":                     s.search,
-		"GET /api/folders":                    s.folders,
-		"GET /api/update":                     func(w http.ResponseWriter, r *http.Request) { s.updateStatus(w, r, false) },
-		"POST /api/quit":                      s.quit,
-		"POST /api/returned":                  s.returned,
-		"POST /api/update/check":              func(w http.ResponseWriter, r *http.Request) { s.updateStatus(w, r, true) },
+		"GET /api/snapshot":                 s.snapshot,
+		"GET /api/events":                   s.events,
+		"GET /api/messages":                 s.messages,
+		"GET /api/messages/{id}/collection": s.collection,
+		"POST /api/messages/{id}/folder":    s.openFolder,
+		"GET /api/search":                   s.search,
+		"GET /api/folders":                  s.folders,
+		"GET /api/update":                   func(w http.ResponseWriter, r *http.Request) { s.updateStatus(w, r, nil) },
+		"POST /api/quit":                    s.quit,
+		"POST /api/returned":                s.returned,
+		"POST /api/update/check": func(w http.ResponseWriter, r *http.Request) {
+			s.updateStatus(w, r, func() { s.Updates.Check(r.Context()) })
+		},
+		"POST /api/update/install":            func(w http.ResponseWriter, r *http.Request) { s.updateStatus(w, r, s.Updates.Install) },
+		"POST /api/update/cancel":             func(w http.ResponseWriter, r *http.Request) { s.updateStatus(w, r, s.Updates.Cancel) },
 		"POST /api/send":                      jsonRoute(s, s.send),
 		"POST /api/answer":                    jsonRoute(s, s.answer),
 		"POST /api/control":                   jsonRoute(s, s.control),

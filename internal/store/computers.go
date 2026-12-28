@@ -51,9 +51,10 @@ type ComputersView struct {
 type ComputerNow struct {
 	Computer
 	State   string    `json:"state"`
-	Since   time.Time `json:"since,omitzero"` // of being away
-	Version string    `json:"version"`        // of the app there
-	Busy    *Busy     `json:"busy,omitempty"` // nil until it is measured
+	Since   time.Time `json:"since,omitzero"`    // of being away
+	Version string    `json:"version"`           // of the app there
+	Problem string    `json:"problem,omitempty"` // why it couldn't get this computer's version
+	Busy    *Busy     `json:"busy,omitempty"`    // nil until it is measured
 	Work    []Work    `json:"work,omitempty"`
 	Trying  []string  `json:"trying,omitempty"` // the projects, by ID, that it finds out about now
 }

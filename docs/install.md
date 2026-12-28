@@ -47,7 +47,7 @@ Slop Machine keeps its data in a `SlopMachine` folder in your user settings fold
 
 ### On Linux
 
-Unpack the download where you want to keep it, and run `open` in its `slop-machine` folder: right-click it and choose **Run as a Program**, or type `./open` in a terminal. From then on Slop Machine is in your applications menu. It runs in the background and writes what it has to say to `~/.local/state/slop-machine.log`. For a new version, unpack that one and run its `open`: the menu then leads there, and you can delete the old folder.
+Unpack the download where you want to keep it, and run `open` in its `slop-machine` folder: right-click it and choose **Run as a Program**, or type `./open` in a terminal. From then on Slop Machine is in your applications menu. It runs in the background and writes what it has to say to `~/.local/state/slop-machine.log`. **Update now** in the app replaces the program in this folder. You can also unpack a new version yourself and run its `open`: the menu then leads there, and you can delete the old folder.
 
 The download needs glibc 2.34 or newer, which Ubuntu 22.04, Debian 12, Fedora 35 and later ones have. The Git that comes with Ubuntu 22.04 and Debian 12 is too old, so install a newer one there. Commands outside the sandbox and the programs Slop Machine installs need Linux 6.2 or newer.
 

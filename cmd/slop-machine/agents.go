@@ -19,6 +19,7 @@ import (
 	"github.com/TKrisee/slop-machine/internal/runner"
 	"github.com/TKrisee/slop-machine/internal/skills"
 	"github.com/TKrisee/slop-machine/internal/tools"
+	"github.com/TKrisee/slop-machine/internal/update"
 	"github.com/TKrisee/slop-machine/internal/workspace"
 	"github.com/TKrisee/slop-machine/prompts"
 )
@@ -39,7 +40,7 @@ type mcpBinding struct {
 // openAgentRuns discovers the providers into the app's provider runtime and
 // starts the project engine on them. others is the connection to other
 // computers, as far as it doesn't depend on the agents.
-func openAgentRuns(ctx context.Context, providers *providerRuntime, platformRuntime *platform.Runtime, library *skills.Library, binding mcpBinding, others remote.Config) (*agentRuns, error) {
+func openAgentRuns(ctx context.Context, providers *providerRuntime, platformRuntime *platform.Runtime, library *skills.Library, binding mcpBinding, gate *update.Gate, others remote.Config) (*agentRuns, error) {
 	dataDirectory, database := providers.data, providers.database
 	projects := filepath.Join(dataDirectory, "projects")
 	if err := os.MkdirAll(projects, 0700); err != nil {
@@ -106,7 +107,7 @@ func openAgentRuns(ctx context.Context, providers *providerRuntime, platformRunt
 	engine, err := project.New(project.Config{
 		Config: here, Computers: computers.Benches(),
 		PullRequests: binding.pulls, ProgramsWriting: platform.ProgramsWriting, ProjectsDir: projects, CostUsage: providers.usageView,
-		WorkActivity: platformRuntime.WorkActivity, Programs: programs, AdmitWork: admit,
+		WorkActivity: platformRuntime.WorkActivity, Programs: programs, AdmitWork: admit, Gate: gate,
 	})
 	if err != nil {
 		computers.Close()

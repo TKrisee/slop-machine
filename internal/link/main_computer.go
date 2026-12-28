@@ -47,6 +47,7 @@ type client struct {
 	Paired
 	peer    *Peer
 	version string // when it isn't this one's
+	problem string // why it couldn't get this one's
 	seen    time.Time
 	greeted int // its connections so far, and the one that talks
 	talks   int
@@ -58,6 +59,7 @@ type ClientState struct {
 	Connected bool
 	Seen      time.Time // when it was last connected since the app started
 	Version   string    // the one it has, when it needs this computer's
+	Problem   string    // why it couldn't get that, as it says itself
 }
 
 // NewMain starts the main computer's end. With an error it can't listen, and
@@ -160,7 +162,7 @@ func (m *Main) talk(_ *http.Server, conn *tls.Conn, _ http.Handler) {
 	c.greeted++
 	turn := c.greeted
 	if asked.Version != m.cfg.Version {
-		c.version = plain(asked.Version) // it isn't seen, as nobody can work there
+		c.version, c.problem = plain(asked.Version), asked.Problem // it isn't seen, as nobody can work there
 	}
 	m.mu.Unlock()
 	if asked.Version != m.cfg.Version {
@@ -244,7 +246,7 @@ func (m *Main) Clients() []ClientState {
 	defer m.mu.Unlock()
 	states := make([]ClientState, len(m.clients))
 	for i, c := range m.clients {
-		states[i] = ClientState{Paired: c.Paired, Seen: c.seen, Version: c.version, Connected: c.peer != nil && c.peer.connected()}
+		states[i] = ClientState{Paired: c.Paired, Seen: c.seen, Version: c.version, Problem: c.problem, Connected: c.peer != nil && c.peer.connected()}
 	}
 	return states
 }
