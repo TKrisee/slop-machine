@@ -66,6 +66,9 @@ func (p *place) runCheckTool(ctx context.Context, command string) (string, error
 		defer Step(ctx, " is trying out the finished work")()
 		began := time.Now()
 		result, err := p.runCheck(ctx, p.job.Project, commit, p.request)
+		if err == nil && p.job.Checked != nil {
+			err = p.job.Checked(ctx, commit)
+		}
 		if err == nil {
 			p.last, p.took, p.untold = result, took(began), true
 			packed, err = p.cfg.Workspaces.Finished(p.tree)

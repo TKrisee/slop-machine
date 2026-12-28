@@ -458,6 +458,14 @@ func TestAPartOnAnotherComputer(t *testing.T) {
 		if said := a.tool("run_check", map[string]any{"command": "check it"}); !strings.Contains(said, "Check passed.") {
 			t.Errorf("the check said %q", said)
 		}
+		o.main.mu.Lock()
+		here := o.main.attempts[filepath.Base(tree.GitDir)]
+		o.main.mu.Unlock()
+		here.taking.Lock()
+		defer here.taking.Unlock()
+		if here.commit == "" {
+			t.Error("the agent read how its check went before the main computer had the work")
+		}
 		return "done", runner.OutcomeCompleted
 	}
 	var steps []string
@@ -1178,7 +1186,7 @@ func TestWhatThePagesShow(t *testing.T) {
 	if err := o.main.bench.Store.SaveReadiness(t.Context(), o.project, other.ID, store.Readiness{Ready: true, At: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
-	moved, access := o.main.Benches().Changed(), store.AccessMedium
+	moved, access := o.main.Listed(), store.AccessMedium
 	if _, err := o.helper.bench.Store.UpdateSettingsWithCatalog(t.Context(), store.SettingsPatch{WorkAccess: &access}, nil); err != nil {
 		t.Fatal(err)
 	}

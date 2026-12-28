@@ -98,6 +98,9 @@ type Job struct {
 	Subject   string               // of the work's commit
 	Check     string
 	TimeLimit time.Duration // of the check
+	// Checked, if any, gets each commit that the agents had checked, before they
+	// read how that went.
+	Checked func(ctx context.Context, commit string) error
 }
 
 // Seat is an agent that a session is for.

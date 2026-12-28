@@ -22,7 +22,7 @@ type Computer struct {
 // Computers lists the computers that share the work, the main one first.
 type Computers interface {
 	List() []Computer
-	Changed() <-chan struct{} // closes when List gives something else than room
+	Listed() <-chan struct{} // closes when List gives something else than room
 	// Trying shows that an agent finds out whether a computer can do a
 	// project's work, until done is called.
 	Trying(projectID, computerID string) (done func())

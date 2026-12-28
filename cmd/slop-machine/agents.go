@@ -104,7 +104,7 @@ func openAgentRuns(ctx context.Context, providers *providerRuntime, platformRunt
 		return nil, err
 	}
 	engine, err := project.New(project.Config{
-		Config: here, Computers: computers.Benches(),
+		Config: here, Computers: computers,
 		PullRequests: binding.pulls, ProgramsWriting: platform.ProgramsWriting, ProjectsDir: projects, CostUsage: providers.usageView,
 		WorkActivity: platformRuntime.WorkActivity, Programs: programs, AdmitWork: admit, Gate: gate,
 	})

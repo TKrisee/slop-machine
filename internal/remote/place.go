@@ -45,7 +45,7 @@ func (p *place) Open(ctx context.Context, seat bench.Seat) (runner.Channel, erro
 	if at.web, servers, err = p.c.cfg.Bench.WebServers(ctx, p.project, seat.Member, &at.waits); err != nil {
 		return nil, err
 	}
-	asked := open{attemptID: attemptID{p.name}, Session: p.number(), Role: seat.Role, Model: seat.Model, Effort: seat.Effort,
+	asked := open{attemptID: attemptID{p.name}, Session: int(p.numbers.Add(1)), Role: seat.Role, Model: seat.Model, Effort: seat.Effort,
 		Avoid: seat.Avoid, Tries: seat.Tries, Image: seat.Image, Chat: chat, Servers: servers}
 	for i, pick := range picks {
 		asked.Skills = append(asked.Skills, skill{pick.Name, paths[i]})
@@ -204,7 +204,7 @@ func (s *channel) Start(ctx context.Context, options runner.TurnOptions) (*runne
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", runner.ErrTurnNotDispatched, err)
 	}
-	peer, this := s.talk(), turnOf{attemptID: attemptID{s.name}, Session: s.session, Turn: s.number()}
+	peer, this := s.talk(), turnOf{attemptID: attemptID{s.name}, Session: s.session, Turn: int(s.numbers.Add(1))}
 	// The end of ctx interrupts the turn. It isn't the end of the call, which
 	// brings how the turn ended.
 	calling, giveUp := context.WithCancel(context.WithoutCancel(ctx))

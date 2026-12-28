@@ -58,7 +58,7 @@ func (l *computerList) List() []bench.Computer {
 	return slices.Clone(l.list)
 }
 
-func (l *computerList) Changed() <-chan struct{} {
+func (l *computerList) Listed() <-chan struct{} {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.changed

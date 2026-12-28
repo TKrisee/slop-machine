@@ -162,7 +162,7 @@ func (e *Engine) computersChanged() <-chan struct{} {
 	if e.cfg.Computers == nil {
 		return nil
 	}
-	return e.cfg.Computers.Changed()
+	return e.cfg.Computers.Listed()
 }
 
 // computer is one of them, and whether it is still one. "" is this one.

@@ -456,16 +456,10 @@ func (c *Computers) List() []bench.Computer {
 	return list
 }
 
-// Benches is the same for the engine, which wants to hear of other changes than
-// the pages.
-func (c *Computers) Benches() bench.Computers { return benches{c} }
-
-type benches struct{ *Computers }
-
-func (b benches) Changed() <-chan struct{} {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.listed
+func (c *Computers) Listed() <-chan struct{} {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.listed
 }
 
 func (c *Computers) Changed() <-chan struct{} {

@@ -84,13 +84,14 @@ type job struct {
 	sending sync.Mutex
 	sent    string // the commit that the main computer has
 
+	numbers atomic.Int64 // of steps, and of calls of the engine's tools
+
 	mu       sync.Mutex
 	record   record
 	part     string
 	place    bench.Place
 	cost     costprofile.Choice // the project's
 	sessions map[int]*session
-	numbers  int // of steps, and of calls of the engine's tools
 	reads    map[int]func(string, int) ([]byte, error)
 }
 
@@ -121,7 +122,7 @@ func (c *Computers) connect(ctx context.Context, main store.Computer) error {
 	h.git.Dropped = c.cfg.Bench.Workspaces.Dropped
 	h.files = transfer.Client{Root: filepath.Join(root, "projects"+workspace.Unindexed), Workspaces: h.git}
 	cfg := *c.cfg.Bench
-	cfg.Workspaces, cfg.Projects, cfg.OwnChecks, cfg.KeepWarm, cfg.Checks = h.git, allowed{c.store}, true, true, sending{cfg.Checks, h}
+	cfg.Workspaces, cfg.Projects, cfg.OwnChecks, cfg.KeepWarm = h.git, allowed{c.store}, true, true
 	h.bench = bench.New(&cfg)
 	own, err := c.link(ctx, map[string]link.Handler{
 		"begin": handler(h.begin), "folder": handler(h.folder), "resume": handler(h.resume), "drop": handler(h.drop),
@@ -578,13 +579,6 @@ func (j *job) tree() workspace.Worktree {
 	return j.record.Tree
 }
 
-func (j *job) number() int {
-	j.mu.Lock()
-	defer j.mu.Unlock()
-	j.numbers++
-	return j.numbers
-}
-
 // seat is a session that is open.
 func (j *job) seat(number int) (*session, error) {
 	j.mu.Lock()
@@ -612,7 +606,8 @@ func (h *helper) sit(ctx context.Context, j *job, in sit, _ func(any) error) (se
 		return seated{}, errors.New("a folder to begin with isn't one of the project")
 	}
 	project := j.record.Assignment.Project
-	place, err := h.bench.Sit(ctx, bench.Job{Project: project, Part: in.Part, Subject: j.record.Subject, Check: in.Check, TimeLimit: in.TimeLimit, Seeds: in.Seeds}, j.tree())
+	place, err := h.bench.Sit(ctx, bench.Job{Project: project, Part: in.Part, Subject: j.record.Subject, Check: in.Check, TimeLimit: in.TimeLimit, Seeds: in.Seeds,
+		Checked: func(ctx context.Context, commit string) error { return h.send(ctx, j, commit) }}, j.tree())
 	if err != nil {
 		return seated{}, err
 	}
@@ -641,7 +636,7 @@ func (h *helper) openSeat(ctx context.Context, j *job, in open, _ func(any) erro
 	for _, one := range in.Tools {
 		seat.Tools = append(seat.Tools, mcpproxy.Internal{Name: one.Name, Description: one.Description, InputSchema: one.InputSchema, Timeout: one.Timeout, Aside: one.Aside,
 			Handle: func(ctx context.Context, args json.RawMessage) (string, error) {
-				return h.callTool(ctx, j, call{attemptID{j.name}, in.Session, j.number(), one.Name, args})
+				return h.callTool(ctx, j, call{attemptID{j.name}, in.Session, int(j.numbers.Add(1)), one.Name, args})
 			}})
 	}
 	if len(in.Servers) != 0 {
@@ -650,7 +645,7 @@ func (h *helper) openSeat(ctx context.Context, j *job, in open, _ func(any) erro
 				return ask[[]mcpproxy.Offer](ctx, j.peer, "offers", turnOf{attemptID: attemptID{j.name}, Session: in.Session}, nil)
 			},
 			Call: func(ctx context.Context, tool string, args json.RawMessage) (*mcp.CallToolResult, error) {
-				said, err := ask[told](ctx, j.peer, "tool", call{attemptID{j.name}, in.Session, j.number(), tool, args}, nil)
+				said, err := ask[told](ctx, j.peer, "tool", call{attemptID{j.name}, in.Session, int(j.numbers.Add(1)), tool, args}, nil)
 				return said.Answer, err
 			}}
 	}
@@ -805,7 +800,7 @@ func (h *helper) turn(ctx context.Context, j *job, in turnOf, send func(any) err
 	j.folder.Lock() // until the last turn's work is committed
 	j.folder.Unlock()
 	steps := func(doing string) func() {
-		step := j.number()
+		step := int(j.numbers.Add(1))
 		_ = send(said{Step: step, Doing: doing})
 		return func() { _ = send(said{Step: step}) }
 	}
@@ -911,29 +906,6 @@ func (h *helper) read(_ context.Context, j *job, in read, send func(any) error) 
 		}
 	}
 	return none{}, err
-}
-
-// sending has each check's commit on the main computer before the agent reads
-// how the check went.
-type sending struct {
-	bench.CheckExecutor
-	h *helper
-}
-
-func (s sending) Run(ctx context.Context, request checks.Request) (checks.Result, error) {
-	result, err := s.CheckExecutor.Run(ctx, request)
-	if err != nil {
-		return result, err
-	}
-	s.h.mu.Lock()
-	list := slices.Collect(maps.Values(s.h.open))
-	s.h.mu.Unlock()
-	for _, j := range list {
-		if j.tree().Path == request.Worktree {
-			return result, s.h.send(ctx, j, request.TreeID)
-		}
-	}
-	return result, nil
 }
 
 // send has the main computer take the work at commit, the folder's last.

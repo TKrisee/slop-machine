@@ -47,11 +47,11 @@ type attempt struct {
 	mu       sync.Mutex
 	tree     workspace.Worktree
 	peer     *link.Peer    // the conversation in which its folder was made or taken up
-	numbers  int           // of sessions and turns
 	sessions map[int]*desk // that are open
 	mirror   *mirror
 	read     int64 // the size of the files that its agents gave the engine, or are giving it
 	over     atomic.Bool
+	numbers  atomic.Int64 // of sessions and turns
 }
 
 // mostRead is how much those may be: they are for the chat.
@@ -384,13 +384,6 @@ func (a *attempt) talk() *link.Peer {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return a.peer
-}
-
-func (a *attempt) number() int {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.numbers++
-	return a.numbers
 }
 
 func (b *away) peer() *link.Peer {
