@@ -498,6 +498,7 @@ func TestACallWaitsOnTheMainComputer(t *testing.T) {
 	t.Parallel()
 	o, said := patientOffice(t, 20*time.Second), make(chan string)
 	o.helper.Close()
+	eventually(t, "it is away", func() bool { return !o.main.List()[1].Reachable })
 	o.helper.cfg.Grace = 20 * time.Second
 	o.helper.start()
 	site := o.asks(func(a *agent) {
