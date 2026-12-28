@@ -17,8 +17,8 @@ img { display: block; width: 100%; height: auto; }
 
 header { position: relative; padding: calc(2.8 * var(--u)) var(--side) 0; background: var(--slime); }
 h1 { width: min-content; margin-left: -.02em; font: 400 calc(14.6 * var(--u))/.84 "Gasoek One", system-ui, sans-serif; letter-spacing: -.01em; }
-.machine { position: absolute; right: calc(21.8vw - 14.8 * var(--u)); bottom: -1px; width: calc(27 * var(--u)); } /* its mouth is above the longest drip */
-.say { width: 50vw; max-width: 760px; min-height: calc(25 * var(--u)); padding: 44px 0 72px; } /* never lower than the machine beside it */
+.machine { position: absolute; right: var(--side); bottom: 72px; width: calc(25 * var(--u)); } /* ends with the text beside it */
+.say { width: 50vw; max-width: 760px; min-height: calc(20 * var(--u) + 116px); padding: 44px 0 72px; } /* never lower than the machine beside it */
 .lead { font-size: clamp(21px, 2vw, 32px); line-height: 1.35; }
 .button { display: inline-block; margin-bottom: 14px; padding: 17px 26px; background: var(--ink); color: #fff; font-size: 22px; font-weight: 700; line-height: 1.2; text-decoration: none; }
 .button:hover { background: #fff; color: var(--ink); }
@@ -61,7 +61,7 @@ footer { padding-bottom: 72px; }
   body { font-size: 17px; }
   header { padding-top: 24px; }
   h1 { font-size: 20vw; }
-  .machine { right: 3.4vw; width: 34vw; }
+  .machine { bottom: 28px; width: 32vw; }
   .say { width: auto; min-height: 0; padding: 24px 0 28px; }
   #download { min-height: 28vw; margin-top: 22px; }
   #download p { max-width: calc(100% - 36vw); }
