@@ -52,7 +52,8 @@
           "required": [
             "detail",
             "access",
-            "what"
+            "what",
+            "waits_for"
           ],
           "properties": {
             "detail": {
@@ -65,6 +66,10 @@
             "what": {
               "type": ["string", "null"],
               "description": "With access: what the customer allows, in plain words that complete \"This project needs …\", such as \"Unity on your computer\""
+            },
+            "waits_for": {
+              "type": ["string", "null"],
+              "description": "The one worker whose word or work you wait for, by name, such as \"Worker 7\". You go on when they write to you or are finished. Otherwise null."
             }
           }
         },

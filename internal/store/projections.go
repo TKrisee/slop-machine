@@ -286,6 +286,18 @@ WHERE project_id=? AND milestone=? AND json_extract(CAST(data AS TEXT),'$.waitsF
 	return waits, err
 }
 
+// PartOfWorker is the ID that a milestone's plan has for the part of a worker,
+// by the worker's name; "" when no part has it.
+func (s *Store) PartOfWorker(ctx context.Context, projectID string, milestone int, name string) (string, error) {
+	parts, err := readRecords[Part](ctx, s.db, `SELECT data FROM project_parts
+WHERE project_id=? AND milestone=? AND json_extract(CAST(data AS TEXT),'$.status')<>'cancelled'
+ AND json_extract(CAST(data AS TEXT),'$.worker')=? COLLATE NOCASE`, projectID, milestone, name)
+	if len(parts) == 0 || name == "" {
+		return "", err
+	}
+	return strings.TrimPrefix(parts[0].ID, ProjectPartID(projectID, milestone, "")), err
+}
+
 // writeWorkerPresence shows a part's worker: running, waiting for its first
 // or next turn, or offline once its part is finished or cancelled. computer is
 // the name of the one it works on now, or nil when that hasn't changed.

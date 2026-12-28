@@ -1311,6 +1311,52 @@ func TestAPartThatStopsAgainAndAgainReachesTheCustomer(t *testing.T) {
 	}
 }
 
+// A worker that waits for another one isn't stuck, however often: its part
+// rests until that one writes to it or is finished. Only a circle is the Lead's.
+func TestAPartRestsUntilAnotherWorkerIsReady(t *testing.T) {
+	t.Parallel()
+	f := newChatFixture(t)
+	ctx, s := t.Context(), f.state
+	main, tests := s.Plan.Parts[0], s.Plan.Parts[1]
+	stops := func(part, on partSpec) {
+		t.Helper()
+		worker, err := f.cfg.Store.Member(ctx, s.ProjectID, workerID(s.partID(on.ID)))
+		if err == nil {
+			err = f.partStopped(ctx, s, partResult{part: part, awaits: strings.ToLower(worker.Name), err: errBlocked})
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	rests := func(part partSpec) bool {
+		held, _ := f.heldParts(ctx, s)
+		return slices.Contains(held, part.ID)
+	}
+	for range 4 {
+		stops(main, tests)
+		if s.paused() || len(f.waiting()) != 0 || !rests(main) {
+			t.Fatalf("paused %v, the Lead has %d notes, it rests %v", s.paused(), len(f.waiting()), rests(main))
+		}
+	}
+	if _, err := f.cfg.Store.SendAppMessage(ctx, store.AppMessageInput{ChannelID: s.ChannelID, ClientID: "ready", TargetMemberID: workerID(s.partID(main.ID)), Text: "I'm done here."}); err != nil {
+		t.Fatal(err)
+	}
+	if rests(main) {
+		t.Error("the other one's word doesn't end the wait")
+	}
+	stops(tests, main)
+	if len(f.waiting()) != 2 {
+		t.Error("the Lead doesn't hear of two that wait for each other")
+	}
+	if err := f.partStopped(ctx, s, partResult{part: main, awaits: "Worker 2", err: errors.New("the session didn't end")}); err != nil || len(f.waiting()) != 3 {
+		t.Errorf("a failure hides behind the wait: %v", err)
+	}
+	s.Completed[tests.ID] = partReceipt{ID: tests.ID}
+	if rests(main) {
+		t.Error("it waits for a part that is finished")
+	}
+}
+
 // Parts never wait for each other in a circle, and a message to the worker
 // would end the wait at once.
 func TestWhatAStoppedPartCanWaitFor(t *testing.T) {

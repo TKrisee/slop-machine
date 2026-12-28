@@ -43,10 +43,16 @@ func (s *projectState) stopped(pending []store.Message) (parts []string) {
 // between, pauses the project: a large milestone may have more of them, but not
 // one where nothing works. Several before the Lead has looked count as one.
 // So does the third stop of one part, whatever the reason, without a word from
-// the customer in between: the Lead and its worker can't solve it alone.
+// the customer in between: the Lead and its worker can't solve it alone. A part
+// that waits for another worker's word or end needs none, except in a circle.
 func (e *Engine) partStopped(ctx context.Context, s *projectState, r partResult) error {
+	waits, waitsErr := e.waits(ctx, s)
+	on, onErr := e.cfg.Store.PartOfWorker(ctx, s.ProjectID, s.Plan.Milestone.Number, r.awaits)
+	if waits[r.part.ID] = on; errors.Is(r.err, errBlocked) && s.canWait(waits, r.part.ID, nil) {
+		return errors.Join(waitsErr, onErr, e.rest(ctx, s, r.part.ID, on))
+	}
 	pending, err := e.cfg.Store.PendingProjectInputs(ctx)
-	err = errors.Join(err, e.partProgress(ctx, s, r.part, "blocked", r.err.Error(), r.tree, r.provider, r.model))
+	err = errors.Join(err, waitsErr, onErr, e.partProgress(ctx, s, r.part, "blocked", r.err.Error(), r.tree, r.provider, r.model))
 	if err != nil || s.paused() {
 		return err
 	}
@@ -121,20 +127,23 @@ func (e *Engine) settled(ctx context.Context, s *projectState, out leadTurn, hea
 	return err
 }
 
-// letWait has stopped parts wait for what the Lead says. Each part's record
-// keeps it until the part starts again.
+// letWait has stopped parts wait for what the Lead says.
 func (e *Engine) letWait(ctx context.Context, s *projectState, parts []partWait, heard []store.Message) (err error) {
-	stopped := s.stopped(heard)
 	for _, wait := range parts {
-		if slices.Contains(stopped, wait.Part) {
-			note := "Waits for your answer"
-			if on := s.Plan.part(wait.On); on.ID != "" {
-				note = "Waits for “" + on.Title + "”"
-			}
-			err = errors.Join(err, e.cfg.Store.UpdatePart(ctx, store.Part{ID: s.partID(wait.Part), ProjectID: s.ProjectID, Status: "queued", Note: note, WaitsFor: wait.On}))
+		if slices.Contains(s.stopped(heard), wait.Part) {
+			err = errors.Join(err, e.rest(ctx, s, wait.Part, wait.On))
 		}
 	}
 	return err
+}
+
+// rest has a part wait for another one or an answer, which its record keeps.
+func (e *Engine) rest(ctx context.Context, s *projectState, part, on string) error {
+	note := "Waits for “" + s.Plan.part(on).Title + "”"
+	if s.Plan.part(on).ID == "" {
+		note = "Waits for your answer"
+	}
+	return e.cfg.Store.UpdatePart(ctx, store.Part{ID: s.partID(part), ProjectID: s.ProjectID, Status: "queued", Note: note, WaitsFor: on})
 }
 
 // came tells a part's worker that what the part waited for is there. A

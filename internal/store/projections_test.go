@@ -144,6 +144,9 @@ func TestEveryPartHasItsNamedWorkerFromThePlan(t *testing.T) {
 	if dropped, kept, added := members["worker:"+a.ID], members["worker:"+b.ID], members["worker:"+c.ID]; dropped.State != "offline" || kept.Name != "Worker 2" || kept.State != "running" || kept.Effort != "high" || added.Name != "Worker 1" || added.State != "waiting" {
 		t.Fatalf("workers after a new plan: %+v", members)
 	}
+	if on, err := st.PartOfWorker(ctx, project.ID, 1, "worker 1"); err != nil || on != "gamma" {
+		t.Errorf("Worker 1 has the part %q now, %v", on, err)
+	}
 	// The third changes nothing in this milestone, so no card says that it does.
 	plan(3, []string{b.ID, c.ID}, b, c)
 	view, err := st.Snapshot(ctx)

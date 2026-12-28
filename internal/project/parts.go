@@ -24,6 +24,7 @@ type partResult struct {
 	commit, summary string
 	provider, model string
 	workerName      string
+	awaits          string // the name of the worker that this one waits for
 	check           checks.Result
 	review          string // what came of the Reviewer's look
 	err             error
@@ -291,6 +292,7 @@ func (e *Engine) runPart(ctx context.Context, s *projectState, part partSpec, be
 		}
 		if report.Status == "blocked" {
 			e.sayReport(ctx, s, member, "", report)
+			result.awaits = report.Blocker.WaitsFor
 			err := fmt.Errorf("%w: %s", errBlocked, report.Blocker.Detail)
 			// On the main computer the Lead has the app install a missing program.
 			if report.Blocker.Access != "" && (report.Blocker.Access != "program" || tree.On != "") {

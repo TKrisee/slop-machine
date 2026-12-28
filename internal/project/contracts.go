@@ -182,9 +182,10 @@ type partWait struct {
 }
 
 type blocker struct {
-	Detail string `json:"detail"`
-	Access string `json:"access,omitempty"`
-	What   string `json:"what,omitempty"`
+	Detail   string `json:"detail"`
+	Access   string `json:"access,omitempty"`
+	What     string `json:"what,omitempty"`
+	WaitsFor string `json:"waits_for,omitempty"` // another worker's name
 }
 
 type workerReport struct {
