@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/TKrisee/slop-machine/contract/schemas"
 	"github.com/TKrisee/slop-machine/internal/bench"
 	"github.com/TKrisee/slop-machine/internal/platform"
 	"github.com/TKrisee/slop-machine/internal/runner"
@@ -48,6 +49,10 @@ func (e *Engine) ask(ctx context.Context, channel runner.Channel, state *project
 		return err
 	}
 	defer leave()
+	form, err := schemas.Files.ReadFile(schema + ".json")
+	if err != nil {
+		return err
+	}
 	runID := "run-" + rand.Text()
 	if state != nil && !state.copied {
 		select {
@@ -76,7 +81,7 @@ func (e *Engine) ask(ctx context.Context, channel runner.Channel, state *project
 	}
 	at, seated := ctx.Value(seatKey{}).(*seat)
 	charged := state != nil && !state.copied && !state.Done
-	err = bench.Turn(ctx, channel, runner.TurnOptions{Input: input, Schema: e.schemas[schema]}, out, func(turn *runner.Turn) func() {
+	err = bench.Turn(ctx, channel, runner.TurnOptions{Input: input, Schema: form}, out, func(turn *runner.Turn) func() {
 		stop := callTime(ctx, turn)
 		if !seated {
 			return func() { stop() }

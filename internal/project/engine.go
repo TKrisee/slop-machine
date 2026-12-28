@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
 	"maps"
 	"slices"
 	"strings"
@@ -38,7 +37,6 @@ type Config struct {
 
 type Engine struct {
 	cfg       Config
-	schemas   map[string][]byte
 	local     *bench.Local // this computer
 	since     time.Time    // when the engine was made
 	wake      chan struct{}
@@ -217,23 +215,9 @@ type partReceipt struct {
 	Files           []string `json:",omitempty"` // what the customer got of it in their Finished folder
 }
 
-func New(cfg Config) (*Engine, error) {
-	engine := newEngine(cfg)
-	schemas := []string{"Intake", "LeadTurn", "WorkerReport", "OperatorChanges", "Answer", "Tester", "Reviewer", "Ready"}
-	for _, file := range schemas {
-		schema, err := fs.ReadFile(cfg.Schemas, file+".json")
-		if err != nil {
-			return nil, err
-		}
-		engine.schemas[file] = schema
-	}
-	return engine, nil
-}
-
-func newEngine(cfg Config) *Engine {
+func New(cfg Config) *Engine {
 	engine := &Engine{
-		cfg: cfg, schemas: map[string][]byte{},
-		wake: make(chan struct{}, 1), places: places{taken: map[string]int{}},
+		cfg: cfg, wake: make(chan struct{}, 1), places: places{taken: map[string]int{}},
 		leads: map[string]runner.Channel{}, leadMCP: map[string]string{}, active: map[string]func(string){},
 		live: map[string]*liveTurn{}, given: map[string]bool{}, unheard: map[string]bool{}, patience: 20 * time.Second, seats: map[string]bool{},
 		handed: map[string][]stateChange{}, builds: map[string]chan struct{}{}, reviews: map[string]int{}, idle: map[string]idling{},

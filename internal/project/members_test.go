@@ -93,7 +93,6 @@ func TestMultiFolderNamedIntakeCreatesProjectWithTwoMembers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e.schemas = map[string][]byte{"Intake": []byte("{}")}
 	e.cfg.Runner = &policyFixtureRunner{response: string(raw)}
 	msg, err := e.cfg.Store.Send(ctx, store.SendInput{ClientID: "multi-intake", ChannelID: store.ShopID, Text: fmt.Sprintf("Work across %s and %s\nBuild the command.", shop, billing)})
 	if err != nil {

@@ -103,15 +103,11 @@ func openAgentRuns(ctx context.Context, providers *providerRuntime, platformRunt
 	if err != nil {
 		return nil, err
 	}
-	engine, err := project.New(project.Config{
+	engine := project.New(project.Config{
 		Config: here, Computers: computers,
 		PullRequests: binding.pulls, ProgramsWriting: platform.ProgramsWriting, ProjectsDir: projects, CostUsage: providers.usageView,
 		WorkActivity: platformRuntime.WorkActivity, Programs: programs, AdmitWork: admit, Gate: gate,
 	})
-	if err != nil {
-		computers.Close()
-		return nil, err
-	}
 	keepProviders = true
 	return &agentRuns{engine: engine, workspaces: workspaces, computers: computers}, nil
 }

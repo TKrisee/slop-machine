@@ -1605,7 +1605,7 @@ func TestAPartElsewhereGoesOnAfterAStopAndARestart(t *testing.T) {
 	}
 	quit()
 	<-stopped
-	p.engine = newEngine(p.engine.cfg)
+	p.engine = New(p.engine.cfg)
 	pc.e = p.engine
 	t.Cleanup(p.engine.closeLeads)
 	runEngine(t, p.engine)

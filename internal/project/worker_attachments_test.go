@@ -19,7 +19,7 @@ func TestOperatorImageStorageFailureKeepsRequestAndCleansWorkspace(t *testing.T)
 		t.Fatal(err)
 	}
 	defer db.Close()
-	e := newEngine(Config{Config: bench.Config{Skills: noSkills(t), Store: db}})
+	e := New(Config{Config: bench.Config{Skills: noSkills(t), Store: db}})
 	r := setImageTestRunner(t, e, false, false)
 	msg, err := db.Send(ctx, store.SendInput{ClientID: "generate", ChannelID: store.ShopID, Text: "Draw a red tile."})
 	if err != nil {

@@ -62,7 +62,7 @@ func shop(t *testing.T) (*Engine, *scriptedAgents, string) {
 		t.Fatal(err)
 	}
 	agents := &scriptedAgents{t: t, answers: map[string][]any{}}
-	return newEngine(Config{Config: bench.Config{Store: db, Workspaces: ws, Runner: agents, Skills: noSkills(t)}}), agents, root
+	return New(Config{Config: bench.Config{Store: db, Workspaces: ws, Runner: agents, Skills: noSkills(t)}}), agents, root
 }
 
 func say(t *testing.T, e *Engine, channel, text string, attachments ...string) store.Message {

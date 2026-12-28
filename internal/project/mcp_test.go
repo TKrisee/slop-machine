@@ -69,7 +69,7 @@ func TestMCPProjectSessionIsRoleScopedAndRevokedOnQuietRestart(t *testing.T) {
 	defer proxy.Close()
 	const endpoint = "http://127.0.0.1:8412/api/mcp/proxy"
 	backend := &policyFixtureRunner{}
-	e := newEngine(Config{Config: bench.Config{Skills: noSkills(t), Store: db, Runner: backend, MCPProxy: proxy, MCPProxyURL: endpoint}})
+	e := New(Config{Config: bench.Config{Skills: noSkills(t), Store: db, Runner: backend, MCPProxy: proxy, MCPProxyURL: endpoint}})
 	defer e.closeLeads()
 	s := &projectState{ProjectID: p.ID, ChannelID: ch.ID, Repository: workspace.Project{Folder: folder}}
 	lead, at, err := e.lead(ctx, s, folder)

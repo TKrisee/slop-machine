@@ -11,7 +11,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/TKrisee/slop-machine/contract/schemas"
 	"github.com/TKrisee/slop-machine/internal/bench"
 	"github.com/TKrisee/slop-machine/internal/gittest"
 	"github.com/TKrisee/slop-machine/internal/runner"
@@ -63,7 +62,7 @@ func operatorChangesFixture(t *testing.T, decide func(map[string]string) operato
 	plan, target := initialPlan()
 	state := &projectState{ProjectID: p.ID, ChannelID: c.ID, Repository: repo,
 		Plan: plan, Roadmap: []milestone{target}, Members: []memberState{mainMember(repo, repo.InitialTip)}, Allowance: 20}
-	e := newEngine(Config{Config: bench.Config{Skills: noSkills(t), Store: db, Workspaces: git}})
+	e := New(Config{Config: bench.Config{Skills: noSkills(t), Store: db, Workspaces: git}})
 	lead := withChangesLead(t, e, decide)
 	if err := e.save(ctx, state); err != nil {
 		t.Fatal(err)
@@ -74,10 +73,6 @@ func operatorChangesFixture(t *testing.T, decide func(map[string]string) operato
 // withChangesLead gives the engine a Lead that answers OperatorChanges turns.
 func withChangesLead(t *testing.T, e *Engine, decide func(map[string]string) operatorChangesTurn) *changesLead {
 	t.Helper()
-	schema, err := schemas.Files.ReadFile("OperatorChanges.json")
-	if err != nil {
-		t.Fatal(err)
-	}
 	lead := &changesLead{decide: decide}
 	// The Lead answers the OperatorChanges turn from the real listing the
 	// app wrote, choosing files by path the way the Lead reads them.
@@ -93,7 +88,6 @@ func withChangesLead(t *testing.T, e *Engine, decide func(map[string]string) ope
 		return jsonTurn(lead.decide(changes))
 	})
 	e.cfg.Runner = scriptedRunner(func(context.Context, runner.SessionOptions) (runner.Channel, error) { return channel, nil })
-	e.schemas = map[string][]byte{"OperatorChanges": schema}
 	e.leads, e.leadMCP = map[string]runner.Channel{}, map[string]string{}
 	return lead
 }
