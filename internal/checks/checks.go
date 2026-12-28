@@ -329,6 +329,8 @@ func environment(home, cache, temp, tools string) []string {
 		"GIT_TERMINAL_PROMPT=0",
 		// .NET would build in servers it shares with builds outside this run.
 		"UseSharedCompilation=false", "MSBUILDDISABLENODEREUSE=1",
+		// On Windows, Python would take text files to be in an old code page.
+		"PYTHONUTF8=1",
 	}
 	for name, value := range checkscratch.Env(home, cache) {
 		env = append(env, name+"="+value)
