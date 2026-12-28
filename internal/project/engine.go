@@ -60,7 +60,6 @@ type Engine struct {
 	publishAt map[string]time.Time            // when finished work that isn't online yet is tried again, by channel
 	behind    map[string]int                  // finished changes the customer's folder doesn't have, by project
 	tasks     map[string][]time.Time          // when each computer was given work lately
-	askLater  map[string]time.Time            // when an agent that could not try a project out does it again, by its key
 }
 
 type projectState struct {
@@ -236,7 +235,7 @@ func newEngine(cfg Config) *Engine {
 		leads: map[string]runner.Channel{}, leadMCP: map[string]string{}, active: map[string]func(string){},
 		live: map[string]*liveTurn{}, given: map[string]bool{}, unheard: map[string]bool{}, patience: 20 * time.Second, seats: map[string]bool{},
 		handed: map[string][]stateChange{}, builds: map[string]chan struct{}{}, reviews: map[string]int{}, idle: map[string]idling{},
-		settling: 15 * time.Second, publishAt: map[string]time.Time{}, behind: map[string]int{}, tasks: map[string][]time.Time{}, askLater: map[string]time.Time{}, since: time.Now(),
+		settling: 15 * time.Second, publishAt: map[string]time.Time{}, behind: map[string]int{}, tasks: map[string][]time.Time{}, since: time.Now(),
 	}
 	engine.local = bench.New(&engine.cfg.Config)
 	return engine
@@ -554,7 +553,9 @@ func (e *Engine) Run(stop context.Context) (runErr error) {
 					}
 				}
 				for _, trial := range e.newTrials(ctx, state, busy, wakeAt) {
-					start(trial.key, trial.key, true, func(jobCtx context.Context) error { return e.tryThere(jobCtx, trial) })
+					if !failed[trial.key] {
+						start(trial.key, trial.key, true, func(jobCtx context.Context) error { return e.tryThere(jobCtx, trial) })
+					}
 				}
 				if busy[key] {
 					continue

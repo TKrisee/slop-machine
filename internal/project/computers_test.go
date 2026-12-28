@@ -1170,12 +1170,20 @@ func TestAPartWaitsForTheTrialOfTheOnlyComputerThatCanDoIt(t *testing.T) {
 	delivered(t, p)
 }
 
-// A part may wait for the answer, so what ends a trial early doesn't end them.
-func TestATrialThatCouldNotBeginIsMadeAgain(t *testing.T) {
+// When a trial fails by itself no part waits for the answer, but there is
+// another one later.
+func TestATrialThatFailsIsMadeAgain(t *testing.T) {
 	t.Parallel()
-	p, _ := sharedParts(t, 1, nil, "p-one")
+	p, pc := sharedParts(t, 1, nil, "p-one")
 	if err := p.db.AskAllAgain(t.Context(), "pc"); err != nil {
 		t.Fatal(err)
+	}
+	answer := func() store.Readiness {
+		found, err := p.db.ProjectReadiness(t.Context(), p.state.ProjectID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return found["pc"]
 	}
 	var again time.Time
 	due := func() []trial {
@@ -1186,11 +1194,21 @@ func TestATrialThatCouldNotBeginIsMadeAgain(t *testing.T) {
 		t.Fatalf("%+v", trials)
 	}
 	trials[0].members = []workspace.Project{{Folder: t.TempDir()}}
-	if err := p.engine.tryThere(t.Context(), trials[0]); err == nil {
-		t.Fatal("it began in a folder without a project")
+	if err := p.engine.tryThere(t.Context(), trials[0]); err != nil || answer().Ready || answer().Missing != untriedThere {
+		t.Fatalf("%+v %v", answer(), err)
 	}
-	if later := due(); len(later) != 0 || time.Until(again) > time.Minute || time.Until(again) < 30*time.Second {
+	if later := due(); len(later) != 0 || time.Until(again) > untriedAgain || time.Until(again) < untriedAgain-time.Minute {
 		t.Errorf("%+v, again at %v", later, again)
+	}
+	if err := p.db.SaveReadiness(t.Context(), p.state.ProjectID, "pc", store.Readiness{Missing: untriedThere, At: time.Now().Add(-untriedAgain)}); err != nil {
+		t.Fatal(err)
+	}
+	if trials = due(); len(trials) != 1 {
+		t.Fatalf("%+v", trials)
+	}
+	pc.try = func(string) readyReport { return readyReport{Ready: true} }
+	if err := p.engine.tryThere(t.Context(), trials[0]); err != nil || !answer().Ready {
+		t.Errorf("%+v %v", answer(), err)
 	}
 }
 

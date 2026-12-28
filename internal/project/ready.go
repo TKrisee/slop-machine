@@ -25,9 +25,10 @@ const (
 	// readyLimit is long enough for the first import or build of a large
 	// project. The first part there then begins with it.
 	readyLimit = 75 * time.Minute
-	// limitedAgain is when an agent that had no allowance left is asked again.
-	limitedAgain = time.Hour
-	untriedThere = "An agent couldn't try it out there."
+	// A trial that fails by itself, such as without any allowance left, says
+	// nothing about the computer. No work waits for the next one.
+	untriedAgain = time.Hour
+	untriedThere = "An agent couldn't try it out there. The app asks again after an hour."
 	trialPrefix  = "ready:" // of the engine's name for one, then the computer, a colon and the channel
 )
 
@@ -57,18 +58,15 @@ func (e *Engine) newTrials(ctx context.Context, s *projectState, busy map[string
 	}
 	for _, c := range e.computers()[1:] {
 		key := trialPrefix + c.ID + ":" + s.ChannelID
-		_, tried := settings.ProjectReadiness[s.ProjectID][c.ID]
-		e.activeMu.Lock()
-		later := e.askLater[key]
-		e.activeMu.Unlock()
+		found, tried := settings.ProjectReadiness[s.ProjectID][c.ID]
 		working := false
 		for other := range busy {
 			working = working || strings.HasPrefix(other, trialPrefix+c.ID+":")
 		}
-		if tried || working || !c.Reachable || !c.Disk {
+		if working || !c.Reachable || !c.Disk || tried && found.Missing != untriedThere {
 			continue
 		}
-		if time.Now().Before(later) {
+		if later := found.At.Add(untriedAgain); time.Now().Before(later) {
 			wakeAt(later)
 			continue
 		}
@@ -91,28 +89,18 @@ func (e *Engine) newTrials(ctx context.Context, s *projectState, busy map[string
 	return trials
 }
 
-// tryThere asks, and keeps the answer, which a part may wait for.
-func (e *Engine) tryThere(ctx context.Context, t trial) (failure error) {
-	again := time.Minute
-	defer func() {
-		e.activeMu.Lock()
-		defer e.activeMu.Unlock()
-		if failure != nil && ctx.Err() == nil {
-			e.askLater[t.key] = time.Now().Add(again)
-		}
-		e.wakeBuild(t.channelID)
-	}()
+// askThere has an agent on the other computer find out.
+func (e *Engine) askThere(ctx context.Context, t trial) (report readyReport, err error) {
+	defer e.cfg.Computers.Trying(t.projectID, t.on.ID)()
 	var folders []workspace.Checkout
 	for _, project := range t.members {
 		tip, err := e.cfg.Workspaces.InternalTip(ctx, project)
 		if err != nil {
-			return err
+			return report, err
 		}
 		folders = append(folders, wholeCopy(project, tip))
 	}
-	defer e.cfg.Computers.Trying(t.projectID, t.on.ID)()
-	var report readyReport
-	err := e.visit(ctx, t.on, t.projectID, folders, readyLimit, bench.Seat{Role: "ready"}, func(ctx context.Context, place bench.Place, channel runner.Channel) (bool, error) {
+	err = e.visit(ctx, t.on, t.projectID, folders, readyLimit, bench.Seat{Role: "ready"}, func(ctx context.Context, place bench.Place, channel runner.Channel) (bool, error) {
 		input := "Find out whether agents can work on the project in " + place.Tree().Path + " on this computer."
 		if roots := place.Tree().SiblingFolders(); len(roots) != 0 {
 			input += " Its other folders, read-only: " + strings.Join(roots, ", ") + "."
@@ -126,15 +114,19 @@ func (e *Engine) tryThere(ctx context.Context, t trial) (failure error) {
 		})
 		return err == nil && report.Ready, err
 	})
+	return report, err
+}
+
+// tryThere keeps the answer, which a part may wait for.
+func (e *Engine) tryThere(ctx context.Context, t trial) error {
+	defer func() { e.activeMu.Lock(); e.wakeBuild(t.channelID); e.activeMu.Unlock() }()
+	report, err := e.askThere(ctx, t)
 	found := store.Readiness{Ready: report.Ready, At: time.Now()}
 	switch {
 	case ctx.Err() != nil:
 		return ctx.Err()
 	case errors.Is(err, bench.ErrAway):
 		return nil // once it is back
-	case len(limitedProviders(err)) != 0:
-		again = limitedAgain
-		return err
 	case err != nil:
 		slog.Warn("An agent couldn't find out whether a project can be worked on", "project", t.projectID, "computer", t.on.Name, "error", err)
 		found.Ready, found.Missing = false, untriedThere
@@ -144,7 +136,7 @@ func (e *Engine) tryThere(ctx context.Context, t trial) (failure error) {
 	if now, _ := e.computer(t.on.ID); able(now) != able(t.on) {
 		return nil // agents may use something else there by now, so one looks again
 	}
-	if known, err := e.cfg.Store.ProjectReadiness(ctx, t.projectID); err != nil || known[t.on.ID] != (store.Readiness{}) {
+	if known, err := e.cfg.Store.ProjectReadiness(ctx, t.projectID); err != nil || !slices.Contains([]string{"", untriedThere}, known[t.on.ID].Missing) {
 		return err // a worker there has found something missing meanwhile
 	}
 	slog.Debug("a project was tried on a computer", "project", t.projectID, "computer", t.on.Name, "ready", found.Ready, "missing", found.Missing)
