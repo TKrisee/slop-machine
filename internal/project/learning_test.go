@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/TKrisee/slop-machine/internal/runner"
 )
@@ -58,6 +59,7 @@ func TestLeadKeepsATipAsASkillForEveryProject(t *testing.T) {
 	if err := save(`{"name":"unity","learned":"Unity is fast."}`); err == nil {
 		t.Fatal("a skill was saved without its text")
 	}
+	time.Sleep(20 * time.Millisecond) // Linux gives a file the time of its last clock tick
 	if err := f.cfg.Skills.Save("unity", "Apply when starting Unity", "Start it with -batchmode, and with -automated.", nil); err != nil {
 		t.Fatal(err)
 	}
