@@ -291,7 +291,7 @@ The delivery of such a milestone (`DeliverAsIs`) brings the integration branch's
 
 What agents learn goes into the skill library, for every project, and only through the Lead's `save_skill` tool (`skillTool` in `learning.go`). It writes a new skill, gives an existing one a new text, or takes one out of use, and posts the Lead's sentence about it in the chat. Skills published by others keep their text. The Lead uses it in three places:
 
-- in a talk, when the customer gives a tip that holds for other projects;
+- in a talk, when the customer gives a tip that holds for other projects or asks in their own words to learn something, and when a worker writes that a way of working has worked;
 - while planning, when a part needs a way of working that no skill describes;
 - in a `/learn` turn, which the customer can start with a link, a file, a folder or in words. After each milestone `learnFrom` posts that command itself, with the parts' summaries, failed checks, findings and corrections folded in its detail. A milestone of small edits that all went well is skipped. The house skill `learn` says what is worth keeping; without it in the library the app doesn't learn.
 

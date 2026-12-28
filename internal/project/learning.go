@@ -18,8 +18,8 @@ import (
 
 // What the agents learn is kept in the skill library, for every project. The
 // Lead writes there with save_skill: when the customer gives a tip, when a
-// part needs a way of working nobody has written down, and in the /learn turn
-// that the app asks for after a milestone.
+// worker's way of working has worked, when a part needs one nobody has written
+// down, and in the /learn turn that the app asks for after a milestone.
 
 type learningFailure struct {
 	Part, Command, Stdout string
