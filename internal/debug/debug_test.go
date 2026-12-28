@@ -55,7 +55,7 @@ func TestATranscriptHasBothSidesLineByLine(t *testing.T) {
 	talk.Sent([]byte(`{"out":"a\nghp_abcdefghijklmnop\nBearer abcdefgh1"}`))
 	picture := `"` + strings.Repeat("x", longest) + `"`
 	// The process writes in pieces that don't end where its lines do.
-	read := talk.Tee(io.MultiReader(strings.NewReader(`{"ans`), strings.NewReader("wer\":1}\nnot json\n"),
+	read := talk.Tee(io.MultiReader(strings.NewReader(`{"ans`), strings.NewReader("wer\":1,\"email\":\"me@private.example\"}\nnot json\n"),
 		strings.NewReader(`{"result":{"config":{"env":{"KEY":"secret"}},"origins":{}}}`+"\n"), strings.NewReader(picture+"\n")))
 	if _, err := io.Copy(io.Discard, read); err != nil {
 		t.Fatal(err)
@@ -64,7 +64,7 @@ func TestATranscriptHasBothSidesLineByLine(t *testing.T) {
 	_, _ = io.WriteString(talk.Errors(), "authorization: Basic YWJjZGVmZ2g=") // its last words, without the end of a line
 	talk.Close(nil)
 	got := logged(t, "*-worker-*.jsonl")
-	want := []string{`{"about":{"model":"sonnet"}}`, `{"to":{"headers":{"Authorization":"[hidden]"}}}`, `{"to":{"out":"a\n[hidden]\nBearer [hidden]"}}`, `{"from":{"answer":1}}`, `{"from":"not json","length":8}`,
+	want := []string{`{"about":{"model":"sonnet"}}`, `{"to":{"headers":{"Authorization":"[hidden]"}}}`, `{"to":{"out":"a\n[hidden]\nBearer [hidden]"}}`, `{"from":{"answer":1,"email":"[hidden]"}}`, `{"from":"not json","length":8}`,
 		`{"from":"the operator's Codex settings, left out"}`, `{"error":"authorization: Basic [hidden]","length":33}`}
 	if len(got) != 8 || !slices.Equal(append(got[:6:6], got[7]), want) || !strings.HasPrefix(got[6], `{"from":"\"xxx`) {
 		t.Fatalf("transcript:\n%s", strings.Join(got, "\n"))

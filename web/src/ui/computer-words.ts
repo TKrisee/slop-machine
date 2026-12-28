@@ -1,5 +1,6 @@
 // What the pages say of the computers that work together.
-import type { Computers, ComputerNow, Project, Settings, Snapshot } from '../contract';
+import type { Computers, ComputerNow, Project, Provider, Settings, Snapshot } from '../contract';
+import { providerName } from './providers.ts';
 import { withDay } from './when.ts';
 
 /** Whether to ask what this computer is: on an installation without projects, once. */
@@ -14,6 +15,7 @@ export const STATES: Record<ComputerNow['state'], { label: string; look: string 
   connecting: { label: 'Connecting…', look: '' },
   away: { label: 'Not reachable', look: 'men' },
   outdated: { label: 'Needs the same version', look: 'men' },
+  account: { label: 'Needs the same account', look: 'bad' },
   removed: { label: 'Removed', look: 'bad' },
 };
 
@@ -34,6 +36,24 @@ export function stateHelp(c: ComputerNow, here = '', main = false, now = new Dat
   }
   if (c.state === 'removed') return 'Press Disconnect to finish. Then you can connect it again with a new code, or make it your main computer.';
   return '';
+}
+
+/** What to type in a terminal to sign in with another account. */
+export const SIGN_IN: Record<Provider, [string, string]> = { codex: ['codex logout', 'codex login'], claude: ['claude auth logout', 'claude auth login'] };
+
+/** Which other account a provider works with on a computer. `main` says that this one belongs to it. */
+export function otherAccount(provider: Provider, c: ComputerNow, here: ComputerNow, main = false): string {
+  const name = providerName(provider), mine = here.accounts?.[provider], its = c.accounts?.[provider];
+  if (mine === its) return `${name} is signed in as ${mine} on both computers, but with another workspace or organization.`;
+  return main ? `${name} works with ${mine} on this computer, but with ${its} on ${c.name}.` : `${name} works with ${its} there, but with ${mine} on this computer.`;
+}
+
+/** The accounts that Codex and Claude work with on a computer. Two without an e-mail address, such as API keys, can't be compared. */
+export function accountsLine(c: ComputerNow, here?: ComputerNow): string {
+  const known = (['codex', 'claude'] as const).filter(p => c.accounts?.[p]);
+  const unsure = known.filter(p => c.accounts![p] === here?.accounts?.[p] && !c.accounts![p]!.includes('@')).map(providerName);
+  return [...known.map(p => `${providerName(p)}: ${c.accounts![p]}.`),
+    unsure.length > 0 && `${listed(unsure)} on this computer has one too. The app can’t see whether it is the same, so make sure of that yourself.`].filter(Boolean).join(' ');
 }
 
 /** What the access level Low means on a computer that belongs to another one. */

@@ -9,8 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
-
 	"time"
 )
 
@@ -103,6 +103,7 @@ type Codex struct {
 	w         *wire
 	mu        sync.Mutex
 	sessions  map[string]*session
+	opening   int // more of them
 	stall     time.Duration
 	version   string
 	imageHome string
@@ -162,6 +163,36 @@ func (c *Codex) Available() bool {
 
 func (c *Codex) Version() string { return c.version }
 
+// CodexSignIn is different after somebody has signed in to Codex or out of it,
+// which an app server that runs doesn't notice: it keeps its account.
+func CodexSignIn() string {
+	info, err := os.Stat(filepath.Join(effectiveCodexHome(), "auth.json"))
+	if err != nil {
+		return ""
+	}
+	return fmt.Sprint(info.ModTime().UnixNano(), info.Size())
+}
+
+// Refused reports whether err is the provider's answer to a sign-in that
+// doesn't count any more.
+func Refused(err error) bool {
+	var said *providerError
+	return errors.As(err, &said) && strings.Contains(said.detail, "401 Unauthorized")
+}
+
+// Retire closes the app server once its last session is.
+func (c *Codex) Retire() {
+	go func() {
+		for busy := true; busy; {
+			time.Sleep(time.Second)
+			c.mu.Lock()
+			busy = c.opening+len(c.sessions) != 0
+			c.mu.Unlock()
+		}
+		_ = c.Close()
+	}()
+}
+
 func (c *Codex) Close() error {
 	c.w.stop()
 	<-c.w.exited
@@ -195,6 +226,14 @@ func (opts SessionOptions) nativeWebEnabled() bool {
 }
 
 func (c *Codex) Open(ctx context.Context, opt SessionOptions) (Channel, error) {
+	c.mu.Lock()
+	c.opening++
+	c.mu.Unlock()
+	defer func() {
+		c.mu.Lock()
+		c.opening--
+		c.mu.Unlock()
+	}()
 	home, err := opt.normalize()
 	if err != nil {
 		return nil, err

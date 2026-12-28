@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
+	"github.com/TKrisee/slop-machine/internal/link"
 	"github.com/TKrisee/slop-machine/internal/runner"
 	"github.com/TKrisee/slop-machine/internal/store"
 )
@@ -17,6 +19,10 @@ func signInState(signedIn bool) string {
 	return "signed_out"
 }
 
+// What stands for an account that has no name. Two of these can't be told
+// apart: the CLIs don't say which key it is, and the app never looks.
+const anAPIKey, unnamed = "an API key", "an account without a name"
+
 // readClaude reads Claude Code's answers to initialize and get_usage.
 func readClaude(ctx context.Context, claude *runner.Claude, a *account) {
 	account, usage := claude.Account(ctx)
@@ -25,15 +31,24 @@ func readClaude(ctx context.Context, claude *runner.Claude, a *account) {
 			Value, ResolvedModel, DisplayName string
 			SupportedEffortLevels             []string
 		}
-		Account struct{ TokenSource, APIKeySource string }
+		Account struct{ TokenSource, APIKeySource, Email, Organization string }
 	}
 	if json.Unmarshal(account, &about) == nil {
 		a.status.SignInState = signInState(about.Account.TokenSource != "none" || about.Account.APIKeySource != "")
 		a.status.Note = ""
+		before := a.who
+		a.who = link.Account{ID: strings.ToLower(about.Account.Email), Workspace: about.Account.Organization}
 		if key := about.Account.APIKeySource; key != "" && about.Account.TokenSource != "claude.ai" {
-			a.windows, a.blocked, a.at = nil, false, time.Time{} // a subscription's, from before
 			a.status.Note = "It works with your API key (" + key + "), so each use costs money. To use a subscription, sign in with claude auth login"
+			a.who = link.Account{ID: anAPIKey}
 		}
+		if a.who.ID == "" && a.status.SignInState == signInState(true) {
+			a.who.ID = unnamed
+		}
+		if !a.who.Same(before) {
+			a.windows, a.blocked, a.at = nil, false, time.Time{}
+		}
+		a.status.Account = a.who.ID
 		a.status.Models = nil
 		for _, model := range about.Models {
 			// The names that always mean the newest model of a line. The list
@@ -80,12 +95,24 @@ func readClaude(ctx context.Context, claude *runner.Claude, a *account) {
 func readCodex(ctx context.Context, codex *runner.Codex, a *account) {
 	if raw, err := codex.Account(ctx); err == nil {
 		var reply struct {
-			Account            *struct{}
+			Account            *struct{ Type, Email string }
 			RequiresOpenAIAuth bool
+			WorkspaceRouting   struct{ ChatGPTAccountID string }
 		}
-		// No account could also mean a provider that needs no sign-in.
-		if json.Unmarshal(raw, &reply) == nil && (reply.Account != nil || reply.RequiresOpenAIAuth) {
-			a.status.SignInState = signInState(reply.Account != nil)
+		if json.Unmarshal(raw, &reply) == nil {
+			of := reply.Account
+			a.status.SignInState, a.who = signInState(of != nil), link.Account{ID: unnamed, Workspace: reply.WorkspaceRouting.ChatGPTAccountID}
+			switch {
+			case of == nil && reply.RequiresOpenAIAuth:
+				a.who.ID = ""
+			case of == nil: // a provider that needs no sign-in
+				a.status.SignInState = "unknown"
+			case of.Email != "":
+				a.who.ID = strings.ToLower(of.Email)
+			case of.Type == "apiKey":
+				a.who.ID = anAPIKey
+			}
+			a.status.Account = a.who.ID
 		}
 	}
 	if pages, err := codex.Models(ctx); err == nil {
@@ -123,6 +150,10 @@ func readCodex(ctx context.Context, codex *runner.Codex, a *account) {
 		OrdinaryUsageAllowed *bool
 	}
 	raw, err := codex.RateLimits(ctx)
+	a.status.Note = ""
+	if a.refused = a.who.ID != "" && runner.Refused(err); a.refused {
+		a.status.Note = "OpenAI doesn't accept this sign-in any more. Run codex logout, then codex login"
+	}
 	if err != nil || json.Unmarshal(raw, &reply) != nil {
 		return
 	}

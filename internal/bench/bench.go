@@ -160,6 +160,9 @@ type Config struct {
 	// KeepWarm has work begin with the warm folders of the work before. It is
 	// for a computer that helps another one, where nobody else fills them.
 	KeepWarm bool
+	// Before runs before each turn of an agent, whoever's, and can keep it from
+	// beginning.
+	Before func(ctx context.Context, provider string) error
 }
 
 // workspace is what a project's agents may use on this computer.

@@ -46,7 +46,7 @@ No computer tells another one to update. A helping computer sees the main one's 
 While **Debug logs** are on in Settings, or in a run started with `--debug`, `internal/debug` writes to `debug/` in the data folder, for people and agents who look for a fault. The switch works at once, also for agents already at work: each time the logs go on, new files begin. While they are off nothing is written, and the page (`web/src/debug.ts`) tells the app only its errors, which the app drops.
 
 - `<start>-app.log` is what the app did, one line each: requests, turns with their model and folder, what a running turn was told, commands and checks, `git`, `gh` and mise, each with how long it took. Lines with `msg=page` come from the browser: errors, how long loading took, when the page came back into view and when it stood still, but never what is typed.
-- `<start>-<role>-<n>.jsonl` is the whole talk with one agent process: `about` it, `to` it (prompts, messages) `from` it (tool calls, results, answers) and `error`, what it writes to its error output. All Codex sessions share one process and so one file, `<start>-codex-<n>.jsonl`. A line over 256 KB, mostly a picture, is cut. The operator's Codex settings are left out, and what looks like a token is hidden, also in the app's own log. That can't catch every secret of a project.
+- `<start>-<role>-<n>.jsonl` is the whole talk with one agent process: `about` it, `to` it (prompts, messages) `from` it (tool calls, results, answers) and `error`, what it writes to its error output. All Codex sessions share one process and so one file, `<start>-codex-<n>.jsonl`. After a new sign-in the next ones get a new process. A line over 256 KB, mostly a picture, is cut. The operator's Codex settings are left out, and what looks like a token is hidden, also in the app's own log. That can't catch every secret of a project.
 
 To read what a Claude worker did, for example:
 
@@ -54,7 +54,7 @@ To read what a Claude worker did, for example:
 jq -r 'select(.from.type?=="assistant") | .at + " " + (.from.message.content[] | .text // .thinking // (.name + " " + (.input|tostring)))' debug/*-worker-*.jsonl
 ```
 
-What is older than three days goes when the app starts or an agent does. The files hold the project's content and the account's email address, so keep them to yourself. New code logs with `slog.Debug`, or `defer debug.Took(…)(&err)` for a step.
+What is older than three days goes when the app starts or an agent does. The files hold the project's content, so keep them to yourself. Keys and the account's email address are left out. New code logs with `slog.Debug`, or `defer debug.Took(…)(&err)` for a step.
 
 ### The data folder
 

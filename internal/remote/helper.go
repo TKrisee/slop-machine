@@ -122,7 +122,7 @@ func (c *Computers) connect(ctx context.Context, main store.Computer) error {
 	h.git.Dropped = c.cfg.Bench.Workspaces.Dropped
 	h.files = transfer.Client{Root: filepath.Join(root, "projects"+workspace.Unindexed), Workspaces: h.git}
 	cfg := *c.cfg.Bench
-	cfg.Workspaces, cfg.Helps, cfg.KeepWarm = h.git, true, true
+	cfg.Workspaces, cfg.Helps, cfg.KeepWarm, cfg.Before = h.git, true, true, h.agree
 	h.bench = bench.New(&cfg)
 	own, err := c.link(ctx, map[string]link.Handler{
 		"begin": handler(h.begin), "folder": handler(h.folder), "resume": handler(h.resume), "drop": handler(h.drop),
@@ -153,12 +153,17 @@ func (c *Computers) connect(ctx context.Context, main store.Computer) error {
 func (h *helper) main() *store.ComputerNow {
 	state := h.client.State()
 	now := &store.ComputerNow{Computer: h.to, State: store.ComputerConnecting, Version: h.c.cfg.Version}
-	other := (*link.VersionError)(nil)
+	other, account := (*link.VersionError)(nil), (*link.AccountError)(nil)
 	switch {
 	case state.Connected && !h.gone:
 		now.State = store.ComputerConnected
 	case errors.As(state.Problem, &other):
 		now.State, now.Version = store.ComputerOutdated, plain(other.Theirs, 40)
+	case errors.As(state.Problem, &account):
+		now.Accounts, now.Differ = shown(account.Theirs), link.Differ(h.c.cfg.Accounts(false), account.Theirs)
+		if len(now.Differ) != 0 { // or it has been put right just now
+			now.State = store.ComputerOtherAccount
+		}
 	case h.gone || errors.Is(state.Problem, link.ErrRefused):
 		now.State = store.ComputerRemoved
 	case !state.Since.IsZero():
@@ -177,7 +182,7 @@ func (h *helper) about() about {
 	h.c.mu.Lock()
 	defer h.c.mu.Unlock()
 	return about{System: runtime.GOOS, Access: settings.WorkAccess, Servers: slices.Sorted(maps.Keys(servers)),
-		Providers: h.c.cfg.Providers(), Room: h.c.room, Disk: h.c.disk, Busy: h.c.busy}
+		Room: h.c.room, Disk: h.c.disk, Busy: h.c.busy}
 }
 
 // tellAbout tells the main computer when that has changed, one call at a time
@@ -764,6 +769,24 @@ func (h *helper) fetch(ctx context.Context, attempt, dir, name string) error {
 		_ = root.Remove(half)
 	}
 	return err
+}
+
+// agree returns once the provider has the main computer's account here too, as
+// far as the CLIs say so at this moment. A refusal ends the conversation, and
+// ctx with it.
+func (h *helper) agree(ctx context.Context, provider string) error {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	for {
+		h.c.cfg.Accounts(true)
+		switch {
+		case ctx.Err() != nil:
+			return fmt.Errorf("it isn't known whether %s has the main computer's account here: %w", provider, ctx.Err())
+		case h.client.Agreed(provider):
+			return nil
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }
 
 func (h *helper) turn(ctx context.Context, j *job, in turnOf, send func(any) error) (none, error) {

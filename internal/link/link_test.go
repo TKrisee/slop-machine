@@ -669,6 +669,86 @@ func TestAnotherVersionOnlyLearnsThat(t *testing.T) {
 	}
 }
 
+func TestAnotherAccountIsRefusedUntilItIsTheSame(t *testing.T) {
+	type accounts = map[string]Account
+	using := func(first accounts) (*atomic.Pointer[accounts], func() map[string]Account) {
+		var now atomic.Pointer[accounts]
+		now.Store(&first)
+		return &now, func() map[string]Account { return *now.Load() }
+	}
+	company := accounts{"codex": {ID: "owner@company.example", Workspace: "w1"}, "claude": {ID: "owner@company.example"}}
+	private := accounts{"codex": {ID: "me@private.example"}, "claude": {ID: "owner@company.example"}}
+	ended := make(chan error, 1)
+	mainCfg, helperCfg := config(t, "Mac", nil), config(t, "PC", map[string]Handler{"work": func(ctx context.Context, _ *Peer, _ json.RawMessage, _ func(any) error) (any, error) {
+		<-ctx.Done()
+		ended <- context.Cause(ctx)
+		return nil, ctx.Err()
+	}})
+	ours, mine := using(company)
+	theirs, its := using(accounts{"codex": {ID: company["codex"].ID}, "claude": {}})
+	mainCfg.Accounts, helperCfg.Accounts = mine, its
+	m, c, _ := connect(t, MainConfig{Config: mainCfg}, helperCfg)
+	who := helperCfg.Identity.Fingerprint
+	talks := func() bool { return !c.Renew() && c.State().Connected && m.Clients()[0].Connected }
+
+	// What isn't known yet, or isn't on both, is no other account.
+	eventually(t, "Codex has the same one", func() bool { return c.Agreed("codex") })
+	if c.Agreed("claude") {
+		t.Fatal("an account that isn't known counts as the same")
+	}
+	theirs.Store(&company)
+	eventually(t, "Claude's is known", func() bool { return c.Agreed("claude") && talks() })
+	first := m.Peer(who)
+	theirs.Store(&accounts{"codex": {ID: company["codex"].ID}, "claude": company["claude"]})
+	eventually(t, "nothing has changed", func() bool { return c.Agreed("codex") && talks() })
+	if m.Peer(who) != first {
+		t.Fatal("the conversation ended without a reason")
+	}
+	theirs.Store(&accounts{"claude": company["claude"]})
+	eventually(t, "it goes on without Codex", talks)
+	if m.Peer(who) == first {
+		t.Fatal("what ran with the account that is gone goes on")
+	}
+	theirs.Store(&company)
+	eventually(t, "it is taken with Codex again", talks)
+
+	call := make(chan error, 1)
+	go func() { call <- m.Peer(who).Call(t.Context(), "work", nil, nil, nil) }()
+	eventually(t, "the call is there", func() bool { p := c.Peer(); p.mu.Lock(); defer p.mu.Unlock(); return len(p.serving) == 1 })
+	refused := func(theirID, ourID string) {
+		t.Helper()
+		var other *AccountError
+		eventually(t, "both show it", func() bool {
+			state := m.Clients()[0]
+			return errors.As(c.State().Problem, &other) && other.Theirs["codex"].ID == ourID && !state.Connected &&
+				slices.Equal(Differ(*ours.Load(), state.Accounts), []string{"codex"}) && state.Accounts["codex"].ID == theirID
+		})
+		if c.Peer() != nil || m.Peer(who) != nil {
+			t.Fatal("two accounts work together")
+		}
+	}
+	theirs.Store(&private)
+	c.Renew()
+	refused("me@private.example", "owner@company.example")
+	if err := <-call; !errors.Is(err, ErrLost) {
+		t.Fatal(err)
+	}
+	if err := <-ended; !errors.Is(err, ErrLost) {
+		t.Fatal("the work there didn't end:", err)
+	}
+	theirs.Store(&company)
+	eventually(t, "it comes back by itself", talks)
+
+	// The main computer's own can change too, also only the workspace.
+	other := accounts{"codex": {ID: "owner@company.example", Workspace: "w2"}}
+	ours.Store(&other)
+	m.Renew()
+	refused("owner@company.example", "owner@company.example")
+	ours.Store(&company)
+	m.Renew()
+	eventually(t, "it comes back by itself", talks)
+}
+
 // A stolen client can say whatever it likes. It loses its conversation, and
 // the main computer goes on.
 func TestWhoBreaksTheRulesIsCutOff(t *testing.T) {

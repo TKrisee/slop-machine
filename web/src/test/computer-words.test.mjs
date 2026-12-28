@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { asksRole, listed, readiness, runsOnChoices, stateHelp, worksOn } from '../ui/computer-words.ts';
+import { accountsLine, asksRole, listed, otherAccount, readiness, runsOnChoices, stateHelp, worksOn } from '../ui/computer-words.ts';
 
 const pc = { id: 'pc', name: 'Studio PC', system: 'windows', state: 'connected', version: 'v0.5.0' };
 
@@ -44,6 +44,21 @@ it('says how the older computer gets the newer version', () => {
   assert.match(stateHelp(newer, 'v0.10.0', true), / This computer gets the new version by itself, /);
   assert.match(stateHelp(older, 'v0.10.0', true), / Press Update now there, /);
   assert.match(stateHelp({ ...older, version: 'development build abc' }, 'v0.10.0'), / Put the newer one on both\. /);
+});
+
+it('says which accounts differ, from both sides', () => {
+  const mac = { ...pc, id: 'main', name: 'Studio Mac', accounts: { codex: 'me@company.example' } }, there = { ...pc, state: 'account', accounts: { codex: 'me@private.example' }, differ: ['codex'] };
+  assert.equal(otherAccount('codex', there, mac), 'Codex works with me@private.example there, but with me@company.example on this computer.');
+  assert.equal(otherAccount('codex', { ...mac, id: 'mac' }, there, true), 'Codex works with me@private.example on this computer, but with me@company.example on Studio Mac.');
+  assert.match(otherAccount('codex', { ...there, accounts: mac.accounts }, mac), /^Codex is signed in as me@company\.example on both computers, but with another workspace/);
+});
+
+it('shows the accounts, and when it can’t tell whether they are the same', () => {
+  assert.equal(accountsLine(pc), '');
+  const key = { ...pc, accounts: { claude: 'a@example.com', codex: 'an API key' } };
+  assert.equal(accountsLine(key), 'Codex: an API key. Claude: a@example.com.');
+  assert.equal(accountsLine(key, { ...pc, accounts: { claude: 'a@example.com' } }), accountsLine(key));
+  assert.match(accountsLine(key, key), /Claude: a@example\.com\. Codex on this computer has one too\. The app can’t see/);
 });
 
 it('says where every agent works once there are several computers', () => {

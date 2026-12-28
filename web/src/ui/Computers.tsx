@@ -1,11 +1,12 @@
 import { Fragment, type ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
-import type { ComputerNow, ComputerRole, Computers, Engine, Project, Snapshot } from '../contract';
+import type { ComputerNow, ComputerRole, Computers, Engine, Project, Provider, Snapshot } from '../contract';
 import { AccessLevel } from './AccessLevel';
-import { STATES, busyLine, listed, lowHere, projectsOnlyOn, readiness, runsOnChoices, stateHelp, systemName } from './computer-words';
+import { SIGN_IN, STATES, accountsLine, busyLine, listed, lowHere, otherAccount, projectsOnlyOn, readiness, runsOnChoices, stateHelp, systemName } from './computer-words';
 import { Doing } from './Doing';
 import { time } from './format';
 import { intoView } from './into-view';
+import { providerName } from './providers';
 import { McpSection } from './Mcp';
 import { Select } from './Select';
 import logo from '../logo.svg';
@@ -41,6 +42,18 @@ export function ChooseRole({ engine }: { engine: Engine }) {
 
 const State = ({ c }: { c: ComputerNow }) => <span class={`pill ${STATES[c.state].look}`}>{STATES[c.state].label}</span>;
 
+/** Why the main computer gives no work to one with another account, and what to do there. `main` says that this one belongs to `c`. */
+function OtherAccount({ c, here, main }: { c: ComputerNow; here: ComputerNow; main?: boolean }) {
+  const right = main ? c : here, there = main ? 'On this computer' : `On ${c.name}`, asOn = `as on ${main ? c.name : 'this computer'}`;
+  const help = (p: Provider) => !right.accounts?.[p]?.includes('@') ? <>{there}, set {providerName(p)} up in the same way {asOn}.</>
+    : <>{there}, open a terminal and type <code>{SIGN_IN[p][0]}</code>, then <code>{SIGN_IN[p][1]}</code>, and sign in with {right.accounts[p]}
+      {c.accounts?.[p] === here.accounts?.[p] && `, in the same workspace or organization ${asOn}`}.</>;
+  return <>
+    {c.differ!.map(p => <p key={p}><b>{otherAccount(p, c, here, main)}</b> {help(p)}</p>)}
+    <p>Until then {main ? 'this computer' : c.name} gets no tasks, so that nothing is charged to the wrong account. It goes on by itself a minute or two after you have signed in.</p>
+  </>;
+}
+
 function WorkOn({ c }: { c: ComputerNow }) {
   if (!c.work?.length) return <p>Nothing to do at the moment.</p>;
   return <ul class="computer-work">{c.work.map(w => <li key={`${w.project} ${w.who} ${w.since}`}><b>{w.project}</b>, {w.who}: <Doing activity={{ text: w.doing, since: w.since }} beside={w.who} /></li>)}</ul>;
@@ -58,6 +71,7 @@ export function ComputersSection({ s, view, engine, openProjects }: { s: Snapsho
     return <Fragment key={c.id}>
       <div class="setting computer"><div><h2>{c.name} <State c={c} /></h2>
         <p>{[systemName(c.system), c.state === 'connected' && busyLine(c)].filter(Boolean).join('. ')}</p>
+        {c.state === 'account' ? <OtherAccount c={c} here={here} /> : accountsLine(c, here) && <p>{accountsLine(c, here)}</p>}
         {help && <p>{help}{c.state === 'away' && ' After ten minutes, another computer takes over its tasks.'}</p>}
         {c.state === 'connected' && <><WorkOn c={c} />
           <p>Projects that can run there use it by themselves. <button type="button" class="link-btn accent" onClick={openProjects}>The projects’ settings</button> show which ones can.</p></>}
@@ -75,11 +89,11 @@ export function ComputersSection({ s, view, engine, openProjects }: { s: Snapsho
     {problem && <p class="send-error" role="alert">{problem}</p>}
     <section class="sectionbox">
       <div class="setting computer"><div><h2>{here.name} <span class="pill">This computer</span></h2>
-        <p>{[systemName(here.system), busyLine(here)].filter(Boolean).join('. ')}</p><WorkOn c={here} /></div></div>
+        <p>{[systemName(here.system), busyLine(here)].filter(Boolean).join('. ')}</p>{others.length > 0 && accountsLine(here) && <p>{accountsLine(here)}</p>}<WorkOn c={here} /></div></div>
       {others.map(other)}
     </section>
     <section class="sectionbox">
-      <div class="setting"><div><h2>Add a computer</h2><p>Your computers then share the work on your projects. They need the same version of Slop Machine and have to be in the same home or office network.</p></div>
+      <div class="setting"><div><h2>Add a computer</h2><p>Your computers then share the work on your projects. They need the same version of Slop Machine and the same Codex and Claude accounts, and have to be in the same home or office network.</p></div>
         {!view.adding && <button type="button" class="bt pri" disabled={busy} onClick={() => void run(engine.addComputer)}>Add a computer</button>}</div>
       {view.adding && <div class="mcp-device" role="status" ref={intoView}>
         <p>Open Slop Machine on the other computer, choose “This computer works along with another one” and type this in. If it was set up before, first press Change in its Settings, under Computers.</p>
@@ -130,7 +144,8 @@ export function ThisComputer({ s, view, engine, signIns }: { s: Snapshot; view: 
     {s.agentProblem && <p class="send-error" role="alert">Agents can’t work here now: {s.agentProblem}</p>}
     {main ? <section class="sectionbox">
       <div class="setting computer"><div><h2>{main.state === 'removed' ? `${main.name} has removed this computer` : <>This computer belongs to {main.name} <State c={main} /></>}</h2>
-        <p>{stateHelp(main, s.settings.appVersion, true) || (main.state === 'connecting' ? 'This takes a moment.' : `Your projects and the chat are on ${main.name}. This computer takes on tasks from there.`)}</p></div>
+        {main.state === 'account' ? <OtherAccount c={main} here={here} main />
+          : <p>{stateHelp(main, s.settings.appVersion, true) || (main.state === 'connecting' ? 'This takes a moment.' : `Your projects and the chat are on ${main.name}. This computer takes on tasks from there.`)}</p>}</div>
         {!leaving && <button type="button" class="btn bad" disabled={busy} onClick={() => main.state === 'removed' ? leave() : setLeaving(true)}>Disconnect</button>}</div>
       {leaving && <div class="remove-confirm" ref={intoView} role="group" aria-label={`Disconnect from ${main.name}?`}>
         <p>Disconnect from <b>{main.name}</b>? Another computer takes over the tasks this one works on now. To connect again you need a new code.</p>
@@ -162,7 +177,7 @@ export function ThisComputer({ s, view, engine, signIns }: { s: Snapshot; view: 
       {note && <p class="muted pop-note" role="status">{note}</p>}
     </section>
     <section class="sectionbox"><h2>Codex and Claude</h2>
-      <p>This computer needs a sign-in of its own. One of the two is enough.</p>{signIns}</section>
+      <p>This computer needs a sign-in of its own, with the same account as your main computer. One of the two is enough.</p>{signIns}</section>
     <McpSection engine={engine} everywhere />
   </>;
 }

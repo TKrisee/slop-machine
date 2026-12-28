@@ -138,8 +138,10 @@ func (p *providerRuntime) validate(ctx context.Context, bound runner.SessionOpti
 
 // usable reports whether opts' provider takes a new turn now.
 func (p *providerRuntime) usable(opts runner.SessionOptions, settings store.Settings) error {
-	provider := p.provider(opts.Provider)
-	if provider == nil || provider.cli == nil || !provider.cli.Available() {
+	if p.provider(opts.Provider) == nil {
+		return fmt.Errorf("%w: %s", runner.ErrProviderUnavailable, opts.Provider)
+	}
+	if cli, _ := p.at(opts.Provider); cli == nil || !cli.Available() {
 		return fmt.Errorf("%w: %s", runner.ErrProviderUnavailable, opts.Provider)
 	}
 	account, reserve := p.account(opts.Provider), settings.ReservePct[opts.Provider]

@@ -28,6 +28,7 @@ import (
 	"math/big"
 	"net"
 	"net/netip"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -55,6 +56,49 @@ func (e *VersionError) Error() string {
 	return "the other computer has version " + e.Theirs + " of the app; both need the same"
 }
 
+// Account is the one that a provider's CLI works with on a computer.
+type Account struct {
+	ID        string `json:"id"`                  // for people too, such as an e-mail address; "" while the CLI hasn't said
+	Workspace string `json:"workspace,omitempty"` // which one of the account's, when that is known
+}
+
+// Same reports whether two are one account, as far as the CLIs have said.
+func (a Account) Same(b Account) bool {
+	return a.ID == b.ID && (a.Workspace == b.Workspace || a.Workspace == "" || b.Workspace == "")
+}
+
+// Differ names the providers that work with another account on each of two
+// computers. One that is signed in on only one of them isn't among them.
+func Differ(a, b map[string]Account) (names []string) {
+	for name, one := range a {
+		if other := b[name]; one.ID != "" && other.ID != "" && !one.Same(other) {
+			names = append(names, name)
+		}
+	}
+	slices.Sort(names)
+	return names
+}
+
+// left reports whether a provider doesn't work with the account any more that it
+// had, or that wasn't known. What was begun with that one has to end.
+func left(had, has map[string]Account) bool {
+	for name, one := range had {
+		if !one.Same(has[name]) {
+			return true
+		}
+	}
+	return false
+}
+
+// AccountError is a main computer whose agents work with another account. It
+// takes this one again once both have the same. Its text can be in a log, so
+// it doesn't name them.
+type AccountError struct{ Theirs map[string]Account }
+
+func (e *AccountError) Error() string {
+	return "the main computer works with another account; both need the same"
+}
+
 // Paired is a computer the owner has paired this one with. The app saves it.
 type Paired struct {
 	Fingerprint string `json:"fingerprint"`
@@ -72,6 +116,8 @@ type Config struct {
 	Began func(*Peer)
 	// Problem says why this computer couldn't get the main one's version, or "".
 	Problem func() string
+	// Accounts are those that the providers here work with, by provider.
+	Accounts func() map[string]Account
 	// Changed says that what Clients or State returns is different now. It can
 	// come from several goroutines at once.
 	Changed func()
@@ -106,6 +152,9 @@ func (c Config) ready() Config {
 	}
 	if c.Problem == nil {
 		c.Problem = func() string { return "" }
+	}
+	if c.Accounts == nil {
+		c.Accounts = func() map[string]Account { return nil }
 	}
 	// Whoever is told may want to close what tells it.
 	changed := c.Changed
@@ -215,12 +264,14 @@ func private(address string) bool {
 // hello is the first line of each side. A conversation that goes on has its
 // ID and the number of the last message received. What the client says next
 // shows that it got the answer. A hello that a bad network delivers late, after
-// the client has connected again, has nobody behind it who could.
+// the client has connected again, has nobody behind it who could. A main
+// computer that doesn't take the client answers without a conversation.
 type hello struct {
-	Version      string `json:"version"`
-	Conversation string `json:"conversation,omitempty"`
-	Got          uint64 `json:"got,omitempty"`
-	Problem      string `json:"problem,omitempty"` // Config.Problem
+	Version      string             `json:"version"`
+	Conversation string             `json:"conversation,omitempty"`
+	Got          uint64             `json:"got,omitempty"`
+	Problem      string             `json:"problem,omitempty"` // Config.Problem
+	Accounts     map[string]Account `json:"accounts,omitempty"`
 }
 
 // maxMessage is the longest message. Files go as requests.

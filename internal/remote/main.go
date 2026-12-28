@@ -164,7 +164,7 @@ func (c *Computers) note(peer *link.Peer, said about, first bool) {
 	if !slices.Contains([]string{"darwin", "windows", "linux"}, said.System) {
 		said.System = ""
 	}
-	said.Servers, said.Providers = few(said.Servers, 100, 100), few(said.Providers, 8, 40)
+	said.Servers = few(said.Servers, 100, 100)
 	slices.Sort(said.Servers)
 	said.Room = min(max(said.Room, 0), 1)
 	said.Busy = store.Busy{Processor: min(max(said.Busy.Processor, 0), 100), Memory: min(max(said.Busy.Memory, 0), 100)}

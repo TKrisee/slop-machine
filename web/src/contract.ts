@@ -210,7 +210,11 @@ export interface Computer { id: string; name: string; /** windows, darwin or lin
 export interface Readiness { ready: boolean; /** What isn't there, in the agent's words. */ missing?: string; at: string }
 /** A computer and what it does at this moment. */
 export interface ComputerNow extends Computer {
-  state: 'connected' | 'connecting' | 'away' | 'outdated' | 'removed'; /** Of being away. */ since?: string; version: string; /** Why it couldn't get this computer's version. */ problem?: string;
+  state: 'connected' | 'connecting' | 'away' | 'outdated' | 'account' | 'removed'; /** Of being away. */ since?: string; version: string; /** Why it couldn't get this computer's version. */ problem?: string;
+  /** The accounts that Codex and Claude work with there: an e-mail address, or words for one without. */
+  accounts?: Partial<Record<Provider, string>>;
+  /** The ones that work with another account there than here, in the state `account`. */
+  differ?: Provider[];
   /** How much of it is in use, in percent. */
   busy?: { processor: number; memory: number };
   work?: { project: string; who: string; doing: string; since?: string }[];
@@ -227,7 +231,7 @@ export interface Computers {
 }
 export interface ProviderStatus {
   provider: Provider; installed: boolean; version: string; note: string;
-  signInState: 'signed_in' | 'signed_out' | 'unknown';
+  signInState: 'signed_in' | 'signed_out' | 'unknown'; /** That it works with, as in ComputerNow. */ account?: string;
   models?: { id: string; label: string; isDefault?: boolean; efforts?: string[] }[];
 }
 export type EditableSettings = Pick<Settings, 'switchWorkersOnLimit' | 'reservePct' | 'workerLimit' | 'projectWorkers' | 'notifications' | 'startOnLogin' | 'keepAwake' | 'debugLogs' | 'projectsDir' | 'profile' | 'freeFloorGB' | 'port' | 'chatter' | 'checkUpdates' | 'allowPush' | 'role' | 'workAccess' | 'projectComputers'>;

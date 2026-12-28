@@ -112,14 +112,14 @@ export function SettingsView({ s, engine, update, projectId, openProject, go }: 
   const provider = (p: ProviderStatus) => {
     const signed = p.signInState;
     return <div class="setting"><div><b>{providerName(p.provider)} CLI</b>
-      <p>{[p.installed ? `Installed, version ${p.version}.` : 'Not installed.', p.note && `${p.note[0].toUpperCase()}${p.note.slice(1)}${/[.!?]$/.test(p.note) ? '' : '.'}`].filter(Boolean).join(' ')}</p></div>
+      <p>{[p.installed ? `Installed, version ${p.version}.` : 'Not installed.', p.account && `Works with ${p.account}.`, p.note && `${p.note[0].toUpperCase()}${p.note.slice(1)}${/[.!?]$/.test(p.note) ? '' : '.'}`].filter(Boolean).join(' ')}</p></div>
       <span class={`pill ${!p.installed || signed === 'signed_out' ? 'bad' : signed === 'signed_in' ? 'ok' : ''}`}>{!p.installed ? 'Missing' : signed === 'signed_in' ? 'Signed in' : signed === 'signed_out' ? 'Signed out' : 'Unknown'}</span></div>;
   };
   const providerRows = [...st.providers].sort((a, b) => byProviderName(a.provider, b.provider)).map(provider);
   const providerAlert = st.providers.some(p => !p.installed || p.signInState === 'signed_out')
     || s.usage.some(u => u.atReserve);
   const alerts: Partial<Record<SettingsTab, boolean>> = { providers: providerAlert, app: st.storage.atFreeFloor, about: update.status?.state === 'available' || Boolean(update.status?.install),
-    computers: s.computers?.computers.some(c => c.state === 'outdated') };
+    computers: s.computers?.computers.some(c => c.state === 'outdated' || c.state === 'account') || s.computers?.main?.state === 'account' };
   const u = update.status;
   const failed = u?.install?.step === 'failed';
   // A computer that helps needs its main one's version.
@@ -195,7 +195,7 @@ export function SettingsView({ s, engine, update, projectId, openProject, go }: 
         <div class="setting"><div><h2>Keep the computer awake while working</h2><p>Only while agents work. Closing the lid still puts it to sleep.</p></div>
           <Switch on={st.keepAwake} label="Keep the computer awake" set={v => void save({ keepAwake: v }, 'Keep awake')} /></div>
         <div class="setting"><div><h2>Debug logs</h2>
-          <p>For finding a fault. Everything the app and its agents do goes into files on this computer, and each file goes after three days. They hold your projects' content and your account's email address, so send them only to someone you trust.</p></div>
+          <p>For finding a fault. Everything the app and its agents do goes into files on this computer, and each file goes after three days. They hold your projects' content, so send them only to someone you trust.</p></div>
           <div class="btnrow"><button type="button" class="bt" onClick={() => { setProblem(''); engine.openDebugLogs().catch(e => setProblem(e instanceof Error ? e.message : 'Could not open the folder')); }}>Open the folder</button>
             {st.debugFlag ? <span class="pill ok" title="It was started with --debug">On for this run</span>
               : <Switch on={st.debugLogs} label="Debug logs" set={v => void save({ debugLogs: v }, 'Debug logs')} />}</div></div>

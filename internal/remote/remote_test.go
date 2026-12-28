@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -14,6 +16,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -54,6 +57,13 @@ type computer struct {
 
 	mu    sync.Mutex
 	opens []runner.SessionOptions
+
+	accounts atomic.Pointer[map[string]link.Account]
+}
+
+// uses has Codex work with this account there.
+func (c *computer) uses(name string) {
+	c.accounts.Store(&map[string]link.Account{"codex": {ID: name}})
 }
 
 func newComputer(t *testing.T) *computer {
@@ -83,8 +93,9 @@ func newComputer(t *testing.T) *computer {
 		return costprofile.New(choice.Name, projectID, choice.Choices, models), nil
 	}
 	c.bench = &bench.Config{Store: db, Workspaces: git, Skills: library, Runner: provider{c}, Checks: c, CostPolicy: cost, MCPProxy: proxy, MCPProxyURL: served.URL}
+	c.uses("owner@example.com")
 	c.cfg = Config{Vault: vault, Version: "1.0.0", Data: data, Listen: "127.0.0.1:0", Bench: c.bench, Grace: grace,
-		Providers: func() []string { return []string{"codex"} }, Disk: func(string) error { return nil }}
+		Accounts: func(bool) map[string]link.Account { return *c.accounts.Load() }, Disk: func(string) error { return nil }}
 	c.start()
 	t.Cleanup(func() { c.Close() })
 	return c
@@ -1205,6 +1216,87 @@ func TestWhatThePagesShow(t *testing.T) {
 	eventually(t, "nothing is done there any more", func() bool { return len(o.helper.View().Computers[0].Work) == 0 })
 }
 
+func TestNobodyWorksWithAnotherAccount(t *testing.T) {
+	t.Parallel()
+	o := newOffice(t)
+	there, tree := o.part()
+	place := o.sit(there, tree)
+	turns := atomic.Int32{}
+	o.helper.agent = func(*agent) (any, string) {
+		if (*o.helper.accounts.Load())["codex"].ID == "" {
+			t.Error("a turn began with an account that isn't known")
+		}
+		turns.Add(1)
+		return "done", runner.OutcomeCompleted
+	}
+	if said, err := o.ask(t.Context(), place, bench.Seat{}, "Work", nil); err != nil || said != "done" {
+		t.Fatalf("%q %v", said, err)
+	}
+	// Somebody signs in with their own account there, just before the next turn.
+	o.helper.uses("private@example.com")
+	if _, err := o.ask(t.Context(), place, bench.Seat{}, "Work", nil); !errors.Is(err, bench.ErrAway) {
+		t.Fatalf("%v", err)
+	}
+	if turns.Load() != 1 {
+		t.Fatal("an agent worked with the wrong account")
+	}
+	want := map[string]string{"codex": "private@example.com"}
+	shows := func(c store.ComputerNow, accounts map[string]string) bool {
+		return c.State == store.ComputerOtherAccount && maps.Equal(c.Accounts, accounts) && slices.Equal(c.Differ, []string{"codex"})
+	}
+	eventually(t, "both pages say so", func() bool {
+		view := o.helper.View()
+		return shows(o.main.View().Computers[1], want) && shows(*view.Main, map[string]string{"codex": "owner@example.com"}) && maps.Equal(view.Computers[0].Accounts, want)
+	})
+	if list := o.main.List(); list[1].Reachable {
+		t.Errorf("%+v", list[1])
+	}
+	if err := there.Resume(t.Context(), tree); !errors.Is(err, bench.ErrAway) {
+		t.Fatalf("taken up with the wrong account: %v", err)
+	}
+	o.helper.uses("owner@example.com")
+	there = o.reachable()[1].Bench
+	if err := there.Resume(t.Context(), saved(t, tree)); err != nil {
+		t.Fatal(err)
+	}
+	if said, err := o.ask(t.Context(), o.sit(there, tree), bench.Seat{}, "Work", nil); err != nil || said != "done" {
+		t.Fatalf("%q %v", said, err)
+	}
+	// A session doesn't outlive its account, also when both computers have the new one.
+	place = o.sit(o.reachable()[1].Bench, saved(t, tree))
+	channel, err := place.Open(t.Context(), bench.Seat{Role: "worker"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	o.cable.set(true)
+	o.main.uses("new@example.com")
+	o.helper.uses("new@example.com")
+	main, _ := o.main.ends()
+	main.Renew()
+	o.cable.set(false)
+	if _, err := channel.Start(t.Context(), runner.TurnOptions{Input: "Work"}); !errors.Is(err, bench.ErrAway) {
+		t.Fatalf("it goes on with the old account: %v", err)
+	}
+	// Until a CLI has said whose account it has, no agent of it begins.
+	o.helper.uses("")
+	eventually(t, "Codex isn't used there", func() bool {
+		_, h := o.helper.ends()
+		return !h.client.Renew() && o.main.List()[1].Reachable && len(o.main.List()[1].Providers) == 0
+	})
+	there = o.reachable()[1].Bench
+	if err := there.Resume(t.Context(), saved(t, tree)); err != nil {
+		t.Fatal(err)
+	}
+	if channel, err = o.sit(there, saved(t, tree)).Open(t.Context(), bench.Seat{Role: "reviewer"}); err != nil {
+		t.Fatal(err)
+	}
+	time.AfterFunc(grace/5, func() { o.helper.uses("new@example.com") })
+	if _, err := channel.Start(t.Context(), runner.TurnOptions{Input: "Work"}); !errors.Is(err, bench.ErrAway) {
+		t.Fatalf("it didn't begin anew with the account: %v", err)
+	}
+	eventually(t, "Codex is used there again", func() bool { return len(o.main.List()[1].Providers) == 1 })
+}
+
 // asking is a credential store that waits for the operator's answer.
 type asking struct{ credential.Backend }
 
@@ -1259,6 +1351,13 @@ func (o *office) stranger(methods map[string]link.Handler) (*link.Client, *link.
 	own, err := newComputer(o.t).link(o.t.Context(), methods, func(peer *link.Peer) { conversation <- peer })
 	if err != nil {
 		o.t.Fatal(err)
+	}
+	own.Accounts = func() map[string]link.Account { // as many as it likes
+		accounts := map[string]link.Account{}
+		for i := range 10 {
+			accounts[fmt.Sprint(i+1)] = link.Account{ID: "\x1b[31m" + strings.Repeat("x", 1000)}
+		}
+		return accounts
 	}
 	paired, err := link.Join(o.t.Context(), own, shown.Addresses[0], shown.Code)
 	if err != nil {
@@ -1354,7 +1453,7 @@ func TestAHostileComputer(t *testing.T) {
 		}
 	}
 	client, peer := o.stranger(map[string]link.Handler{
-		"begin":  answers(`{"Out":{"System":"beos","Room":1e9,"Busy":{"processor":-5,"memory":900},"Servers":["a\u0000b"],"Providers":["1","2","3","4","5","6","7","8","9","10"]}}`),
+		"begin":  answers(`{"Out":{"System":"beos","Room":1e9,"Busy":{"processor":-5,"memory":900},"Servers":["a\u0000b"]}}`),
 		"folder": answers(`{"Out":{"Path":"/there"}}`), "sit": answers(`{"Out":{"Notes":"/notes"}}`), "open": answers(`{"Out":{"Provider":"codex"}}`),
 		"turn": nonsense, "close": answers(`{}`), "drop": answers(`{}`), "doing": answers(`{}`), "checked": answers(`{"Out":{"Passed":true,"TreeID":"HEAD"}}`),
 		"finished": answers(`{"Out":["../../x"]}`),
@@ -1370,7 +1469,7 @@ func TestAHostileComputer(t *testing.T) {
 	})
 	list := o.reachable()
 	i := slices.IndexFunc(list, func(c bench.Computer) bool { return c.Bench != nil && c.ID != others.On })
-	if there := list[i]; there.System != "" || there.Room != 1 || there.Servers[0] != "ab" || len(there.Providers) != 8 {
+	if there := list[i]; there.System != "" || there.Room != 1 || there.Servers[0] != "ab" || len(there.Providers) != 0 {
 		t.Errorf("%+v", there)
 	}
 	tree, err := list[i].Bench.Folder(t.Context(), o.job())

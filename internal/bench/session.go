@@ -27,6 +27,7 @@ type session struct {
 	runner.Channel
 	mcp      *mcpproxy.Session // nil without tools and servers
 	place    *place            // whose Git is readied before each turn, or nil
+	before   func(ctx context.Context, provider string) error
 	turn     atomic.Pointer[runningTurn]
 	commands mcpproxy.Background // the app's long calls, which a message sets aside
 	reopen   func(context.Context) (runner.Channel, error)
@@ -52,6 +53,12 @@ func (s *session) Start(ctx context.Context, options runner.TurnOptions) (*runne
 	if s.place != nil {
 		if err := s.place.cfg.Workspaces.PointGit(s.place.tree); err != nil {
 			return nil, FolderError{err}
+		}
+	}
+	if s.before != nil {
+		provider, _, _ := Choice(s, "")
+		if err := s.before(ctx, provider); err != nil {
+			return nil, fmt.Errorf("%w: %w", runner.ErrTurnNotDispatched, err)
 		}
 	}
 	end := s.commands.Open(ctx)
@@ -166,7 +173,7 @@ func mcpRole(role string, writable bool, scope turnScope) string {
 // openSession opens a session. role is what the project's MCP servers are
 // allowed to, or "" for a session without them and without the app's tools.
 func (l *Local) openSession(ctx context.Context, opts runner.SessionOptions, role string, scope turnScope) (runner.Channel, error) {
-	s := &session{place: scope.place}
+	s := &session{place: scope.place, before: l.cfg.Before}
 	s.reopen = func(next context.Context) (runner.Channel, error) { return l.openSession(next, opts, role, scope) }
 	with, err := opts, error(nil)
 	if role != "" {

@@ -50,22 +50,25 @@ type ComputersView struct {
 // ComputerNow is a computer and what it does.
 type ComputerNow struct {
 	Computer
-	State   string    `json:"state"`
-	Since   time.Time `json:"since,omitzero"`    // of being away
-	Version string    `json:"version"`           // of the app there
-	Problem string    `json:"problem,omitempty"` // why it couldn't get this computer's version
-	Busy    *Busy     `json:"busy,omitempty"`    // nil until it is measured
-	Work    []Work    `json:"work,omitempty"`
-	Trying  []string  `json:"trying,omitempty"` // the projects, by ID, that it finds out about now
+	State    string            `json:"state"`
+	Since    time.Time         `json:"since,omitzero"`     // of being away
+	Version  string            `json:"version"`            // of the app there
+	Problem  string            `json:"problem,omitempty"`  // why it couldn't get this computer's version
+	Accounts map[string]string `json:"accounts,omitempty"` // that its agents work with, by provider, as people know them
+	Differ   []string          `json:"differ,omitempty"`   // the providers with another account than on this one
+	Busy     *Busy             `json:"busy,omitempty"`     // nil until it is measured
+	Work     []Work            `json:"work,omitempty"`
+	Trying   []string          `json:"trying,omitempty"` // the projects, by ID, that it finds out about now
 }
 
 // The states of a computer.
 const (
-	ComputerConnected  = "connected"
-	ComputerConnecting = "connecting"
-	ComputerAway       = "away"
-	ComputerOutdated   = "outdated" // the two don't have the same version of the app
-	ComputerRemoved    = "removed"  // of the main one: it has removed this computer
+	ComputerConnected    = "connected"
+	ComputerConnecting   = "connecting"
+	ComputerAway         = "away"
+	ComputerOutdated     = "outdated" // the two don't have the same version of the app
+	ComputerOtherAccount = "account"  // Codex or Claude works with another account there
+	ComputerRemoved      = "removed"  // of the main one: it has removed this computer
 )
 
 // Busy is how much of a computer is in use, in percent.

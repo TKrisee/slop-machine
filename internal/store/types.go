@@ -444,6 +444,7 @@ type ProviderStatus struct {
 	Version     string          `json:"version"`
 	Note        string          `json:"note"`
 	SignInState string          `json:"signInState,omitempty"`
+	Account     string          `json:"account,omitempty"` // that it works with, as people know it
 	Models      []ProviderModel `json:"models,omitempty"`
 }
 
