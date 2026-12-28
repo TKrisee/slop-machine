@@ -100,6 +100,9 @@ func run(args []string) error {
 	}
 	tools := addGitTools()
 	program, err := syntax.NewParser().Parse(source, name)
+	if err == nil {
+		err = possible(program)
+	}
 	if err != nil {
 		return err
 	}
@@ -125,6 +128,23 @@ func run(args []string) error {
 		return err
 	}
 	return runner.Run(context.Background(), program)
+}
+
+// possible refuses what the interpreter can't do on Windows. It would go on
+// without it, and diff <(a) <(b) would find no difference.
+func possible(program *syntax.File) (err error) {
+	syntax.Walk(program, func(node syntax.Node) bool {
+		switch node := node.(type) {
+		case *syntax.ProcSubst:
+			err = errors.New("<(...) and >(...) don't work here, so nothing was run; write to a file first")
+		case *syntax.Redirect:
+			if node.N != nil && !slices.Contains([]string{"0", "1", "2"}, node.N.Value) {
+				err = fmt.Errorf("%s can't be redirected here, only 0, 1 and 2, so nothing was run", node.N.Value)
+			}
+		}
+		return err == nil
+	})
+	return err
 }
 
 // addGitTools makes head, tail, grep, sed and the other Unix tools found that

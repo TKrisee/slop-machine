@@ -72,6 +72,21 @@ func TestGitsUnixToolsAreFound(t *testing.T) {
 	}
 }
 
+func TestWhatCannotWorkIsRefused(t *testing.T) {
+	for _, line := range []string{
+		`echo begun; diff <(echo a) <(echo b)`,
+		`echo begun; { echo a; echo b >&2; } 3>&1 1>&2 2>&3 | cat`,
+	} {
+		argv, err := Argv(line)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if out, err := exec.Command(argv[0], argv[1:]...).Output(); err == nil || len(out) != 0 {
+			t.Errorf("%s: %q %v", line, out, err)
+		}
+	}
+}
+
 // Windows has 32-bit exit codes, of which the interpreter keeps the last 8.
 func TestAFailureStaysAFailure(t *testing.T) {
 	argv, err := Argv("cmd.exe /c 'exit 256'")
