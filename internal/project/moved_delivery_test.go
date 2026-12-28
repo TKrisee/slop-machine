@@ -113,10 +113,13 @@ func TestMovedBranchesReapplyEveryFolder(t *testing.T) {
 	e.cfg.Checks = multiDeliveryCheckFixture{run: func(checks.Request) { rechecks++ }}
 	operatorCommit(t, s.Repository.Folder, "operator.txt")
 	operatorCommit(t, second.Folder, "operator.txt")
+	early := s.Plan.Parts[0] // its milestone checks it
+	early.ID, early.Milestone = "p-early", 2
+	s.Plan.Parts, s.Completed[early.ID] = append(s.Plan.Parts, early), partReceipt{ID: early.ID}
 	if err := e.execute(t.Context(), s); err != nil || !s.Done {
 		t.Fatalf("moved folders were not re-applied and delivered: done=%v err=%v", s.Done, err)
 	}
-	// Each part nothing else depends on is checked again on the new files.
+	// Each part of the milestone nothing else depends on is checked again on the new files.
 	if rechecks != 2 {
 		t.Fatalf("the re-applied milestone ran %d checks, want 2", rechecks)
 	}

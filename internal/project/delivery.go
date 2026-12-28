@@ -79,8 +79,8 @@ func (p plan) sinks() []partSpec {
 	})
 }
 
-// checkedAgain are the parts of p whose checks catchUp may run once more
-// before the delivery, in their own copies. Parts that go online as they
+// checkedAgain are the parts of p whose checks catchUp may run once more before
+// their milestone's delivery, in their own copies. Parts that go online as they
 // finish have none.
 func (s *projectState) checkedAgain(p plan) []partSpec {
 	if s.online() {
@@ -206,8 +206,7 @@ func (e *Engine) catchUp(ctx context.Context, s *projectState) error {
 	if len(caughtUp) == 0 && len(others) == 0 {
 		return nil
 	}
-	ahead := slices.DeleteFunc(s.built().sinks(), func(part partSpec) bool { return part.Milestone == 0 })
-	for _, part := range append(s.Plan.current().sinks(), ahead...) {
+	for _, part := range s.Plan.current().sinks() {
 		if part.System != "" && part.System != runtime.GOOS || e.proven(ctx, s, part, commits) {
 			continue
 		}
