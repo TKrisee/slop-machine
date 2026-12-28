@@ -106,9 +106,6 @@ func run(args []string) error {
 	runner, err := interp.New(interp.StdIO(os.Stdin, os.Stdout, os.Stderr),
 		interp.Params(append(append(settings, "--"), args...)...),
 		interp.CallHandler(func(ctx context.Context, args []string) ([]string, error) {
-			if len(args) == 1 && args[0] == "exec" { // the interpreter would lose the output
-				return nil, errors.New("exec can't redirect the commands after it here; write { ...; } > file instead")
-			}
 			// What works in Git Bash: /c/folder for a program, a redirect and
 			// with cd, and pwd -W for the folder as C:/folder. In its own name
 			// cmd.exe takes a slash for an option.

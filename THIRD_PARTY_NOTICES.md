@@ -1,6 +1,6 @@
 # Third-party notices
 
-## mvdan.cc/sh/v3 v3.13.0
+## mvdan.cc/sh/v3 v3.15.0
 
 ```text
 Copyright (c) 2016, Daniel Martí. All rights reserved.
@@ -166,7 +166,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## golang.org/x/mod v0.40.0
+## golang.org/x/mod v0.43.0
 
 ```text
 Copyright 2009 The Go Authors.
