@@ -283,7 +283,7 @@ func (e *Engine) stays(ctx context.Context, s *projectState, part partSpec, tree
 // unfinished parts, or none at all when the part hasn't waited there before. So
 // they spread out and don't go back and forth.
 func (e *Engine) freer(ctx context.Context, s *projectState, part partSpec) (bench.Computer, error) {
-	d, on := s.demand(part), map[string]int{}
+	on := map[string]int{}
 	s.mu.Lock()
 	here := cmp.Or(s.Attempts[part.ID].On, store.MainComputer)
 	for id, tree := range s.Attempts {
@@ -294,10 +294,19 @@ func (e *Engine) freer(ctx context.Context, s *projectState, part partSpec) (ben
 		}
 	}
 	s.mu.Unlock()
-	d.Not = slices.Clone(d.Not)
 	waited := s.known(part.ID).waited
+	return e.other(ctx, s, part, func(c bench.Computer) bool {
+		return on[c.ID]+2 <= on[here] || on[c.ID] == 0 && !slices.Contains(waited, c.ID)
+	})
+}
+
+// other is the computer that can do a part now among those that suit, if there is
+// one.
+func (e *Engine) other(ctx context.Context, s *projectState, part partSpec, suits func(bench.Computer) bool) (bench.Computer, error) {
+	d := s.demand(part)
+	d.Not = slices.Clone(d.Not)
 	for _, c := range e.computers() {
-		if on[c.ID]+2 > on[here] && (on[c.ID] != 0 || slices.Contains(waited, c.ID)) {
+		if !suits(c) {
 			d.Not = append(d.Not, c.ID)
 		}
 	}
@@ -369,8 +378,15 @@ func (e *Engine) notThere(ctx context.Context, s *projectState, item *startedPar
 		if s.known(item.on, func(f *partFacts) { f.lost++ }).lost >= mostLost || only {
 			_ = e.cfg.Store.SaveReadiness(ctx, s.ProjectID, item.on, store.Readiness{Missing: missing, At: time.Now()}) // the computer may have been removed
 		}
-	case r.workerName != "" && len(limited) == 0 || len(limited) != 0 && !s.demand(r.part).Beyond(c, e.computers()):
-		return false, nil // about the work, or the accounts, which are the same everywhere
+	case len(limited) != 0: // all have the same accounts, so only another provider helps
+		to, err := e.other(ctx, s, r.part, func(other bench.Computer) bool {
+			return slices.ContainsFunc(other.Providers, func(name string) bool { return !slices.Contains(c.Providers, name) })
+		})
+		if err != nil || to.ID == "" {
+			return false, err
+		}
+	case r.workerName != "":
+		return false, nil // about the work
 	}
 	if settingsErr != nil || only && missing == "" {
 		return false, settingsErr

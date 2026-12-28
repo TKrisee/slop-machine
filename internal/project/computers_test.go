@@ -885,6 +885,7 @@ func TestALimitElsewhereCountsLikeOneHere(t *testing.T) {
 	for name, c := range map[string]struct {
 		switches, other bool     // to another provider, which has an allowance
 		image           bool     // only Codex can do it
+		access          bool     // it needs more than the lowest level, which the project has
 		here            []string // the providers that the main computer is signed in to
 		turns           []bool   // of the workers, whether there
 	}{
@@ -893,6 +894,7 @@ func TestALimitElsewhereCountsLikeOneHere(t *testing.T) {
 		"without switching":           {other: true, here: []string{"codex"}, turns: []bool{true}},
 		"an account only there":       {here: []string{"claude"}, turns: []bool{true, false}},
 		"an account only here":        {switches: true, here: []string{"claude", "codex"}, turns: []bool{true, false}},
+		"one here that may do it":     {access: true, here: []string{"claude"}, turns: []bool{true, false}},
 		"one here that can't do it":   {image: true, here: []string{"claude"}, turns: []bool{true}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -907,6 +909,12 @@ func TestALimitElsewhereCountsLikeOneHere(t *testing.T) {
 			}, "p-one")
 			pc.list[0].Providers = c.here
 			p.state.Plan.Parts[0].Image = c.image
+			if c.access {
+				p.state.Plan.Parts[0].AccessNeeds, pc.list[1].Access = []accessRequest{{Access: "outside_sandbox"}}, store.AccessMedium
+				if _, err := p.db.UpdateProjectSettings(t.Context(), p.state.ProjectID, nil, nil, new(store.AccessMedium), nil); err != nil {
+					t.Fatal(err)
+				}
+			}
 			if err := p.engine.save(t.Context(), p.state); err != nil {
 				t.Fatal(err)
 			}
