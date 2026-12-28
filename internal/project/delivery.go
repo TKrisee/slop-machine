@@ -303,12 +303,11 @@ func (e *Engine) joinFolders(ctx context.Context, s *projectState) error {
 			return err
 		}
 		next.Worktree = d.Worktree
-		*d, moved = next, true
+		*d, moved, s.Delivery.Check = next, true, nil // it ran without them
 	}
 	if !moved {
 		return nil
 	}
-	s.Delivery.Check = nil // it ran without them
 	return e.save(ctx, s)
 }
 

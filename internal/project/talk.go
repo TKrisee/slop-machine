@@ -309,8 +309,9 @@ func (e *Engine) applyChange(ctx context.Context, s *projectState, change leadCh
 		return e.applyStart(ctx, s, change.out, source)
 	}
 	if s.Delivery != nil && e.deliveryStarted(ctx, s) {
-		// All of its folders change or none, so it finishes first.
-		if err := e.execute(ctx, s); err != nil {
+		// All of its folders change or none, so it finishes first, or once the Lead
+		// is free when it needs a turn of theirs.
+		if err := e.execute(ctx, s); err != nil && !errors.Is(err, errInputPending) {
 			return err
 		}
 		if s.Delivery != nil {

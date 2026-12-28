@@ -211,7 +211,7 @@ The full types are in `web/src/contract.ts`. The parts other code relies on:
 - `SearchHit.kind`: a message kind, `file` or `commit`.
 - `Effort`: `low`, `medium`, `high`, `xhigh`.
 
-`contract.ts` also declares fields the server sends that the UI doesn't read: question `commitMessage` and `waitingParts`, and `skillName` in a skill-import `permission`; delivery `changedFiles`, `mergedCheckSkipped`; provider model `efforts`.
+`contract.ts` also declares fields the server sends that the UI doesn't read: question `commitMessage` and `waitingParts`, and `skillName` in a skill-import `permission`; delivery `changedFiles`; provider model `efforts`.
 
 ## Turn schemas
 

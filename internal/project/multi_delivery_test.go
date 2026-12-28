@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync/atomic"
 	"testing"
 
@@ -72,6 +73,19 @@ func TestMultiDeliveryRecoversPartialDeliveryAndRechecksMovedFolders(t *testing.
 		return operatorChangesTurn{Commit: []string{}, Ask: []string{byPath["package/part.txt"]}, CommitMessage: "Add part", Question: &question}
 	})
 	gittest.Write(t, second.Folder, "part.txt", "operator's own part\n")
+	// A change of the plan that comes now can't have the Lead look at them, who is
+	// still in that talk. The customer hears that it comes too early, once.
+	message, err := e.cfg.Store.Send(ctx, store.SendInput{ClientID: "change", ChannelID: state.ChannelID, Text: "Add one more."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	at, plan := e.takeLead(state), state.Plan
+	err = e.applyChange(ctx, state, leadChange{revision: plan.Revision, out: leadTurn{Plan: &plan}}, leadSource{key: "talk", messages: []store.Message{message}})
+	e.leave(at)
+	if pending, pendingErr := e.cfg.Store.PendingProjectInputs(ctx); err != nil || pendingErr != nil || state.Delivery == nil ||
+		slices.ContainsFunc(pending, func(m store.Message) bool { return m.ID == message.ID }) {
+		t.Fatalf("the change is read again and again: %v %v", err, pendingErr)
+	}
 	if err := e.execute(ctx, state); err != nil {
 		t.Fatal(err)
 	}
