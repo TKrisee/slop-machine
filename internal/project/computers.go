@@ -369,8 +369,8 @@ func (e *Engine) notThere(ctx context.Context, s *projectState, item *startedPar
 		if s.known(item.on, func(f *partFacts) { f.lost++ }).lost >= mostLost || only {
 			_ = e.cfg.Store.SaveReadiness(ctx, s.ProjectID, item.on, store.Readiness{Missing: missing, At: time.Now()}) // the computer may have been removed
 		}
-	case r.workerName != "" && len(limited) == 0 || slices.ContainsFunc(limited, func(name string) bool { return slices.Contains(e.computers()[0].Providers, name) }):
-		return false, nil // about the work, or an account that is used here too
+	case r.workerName != "" && len(limited) == 0 || len(limited) != 0 && !s.demand(r.part).Beyond(c, e.computers()):
+		return false, nil // about the work, or the accounts, which are the same everywhere
 	}
 	if settingsErr != nil || only && missing == "" {
 		return false, settingsErr

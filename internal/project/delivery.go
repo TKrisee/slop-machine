@@ -254,8 +254,8 @@ func (e *Engine) checkOnce(ctx context.Context, s *projectState, parts []partSpe
 		_, clear := e.activity(ctx, "App", "The app is checking “"+part.Title+"” again, together with everything else", s.ChannelID)
 		result, err := e.checkAgain(ctx, s, part, commits)
 		clear()
-		if ctx.Err() != nil {
-			return nil, ctx.Err() // a Stop, not a failing check
+		if ctx.Err() != nil || err != nil && result.Passed { // a Stop, or what it packed can't be given, but no failing check
+			return nil, cmp.Or(ctx.Err(), err)
 		}
 		if err == nil && !result.Passed {
 			err = checkFailure(result)

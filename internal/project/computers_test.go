@@ -878,18 +878,19 @@ func TestAPartFinishedThereLackedNothing(t *testing.T) {
 
 // All computers work with the same accounts. So a part that runs into the limit
 // elsewhere goes on there with another provider, or the project waits. Only when
-// the main computer has no account of that provider, it goes on here.
+// this computer has a provider that the other one doesn't, it goes on here.
 func TestALimitElsewhereCountsLikeOneHere(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {
-		switches, other bool   // to another provider, which has an allowance
-		here            string // the provider that the main computer is signed in to
-		turns           []bool // of the workers, whether there
+		switches, other bool     // to another provider, which has an allowance
+		here            []string // the providers that the main computer is signed in to
+		turns           []bool   // of the workers, whether there
 	}{
-		"another provider takes over": {switches: true, other: true, here: "codex", turns: []bool{true, true}},
-		"nobody of another provider":  {switches: true, here: "codex", turns: []bool{true}},
-		"without switching":           {other: true, here: "codex", turns: []bool{true}},
-		"an account only there":       {here: "claude", turns: []bool{true, false}},
+		"another provider takes over": {switches: true, other: true, here: []string{"codex"}, turns: []bool{true, true}},
+		"nobody of another provider":  {switches: true, here: []string{"codex"}, turns: []bool{true}},
+		"without switching":           {other: true, here: []string{"codex"}, turns: []bool{true}},
+		"an account only there":       {here: []string{"claude"}, turns: []bool{true, false}},
+		"an account only here":        {switches: true, here: []string{"claude", "codex"}, turns: []bool{true, false}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -901,7 +902,7 @@ func TestALimitElsewhereCountsLikeOneHere(t *testing.T) {
 				}
 				return nil, nil
 			}, "p-one")
-			pc.list[0].Providers = []string{c.here}
+			pc.list[0].Providers = c.here
 			router := p.engine.cfg.Runner.(*testRouter)
 			router.Providers["claude"] = router.Providers["codex"]
 			router.Resolve = func(_ context.Context, opts runner.SessionOptions) (runner.SessionOptions, error) {

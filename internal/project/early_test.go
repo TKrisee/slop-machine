@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -394,12 +395,15 @@ func TestEarlyWorkIsCheckedAgain(t *testing.T) {
 }
 
 // What a milestone packs for the customer has what is delivered with it, also
-// what was finished early while its worker packed.
+// what was finished early while its worker packed. When it can't be given to them,
+// nothing is lost, and Resume tries that again.
 func TestThePackageHasTheEarlyWork(t *testing.T) {
 	t.Parallel()
 	f := earlyFixture(t, partSpec{ID: "p-next"})
 	f.state.Plan.Parts = slices.Delete(f.state.Plan.Parts, 1, 2) // so the milestone has one last part
-	f.state.Plan.Parts[0].Check.Command = "mkdir -p Finished && ls *.txt > Finished/list"
+	// The first time after the customer has a package, their folder is locked.
+	theirs, once := filepath.Join(f.state.Repository.Folder, "Finished"), filepath.Join(t.TempDir(), "once")
+	f.state.Plan.Parts[0].Check.Command = fmt.Sprintf("mkdir -p Finished && ls *.txt > Finished/list && if [ -d '%s' ] && ! [ -e '%s' ]; then touch '%s' && chmod 500 '%s'; fi", theirs, once, once, theirs)
 	if err := f.save(t.Context(), f.state); err != nil {
 		t.Fatal(err)
 	}
@@ -409,6 +413,14 @@ func TestThePackageHasTheEarlyWork(t *testing.T) {
 	f.finish["p-next"] <- "Done."
 	waitFor(t, "the early part", func() bool { return f.workersDone("p-next") })
 	f.finish["p-main"] <- "Done."
+	waitFor(t, "the pause", func() bool { return loadState(t, f.Engine, f.state.ChannelID).Wait != nil })
+	if s := loadState(t, f.Engine, f.state.ChannelID); len(s.Completed) != 2 || s.Delivery != nil {
+		t.Fatalf("%d parts are finished still, and the delivery is %+v", len(s.Completed), s.Delivery)
+	}
+	if err := os.Chmod(theirs, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	press(t, f.Engine, f.state.ProjectID, "resume")
 	waitFor(t, "the delivery", func() bool { return loadState(t, f.Engine, f.state.ChannelID).Plan.Milestone.Number == 2 })
 	messages, err := f.cfg.Store.FilterMessages(t.Context(), f.state.ChannelID, "", false, 0, 100)
 	if err != nil {

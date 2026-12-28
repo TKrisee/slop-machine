@@ -119,6 +119,16 @@ func GivenUp(c Computer, started time.Time) time.Time {
 	return c.Seen.Add(AwayLimit)
 }
 
+// Beyond reports whether one of these computers can take work that ran into a
+// usage limit on c. All have the same accounts, so that is only one where a
+// provider is signed in that c doesn't have.
+func (d Demand) Beyond(c Computer, list []Computer) bool {
+	return slices.ContainsFunc(list, func(other Computer) bool {
+		return other.Reachable && cmp.Or(d.System, other.System) == other.System &&
+			slices.ContainsFunc(other.Providers, func(name string) bool { return !slices.Contains(c.Providers, name) })
+	})
+}
+
 // Lacks says what a computer doesn't have of what work needs, or "".
 func (d Demand) Lacks(c Computer) string {
 	access := c.Access
