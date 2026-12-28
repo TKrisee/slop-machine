@@ -170,7 +170,7 @@ type SendInput struct {
 	Ping           bool           `json:"ping"`
 	AttachmentIDs  []string       `json:"attachmentIds"`
 	TargetMemberID string         `json:"targetMemberId,omitempty"`
-	Action         *ProjectAction `json:"-"`
+	action         *ProjectAction // for a press: see QueueAnswer, QueueControl and QueueProjectRemoval
 }
 
 type ProjectInput struct {

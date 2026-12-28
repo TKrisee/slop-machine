@@ -137,16 +137,18 @@ func (s *Store) Send(ctx context.Context, input SendInput) (Message, error) {
 		if len(input.AttachmentIDs) > MaxAttachments {
 			return Message{}, ErrInvalid
 		}
-		if strings.TrimSpace(input.Text) == "" && input.Skill == "" && input.Action == nil && len(input.AttachmentIDs) == 0 {
+		if strings.TrimSpace(input.Text) == "" && input.Skill == "" && input.action == nil && len(input.AttachmentIDs) == 0 {
 			return Message{}, ErrInvalid
 		}
-		if err := validateRouting(ctx, tx, channel, input); err != nil {
-			return Message{}, err
+		if input.TargetMemberID != "" {
+			if _, err := projectMember(ctx, tx, channel.ProjectID, input.TargetMemberID); err != nil {
+				return Message{}, err
+			}
 		}
 		user := operator()
 		message := Message{
 			ClientID: input.ClientID, ChannelID: input.ChannelID, Author: Author{Kind: "operator", ID: OperatorID, Name: user.Name},
-			Kind: "text", Text: input.Text, Ping: input.Ping, TargetMemberID: input.TargetMemberID, Action: input.Action, Skill: input.Skill,
+			Kind: "text", Text: input.Text, Ping: input.Ping, TargetMemberID: input.TargetMemberID, Action: input.action, Skill: input.Skill,
 		}
 		var answers *Message
 		if input.ReplyTo != "" {
@@ -155,20 +157,21 @@ func (s *Store) Send(ctx context.Context, input SendInput) (Message, error) {
 				return Message{}, err
 			}
 			message.ReplyTo = replyTo(reply)
+			if input.action != nil {
+				if err := validateQuestionAnswer(reply.Card.QuestionCard, input.action.OptionID, input.Text); err != nil {
+					return Message{}, err
+				}
+			}
 			if channel.Kind == "project" && reply.Card.AgentQuestion() && reply.Card.Answered == "" && input.Skill == "" {
 				pressed := ""
-				if input.Action != nil {
-					pressed = input.Action.OptionID
+				if input.action != nil {
+					pressed = input.action.OptionID
 				}
 				message, answers = answerTo(reply, message, pressed), &reply
 			}
 			// Commit project settings with the authenticated button press. The
 			// engine still consumes the saved answer to continue its own work.
-			if input.Action != nil && input.Action.Kind == "answer" && input.Action.SourceMessageID == reply.ID &&
-				reply.Card != nil && reply.Card.QuestionCard != nil && reply.Card.QuestionCard.projectSetting() {
-				if len(input.AttachmentIDs) != 0 {
-					return Message{}, ErrInvalid
-				}
+			if input.action != nil && reply.Card.projectSetting() {
 				message, err = insertMessage(ctx, tx, message)
 				if err != nil {
 					return Message{}, err

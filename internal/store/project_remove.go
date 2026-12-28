@@ -14,7 +14,7 @@ func (s *Store) QueueProjectRemoval(ctx context.Context, projectID, clientID str
 	}
 	return s.Send(ctx, SendInput{
 		ChannelID: channel.ID, ClientID: clientID, Text: "Remove this project from Slop Machine.",
-		Action: &ProjectAction{Kind: "remove", SourceMessageID: projectID},
+		action: &ProjectAction{Kind: "remove", SourceMessageID: projectID},
 	})
 }
 

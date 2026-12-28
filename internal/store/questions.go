@@ -106,17 +106,12 @@ func (s *Store) saveInteractionCard(ctx context.Context, title string, message M
 	})
 }
 
-func validateQuestionAnswer(ctx context.Context, tx *sql.Tx, channelID string, input SendInput) error {
-	card, err := readRecord[MessageCard](tx.QueryRowContext(ctx,
-		"SELECT card FROM messages WHERE id=? AND channel_id=? AND kind='question'", input.Action.SourceMessageID, channelID))
-	if err != nil {
-		return err
-	}
+func validateQuestionAnswer(card *QuestionCard, optionID, text string) error {
 	if card.AnswerMessageID != "" || card.Answered != "" {
 		return ErrInvalid
 	}
-	if input.Action.OptionID == "" {
-		if strings.TrimSpace(input.Text) == "" {
+	if optionID == "" {
+		if strings.TrimSpace(text) == "" {
 			return ErrInvalid
 		}
 		if card.Permission != nil {
@@ -124,8 +119,8 @@ func validateQuestionAnswer(ctx context.Context, tx *sql.Tx, channelID string, i
 		}
 		return nil
 	}
-	folder := input.Action.OptionID == folderOption && (card.FolderPicker || card.Start != nil) && input.Text != ""
-	if !folder && option(card.QuestionCard, input.Action.OptionID) == nil {
+	folder := optionID == folderOption && (card.FolderPicker || card.Start != nil) && text != ""
+	if !folder && option(card, optionID) == nil {
 		return ErrInvalid
 	}
 	return nil
@@ -153,7 +148,7 @@ func (s *Store) QueueAnswer(ctx context.Context, questionID, clientID, text, opt
 		text = chosen.Label
 	}
 	return s.Send(ctx, SendInput{ChannelID: channelID, ClientID: clientID, Text: text, ReplyTo: questionID,
-		Action: &ProjectAction{Kind: "answer", SourceMessageID: questionID, OptionID: optionID}})
+		action: &ProjectAction{Kind: "answer", SourceMessageID: questionID, OptionID: optionID}})
 }
 
 func (s *Store) QueueControl(ctx context.Context, projectID, clientID, action string) (Message, error) {
@@ -171,7 +166,7 @@ func (s *Store) QueueControl(ctx context.Context, projectID, clientID, action st
 		return Message{}, ErrInvalid
 	}
 	return s.Send(ctx, SendInput{ChannelID: channel.ID, ClientID: clientID,
-		Text: "/" + action, Action: &ProjectAction{Kind: action}})
+		Text: "/" + action, action: &ProjectAction{Kind: action}})
 }
 
 func (s *Store) ResolveQuestion(ctx context.Context, questionID, answerMessageID string) (Message, error) {
