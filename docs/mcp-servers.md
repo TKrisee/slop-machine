@@ -2,7 +2,7 @@
 
 Paste a standard `mcpServers` JSON object in **Settings** > **MCP servers**. Each server needs its own name of 1–64 letters, digits, dashes or underscores.
 
-- A command-line server has `command`, `args` and `env`. Put its secrets in `env`. `command` and `args` can use `$HOME`, `$PATH`, `$TMPDIR`, `$LANG` and `$LC_ALL` (also as `${HOME}`), which the server receives anyway. Any other variable, or an unset one, stops the server from starting, so no secret shows in the process list. `env` values are used exactly as written.
+- A command-line server has `command`, `args` and `env`. Put its secrets in `env`. The server also gets the app's own environment. `command` and `args` can use only `$HOME`, `$PATH`, `$TMPDIR`, `$LANG` and `$LC_ALL` from it (also as `${HOME}`). Any other variable, or an unset one, stops the server from starting, so no secret shows in the process list. `env` values are used exactly as written.
 - A web server has an `http` or `https` `url` and optional `headers`. Put its secrets in `headers`.
 - When you edit a server, a secret you leave out keeps its value. Changing its command, arguments or URL needs every secret again, switches the server off in every project and forgets what you decided about its tools.
 - For a web server without headers, **Check sign-in** finds out how it signs in. When it uses OAuth, **Sign in** appears. This needs a server that supports discovery and client registration.

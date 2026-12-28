@@ -521,8 +521,8 @@ func (u *upstream) connect(ctx context.Context, s *Session) (*mcp.ClientSession,
 	if spec.URL != "" {
 		transport = &mcp.StreamableClientTransport{Endpoint: spec.URL, HTTPClient: s.httpClient(u, spec)}
 	} else {
-		// command and args may use only the variables the server receives
-		// anyway, such as $HOME; env values, often secrets, stay as written.
+		// command and args show in the process list, so they may use only
+		// variables such as $HOME; env values, often secrets, stay as written.
 		command, args, err := expandCommand(spec.Command, spec.Args, os.LookupEnv)
 		if err != nil {
 			return nil, err
