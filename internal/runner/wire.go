@@ -8,7 +8,6 @@ import (
 	"io"
 	"os/exec"
 	"slices"
-	"strconv"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -145,12 +144,15 @@ func (p *lineProcess) writeLine(ctx context.Context, message any) error {
 type wire struct {
 	*lineProcess
 	mu      sync.Mutex
-	pending map[string]chan frame
+	pending map[uint64]chan frame
 	next    atomic.Uint64
 }
 
 type frame struct {
-	id, rawID, method, result, failure                       string
+	rawID                                                    string // of a request or an answer
+	id                                                       uint64 // of an answer
+	result                                                   json.RawMessage
+	method, failure                                          string
 	thread, turn, status, item, kind, phase, message, detail string
 	willRetry                                                bool
 	image                                                    imageItem
@@ -169,10 +171,7 @@ func decodeFrame(data []byte) (frame, error) {
 	if err := json.Unmarshal(data, &envelope); err != nil {
 		return frame{}, err
 	}
-	f := frame{
-		method: envelope.Method, failure: nonNull(envelope.Error),
-		rawID: nonNull(envelope.ID),
-	}
+	f := frame{method: envelope.Method, rawID: nonNull(envelope.ID), result: envelope.Result, failure: nonNull(envelope.Error)}
 	var params struct {
 		ThreadID, TurnID string
 		WillRetry        bool
@@ -181,7 +180,7 @@ func decodeFrame(data []byte) (frame, error) {
 			ID, Status string
 			Error      json.RawMessage
 		}
-		Item struct{ ID, Type, Phase, Text string }
+		Item struct{ ID, Type, Phase, Text, Status, SavedPath string }
 	}
 	if f.rawID == "" && len(envelope.Params) != 0 && slices.Contains(codexNotifications, f.method) {
 		if err := json.Unmarshal(envelope.Params, &params); err != nil {
@@ -194,20 +193,13 @@ func decodeFrame(data []byte) (frame, error) {
 		return frame{}, errors.New("oversized Codex RPC frame")
 	}
 	if f.rawID != "" {
-		f.result = string(envelope.Result)
-		if f.method != "" {
-			f.id = f.rawID
-		} else {
-			var id uint64
-			if err := json.Unmarshal(envelope.ID, &id); err != nil {
-				return frame{}, err
-			}
-			f.id = strconv.FormatUint(id, 10)
+		if f.method == "" {
+			return f, json.Unmarshal(envelope.ID, &f.id)
 		}
 		return f, nil
 	}
 	if image {
-		f.image = decodeImageItem(envelope.Params)
+		f.image = imageItem{status: params.Item.Status, savedPath: params.Item.SavedPath}
 	}
 	f.thread, f.turn, f.willRetry = params.ThreadID, params.TurnID, params.WillRetry
 	if f.turn == "" {
@@ -229,32 +221,31 @@ func nonNull(value json.RawMessage) string {
 	return string(value)
 }
 
-func (w *wire) request(ctx context.Context, method string, params any) (string, error) {
+func (w *wire) request(ctx context.Context, method string, params any) (json.RawMessage, error) {
 	ctx, cancel := context.WithTimeout(ctx, w.timeout)
 	defer cancel()
 	if err := ctx.Err(); err != nil {
-		return "", err
+		return nil, err
 	}
 	id := w.next.Add(1)
-	key := strconv.FormatUint(id, 10)
 	reply := make(chan frame, 1)
 	w.mu.Lock()
-	w.pending[key] = reply
+	w.pending[id] = reply
 	w.mu.Unlock()
-	defer func() { w.mu.Lock(); delete(w.pending, key); w.mu.Unlock() }()
+	defer func() { w.mu.Lock(); delete(w.pending, id); w.mu.Unlock() }()
 	if err := w.writeLine(ctx, map[string]any{"id": id, "method": method, "params": params}); err != nil {
-		return "", err
+		return nil, err
 	}
 	select {
 	case f := <-reply:
 		if f.failure != "" {
-			return "", &providerError{method, f.failure}
+			return nil, &providerError{method, f.failure}
 		}
 		return f.result, nil
 	case <-ctx.Done():
-		return "", ctx.Err()
+		return nil, ctx.Err()
 	case <-w.dead:
-		return "", ErrDisconnected
+		return nil, ErrDisconnected
 	}
 }
 
@@ -273,9 +264,11 @@ func (w *wire) read(stdout io.Reader, notify func(frame)) {
 		if err != nil {
 			return
 		}
-		if f.method != "" && f.id != "" {
+		if f.rawID == "" {
+			notify(f)
+		} else if f.method != "" {
 			w.reject(f)
-		} else if f.id != "" {
+		} else {
 			w.mu.Lock()
 			reply := w.pending[f.id]
 			w.mu.Unlock()
@@ -285,8 +278,6 @@ func (w *wire) read(stdout io.Reader, notify func(frame)) {
 				default:
 				}
 			}
-		} else {
-			notify(f)
 		}
 	}
 }
@@ -324,13 +315,4 @@ func (w *wire) reject(f frame) {
 		msg["error"] = map[string]any{"code": -32601, "message": "Unsupported server request"}
 	}
 	_ = w.writeLine(context.Background(), msg)
-}
-
-// Generated image payloads never enter a frame or event logs.
-func decodeImageItem(raw json.RawMessage) imageItem {
-	var fields struct {
-		Item struct{ Status, SavedPath string }
-	}
-	_ = json.Unmarshal(raw, &fields)
-	return imageItem{status: fields.Item.Status, savedPath: fields.Item.SavedPath}
 }

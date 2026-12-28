@@ -121,7 +121,7 @@ func NewCodex(ctx context.Context, config Config) (*Codex, error) {
 	if err != nil {
 		return nil, err
 	}
-	w := &wire{lineProcess: proc, pending: make(map[string]chan frame)}
+	w := &wire{lineProcess: proc, pending: make(map[uint64]chan frame)}
 	c := &Codex{w: w, sessions: make(map[string]*session), stall: config.StallTimeout, version: reportedVersion, imageHome: imageHome, temp: config.TempOwner}
 	proc.serve(func(stdout io.Reader) { w.read(stdout, c.notify) }, func() {
 		c.mu.Lock()
@@ -269,7 +269,7 @@ func (c *Codex) Open(ctx context.Context, opt SessionOptions) (Channel, error) {
 		return nil, err
 	}
 	var opened resultIDs
-	if err := json.Unmarshal([]byte(result), &opened); err != nil {
+	if err := json.Unmarshal(result, &opened); err != nil {
 		return nil, err
 	}
 	id := opened.Thread.ID
@@ -294,18 +294,16 @@ type resultIDs struct {
 	Thread, Turn struct{ ID string }
 }
 
-func (c *Codex) RateLimits(ctx context.Context) ([]byte, error) {
-	result, err := c.w.request(ctx, "account/rateLimits/read", struct{}{})
-	return []byte(result), err
+func (c *Codex) RateLimits(ctx context.Context) (json.RawMessage, error) {
+	return c.w.request(ctx, "account/rateLimits/read", struct{}{})
 }
 
-func (c *Codex) Account(ctx context.Context) ([]byte, error) {
-	result, err := c.w.request(ctx, "account/read", map[string]bool{"refreshToken": false})
-	return []byte(result), err
+func (c *Codex) Account(ctx context.Context) (json.RawMessage, error) {
+	return c.w.request(ctx, "account/read", map[string]bool{"refreshToken": false})
 }
 
-func (c *Codex) Models(ctx context.Context) ([][]byte, error) {
-	pages := make([][]byte, 0, 1)
+func (c *Codex) Models(ctx context.Context) ([]json.RawMessage, error) {
+	var pages []json.RawMessage
 	seen := make(map[string]bool)
 	cursor := ""
 	for {
@@ -317,9 +315,9 @@ func (c *Codex) Models(ctx context.Context) ([][]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		pages = append(pages, []byte(result))
+		pages = append(pages, result)
 		var page struct{ NextCursor string }
-		if err := json.Unmarshal([]byte(result), &page); err != nil {
+		if err := json.Unmarshal(result, &page); err != nil {
 			return nil, err
 		}
 		cursor = page.NextCursor
@@ -384,7 +382,7 @@ func (s *session) Start(ctx context.Context, opt TurnOptions) (*Turn, error) {
 	result, err := c.w.request(ctx, "turn/start", params)
 	var started resultIDs
 	if err == nil {
-		err = json.Unmarshal([]byte(result), &started)
+		err = json.Unmarshal(result, &started)
 		if err == nil && started.Turn.ID == "" {
 			err = errors.New("Codex did not return a turn ID")
 		}

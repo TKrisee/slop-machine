@@ -8,75 +8,23 @@ type Activity struct {
 	Active bool
 }
 
-func (t *codexTurn) observeCodexActivity(f frame) {
-	if f.item == "" {
-		return
-	}
-	switch f.method {
-	case "item/started":
-		if activity := codexActivity(f.kind); activity != nil {
-			if t.activities == nil {
-				t.activities = make(map[string]Activity)
-			}
-			t.activities[f.item] = *activity
-			t.emitLocked(Event{Kind: EventActivity, ItemID: f.item, Activity: activity})
-		}
-	case "item/completed":
-		activity, found := t.activities[f.item]
-		delete(t.activities, f.item)
-		if found {
-			activity.Active = false
-			t.emitLocked(Event{Kind: EventActivity, ItemID: f.item, Activity: &activity})
-		}
-	}
-}
+// codexSteps and claudeSteps are the steps the chat shows. Calls of the app's
+// connection aren't among them: the app sees those itself.
+var (
+	codexSteps  = map[string]string{"fileChange": "editing", "commandExecution": "command", "webSearch": "web"}
+	claudeSteps = map[string]string{"Read": "reading", "Glob": "reading", "Grep": "reading", "Bash": "command",
+		"Edit": "editing", "Write": "editing", "WebSearch": "web", "WebFetch": "web"}
+)
 
-// codexActivity leaves out calls of the app's connection, which the app sees
-// itself.
-func codexActivity(kind string) *Activity {
-	switch kind {
-	case "fileChange":
-		return &Activity{Kind: "editing", Active: true}
-	case "commandExecution":
-		return &Activity{Kind: "command", Active: true}
-	case "webSearch":
-		return &Activity{Kind: "web", Active: true}
+// step queues the begin of a step of this kind, or with "" the end of one that
+// was shown. It reports false when the queue is full.
+func (t *Turn) step(id, kind string) bool {
+	begins := kind != ""
+	if begins {
+		t.steps[id] = kind
+	} else {
+		kind = t.steps[id]
+		delete(t.steps, id)
 	}
-	return nil
-}
-
-func (s *claudeChannel) startClaudeActivityLocked(r *claudeRun, id, tool string) {
-	if id == "" {
-		return
-	}
-	activity := Activity{Active: true}
-	switch tool {
-	case "Read", "Glob", "Grep":
-		activity.Kind = "reading"
-	case "Bash":
-		activity.Kind = "command"
-	case "Edit", "Write":
-		activity.Kind = "editing"
-	case "WebSearch", "WebFetch":
-		activity.Kind = "web"
-	default:
-		return
-	}
-	if r.activityTools == nil {
-		r.activityTools = make(map[string]Activity)
-	}
-	r.activityTools[id] = activity
-	s.emitLocked(r, Event{Kind: EventActivity, ItemID: id, Activity: &activity})
-}
-
-func (s *claudeChannel) finishClaudeActivitiesLocked(r *claudeRun, results []claudeToolResult) {
-	for _, block := range results {
-		activity, found := r.activityTools[block.ID]
-		if !found {
-			continue
-		}
-		delete(r.activityTools, block.ID)
-		activity.Active = false
-		s.emitLocked(r, Event{Kind: EventActivity, ItemID: block.ID, Activity: &activity})
-	}
+	return id == "" || kind == "" || t.emit(Event{Kind: EventActivity, ItemID: id, Activity: &Activity{Kind: kind, Active: begins}})
 }

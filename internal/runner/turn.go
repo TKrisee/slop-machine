@@ -19,6 +19,7 @@ type Turn struct {
 	stalled, finished bool
 	outcome, why      string // set once done is closed
 	scratch           *turnScratch
+	steps             map[string]string // the kinds of those shown now
 	steer             func(context.Context, string) error
 	interrupt         func(context.Context) error
 	relayed           bool // it runs elsewhere, where its steering is logged
@@ -26,7 +27,7 @@ type Turn struct {
 
 func newTurn(scratch *turnScratch) *Turn {
 	events := make(chan Event, 512)
-	return &Turn{Events: events, events: events, done: make(chan struct{}), scratch: scratch}
+	return &Turn{Events: events, events: events, done: make(chan struct{}), scratch: scratch, steps: map[string]string{}}
 }
 
 // NewTurn is a turn that runs elsewhere. What goes through send, from one

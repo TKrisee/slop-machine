@@ -232,7 +232,6 @@ type claudeRun struct {
 	steered              []*claudeSteer
 	ctx                  context.Context
 	control              *claudeAck
-	activityTools        map[string]Activity
 }
 
 type claudeAck struct {

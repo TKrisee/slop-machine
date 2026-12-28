@@ -13,7 +13,6 @@ type codexTurn struct {
 	early               []frame
 	started             chan struct{}
 	ready, limited      bool
-	activities          map[string]Activity
 	imageTransferFailed bool
 	generatedImages     []string
 }
@@ -105,8 +104,8 @@ func (t *codexTurn) resetLocked() {
 	t.arm(c.stall, func() { t.stall(&c.mu, c.w.timeout, t.disconnect) })
 }
 
-func (t *codexTurn) emitLocked(event Event) {
-	if !t.emit(event) {
+func (t *codexTurn) queuedLocked(queued bool) {
+	if !queued {
 		t.disconnectLocked("runner event queue is full")
 	}
 }
@@ -130,11 +129,12 @@ func (t *codexTurn) handleLocked(f frame) {
 	if f.kind == "imageGeneration" {
 		t.observeImage(f)
 	}
-	t.observeCodexActivity(f)
 	switch f.method {
-	case "item/started", "item/completed":
-		switch {
-		case f.kind == "agentMessage" && f.method == "item/completed" && f.phase == "final_answer":
+	case "item/started":
+		t.queuedLocked(t.step(f.item, codexSteps[f.kind]))
+	case "item/completed":
+		t.queuedLocked(t.step(f.item, ""))
+		if f.kind == "agentMessage" && f.phase == "final_answer" {
 			t.final = f.message
 		}
 	case "error", "turn/completed":
@@ -157,7 +157,7 @@ func (t *codexTurn) handleLocked(f frame) {
 			if err := checkFinal(t.final); err != nil {
 				t.finishLocked(OutcomeFailed, err.Error())
 			} else {
-				t.emitLocked(Event{Kind: EventFinal, Data: []byte(t.final)})
+				t.queuedLocked(t.emit(Event{Kind: EventFinal, Data: []byte(t.final)}))
 				t.finishLocked(OutcomeCompleted, "")
 			}
 		}

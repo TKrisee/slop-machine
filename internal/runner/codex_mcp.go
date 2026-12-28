@@ -19,7 +19,7 @@ func (c *Codex) threadMCPConfig(ctx context.Context, opts SessionOptions) (map[s
 			MCPServers map[string]struct{} `json:"mcp_servers"`
 		} `json:"config"`
 	}
-	if json.Unmarshal([]byte(raw), &response) != nil || response.Config == nil {
+	if json.Unmarshal(raw, &response) != nil || response.Config == nil {
 		return nil, errors.New("cannot verify Codex MCP scope")
 	}
 	servers := make(map[string]any, len(response.Config.MCPServers)+1)

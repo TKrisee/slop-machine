@@ -139,9 +139,24 @@ func (s *claudeChannel) consume(f claudeFrame) {
 	}
 	s.resetLocked(r)
 	switch f.Type {
-	case "user":
-		results := claudeToolResults(f.Message)
-		s.finishClaudeActivitiesLocked(r, results)
+	case "user", "assistant":
+		var message struct {
+			Content []struct {
+				Type, Name, ID string
+				ToolUseID      string `json:"tool_use_id"`
+			}
+		}
+		if json.Unmarshal(f.Message, &message) != nil {
+			return
+		}
+		for _, block := range message.Content {
+			switch block.Type {
+			case "tool_use":
+				s.queuedLocked(r, r.step(block.ID, claudeSteps[block.Name]))
+			case "tool_result":
+				s.queuedLocked(r, r.step(block.ToolUseID, ""))
+			}
+		}
 	case "control_response":
 		if r.control != nil && f.Response.RequestID == r.control.id {
 			var err error
@@ -150,21 +165,6 @@ func (s *claudeChannel) consume(f claudeFrame) {
 			}
 			r.control.resolve(err)
 			r.control = nil
-		}
-	case "assistant":
-		var blocks []struct {
-			Type, Name, ID string
-		}
-		var message struct{ Content json.RawMessage }
-		if json.Unmarshal(f.Message, &message) == nil && json.Unmarshal(message.Content, &blocks) == nil {
-			for _, block := range blocks {
-				if s.active != r {
-					return
-				}
-				if block.Type == "tool_use" {
-					s.startClaudeActivityLocked(r, block.ID, block.Name)
-				}
-			}
 		}
 	case "control_request":
 		var request struct {
@@ -186,31 +186,6 @@ func (s *claudeChannel) consume(f claudeFrame) {
 	case "result":
 		s.resultLocked(r, f)
 	}
-}
-
-// claudeToolResult is a tool_result block of a user frame.
-type claudeToolResult struct {
-	ID      string `json:"tool_use_id"`
-	IsError bool   `json:"is_error"`
-}
-
-func claudeToolResults(raw json.RawMessage) []claudeToolResult {
-	var message struct {
-		Content []struct {
-			Type string
-			claudeToolResult
-		}
-	}
-	if json.Unmarshal(raw, &message) != nil {
-		return nil
-	}
-	var results []claudeToolResult
-	for _, block := range message.Content {
-		if block.Type == "tool_result" {
-			results = append(results, block.claudeToolResult)
-		}
-	}
-	return results
 }
 
 func (s *claudeChannel) disconnectLocked(r *claudeRun, detail string) {
@@ -235,15 +210,13 @@ func (s *claudeChannel) resultLocked(r *claudeRun, f claudeFrame) {
 			s.finishLocked(r, OutcomeFailed, err.Error())
 			return
 		}
-		s.emitLocked(r, Event{Kind: EventFinal, Data: f.StructuredOutput})
-		if s.active == r {
-			s.finishLocked(r, OutcomeCompleted, "")
-		}
+		s.queuedLocked(r, r.emit(Event{Kind: EventFinal, Data: f.StructuredOutput}))
+		s.finishLocked(r, OutcomeCompleted, "")
 	}
 }
 
-func (s *claudeChannel) emitLocked(r *claudeRun, event Event) {
-	if s.active == r && !r.emit(event) {
+func (s *claudeChannel) queuedLocked(r *claudeRun, queued bool) {
+	if !queued {
 		s.disconnectLocked(r, "Claude runner event queue is full")
 	}
 }
