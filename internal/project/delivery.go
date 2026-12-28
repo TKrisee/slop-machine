@@ -236,9 +236,8 @@ func (e *Engine) catchUp(ctx context.Context, s *projectState) error {
 // proven reports whether a part's check ran on the files of these commits, which
 // are by repository.
 func (e *Engine) proven(ctx context.Context, s *projectState, part partSpec, commits map[string]string) bool {
-	on := s.Completed[part.ID].CheckedOn
 	return !slices.ContainsFunc(s.Members, func(m memberState) bool {
-		return !e.cfg.Workspaces.SameFiles(ctx, m.Repository, on[m.Repository.CommonDir], commits[m.Repository.CommonDir])
+		return !e.cfg.Workspaces.SameFiles(ctx, m.Repository, s.Completed[part.ID].CheckedOn[m.Repository.CommonDir], commits[m.Repository.CommonDir])
 	})
 }
 
@@ -254,7 +253,9 @@ func (e *Engine) checkOnce(ctx context.Context, s *projectState, parts []partSpe
 		if err := e.admitWork(s.Repository.Folder); err != nil {
 			return nil, err
 		}
+		_, clear := e.activity(ctx, "App", "The app is checking “"+part.Title+"” again, together with everything else", s.ChannelID)
 		result, err := e.checkAgain(ctx, s, part, commits)
+		clear()
 		if ctx.Err() != nil {
 			return nil, ctx.Err() // a Stop, not a failing check
 		}

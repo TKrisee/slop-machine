@@ -206,7 +206,7 @@ function Now({ s, project: p, engine, go, onOpenPart, onPlan }: {
       <b>{i.title}</b><span>{plain(i.preview)}</span></button>)}
     <div class="lbl"><span>At work</span>{working.length > 0 && <span title={limit.own ? 'After a lower limit, those at work finish first.' : `The projects without a limit of their own share ${limit.atOnce} workers. ${placesTaken(s, p.id)} are at work now.`}>
       {working.length}{limit.own ? ` of ${limit.own}` : ''} {(limit.own || working.length) === 1 ? 'worker' : 'workers'}</span>}</div>
-    {others.length + trying.length + working.length + waiting.length === 0 && <p class="pm">Nobody is at work right now.</p>}
+    {others.length + trying.length + working.length + waiting.length === 0 && <p class="pm">{activity()?.text ?? 'Nobody is at work right now.'}</p>}
     {others.map(m => {
       const doing = activity();
       return <div key={m.id} class="now-row" title={modelLine(m, s.settings.providers)}><Mark look={m.kind === 'lead' ? 'lead' : 'in'} text={m.name[0]} />
