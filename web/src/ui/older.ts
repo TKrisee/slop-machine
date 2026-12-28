@@ -1,30 +1,24 @@
-/** One page of older history. `joined` means the page came from a request another call had already
- * started: the caller should wait for it, not add it to the chat a second time. */
-interface OlderPage<T> { page: T[]; joined: boolean }
-
-/**
- * Loads a chat's older history one page at a time. Scroll events fire many times while the list is
- * near the top, so a call made while a page is still loading shares that request instead of asking
- * for the same cursor again; the cursor then moves past the page so repeated calls keep going back.
- */
-export function olderPager<T extends { id: string; seq?: number }>(fetchPage: (before: number) => Promise<T[]>) {
-  let inflight: Promise<T[]> | undefined;
-  let cursor: number | undefined;
-  return async (first: number | undefined): Promise<OlderPage<T> | null> => {
-    if (inflight) {
-      const page = await inflight.catch(() => null);
-      return page && { page, joined: true };
-    }
-    const before = cursor ?? first;
-    if (!before) return null;
-    inflight = fetchPage(before).then(page => {
-      const seqs = page.map(m => m.seq).filter((seq): seq is number => typeof seq === 'number');
-      if (seqs.length) cursor = Math.min(...seqs);
-      return page;
-    });
-    try { return { page: await inflight, joined: false }; }
-    finally { inflight = undefined; }
+/** What lies before a chat's live messages, loaded page by page. `from` is the number of the live message it lies before.
+ * Scroll events fire many times while the list is near the top, so a call made while a page is still loading waits for that one. */
+export function olderHistory<T extends { id: string; seq?: number }>(from: number | undefined, fetchPage: (before: number) => Promise<T[]>) {
+  let loaded: T[] = [];
+  let loading: Promise<boolean> | undefined;
+  const next = (before: number) => loading ??= fetchPage(before).then(page => {
+    loaded = prependOlder(page, loaded);
+    history.noMore = page.length === 0;
+    return true;
+  }, () => false).finally(() => { loading = undefined; });
+  const history = {
+    older: loaded,
+    noMore: false,
+    /** Loads the page before what is loaded or, for a message further back, every page up to it. */
+    async loadOlder(until?: string) {
+      let more = !!from;
+      while (more && !history.noMore) more = await next(loaded[0]?.seq ?? from!) && !!until && !loaded.some(m => m.id === until);
+      history.older = loaded;
+    },
   };
+  return history;
 }
 
 /** Puts an older page in front of what is loaded, skipping any message already there. */

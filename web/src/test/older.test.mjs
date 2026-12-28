@@ -1,38 +1,48 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
-import { inOrder, newestSeq, olderPager, prependOlder } from '../ui/older.ts';
+import { inOrder, newestSeq, olderHistory, prependOlder } from '../ui/older.ts';
 
 const page = (...seqs) => seqs.map(seq => ({ id: `m${seq}`, seq }));
 
-it('sends one request when calls overlap a slow page, and every caller gets that page', async () => {
+it('sends one request when calls overlap a slow page, and every caller waits for it', async () => {
   const asked = [];
   let release;
-  const load = olderPager(before => { asked.push(before); return new Promise(r => { release = () => r(page(101, 102, 103)); }); });
-  const scroll = load(200);
-  const focus = load(200), again = load(200);
+  const history = olderHistory(200, before => { asked.push(before); return new Promise(r => { release = () => r(page(101, 102, 103)); }); });
+  const calls = [history.loadOlder(), history.loadOlder(), history.loadOlder()];
   release();
-  assert.deepEqual(await scroll, { page: page(101, 102, 103), joined: false });
-  assert.deepEqual(await focus, { page: page(101, 102, 103), joined: true });
-  assert.deepEqual(await again, { page: page(101, 102, 103), joined: true });
+  await Promise.all(calls);
+  assert.deepEqual(history.older, page(101, 102, 103));
   assert.deepEqual(asked, [200]);
 });
 
-it('moves the cursor back past each page even when the caller still passes the old first message', async () => {
+it('goes on before the oldest loaded message, up to one further back or the start', async () => {
   const asked = [];
-  const load = olderPager(async before => { asked.push(before); return page(before - 2, before - 1); });
-  await load(200);
-  await load(200);
-  assert.deepEqual(asked, [200, 198]);
+  const history = olderHistory(200, async before => { asked.push(before); return before > 192 ? page(before - 2, before - 1) : []; });
+  await history.loadOlder();
+  await history.loadOlder('m194');
+  assert.deepEqual(asked, [200, 198, 196]);
+  assert.deepEqual(history.older, page(194, 195, 196, 197, 198, 199));
+  assert.equal(history.noMore, false);
+  await history.loadOlder('gone');
+  await history.loadOlder();
+  assert.deepEqual(asked, [200, 198, 196, 194, 192]);
+  assert.equal(history.noMore, true);
 });
 
-it('lets a failed request be retried, and a caller that joined it gets null', async () => {
+it('lets a failed request be retried, also by a caller that waited for it', async () => {
   let fail = true;
-  const load = olderPager(async () => { await Promise.resolve(); if (fail) throw new Error('offline'); return page(1); });
-  const owner = load(5), joined = load(5);
-  await assert.rejects(owner);
-  assert.equal(await joined, null);
+  const history = olderHistory(5, async () => { await Promise.resolve(); if (fail) throw new Error('offline'); return page(1); });
+  await Promise.all([history.loadOlder(), history.loadOlder('m1')]);
+  assert.deepEqual(history.older, []);
   fail = false;
-  assert.deepEqual(await load(5), { page: page(1), joined: false });
+  await history.loadOlder();
+  assert.deepEqual(history.older, page(1));
+});
+
+it('asks for nothing before a chat without messages', async () => {
+  const history = olderHistory(undefined, () => assert.fail('asked'));
+  await history.loadOlder();
+  assert.deepEqual(history.older, []);
 });
 
 it('never shows a message twice when the same page arrives again', () => {
