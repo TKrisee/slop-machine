@@ -344,8 +344,7 @@ func (e *Engine) Run(stop context.Context) (runErr error) {
 	defer wakeTimer.Stop()
 	checkIns := time.NewTicker(time.Minute)
 	defer checkIns.Stop()
-	moved, able := e.computersChanged(), map[string]string{}
-	e.noteComputers(ctx, able)
+	moved := e.computersChanged()
 	for {
 		select {
 		case <-ctx.Done():
@@ -359,7 +358,6 @@ func (e *Engine) Run(stop context.Context) (runErr error) {
 			}
 		case <-moved:
 			moved = e.computersChanged()
-			e.noteComputers(ctx, able)
 			e.activeMu.Lock()
 			for channel := range e.builds { // a part may wait for one
 				e.wakeBuild(channel)

@@ -1225,11 +1225,6 @@ func TestAProjectIsTriedOnAnotherComputer(t *testing.T) {
 			if len(asked) != 0 {
 				t.Fatal("it was tried again")
 			}
-			pc.change(func(c *bench.Computer) { c.Access = store.AccessHigh })
-			waitFor(t, "asking again", func() bool {
-				found, err := p.db.ProjectReadiness(ctx, p.state.ProjectID)
-				return err == nil && len(found) == 0
-			})
 		})
 	}
 }

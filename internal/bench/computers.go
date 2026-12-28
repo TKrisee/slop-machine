@@ -19,7 +19,9 @@ type Computer struct {
 	Disk             bool         // it has enough free space for another copy
 }
 
-// Computers lists the computers that share the work, the main one first.
+// Computers lists the computers that share the work, the main one first. When
+// what agents may use on one changes, it has the store ask again what can be
+// worked on there (AskAllAgain).
 type Computers interface {
 	List() []Computer
 	Listed() <-chan struct{} // closes when List gives something else than room

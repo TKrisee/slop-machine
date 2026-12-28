@@ -147,20 +147,3 @@ func (e *Engine) tryThere(ctx context.Context, t trial) error {
 func able(c bench.Computer) string {
 	return fmt.Sprint(c.Access, slices.Sorted(slices.Values(c.Servers)))
 }
-
-// noteComputers asks again on a computer where agents may use something else
-// than before. seen is what they could, by computer.
-func (e *Engine) noteComputers(ctx context.Context, seen map[string]string) {
-	for _, c := range e.computers()[1:] {
-		if !c.Reachable {
-			continue
-		}
-		now := able(c)
-		if before, known := seen[c.ID]; known && before != now {
-			if err := e.cfg.Store.AskAllAgain(ctx, c.ID); err != nil {
-				slog.Warn("Could not ask again what a computer can do", "computer", c.Name, "error", err)
-			}
-		}
-		seen[c.ID] = now
-	}
-}

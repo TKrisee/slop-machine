@@ -488,7 +488,7 @@ There are three profiles: Budget, Balanced and All-in. Each sets the allowed mod
 
 - **Codex usage** comes from the app-server's `account/rateLimits/read`. The model list comes from `model/list`, and the sign-in state from `account/read`.
 - **Claude usage** comes from Claude Code's `get_usage` control request. The models and the sign-in state come from its answer to `initialize`. `Claude.Account` sends both to a short-lived process, without a model turn.
-- `provider_accounts.go` reads both CLIs' answers. `providerRuntime.monitor` asks again every minute, and `resetAt` when a provider hits a limit.
+- `provider_accounts.go` reads both CLIs' answers. `providerRuntime.monitor` asks again every minute, and `ProviderReset` when a provider hits a limit.
 - A reading counts for five minutes, and until one of its windows resets. After that the usage is unknown and shown as last seen. Offline, Claude Code repeats its last reading, so the reading's own time counts.
 
 At or below a provider's reserve, `usable` refuses new worker turns on that provider. The reserve never stops the Lead. A used-up account gets no new turn at all.
