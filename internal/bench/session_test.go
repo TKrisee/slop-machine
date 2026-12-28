@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -413,5 +414,26 @@ func TestAgentsAttachOnlyFilesOfTheirOwn(t *testing.T) {
 	windows := WithFiles(t.Context(), func(string, int) ([]byte, error) { return []byte("a,b"), nil })
 	if files, err := Files(windows, []string{`C:\work\times.csv`}); err != nil || len(files) != 1 {
 		t.Fatalf("a file on another computer: %v", err)
+	}
+}
+
+// The settings list what a server has, also while it is off in every project.
+func TestTheSettingsListAServersTools(t *testing.T) {
+	t.Parallel()
+	b, one, _, _ := servedBench(t)
+	tools, err := b.cfg.ServerTools(t.Context(), one)
+	if err != nil || len(tools) != 1 || tools[0].Name != "check" {
+		t.Fatalf("tools: %+v, %v", tools, err)
+	}
+	if _, err := b.cfg.ServerTools(t.Context(), "gone"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("a server that is gone: %v", err)
+	}
+	servers, err := b.cfg.Store.SaveMCPServers(t.Context(), "", map[string]store.MCPEdit{"broken": {Command: "/nowhere/server"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	broken := servers[slices.IndexFunc(servers, func(s store.MCPDescriptor) bool { return s.Name == "broken" })]
+	if _, err := b.cfg.ServerTools(t.Context(), broken.ID); !errors.Is(err, mcpproxy.ErrNoAnswer) {
+		t.Fatalf("a server that can't start: %v", err)
 	}
 }

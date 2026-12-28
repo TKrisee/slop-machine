@@ -230,6 +230,7 @@ func runWithOptions(ctx context.Context, dataDirectory string, noBrowser, enable
 			config.FolderBehind = agents.engine.FolderBehind
 			config.Returned = agents.engine.LookOnline
 			config.Computers = agents.computers
+			config.ServerTools = agents.bench.ServerTools
 			config.InspectFolder = func(inspectCtx context.Context, path string) (string, string, error) {
 				repo, err := agents.workspaces.InspectExisting(inspectCtx, path)
 				return repo.Folder, repo.CommonDir, err

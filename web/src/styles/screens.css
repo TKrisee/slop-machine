@@ -208,9 +208,9 @@ button.now-row:hover{background:var(--bg2)}
 .rule{display:flex;align-items:flex-start;gap:4px;border-top:1px solid var(--line)}
 .rule-text{flex:1;min-width:0;background:transparent;border:0;padding:8px 0;color:var(--tx1);font:inherit;font-size:13px;line-height:1.45;text-align:left;overflow-wrap:anywhere;white-space:pre-wrap;cursor:pointer}
 .rule-text:hover{color:var(--tx0)}
-.rule .x,.mcp-tool .x{flex:none;width:26px;height:26px;border:0;border-radius:6px;background:transparent;color:var(--tx3);font-size:15px;line-height:1;cursor:pointer}
+.rule .x{flex:none;width:26px;height:26px;border:0;border-radius:6px;background:transparent;color:var(--tx3);font-size:15px;line-height:1;cursor:pointer}
 .rule .x{margin-top:4px}
-.rule .x:hover,.mcp-tool .x:hover{background:var(--bg4);color:var(--tx0)}
+.rule .x:hover{background:var(--bg4);color:var(--tx0)}
 .rule-text:focus-visible,.rule .x:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
 .pm+.rule,.pm+.rule-field{margin-top:12px}
 .rule-field{border-top:1px solid var(--line);padding-top:8px}
@@ -414,9 +414,10 @@ button.now-row:hover{background:var(--bg2)}
 .mcp-paste .btnrow{justify-content:flex-end}
 .mcp-head,.mcp-switches{display:grid;grid-template-columns:minmax(0,1fr) 122px 122px;align-items:center;gap:8px;padding:4px 0;font-size:13px}
 .mcp-head span{font-size:11px;color:var(--tx3);text-transform:uppercase;letter-spacing:.5px;padding-left:11px}
-.mcp-switches span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.mcp-tools{margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
-.mcp-tool{display:grid;grid-template-columns:minmax(0,1fr) 142px 26px;align-items:center;gap:8px;padding:4px 0;font-size:13px}
+.mcp-switches span{line-height:22px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mcp-switches .link-btn{color:var(--tx0)}
+.mcp-tools p{margin:4px 0}
+.mcp-tools{margin:2px 0 8px;padding-left:16px;border-left:1px solid var(--line2)}
 .call-arguments{max-height:220px;overflow:auto;overflow-wrap:anywhere}
 .set-layout{display:grid;grid-template-columns:190px minmax(0,950px);gap:0 24px;align-items:start;margin-top:16px}
 .set-nav{position:sticky;top:0;display:flex;flex-direction:column;gap:2px}
@@ -500,5 +501,7 @@ button.now-row:hover{background:var(--bg2)}
   .pane{padding:18px 14px}
   .setting{flex-wrap:wrap;gap:8px 16px}
   .join-code{grid-template-columns:minmax(0,1fr)}
+  .mcp-head,.mcp-switches{grid-template-columns:1fr 1fr}
+  .mcp-head h2,.mcp-switches>span{grid-column:1/-1}
   .join-code .mcp-code{font-size:18px;letter-spacing:1px}
 }

@@ -1,4 +1,4 @@
-import type { FolderListing, SkillFile, Attachment, ControlAction, EngineEvent, LocalSkill, McpServer, McpSignIn, McpSignInStatus, Message, ProjectFile, ProjectPatch, SearchHit, SendCommand, SettingsPatch, SkillRow, Snapshot, ToolDecision, UpdateStatus } from './contract';
+import type { FolderListing, SkillFile, Attachment, ControlAction, EngineEvent, LocalSkill, McpServer, McpSignIn, McpSignInStatus, McpTool, Message, ProjectFile, ProjectPatch, SearchHit, SendCommand, SettingsPatch, SkillRow, Snapshot, ToolDecision, UpdateStatus } from './contract';
 
 const eventTypes = [
   'message.created', 'message.updated', 'project.updated', 'channel.updated',
@@ -219,6 +219,10 @@ export function httpEngine() {
     archiveSkill: (name: string, archived: boolean) => command('/api/skills/state', { name, archived }),
     async mcpServers() {
       return (await get<{ servers: McpServer[] }>('/api/mcp/servers')).servers ?? [];
+    },
+    /** What a server has for agents. The app starts it for that. */
+    async mcpTools(id: string) {
+      return (await get<{ tools: McpTool[] }>(`/api/mcp/servers/tools?id=${encodeURIComponent(id)}`)).tools;
     },
     /** Add servers from a standard `{ mcpServers: {...} }` object, or with `id`, replace that server (one entry).
      * On edit, secret keys left out keep their value, a string replaces it and null removes it. */

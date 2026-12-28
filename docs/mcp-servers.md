@@ -24,7 +24,10 @@ The card is in the project's chat and in the **Inbox**. It says which agent want
 - **Allow once** and **Deny** count for this one call. After **Deny** the agent goes on without it, or says what is missing.
 - **Always allow** and **Never allow** count for this tool from now on, for the lead or for all workers of this project. The Reviewer and the Tester count as workers. Agents no longer see a tool that is never allowed, and that also holds with **Everything**.
 
-The project's settings list the tools you decided about. Change a decision there, or remove it with **×** to be asked again.
+You can also decide beforehand: in the project's settings, press a server's name to see all its tools. The app starts the server for that. For each tool, choose for the lead and for the workers:
+
+- **Default**: what you chose for the server counts.
+- **Always allow** or **Never allow**: the same as on a card. What you decided on one is here too, and **Default** takes it back.
 
 **Pause**, **Stop** and a restart of Slop Machine close such a card. When the tool is still needed after that, a new one asks. In a paused project only the lead can ask, because it still answers you there.
 

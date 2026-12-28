@@ -1,4 +1,4 @@
-import type { McpServer, ToolDecision } from '../contract';
+import type { McpServer, McpTool, ToolDecision } from '../contract';
 
 /** Parses the pasted standard MCP config; null when it isn't one. */
 export function parseMcpConfig(text: string): { mcpServers: Record<string, unknown> } | null {
@@ -16,8 +16,9 @@ export function mcpDraft(server: McpServer): string {
   return JSON.stringify({ mcpServers: { [server.name]: spec } }, null, 2);
 }
 
-/** The decided tools of a project as Settings lists them: by server, then the lead's before the workers'. */
-export function decidedTools(tools: ToolDecision[], servers: McpServer[]): (ToolDecision & { name: string })[] {
-  return tools.flatMap(tool => servers.filter(s => s.id === tool.server).map(s => ({ ...tool, name: s.name })))
-    .sort((a, b) => a.name.localeCompare(b.name) || a.role.localeCompare(b.role) || a.tool.localeCompare(b.tool));
+/** A server's tools by name, with those the operator decided about that it doesn't have (now). */
+export function serverTools(listed: McpTool[], decided: ToolDecision[]): McpTool[] {
+  const names = new Set(listed.map(t => t.name));
+  return [...listed, ...[...new Set(decided.map(d => d.tool))].filter(name => !names.has(name)).map(name => ({ name }))]
+    .sort((a, b) => a.name.localeCompare(b.name));
 }

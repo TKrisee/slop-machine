@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
-import { decidedTools, mcpDraft, parseMcpConfig } from '../ui/sources.ts';
+import { mcpDraft, parseMcpConfig, serverTools } from '../ui/sources.ts';
 
 it('accepts the standard mcpServers object and nothing else', () => {
   assert.deepEqual(parseMcpConfig('{"mcpServers":{"boost":{"command":"php","args":["artisan","boost:mcp"]}}}'),
@@ -16,10 +16,8 @@ it('edits a server without echoing secrets', () => {
     { mcpServers: { boost: { command: 'php', args: ['artisan'] } } });
 });
 
-it('lists the decided tools by server and role, and none of a server that is gone', () => {
-  const tool = (server, role, name, allow = true) => ({ server, role, tool: name, allow });
-  const rows = decidedTools([tool('b', 'worker', 'add'), tool('gone', 'lead', 'add'), tool('a', 'worker', 'open'), tool('b', 'lead', 'remove', false), tool('b', 'lead', 'add')],
-    [{ id: 'a', name: 'tracker' }, { id: 'b', name: 'board' }]);
-  assert.deepEqual(rows.map(r => [r.name, r.role, r.tool, r.allow]),
-    [['board', 'lead', 'add', true], ['board', 'lead', 'remove', false], ['board', 'worker', 'add', true], ['tracker', 'worker', 'open', true]]);
+it('lists a tool once, also one that was decided about and is gone', () => {
+  const decided = (role, tool) => ({ server: 'a', role, tool, allow: true });
+  assert.deepEqual(serverTools([{ name: 'open', about: 'Opens a card' }, { name: 'add' }], [decided('lead', 'open'), decided('worker', 'old'), decided('lead', 'old')]),
+    [{ name: 'add' }, { name: 'old' }, { name: 'open', about: 'Opens a card' }]);
 });

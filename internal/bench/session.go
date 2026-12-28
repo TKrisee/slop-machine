@@ -13,6 +13,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/TKrisee/slop-machine/internal/costprofile"
 	"github.com/TKrisee/slop-machine/internal/mcpproxy"
 	"github.com/TKrisee/slop-machine/internal/runner"
@@ -284,6 +286,28 @@ func (c *Config) servers(who store.ToolCall, records map[string]store.MCPRuntime
 		})
 		return store.ToolAnswer(answer), err
 	}}
+}
+
+// ServerTools lists what an MCP server has for agents, by the names that the
+// operator's decisions have, whatever they are.
+func (c *Config) ServerTools(ctx context.Context, id string) ([]*mcp.Tool, error) {
+	records, _, err := c.Store.MCPRuntimeCatalog(ctx, store.AnyProject, "worker")
+	maps.DeleteFunc(records, func(_ string, record store.MCPRuntimeDefinition) bool { return record.ID != id })
+	if err == nil && len(records) == 0 {
+		err = store.ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	with := c.servers(store.ToolCall{ProjectID: store.AnyProject, Role: "worker"}, records, nil)
+	with.CWD = c.Store.ContextDir // of no project
+	session, err := c.MCPProxy.Open(with)
+	if err != nil {
+		return nil, err
+	}
+	tools, err := session.Tools(ctx)
+	_ = session.Close() // a server that doesn't end well has still told its tools
+	return tools, err
 }
 
 // WebServers opens a session with the project's web servers for a member that

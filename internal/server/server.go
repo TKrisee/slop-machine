@@ -21,8 +21,11 @@ import (
 	"sync"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/TKrisee/slop-machine/internal/costprofile"
 	"github.com/TKrisee/slop-machine/internal/debug"
+	"github.com/TKrisee/slop-machine/internal/mcpproxy"
 	"github.com/TKrisee/slop-machine/internal/skills"
 	"github.com/TKrisee/slop-machine/internal/store"
 )
@@ -69,6 +72,8 @@ type Config struct {
 	FolderBehind func(projectID string) int
 	// Returned hears that the operator is back at the page.
 	Returned func()
+	// ServerTools lists what an MCP server has for agents.
+	ServerTools func(ctx context.Context, serverID string) ([]*mcp.Tool, error)
 	// OpenFolder shows a folder on the operator's screen.
 	OpenFolder func(context.Context, string) error
 	// Quit ends the app.
@@ -202,6 +207,7 @@ func (s *Server) routes() *http.ServeMux {
 		"POST /api/debug/open":                s.openDebugLogs,
 		"GET /api/mcp/servers":                queryRoute(s, s.mcpServers),
 		"POST /api/mcp/servers":               jsonRoute(s, s.saveMCPServers),
+		"GET /api/mcp/servers/tools":          queryRoute(s, s.mcpTools),
 		"POST /api/mcp/servers/signin":        s.mcpOAuthSignIn,
 		"GET /api/mcp/servers/signin/status":  s.mcpDeviceStatus,
 		"POST /api/mcp/servers/signin/cancel": s.mcpDeviceCancel,
@@ -466,6 +472,8 @@ func (s *Server) writeStoreError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusBadRequest, "Press Allow or Deny on this card. To say something about it, write in the chat.")
 	case errors.Is(err, costprofile.ErrProfileLeadRemoved):
 		writeError(w, http.StatusBadRequest, "Switch the Lead model before removing it from the profile.")
+	case errors.Is(err, mcpproxy.ErrNoAnswer):
+		writeError(w, http.StatusBadGateway, "The server didn't answer.")
 	case errors.Is(err, store.ErrMCPCredentialsLocked):
 		writeError(w, http.StatusServiceUnavailable, mcpCredentialsLocked)
 	case errors.Is(err, store.ErrWorkerLimits):

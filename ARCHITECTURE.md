@@ -531,6 +531,7 @@ The library folder is a read root, and the agent opens the files with its own re
 - An agent on another computer has its session there, and the project's web servers (those with a URL) in a second one on the main computer (`WebServers` in `bench/session.go`). `Scope.Main` connects the two: the session there asks for the tools (`Session.Offers`) and passes on each call (`Session.Call`). So the main computer makes the connection and decides about each call, as for an agent here: a card is posted and its call waits there (`desk.waits`), and a short break of the connection doesn't end that. The servers that the other computer has itself are its operator's, who allowed all their tools by setting them up. Only the servers' names, the tools and the whole answers go over. When a call fails, the other computer reads what the server itself said, or that it can't be reached, never where it is.
 - All servers start side by side and get 15 seconds to list their tools. One that doesn't answer in time is left out, and the agent has the app's tools and the other servers' (`Session.refresh`).
 - A session that closes ends its open calls first, because a server may never answer one.
+- The project's settings show a server's tools through a session of their own, which only lists them (`ServerTools` in `bench/session.go`).
 - On GitHub's MCP host, only read-only tools are offered.
 - A tool description or answer that contains a stored secret is withheld.
 

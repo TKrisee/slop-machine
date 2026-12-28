@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"net/url"
 
@@ -28,6 +29,24 @@ func (s *Server) saveMCPServers(ctx context.Context, input struct {
 	Servers map[string]store.MCPEdit `json:"mcpServers"`
 }) (any, error) {
 	return mcpRows(s.Store.SaveMCPServers(ctx, input.ID, input.Servers))
+}
+
+// mcpTools lists a server's tools for the project's settings. It starts the
+// server for that.
+func (s *Server) mcpTools(ctx context.Context, query url.Values) (any, error) {
+	type row struct {
+		Name  string `json:"name"`
+		About string `json:"about,omitempty"`
+	}
+	if s.ServerTools == nil {
+		return nil, store.ErrUnsupported
+	}
+	tools, err := s.ServerTools(ctx, query.Get("id"))
+	rows := make([]row, len(tools))
+	for i, tool := range tools {
+		rows[i] = row{tool.Name, cmp.Or(tool.Description, tool.Title)}
+	}
+	return map[string]any{"tools": rows}, err
 }
 
 func mcpRows(servers []store.MCPDescriptor, err error) (any, error) {

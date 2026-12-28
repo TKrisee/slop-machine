@@ -55,6 +55,8 @@ export interface ProjectPatch { profile?: ProfileName | null; mcpServers?: Recor
 export type McpMode = 'off' | 'ask' | 'all';
 export interface McpSwitch { lead: McpMode; worker: McpMode }
 /** What the operator decided for good about a tool of an MCP server, by its id, for one role in a project. */
+/** A tool of an MCP server, with what the server says of it. */
+export interface McpTool { name: string; about?: string }
 export interface ToolDecision { server: string; role: keyof McpSwitch; tool: string; allow: boolean }
 /** GET /api/mcp/servers. Secret values never leave the engine: only their key names. */
 export interface McpSignIn { url?: string; flowId?: string; userCode?: string; verificationUri?: string; expiresAt?: string; installUrl?: string }

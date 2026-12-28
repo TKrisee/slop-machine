@@ -1,9 +1,10 @@
+import { Fragment } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import type { Engine, McpMode, McpServer, McpSignIn, McpSwitch, Project, ToolDecision } from '../contract';
+import type { Engine, McpMode, McpServer, McpSignIn, McpSwitch, McpTool, Project, ToolDecision } from '../contract';
 import { withDay } from './when';
 import { tildeHome } from './format';
 import { Select } from './Select';
-import { decidedTools, mcpDraft, parseMcpConfig } from './sources';
+import { mcpDraft, parseMcpConfig, serverTools } from './sources';
 
 const EXAMPLE = `{
   "mcpServers": {
@@ -135,15 +136,37 @@ export function McpSection({ engine, everywhere = false }: {
 }
 
 const MODES = [{ value: 'off', label: 'Off' }, { value: 'ask', label: 'Ask first' }, { value: 'all', label: 'Everything' }];
-const DECISIONS = [{ value: 'yes', label: 'Always allow' }, { value: 'no', label: 'Never allow' }];
+const DECISIONS = [{ value: '', label: 'Default' }, { value: 'yes', label: 'Always allow' }, { value: 'no', label: 'Never allow' }];
 const ROLES = { lead: 'the lead', worker: 'workers' };
 
-/** What a project's lead and workers may use of each MCP server, and the tools the operator decided about. The project's
+/** A server's tools, each with what the operator decided about it. */
+function ServerTools({ engine, server, decided, decide }: {
+  engine: Engine; server: McpServer; decided: ToolDecision[]; decide: (tool: ToolDecision, allow: boolean | null) => void;
+}) {
+  const [listed, setListed] = useState<McpTool[] | null>(null);
+  const [problem, setProblem] = useState('');
+  const ask = () => { setProblem(''); engine.mcpTools(server.id).then(setListed).catch(e => setProblem(e instanceof Error ? e.message : 'The server didn’t answer.')); };
+  useEffect(ask, [server.id]);
+  return <div class="mcp-tools">
+    <p>{problem ? <>{problem} <button type="button" class="link-btn accent" onClick={ask}>Try again</button></> : !listed ? 'Asking the server for its tools…'
+      : listed.length ? <><b>Default</b> follows what you chose for the server.</> : 'The server named no tools.'}</p>
+    {serverTools(listed ?? [], decided).map(tool => <div class="mcp-switches" key={tool.name}><span title={tool.about}><code>{tool.name}</code> <span class="muted">{tool.about}</span></span>
+      {(['lead', 'worker'] as const).map(role => {
+        const made = decided.find(d => d.tool === tool.name && d.role === role);
+        return <Select key={role} label={`${tool.name} of ${server.name} for ${ROLES[role]}`} value={made ? made.allow ? 'yes' : 'no' : ''} options={DECISIONS}
+          onChange={v => decide({ server: server.id, role, tool: tool.name, allow: v === 'yes' }, v ? v === 'yes' : null)} />;
+      })}
+    </div>)}
+  </div>;
+}
+
+/** What a project's lead and workers may use of each MCP server, and of its tools when a row is open. The project's
  * map from the engine is the truth (it changes when a server's target is edited); saves run one at a time from the latest map. */
 export function ProjectMcp({ engine, project, tools }: { engine: Engine; project: Project; tools: ToolDecision[] }) {
   const [servers, setServers] = useState<McpServer[] | null>(null);
   const [on, setOn] = useState<Record<string, McpSwitch>>(project.mcpServers ?? {});
   const [note, setNote] = useState('');
+  const [open, setOpen] = useState('');
   const latest = useRef(on);
   const queue = useRef<Promise<void>>(Promise.resolve());
   useEffect(() => { void engine.mcpServers().then(setServers).catch(() => setServers([])); }, []);
@@ -163,21 +186,19 @@ export function ProjectMcp({ engine, project, tools }: { engine: Engine; project
   const decide = (tool: ToolDecision, allow: boolean | null) =>
     engine.decideTool(project.id, tool, allow).then(() => setNote('Saved.')).catch(e => setNote(e instanceof Error ? e.message : 'Could not save'));
   if (servers === null) return null;
-  const decided = decidedTools(tools, servers);
   return <section class="sectionbox">
     <div class="mcp-head"><h2>MCP servers</h2>{servers.length > 0 && <><span>Lead</span><span>Workers</span></>}</div>
     {servers.length === 0 ? <p>None yet. Add them in the MCP servers section first.</p>
       : <p>With <b>Ask first</b>, a card asks you when an agent wants to use a tool you haven't decided about.</p>}
-    {servers.map(s => <div class="mcp-switches" key={s.id}><span title={target(s)}>{s.name}</span>
-      {(['lead', 'worker'] as const).map(role =>
-        <Select key={role} label={`${s.name} for ${ROLES[role]}`} value={on[s.id]?.[role] ?? 'off'} options={MODES} onChange={mode => choose(s.id, role, mode as McpMode)} />)}
-    </div>)}
-    {decided.length > 0 && <div class="mcp-tools"><h2>Tools you decided about</h2>
-      {decided.map(t => <div class="mcp-tool" key={`${t.server} ${t.role} ${t.tool}`}>
-        <span><code>{t.tool}</code> <span class="muted">{t.name}, {ROLES[t.role]}</span></span>
-        <Select label={`${t.tool} of ${t.name} for ${ROLES[t.role]}`} value={t.allow ? 'yes' : 'no'} options={DECISIONS} onChange={v => void decide(t, v === 'yes')} />
-        <button type="button" class="x" title="Forget this decision" aria-label={`Forget the decision about ${t.tool} of ${t.name} for ${ROLES[t.role]}`} onClick={() => void decide(t, null)}>×</button>
-      </div>)}</div>}
+    {servers.map(s => {
+      const decided = tools.filter(t => t.server === s.id);
+      return <Fragment key={s.id}><div class="mcp-switches">
+        <span><button type="button" class="link-btn" title={target(s)} aria-expanded={open === s.id} onClick={() => setOpen(open === s.id ? '' : s.id)}>{open === s.id ? '▾' : '▸'} {s.name}</button>
+          {decided.length > 0 && <span class="muted"> {new Set(decided.map(t => t.tool)).size} decided</span>}</span>
+        {(['lead', 'worker'] as const).map(role =>
+          <Select key={role} label={`${s.name} for ${ROLES[role]}`} value={on[s.id]?.[role] ?? 'off'} options={MODES} onChange={mode => choose(s.id, role, mode as McpMode)} />)}
+      </div>{open === s.id && <ServerTools engine={engine} server={s} decided={decided} decide={decide} />}</Fragment>;
+    })}
     {note && <p class="muted pop-note" role="status">{note}</p>}
   </section>;
 }

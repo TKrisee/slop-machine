@@ -294,6 +294,24 @@ func (s *Session) Offers(ctx context.Context) []Offer {
 	return slices.SortedFunc(maps.Values(s.offered), func(a, b Offer) int { return strings.Compare(a.Tool.Name, b.Tool.Name) })
 }
 
+// Tools lists what the session's servers have, by the servers' own names. It
+// fails when one can't be reached.
+func (s *Session) Tools(ctx context.Context) ([]*mcp.Tool, error) {
+	if s.list(ctx) {
+		return nil, ErrNoAnswer
+	}
+	var tools []*mcp.Tool
+	for _, one := range s.tools {
+		tool := *one.own
+		tool.Name = strings.TrimPrefix(tool.Name, one.Server+"__")
+		tools = append(tools, &tool)
+	}
+	return tools, nil
+}
+
+// ErrNoAnswer is a server that couldn't be started or reached in time.
+var ErrNoAnswer = errors.New("the MCP server didn't answer")
+
 // Call calls one of them for that agent. The error doesn't say where the server
 // is, which only the main computer knows.
 func (s *Session) Call(ctx context.Context, tool string, arguments json.RawMessage) (*mcp.CallToolResult, error) {

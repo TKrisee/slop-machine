@@ -172,6 +172,7 @@ A skill's name is its only identity: an upload or an import with an existing nam
 | --- | --- | --- |
 | `GET /api/mcp/servers` | | `{servers: McpServer[]}` |
 | `POST /api/mcp/servers` | `{mcpServers}` to add, or `{id, mcpServers}` with one entry to replace that server | `{servers}` |
+| `GET /api/mcp/servers/tools?id=…` | | `{tools: {name, about?}[]}`: what the server has for agents, whatever was decided about it. The app starts the server for that; `502` when it doesn't answer |
 | `POST /api/mcp/servers/remove` | `id` | `{ok}` |
 | `POST /api/mcp/servers/signin` | `id` | `{url}` for a browser sign-in, or `{flowId, userCode, verificationUri, expiresAt, installUrl}` for GitHub's device sign-in |
 | `GET /api/mcp/servers/signin/status?flowId=…` | | `{status}` |

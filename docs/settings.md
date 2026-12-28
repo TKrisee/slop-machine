@@ -9,7 +9,7 @@
 - **Worker limit**: share what the other projects leave, or give this one its own.
 - **Runs on**: which of your computers do its tasks, once you have [more than one](computers.md#several-computers).
 - **Folders**: add or remove the project's repositories.
-- **MCP servers**: for each server, what the lead and the workers may do with it: **Off**, **Ask first** or **Everything**. Below them are the [tools you decided about](mcp-servers.md#which-tools-agents-may-use).
+- **MCP servers**: for each server, what the lead and the workers may do with it: **Off**, **Ask first** or **Everything**. Press a server's name to [decide about single tools](mcp-servers.md#which-tools-agents-may-use).
 - **Access level**: what agents may use on your computer. Each level adds to the one before:
   - **Low: the project only** (the default). Agents work in a sandbox. On Windows, their commands and checks run within the limits of [commands outside the sandbox](safety.md#commands-outside-the-sandbox) instead, as with Medium.
   - **Medium: also your programs.** Agents' commands and checks also run outside the sandbox, for tools that need system services, such as a game engine's editor. They can then read any file your account can, but still write only in their own folders.
