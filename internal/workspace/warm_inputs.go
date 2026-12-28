@@ -74,7 +74,7 @@ func (m *Manager) copyWhole(ctx context.Context, source string, tree Worktree, p
 // project's own folder, from where PrepareWarmInputs gives it to the next one.
 // It is there in one step. The folder it replaces goes with the copy. Nobody
 // may copy from there meanwhile.
-func (m *Manager) KeepWarm(tree Worktree, path string) error {
+func (m *Manager) KeepWarm(ctx context.Context, tree Worktree, path string) error {
 	holds := func(sub Submodule) bool { return platform.Inside(strings.ToLower(path), strings.ToLower(sub.Path)) }
 	if !store.RepoPath(path) || slices.ContainsFunc(tree.Project.Submodules, holds) {
 		return fmt.Errorf("%w: %s isn't only a warm folder", ErrUnsafe, path)
@@ -89,15 +89,15 @@ func (m *Manager) KeepWarm(tree Worktree, path string) error {
 	case err != nil:
 		return err
 	case before:
-		err = rename(to, old)
+		err = rename(ctx, to, old)
 	default:
 		err = os.MkdirAll(filepath.Dir(to), 0o700)
 	}
 	if err != nil {
 		return err
 	}
-	if err = rename(from, to); err != nil && before {
-		err = errors.Join(err, rename(old, to))
+	if err = rename(ctx, from, to); err != nil && before {
+		err = errors.Join(err, rename(ctx, old, to))
 	}
 	return err
 }

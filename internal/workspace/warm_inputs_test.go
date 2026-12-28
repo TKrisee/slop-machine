@@ -86,12 +86,12 @@ func TestKeepWarmMovesNothingElse(t *testing.T) {
 	mine := t.TempDir()
 	gittest.Write(t, mine, "photos/one.txt", "mine\n")
 	for _, path := range []string{"libs", "Libs/Art", ".git/hooks", "../elsewhere", "."} {
-		if err := m.KeepWarm(tree, path); !errors.Is(err, ErrUnsafe) {
+		if err := m.KeepWarm(t.Context(), tree, path); !errors.Is(err, ErrUnsafe) {
 			t.Errorf("%s: %v", path, err)
 		}
 	}
 	gittest.Write(t, tree.Path, "libs/art/cache/x", "x")
-	if err := m.KeepWarm(tree, "libs/art/cache"); err != nil {
+	if err := m.KeepWarm(t.Context(), tree, "libs/art/cache"); err != nil {
 		t.Fatal(err)
 	}
 	expectFile(t, p.Folder, "libs/art/cache/x", "x")
@@ -100,7 +100,7 @@ func TestKeepWarmMovesNothingElse(t *testing.T) {
 		t.Skip("this account can't make links")
 	}
 	for _, path := range []string{"link", "link/photos"} {
-		if err := m.KeepWarm(tree, path); !errors.Is(err, ErrUnsafe) {
+		if err := m.KeepWarm(t.Context(), tree, path); !errors.Is(err, ErrUnsafe) {
 			t.Errorf("%s: %v", path, err)
 		}
 	}
@@ -114,7 +114,7 @@ func TestKeepWarmMovesNothingElse(t *testing.T) {
 	if err := os.Rename(filepath.Join(tree.Path, "photos"), filepath.Join(tree.Path, "kept", "photos")); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.KeepWarm(tree, "kept/photos"); !errors.Is(err, ErrUnsafe) {
+	if err := m.KeepWarm(t.Context(), tree, "kept/photos"); !errors.Is(err, ErrUnsafe) {
 		t.Errorf("through a link in the project's folder: %v", err)
 	}
 	expectFile(t, mine, "photos/one.txt", "mine\n")

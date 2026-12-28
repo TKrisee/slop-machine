@@ -21,7 +21,7 @@ func TestAFolderMovesOnceNobodyUsesIt(t *testing.T) {
 		t.Error("Windows moves it at once")
 	}
 	time.AfterFunc(300*time.Millisecond, func() { file.Close() })
-	if err := rename(from, from+"-moved"); err != nil {
+	if err := rename(t.Context(), from, from+"-moved"); err != nil {
 		t.Error(err)
 	}
 }

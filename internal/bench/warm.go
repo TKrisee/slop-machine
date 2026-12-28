@@ -78,7 +78,7 @@ func (l *Local) warmTurn(ctx context.Context, tree workspace.Worktree) (over fun
 	l.warm.mu.Unlock()
 	for _, work := range ended {
 		for _, path := range work.seeds {
-			if err := l.cfg.Workspaces.KeepWarm(work.tree, path); err != nil { // such as when a program still has a file open there
+			if err := l.cfg.Workspaces.KeepWarm(ctx, work.tree, path); err != nil { // such as when a program still has a file open there
 				slog.Warn("A warm folder wasn't kept for the next work", "folder", path, "copy", work.tree.Path, "error", err)
 			}
 		}

@@ -151,7 +151,7 @@ func (m *Manager) dropSet(ctx context.Context, set string, trees []Worktree, pro
 		}
 	}
 	gone := filepath.Join(m.root, "gone-"+filepath.Base(set))
-	if err := rename(set, gone); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := rename(ctx, set, gone); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	var failure error
@@ -166,13 +166,17 @@ func (m *Manager) dropSet(ctx context.Context, set string, trees []Worktree, pro
 
 // rename moves a folder. Windows refuses that as long as a program that has
 // just been ended is still on its way out of it.
-func rename(from, to string) (err error) {
+func rename(ctx context.Context, from, to string) (err error) {
 	for wait := 50 * time.Millisecond; ; wait *= 2 {
 		err = os.Rename(from, to)
-		if err == nil || errors.Is(err, os.ErrNotExist) || runtime.GOOS != "windows" || wait > 4*time.Second {
+		if err == nil || errors.Is(err, os.ErrNotExist) || runtime.GOOS != "windows" || wait > 2*time.Second {
 			return err
 		}
-		time.Sleep(wait)
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(wait):
+		}
 	}
 }
 
