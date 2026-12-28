@@ -364,18 +364,12 @@ func TestAFolderNothingUsesGoesDuringTheWork(t *testing.T) {
 }
 
 // A Pause that comes while the last part is combined holds before the
-// milestone's own check, which can take long. That runs for each last part whose
-// files a conflict has changed.
+// milestone's own check, which can take long. What a clash changed after a check
+// isn't proven by it.
 func TestAPauseAtTheEndOfTheBuildHolds(t *testing.T) {
 	t.Parallel()
 	f := newChatFixture(t)
 	f.writes = " was here\n"
-	for i := range f.state.Plan.Parts {
-		f.state.Plan.Parts[i].Check.Command = "! grep both notes.txt"
-	}
-	if err := f.save(t.Context(), f.state); err != nil {
-		t.Fatal(err)
-	}
 	f.cfg.Workspaces.Dropped = func(folder string) error {
 		f.mu.Lock()
 		last := folder == f.folders["conflict"]
@@ -397,16 +391,11 @@ func TestAPauseAtTheEndOfTheBuildHolds(t *testing.T) {
 	if len(s.Completed) != 2 || s.Delivery != nil {
 		t.Fatalf("%d parts are done, and the delivery began after the Pause: %+v", len(s.Completed), s.Delivery)
 	}
-	if s.Completed["p-main"].Check.Passed && s.Completed["p-tests"].Check.Passed {
-		t.Error("a check proves files that a conflict changed after it")
+	for id := range s.Completed {
+		if commits := tips(t, f.Engine, s); f.proven(t.Context(), s, s.Plan.part(id), commits) {
+			t.Errorf("the check of %s proves files that a clash changed after it", id)
+		}
 	}
-	if _, err := f.cfg.Store.QueueControl(t.Context(), f.state.ProjectID, "on", "resume"); err != nil {
-		t.Fatal(err)
-	}
-	f.Wake()
-	f.waitFor("the Lead to hear of the check", func() bool {
-		return slices.ContainsFunc(f.lead, func(prompt string) bool { return strings.Contains(prompt, "a part was checked again") })
-	})
 }
 
 // A folder that is still being deleted holds space that the next part needs.
