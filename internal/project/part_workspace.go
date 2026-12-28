@@ -211,6 +211,7 @@ func (e *Engine) checkAgain(ctx context.Context, s *projectState, part partSpec,
 	}
 	if err == nil && result.Passed {
 		receipt.Check, receipt.CheckedOn = result, commits
+		receipt.Files, err = e.giveFiles(ctx, s, partResult{part: part, tree: receipt.Attempt}) // packed anew
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()

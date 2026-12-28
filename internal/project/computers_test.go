@@ -877,27 +877,31 @@ func TestAPartFinishedThereLackedNothing(t *testing.T) {
 }
 
 // All computers work with the same accounts. So a part that runs into the limit
-// elsewhere goes on there with another provider, or the project waits.
+// elsewhere goes on there with another provider, or the project waits. Only when
+// the main computer has no account of that provider, it goes on here.
 func TestALimitElsewhereCountsLikeOneHere(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {
-		switches, other bool // to another provider, which has an allowance
-		turns           int  // of the workers, all there
+		switches, other bool   // to another provider, which has an allowance
+		here            string // the provider that the main computer is signed in to
+		turns           []bool // of the workers, whether there
 	}{
-		"another provider takes over": {switches: true, other: true, turns: 2},
-		"nobody of another provider":  {switches: true, turns: 1},
-		"without switching":           {other: true, turns: 1},
+		"another provider takes over": {switches: true, other: true, here: "codex", turns: []bool{true, true}},
+		"nobody of another provider":  {switches: true, here: "codex", turns: []bool{true}},
+		"without switching":           {other: true, here: "codex", turns: []bool{true}},
+		"an account only there":       {here: "claude", turns: []bool{true, false}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			turns := make(chan bool, 8)
 			limit := &runner.LimitError{Provider: "codex", Reason: "reached its usage limit"}
-			p, _ := sharedParts(t, 1, func(_ context.Context, w at) (*workerReport, error) {
+			p, pc := sharedParts(t, 1, func(_ context.Context, w at) (*workerReport, error) {
 				if turns <- w.there; len(turns) == 1 {
 					return nil, limit
 				}
 				return nil, nil
 			}, "p-one")
+			pc.list[0].Providers = []string{c.here}
 			router := p.engine.cfg.Runner.(*testRouter)
 			router.Providers["claude"] = router.Providers["codex"]
 			router.Resolve = func(_ context.Context, opts runner.SessionOptions) (runner.SessionOptions, error) {
@@ -913,7 +917,7 @@ func TestALimitElsewhereCountsLikeOneHere(t *testing.T) {
 				t.Fatal(err)
 			}
 			runEngine(t, p.engine)
-			if c.switches && c.other {
+			if len(c.turns) == 2 {
 				delivered(t, p)
 			} else {
 				waitFor(t, "the pause", func() bool { return loadState(t, p.engine, p.state.ChannelID).Wait != nil })
@@ -921,13 +925,12 @@ func TestALimitElsewhereCountsLikeOneHere(t *testing.T) {
 					t.Fatalf("it waits for %+v after %d failures", s.Wait, s.Failures)
 				}
 			}
-			if len(turns) != c.turns {
-				t.Errorf("%d turns", len(turns))
-			}
+			var got []bool
 			for len(turns) != 0 {
-				if !<-turns {
-					t.Error("its worker was here")
-				}
+				got = append(got, <-turns)
+			}
+			if !slices.Equal(got, c.turns) {
+				t.Errorf("its workers were there: %v", got)
 			}
 		})
 	}

@@ -110,7 +110,11 @@ func (m *Manager) HandOver(ctx context.Context, tree Worktree, title string) (Ha
 	if err := checkscratch.RemoveAll(half); err != nil { // the app was stopped in the middle of it
 		return Handed{}, err
 	}
-	handed := Handed{Names: names, Folder: filepath.Join(all, time.Now().Format("2006-01-02 15.04.05 ")+folderName(title))}
+	handed, taken := Handed{Names: names}, error(nil)
+	for at := time.Now(); taken == nil; at = at.Add(time.Second) { // a second one can come in the same second
+		handed.Folder = filepath.Join(all, at.Format("2006-01-02 15.04.05 ")+folderName(title))
+		_, taken = os.Lstat(handed.Folder)
+	}
 	err = copyPath(ctx, filepath.Join(tree.Path, FinishedFolder), all, filepath.Base(half))
 	if err = errors.Join(err, ctx.Err()); err == nil { // after a Stop it is given once the work goes on
 		err = os.Rename(half, handed.Folder)

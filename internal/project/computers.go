@@ -355,7 +355,7 @@ func (e *Engine) notThere(ctx context.Context, s *projectState, item *startedPar
 	}
 	settings, settingsErr := e.cfg.Store.Settings(ctx)
 	only := settings.ProjectComputers[s.ProjectID] == item.on
-	missing := "" // for the settings or the Lead
+	limited, missing := limitedProviders(err), "" // missing is for the settings or the Lead
 	var need *accessNeed
 	switch {
 	case errors.Is(err, bench.ErrAway) || errors.Is(err, bench.ErrGone) || !c.Reachable && !errors.Is(err, errBlocked):
@@ -369,8 +369,8 @@ func (e *Engine) notThere(ctx context.Context, s *projectState, item *startedPar
 		if s.known(item.on, func(f *partFacts) { f.lost++ }).lost >= mostLost || only {
 			_ = e.cfg.Store.SaveReadiness(ctx, s.ProjectID, item.on, store.Readiness{Missing: missing, At: time.Now()}) // the computer may have been removed
 		}
-	case r.workerName != "" || len(limitedProviders(err)) != 0: // about the work, or the accounts, which are the same everywhere
-		return false, nil
+	case r.workerName != "" && len(limited) == 0 || slices.ContainsFunc(limited, func(name string) bool { return slices.Contains(e.computers()[0].Providers, name) }):
+		return false, nil // about the work, or an account that is used here too
 	}
 	if settingsErr != nil || only && missing == "" {
 		return false, settingsErr

@@ -1,6 +1,7 @@
 package project
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"os"
@@ -389,6 +390,36 @@ func TestEarlyWorkIsCheckedAgain(t *testing.T) {
 			f.finish[tc.fails] <- "It works beside the other now."
 			waitFor(t, "the project", func() bool { return loadState(t, f.Engine, f.state.ChannelID).Done })
 		})
+	}
+}
+
+// What a milestone packs for the customer has what is delivered with it, also
+// what was finished early while its worker packed.
+func TestThePackageHasTheEarlyWork(t *testing.T) {
+	t.Parallel()
+	f := earlyFixture(t, partSpec{ID: "p-next"})
+	f.state.Plan.Parts = slices.Delete(f.state.Plan.Parts, 1, 2) // so the milestone has one last part
+	f.state.Plan.Parts[0].Check.Command = "mkdir -p Finished && ls *.txt > Finished/list"
+	if err := f.save(t.Context(), f.state); err != nil {
+		t.Fatal(err)
+	}
+	f.answer = func(prompt string) leadTurn { return f.second(prompt) }
+	runEngine(t, f.Engine)
+	f.waitFor("both workers", func() bool { return f.began("p-main", "p-next") })
+	f.finish["p-next"] <- "Done."
+	waitFor(t, "the early part", func() bool { return f.workersDone("p-next") })
+	f.finish["p-main"] <- "Done."
+	waitFor(t, "the delivery", func() bool { return loadState(t, f.Engine, f.state.ChannelID).Plan.Milestone.Number == 2 })
+	messages, err := f.cfg.Store.FilterMessages(t.Context(), f.state.ChannelID, "", false, 0, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	given := ""
+	for _, m := range messages {
+		given = cmp.Or(m.Folder, given)
+	}
+	if list, err := os.ReadFile(filepath.Join(given, "list")); err != nil || !strings.Contains(string(list), "p-next.txt") {
+		t.Fatalf("the customer's last package has %q: %v", list, err)
 	}
 }
 

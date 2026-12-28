@@ -48,7 +48,7 @@ Disk space: each worker gets its own copy, a `git worktree` of your repository w
 
 ## Packed games, installers and other files
 
-What you get as a file and not as source, such as a packed game, an installer or a film, comes whole into the folder `Finished` in your project folder, as soon as its task is finished. Each task gets a folder of its own there, named by the time and the task. The message in the chat has a button that opens it.
+What you get as a file and not as source, such as a packed game, an installer or a film, comes whole into the folder `Finished` in your project folder, as soon as its task is finished. Each task gets a folder of its own there, named by the time and the task. The message in the chat has a button that opens it. When the last check of a milestone has to run again on newer files, what it packs then comes there, too, as a newer folder.
 
 Git ignores `Finished`, so nothing in it is committed or uploaded. Slop Machine never changes what is in it: delete what you don't need any more. It goes only with the whole folder, when you remove a project that Slop Machine created.
 

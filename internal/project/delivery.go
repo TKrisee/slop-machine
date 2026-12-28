@@ -89,8 +89,6 @@ func (s *projectState) checkedAgain(p plan) []partSpec {
 	return append(p.sinks(), p.current().sinks()...) // early parts can build on these
 }
 
-func (s *projectState) setAnchor(id, base string) { s.setStart(id, base, "") }
-
 func (s *projectState) setStart(id, base, carried string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -323,7 +321,7 @@ func (e *Engine) follow(ctx context.Context, s *projectState, id, target string)
 		err = e.cfg.Workspaces.Advance(ctx, member.Repository, expected, target)
 	}
 	if err == nil {
-		s.setAnchor(id, target)
+		s.setStart(id, target, "")
 	}
 	return err
 }
@@ -568,7 +566,7 @@ func (e *Engine) finishDelivery(ctx context.Context, s *projectState, programs [
 				return fmt.Errorf("%s: %w", member.Name, err)
 			}
 		}
-		s.setAnchor(m.ID, base)
+		s.setStart(m.ID, base, "")
 		if len(s.Members) == 1 {
 			files = changed
 			continue
