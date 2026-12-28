@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 )
 
 const (
@@ -25,21 +26,9 @@ func (s *Store) ProjectPushAllowed(ctx context.Context, projectID string) (allow
 }
 
 func publishInheritedPushPreferences(ctx context.Context, tx *sql.Tx) error {
-	projects, err := listProjects(ctx, tx)
-	if err != nil {
-		return err
+	projects, err := queryAll(ctx, tx, scanValue[string], "SELECT id FROM projects WHERE push=? ORDER BY rowid", PushInherit)
+	for _, id := range projects {
+		err = errors.Join(err, projectUpdated(ctx, tx, id))
 	}
-	for _, project := range projects {
-		if project.Push != PushInherit {
-			continue
-		}
-		var channel string
-		if err := tx.QueryRowContext(ctx, "SELECT id FROM channels WHERE project_id=? AND kind='project' AND part_id IS NULL", project.ID).Scan(&channel); err != nil {
-			return recordError(err)
-		}
-		if err := addEvent(ctx, tx, channel, "project.updated", project); err != nil {
-			return err
-		}
-	}
-	return nil
+	return err
 }
