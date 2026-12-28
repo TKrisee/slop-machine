@@ -354,6 +354,7 @@ func TestWhatCannotBeMergedIsSaidOnceAndTriedAgain(t *testing.T) {
 		forLead bool
 	}{
 		"no access":     {refuse: githubpr.ErrNotAllowed, text: "press Choose repos", detail: "a permission is missing"},
+		"no answer":     {refuse: githubpr.ErrRefused, text: "couldn't open a pull request for the finished tasks", detail: "could not perform"},
 		"may not merge": {barred: githubpr.ErrNotAllowed, text: "doesn't let the app merge pull request [#1]", detail: "a permission is missing"},
 		"may not read":  {unread: githubpr.ErrNotAllowed, text: "doesn't let the app read the checks of pull request [#1]", detail: "a permission is missing"},
 		"no sign-in":    {refuse: githubpr.ErrSignedOut, text: "sign in to GitHub"},

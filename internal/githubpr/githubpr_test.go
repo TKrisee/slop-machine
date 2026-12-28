@@ -35,13 +35,14 @@ func run(m *testing.M) int {
 // ghScript records its calls and answers from files in $FAKE_GH: view,
 // feedback, checks, failed and comments. Like gh, it refuses a second pull request
 // for a branch, and a merge while there is a file called refuse, with what that says.
+// With a file called cut it can't show a pull request.
 const ghScript = `cd "$FAKE_GH" || exit 1
 printf '%s\n' "$*" >> calls
 printf '%s' "$GH_TOKEN $GH_HOST" > env
 case "$*" in
 "pr create"*) cat > body; if [ -f created ]; then echo "a pull request for branch already exists" >&2; exit 1; fi; touch created ;;
 "pr view"*reviews*) cat feedback ;;
-"pr view"*) cat view ;;
+"pr view"*) if [ -f cut ]; then cat cut >&2; exit 1; fi; cat view ;;
 *annotations*) cat failed ;;
 *statusCheckRollup*) cat checks ;;
 "pr merge"*) if [ -f refuse ]; then cat refuse >&2; exit 1; fi ;;
@@ -107,6 +108,20 @@ func TestEnsureOpensThePullRequestOnceWithTheAppsToken(t *testing.T) {
 	write(t, dir, "view", strings.Replace(view, "OPEN", "MERGED", 1))
 	if pr, err := client.Ensure(t.Context(), request); !errors.Is(err, ErrRefused) {
 		t.Fatalf("an old pull request was taken for a new one: %+v %v", pr, err)
+	}
+	// GitHub can't be reached while the app looks for the open one.
+	write(t, dir, "cut", "dial tcp: i/o timeout")
+	if _, err := client.Ensure(t.Context(), request); errors.Is(err, ErrNotAllowed) || !strings.Contains(err.Error(), "i/o timeout") {
+		t.Fatalf("the reason is lost: %v", err)
+	}
+	for _, said := range []string{
+		"GraphQL: Could not resolve to a Repository with the name 'fixture/project'. (repository)",
+		"GraphQL: fixture does not have the correct permissions to execute `CreatePullRequest` (createPullRequest)",
+	} {
+		write(t, dir, "cut", said)
+		if _, err := client.Ensure(t.Context(), request); !errors.Is(err, ErrNotAllowed) {
+			t.Fatalf("%s: %v", said, err)
+		}
 	}
 }
 
@@ -181,6 +196,11 @@ func TestWithoutGHOrASignInItIsUnavailable(t *testing.T) {
 	client.token = func(context.Context) (string, error) { return "", nil }
 	if err := client.Merge(t.Context(), repo, open, sha); !errors.Is(err, ErrSignedOut) || !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("signed out: %v", err)
+	}
+	offline := errors.New("no such host")
+	client.token = func(context.Context) (string, error) { return "", offline }
+	if err := client.Merge(t.Context(), repo, open, sha); !errors.Is(err, offline) || errors.Is(err, ErrSignedOut) {
+		t.Fatalf("the sign-in couldn't be renewed without a network: %v", err)
 	}
 	t.Setenv("PATH", t.TempDir())
 	client = New(func(context.Context) (string, error) { return "synthetic", nil })

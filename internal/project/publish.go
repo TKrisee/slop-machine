@@ -371,6 +371,8 @@ func (e *Engine) mergePull(ctx context.Context, s *projectState, pub workspace.P
 		return "", 0, &notOnline{text: "The finished tasks are uploaded, but the app can't merge them because GitHub's program gh isn't installed on this computer. Get it from https://cli.github.com. " + triesAgain, cause: err}
 	case errors.Is(err, githubpr.ErrSignedOut):
 		return "", 0, &notOnline{text: "The finished tasks are uploaded, but the app can't merge them because it isn't signed in to GitHub. Open the app's settings with the gear at the bottom left, then MCP servers, and sign in to GitHub. " + triesAgain, cause: err}
+	case err != nil && !errors.Is(err, githubpr.ErrNotAllowed):
+		return "", 0, &notOnline{text: "The app couldn't open a pull request for the finished tasks on GitHub. It tries again by itself.", cause: err}
 	case err != nil:
 		return "", 0, &notOnline{text: fmt.Sprintf("The finished tasks are uploaded, but GitHub didn't let the app open a pull request in %s/%s. ", pub.Owner, pub.Repo) + allowOnGitHub, cause: err}
 	}
@@ -410,8 +412,7 @@ func (e *Engine) mergePull(ctx context.Context, s *projectState, pub workspace.P
 
 // refusedOnline gives the Lead what reviewers and checks said on GitHub.
 func (e *Engine) refusedOnline(ctx context.Context, repo githubpr.Repository, pr githubpr.PullRequest, commit, text string, cause error) error {
-	said, err := e.cfg.PullRequests.Feedback(ctx, repo, pr, commit)
-	if err == nil && said != "" {
+	if said, err := e.cfg.PullRequests.Feedback(ctx, repo, pr, commit); err == nil && said != "" {
 		cause = errors.Join(errors.New(strings.TrimSpace(said)), cause) // a long text loses its start
 	}
 	return &notOnline{text: text, forLead: true, cause: cause}

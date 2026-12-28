@@ -74,7 +74,8 @@ type Client struct {
 	token func(context.Context) (string, error)
 }
 
-// New finds gh on PATH. Without it every call returns ErrUnavailable.
+// New finds gh on PATH. Without it every call returns ErrUnavailable. token
+// gives "" when the operator has to sign in, and an error when it can't tell.
 func New(token func(context.Context) (string, error)) *Client {
 	gh, _ := exec.LookPath("gh")
 	return &Client{gh: gh, token: token}
@@ -87,7 +88,10 @@ func (c *Client) run(ctx context.Context, stdin string, args ...string) (out []b
 		return nil, ErrNoProgram
 	}
 	token, err := c.token(ctx)
-	if err != nil || token == "" {
+	if err != nil {
+		return nil, err
+	}
+	if token == "" {
 		return nil, ErrSignedOut
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
@@ -105,8 +109,10 @@ func (c *Client) run(ctx context.Context, stdin string, args ...string) (out []b
 	}
 	if err != nil {
 		refused := ErrRefused
-		if strings.Contains(stderr.String(), "not accessible by integration") {
-			refused = ErrNotAllowed
+		for _, said := range []string{"not accessible by integration", "does not have the correct permissions", "Could not resolve to a Repository"} {
+			if strings.Contains(stderr.String(), said) {
+				refused = ErrNotAllowed
+			}
 		}
 		return nil, fmt.Errorf("%w: %s", refused, strings.TrimSpace(stderr.String()))
 	}
@@ -132,7 +138,7 @@ func (c *Client) Ensure(ctx context.Context, request Request) (PullRequest, erro
 	var pr PullRequest
 	err := c.view(ctx, request.Repository, request.Head, "number,url,state", &pr)
 	if err != nil || refused != nil && pr.State != "OPEN" {
-		return PullRequest{}, cmp.Or(refused, err)
+		return PullRequest{}, errors.Join(refused, err)
 	}
 	return pr, nil
 }
