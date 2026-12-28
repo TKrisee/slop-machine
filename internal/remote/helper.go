@@ -39,9 +39,9 @@ import (
 )
 
 // helper is this computer's end while it belongs to a main one. Its agents work
-// at the same bench as a main computer's own; what counts for them here comes
-// from this computer's settings. Its folders, repositories and records are in
-// one folder of the app's.
+// at the same bench as a main computer's own. What they may do here comes from
+// this computer's settings, their models and limits from the main one's. Its
+// folders, repositories and records are in one folder of the app's.
 type helper struct {
 	c      *Computers
 	to     store.Computer

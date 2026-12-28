@@ -44,16 +44,19 @@ type Policy struct {
 	offered      map[string][]string // each usable model's efforts
 }
 
-// Choice is a project's profile with the operator's changes to it.
+// Choice is a project's profile with the operator's changes to it, and what
+// they want when a provider's usage runs out.
 type Choice struct {
-	Name    string
-	Choices store.CostProfile
+	Name          string
+	Choices       store.CostProfile
+	SwitchWorkers bool           // store.Settings.SwitchWorkersOnLimit
+	Reserve       map[string]int // store.Settings.ReservePct
 }
 
 type choiceKey struct{}
 
 // WithChoice is the context for work on a project of another computer, whose
-// profile this one doesn't have in its settings.
+// choice this one doesn't have in its settings.
 func WithChoice(ctx context.Context, choice Choice) context.Context {
 	return context.WithValue(ctx, choiceKey{}, choice)
 }

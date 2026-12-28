@@ -42,6 +42,8 @@ The Shop's right side shows each provider's usage windows with the percentage le
 - **Reserve** per provider (default 5%). At or below it, no new workers start on that provider.
 - **Switch workers on limit** (default on): a worker that hits a limit starts again on the other provider. When it's off, the project waits: "The AI allowance is used up for now. Work goes on by itself on Monday at 15:04." The lead goes on with another provider too, except when a limit stops it in the middle of a turn: then it waits. If your allowance is back earlier, for example because you changed your plan, the work goes on within a minute or two.
 
+On [your other computers](computers.md#several-computers), the main computer's choice for the last two counts.
+
 ## Models and cost profiles
 
 **Settings** > **Models & cost** holds three profiles: **Budget**, **Balanced** (default) and **All-in**. Each sets the allowed models, the most effort for parts, the lead model and its effort, and the small-edit model. A project follows the app's profile unless you choose another for it. Providers are treated as equals: the lead picks models by fit, with remaining usage as one input.

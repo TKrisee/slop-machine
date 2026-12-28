@@ -522,7 +522,8 @@ func (b *away) Sit(ctx context.Context, job bench.Job, tree workspace.Worktree) 
 			seeds = append(seeds, folder.Path)
 		}
 	}
-	there, err := ask[seated](ctx, a.talk(), "sit", sit{attemptID{a.name}, job.Part, job.Check, job.TimeLimit, costprofile.Choice{Name: profile, Choices: settings.Profiles[profile]}, seeds}, nil)
+	cost := costprofile.Choice{Name: profile, Choices: settings.Profiles[profile], SwitchWorkers: settings.SwitchWorkersOnLimit, Reserve: settings.ReservePct}
+	there, err := ask[seated](ctx, a.talk(), "sit", sit{attemptID{a.name}, job.Part, job.Check, job.TimeLimit, cost, seeds}, nil)
 	if err != nil {
 		return nil, err
 	}

@@ -199,6 +199,32 @@ func TestWorkersMoveToTheOtherProviderAtALimit(t *testing.T) {
 	}
 }
 
+// What this computer's own settings say doesn't matter there.
+func TestWorkOfAnotherComputerFollowsItsSettings(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		own    bool // that this computer switches
+		theirs costprofile.Choice
+		want   string // "" when the work waits
+	}{
+		{name: "it switches", theirs: costprofile.Choice{SwitchWorkers: true, Reserve: map[string]int{"codex": 50}}, want: "claude:sonnet medium"},
+		{name: "it doesn't", own: true, theirs: costprofile.Choice{Reserve: map[string]int{"codex": 50}}},
+		{name: "it goes on for longer", own: true, theirs: costprofile.Choice{SwitchWorkers: true, Reserve: map[string]int{"codex": 20}}, want: "codex:astra medium"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := runtimeWith(t, both(70, 10))
+			p.set(t, store.SettingsPatch{SwitchWorkersOnLimit: &tc.own, ReservePct: map[string]int{"codex": 35}})
+			tc.theirs.Name = "balanced"
+			tc.theirs.Choices.Models = []string{"codex:astra", "claude:sonnet"}
+			got, err := p.resolve(costprofile.WithChoice(t.Context(), tc.theirs), worker("codex", "astra", "medium"))
+			var limit *runner.LimitError
+			if tc.want == "" && !errors.As(err, &limit) || tc.want != "" && (err != nil || choice(got) != tc.want) {
+				t.Fatalf("%s %v", choice(got), err)
+			}
+		})
+	}
+}
+
 func TestWorkGetsOnlyAllowedModels(t *testing.T) {
 	p := runtimeWith(t, both(1, 1))
 	p.setBalanced(t, `{"models":["codex:astra","claude:sonnet"],"maxEffort":"medium"}`)

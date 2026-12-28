@@ -116,8 +116,8 @@ func (provider) Close() error { return nil }
 
 func (p provider) Open(ctx context.Context, options runner.SessionOptions) (runner.Channel, error) {
 	c := p.c
-	if cost, _ := costprofile.ChoiceOf(ctx); cost.Name != "balanced" {
-		c.t.Errorf("the project's cost profile didn't come: %+v", cost)
+	if cost, _ := costprofile.ChoiceOf(ctx); cost.Name != "balanced" || !cost.SwitchWorkers || cost.Reserve["codex"] != 5 {
+		c.t.Errorf("the main computer's choices didn't come: %+v", cost)
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
