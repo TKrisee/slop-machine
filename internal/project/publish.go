@@ -519,7 +519,7 @@ func listed(commits []workspace.Commit) string {
 
 // behind is what the plan's part that this commit came from left.
 func (s *projectState) behind(commit workspace.Commit) partReceipt {
-	at := slices.IndexFunc(s.Plan.Parts, func(part partSpec) bool { return part.subject() == commit.Subject })
+	at := slices.IndexFunc(s.Plan.Parts, func(part partSpec) bool { return s.Completed[part.ID].Integration.Commit == commit.ID })
 	if at < 0 {
 		return partReceipt{}
 	}

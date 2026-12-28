@@ -250,9 +250,11 @@ const onGitHub = "ssh://git@github.com/example/app.git"
 func TestAMergeSaysWhatChanged(t *testing.T) {
 	t.Parallel()
 	p, _ := initialPlan()
-	s := &projectState{Plan: p, Completed: map[string]partReceipt{"p-main": {Summary: "The command takes input.", Review: "The Reviewer typed three words."}}}
-	got := s.merged([]workspace.Commit{{Subject: p.Parts[0].subject()}, {Subject: p.Parts[1].subject()}, {Subject: "Format the code"}})
-	if want := "Build command\nThe command takes input.\nThe Reviewer typed three words.\n\nTest errors\n\nFormat the code"; got != want {
+	s := &projectState{Plan: p, Completed: map[string]partReceipt{"p-main": {Summary: "The command takes input.", Review: "The Reviewer typed three words.",
+		Integration: workspace.Integration{Commit: "c2"}}}}
+	// The first is of an earlier milestone, whose part had the same title.
+	got := s.merged([]workspace.Commit{{ID: "c1", Subject: p.Parts[0].subject()}, {ID: "c2", Subject: p.Parts[0].subject()}, {ID: "c3", Subject: "Format the code"}})
+	if want := "Build command\n\nBuild command\nThe command takes input.\nThe Reviewer typed three words.\n\nFormat the code"; got != want {
 		t.Fatalf("got %q", got)
 	}
 }
