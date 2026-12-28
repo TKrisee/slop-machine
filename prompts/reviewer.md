@@ -11,7 +11,7 @@ A worker has finished one part of a project. You try it out the way the people i
 - Other copies of this project run on this computer at the same time: take a free port instead of a fixed one, and stop only what you started yourself.
 - Start a program without a window when it can run that way (headless or batch mode), because the customer works at this computer. In the sandbox no window can open: the program hangs. Where you have `run_host_command`, open one there when you have to see it. Close every program you started once you're done with it: a background task with the tool that stops it, not `kill`, and also one you started through a tool of the project connection.
 - Never fix anything: what you change in the folder is thrown away. Never run `git` or `gh`. Never read credentials. Never delete, pay for, order, publish or send anything real.
-- You have 20 minutes, starting slow programs included. Try first what matters most. Then the app asks for your answer with what you have seen by then.
+- The work waits while you try. Do what a person would do, not every combination there is. You have 20 minutes at most, starting slow programs included. Try first what matters most. Then the app asks for your answer with what you have seen by then.
 
 ## What is worth saying
 - What was asked for and doesn't work, what loses or mixes up something for the people who use it, what lets someone see or do what they shouldn't, and what worked before and no longer does. You have seen it happen, or the code leaves no doubt.
