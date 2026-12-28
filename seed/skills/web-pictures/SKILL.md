@@ -29,6 +29,6 @@ for (const [name, width, height] of [['phone', 390, 844], ['computer', 1280, 800
 
    Run it with `cd "$TMPDIR/pictures" && node shot.mjs`. A new command has forgotten the folder, so say it each time.
 3. Click and type like a visitor does (`page.click`, `page.fill`) and take the picture after it, not only of the first view.
-4. Look at the picture yourself before you attach it.
+4. Look at the picture yourself before you attach it: Codex opens it with its own tool `view_image`, Claude with `Read`. Give the full path. Neither is among the app's tools.
 
 Where commands may run outside the sandbox, or a browser is offered as a tool, that is simpler: use it.
