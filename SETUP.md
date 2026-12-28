@@ -1,0 +1,52 @@
+# Setting up Slop Machine for somebody
+
+These are instructions for an AI agent, such as Codex or Claude Code, that a user has asked to set up Slop Machine on their computer. By hand it is easier from the [download page](https://tkrisee.github.io/slop-machine/).
+
+The user may not be a programmer. Tell them in plain words what you are about to install, and ask before you install or replace anything. Passwords, administrator prompts and sign-ins are theirs: say what will appear, and wait.
+
+## 1. See what is there
+
+Read **Requirements** in [README.md](README.md), and **On Linux** on a Linux computer. It has the versions this app needs. Skip Git LFS and `gh` unless the user needs them. In WSL, set everything up in Windows itself. Then check:
+
+- The system: a Mac with an Apple chip, Windows on Intel or AMD, or Linux on Intel, AMD or ARM. There is no download for others: say so and stop.
+- `git --version`
+- `codex --version` and `codex login status`. Codex is needed even if Claude does all the work.
+- `claude --version` and `claude auth status`, if the user wants Claude agents too.
+- Whether Slop Machine is already here. Look for a running one too: `pgrep -fl slop-machine`, on Windows `Get-Process 'Slop Machine'`. If there is one, this is an update. The user first presses **Stop Slop Machine** under **Settings** > **App & storage**, when no agent is at work.
+
+Install what is missing or too old in the way its own documentation says. For a sign-in, `codex login` or `claude auth login`, tell the user how to open a terminal and give them one line at a time to paste.
+
+## 2. Download the newest version
+
+`https://api.github.com/repos/TKrisee/slop-machine/releases/latest` lists the files under `assets`:
+
+| System | The file's name ends with |
+| --- | --- |
+| Mac | `-macos-arm64.zip` |
+| Windows | `-windows-amd64.zip` |
+| Linux on Intel or AMD | `-linux-amd64.tar.gz` |
+| Linux on ARM | `-linux-arm64.tar.gz` |
+
+Download the one from its `browser_download_url`. Compare its SHA-256 with the `digest` in that list, and stop if they differ.
+
+## 3. Put it in its place
+
+- **Mac.** Unpack it with `ditto -x -k <file> <folder>` and move `Slop Machine.app` to `/Applications`, or to `~/Applications` if that needs an administrator. An older one goes to the Trash first.
+- **Windows.** In PowerShell: `Expand-Archive -Force <file> "$env:LOCALAPPDATA\Programs\Slop Machine"`. Then show the user that folder: `explorer.exe "$env:LOCALAPPDATA\Programs\Slop Machine"`. Exit code 1 is normal there.
+- **Linux.** Unpack it in a folder where it can stay, such as `~/.local/opt`.
+
+Leave the `SlopMachine` data folder alone, also in an update: the user's chats and projects are in it.
+
+## 4. The user opens it
+
+Don't open it yourself: the app would run with the settings of your session, and could end with it. Tell the user how:
+
+- **Mac:** double-click **Slop Machine** in Applications.
+- **Windows:** double-click **Slop Machine.exe** in the folder you opened. The program isn't signed, so Windows may warn. **More info** > **Run anyway** opens it, if they want to.
+- **Linux:** in the `slop-machine` folder, right-click **open** and choose **Run as a Program**. From then on it is in the applications menu.
+
+The app opens in their browser. It has no window of its own, and it starts by itself when they log in. If they close the page, opening the app again brings it back.
+
+The first page asks whether this is their main computer. With only one computer, it is. After that they write in the **Shop** what they want built. Nothing is built before they say yes to the card that comes back.
+
+Don't answer the app's questions or change its settings for them.

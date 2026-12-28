@@ -27,6 +27,16 @@ h1 { width: min-content; margin-left: -.02em; font: 400 calc(14.6 * var(--u))/.8
 #download p + p { margin-top: .4em; }
 #others a { margin-right: 1.1em; }
 
+#agent { margin-top: 22px; }
+#agent p { font-size: 16px; }
+.copy { display: flex; align-items: center; justify-content: space-between; gap: 20px; margin-top: 10px; padding: 16px 20px; background: var(--ink); color: #fff; }
+.copy code { font-size: 16px; line-height: 1.5; overflow-wrap: anywhere; }
+.copy a { color: var(--slime); text-decoration: none; }
+.copy a:hover { text-decoration: underline; }
+.copy button { flex: none; min-width: 4.6em; padding: 6px 0; border: 0; background: none; color: #fff; font: inherit; font-size: 16px; font-weight: 700; cursor: pointer; }
+.copy button:hover { color: var(--slime); }
+.copy button:focus-visible, .copy a:focus-visible { outline: 3px solid var(--slime); outline-offset: 2px; }
+
 .app { position: relative; overflow: hidden; background: var(--chat); }
 .slime { position: absolute; top: 0; left: 0; width: 100%; fill: var(--slime); }
 .narrow { display: none; }
@@ -40,9 +50,12 @@ section, footer { padding: 72px var(--side) 0; }
 .team p { max-width: 36em; font-size: 21px; line-height: 1.5; }
 .facts ul { padding: 0 0 0 1.1em; }
 .facts li + li { margin-top: .5em; }
-.facts ul, dd { max-width: 40em; }
+.facts ul, .facts p, dd { max-width: 40em; }
 dl div { display: grid; grid-template-columns: 7em 1fr; }
 dl div + div { margin-top: 32px; }
+#why dl { margin-top: 32px; }
+#why dl div { grid-template-columns: 11em 1fr; column-gap: 1.2em; }
+#why dl div + div { margin-top: 20px; }
 dt { font-weight: 700; }
 footer { padding-bottom: 72px; }
 
@@ -65,6 +78,7 @@ footer { padding-bottom: 72px; }
   .say { width: auto; min-height: 0; padding: 24px 0 28px; }
   #download { min-height: 28vw; margin-top: 22px; }
   #download p { max-width: calc(100% - 36vw); }
+  #agent { display: none; } /* the machine is there, and nobody sets it up on a phone */
   .app { padding-top: 13vw; }
   .app img { width: 100%; margin: 0; }
   figcaption { padding-top: 12px; }

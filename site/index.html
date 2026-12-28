@@ -37,6 +37,10 @@
         <p id="about">GitHub opens with a list of files. Take macos-arm64 for a Mac with an Apple chip, windows-amd64 for Windows, and linux-amd64 or linux-arm64 for Linux.</p>
         <p id="first">You also need Git and the Codex CLI: <a href="#need">what to install first</a>.</p>
       </div>
+      <div id="agent">
+        <p>Or let Codex or Claude Code set it all up. Give it this:</p>
+        <div class="copy"><code>Set up Slop Machine from <a href="https://github.com/TKrisee/slop-machine/blob/main/SETUP.md">https://github.com/TKrisee/slop-machine</a> and follow its SETUP.md.</code><button type="button" hidden>Copy</button></div>
+      </div>
     </div>
   </div>
 </header>
@@ -63,8 +67,23 @@
 
   <section class="team">
     <p>The Lead divides up the work, and Workers build the parts side by side. In the bakery project, the Reviewer managed to order a cake for yesterday, so Worker 2 fixed that. You can read along and write to any of them.</p>
-    <p>If you have a second computer, it can take on whole tasks too, with the Codex and Claude that are installed there.</p>
     <p>Your project is a normal folder on your computer, and Git keeps its history. What a Codex agent reads goes to OpenAI, and what a Claude agent reads goes to Anthropic.</p>
+  </section>
+
+  <section class="facts" id="why">
+    <h2>Why not just use subagents?</h2>
+    <div>
+      <p>Codex and Claude Code can start helpers of their own, and with some setup they can do parts of this too. For a quick job, use them: there is less to install. Slop Machine is for things you keep building on. There, all of this happens without you asking for it.</p>
+      <dl>
+        <div><dt>Somebody tries it out</dt><dd>After anything bigger than a small edit, another agent uses the result as a visitor would and sends back what goes wrong. If you have both, Codex tries what Claude built, and Claude what Codex built.</dd></div>
+        <div><dt>Done means checked</dt><dd>Every task has a check, and the app runs it itself. As long as it fails, the task isn't done, whatever the agent says.</dd></div>
+        <div><dt>Nothing to connect</dt><dd>To use Codex and Claude Code together by hand, you write scripts, make exceptions in their sandboxes and stop reviews that go round in circles. Here the app starts both and passes the work between them, and a review has two rounds at most.</dd></div>
+        <div><dt>They fill in for each other</dt><dd>If you have both and your Codex allowance is used up, Claude takes over the unfinished tasks, and the other way round.</dd></div>
+        <div><dt>Every computer helps</dt><dd>Connect a second computer in your network, set up like the first, and new tasks go to the one with the most room. If one drops out, another goes on with its tasks.</dd></div>
+        <div><dt>It survives a restart</dt><dd>Close the app or restart the computer. The work goes on once the app is open again.</dd></div>
+        <div><dt>Your folder stays whole</dt><dd>Agents work in copies of your project, several at a time. Your own folder gets their work after it has passed its checks.</dd></div>
+      </dl>
+    </div>
   </section>
 
   <section class="facts" id="need">

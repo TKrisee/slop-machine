@@ -21,10 +21,14 @@ async function offer() {
   const mine = await own();
   if (mine === 'phone') {
     button.remove();
+    document.getElementById('agent').remove(); // a tablet
     about.textContent = 'It runs on a Mac, a Windows PC or a Linux computer. Open this page there to download it.';
     return;
   }
-  if (mine) document.querySelector('dl').prepend(document.getElementById(mine.replace('Arm', '')));
+  if (mine) {
+    const steps = document.getElementById(mine.replace('Arm', ''));
+    steps.parentNode.prepend(steps);
+  }
   const answer = await fetch('https://api.github.com/repos/TKrisee/slop-machine/releases/latest');
   const { tag_name, assets = [] } = await answer.json();
   const file = id => assets.find(a => a.name.endsWith(systems[id].file));
@@ -48,3 +52,11 @@ async function offer() {
   about.after(others);
 }
 offer().catch(() => {});
+
+const copy = document.querySelector('.copy button');
+copy.hidden = !navigator.clipboard;
+copy.onclick = async () => {
+  await navigator.clipboard.writeText(document.querySelector('.copy code').textContent);
+  copy.textContent = 'Copied';
+  setTimeout(() => { copy.textContent = 'Copy'; }, 2000);
+};

@@ -4,7 +4,7 @@
 
 Slop Machine is a local app for macOS, Linux and Windows. You say in a chat what you want built. Codex and Claude agents plan the work, build it in your project folders, check it, and commit it to your local Git. One program serves the app in your browser. It listens only on your own computer, unless you add [more of your computers](#several-computers).
 
-**[Download it for Mac, Windows or Linux](https://tkrisee.github.io/slop-machine/)**
+**[Download it for Mac, Windows or Linux](https://tkrisee.github.io/slop-machine/)**, or let Codex or Claude Code set it up: `Set up Slop Machine from https://github.com/TKrisee/slop-machine and follow its SETUP.md.`
 
 ## Requirements
 
