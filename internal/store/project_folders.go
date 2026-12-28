@@ -92,7 +92,7 @@ func (s *Store) AddProjectFolder(ctx context.Context, projectID, path, commonDir
 		return Project{}, ErrInvalid
 	}
 	return writeValue(ctx, s, func(tx *sql.Tx) (Project, error) {
-		project, channel, err := lookupProjectChannel(ctx, tx, projectID)
+		project, _, err := lookupProjectChannel(ctx, tx, projectID)
 		if err != nil {
 			return Project{}, err
 		}
@@ -104,7 +104,8 @@ func (s *Store) AddProjectFolder(ctx context.Context, projectID, path, commonDir
 		if _, err := insertProjectFolder(ctx, tx, project, path, commonDir, mainCommonDir); err != nil {
 			return Project{}, err
 		}
-		return s.finishFolderChange(ctx, tx, projectID, channel.ID)
+		project, _, err = publishProject(ctx, tx, projectID)
+		return project, err
 	})
 }
 
@@ -171,7 +172,7 @@ func (s *Store) RemoveProjectFolder(ctx context.Context, projectID, folderID str
 		return Project{}, &FolderRefusal{"the main folder cannot be removed"}
 	}
 	return writeValue(ctx, s, func(tx *sql.Tx) (Project, error) {
-		project, channel, err := lookupProjectChannel(ctx, tx, projectID)
+		project, _, err := lookupProjectChannel(ctx, tx, projectID)
 		if err != nil {
 			return Project{}, err
 		}
@@ -187,14 +188,7 @@ func (s *Store) RemoveProjectFolder(ctx context.Context, projectID, folderID str
 		if n, _ := result.RowsAffected(); n == 0 {
 			return Project{}, ErrNotFound
 		}
-		return s.finishFolderChange(ctx, tx, projectID, channel.ID)
+		project, _, err = publishProject(ctx, tx, projectID)
+		return project, err
 	})
-}
-
-func (s *Store) finishFolderChange(ctx context.Context, tx *sql.Tx, projectID, channelID string) (Project, error) {
-	project, _, err := lookupProjectChannel(ctx, tx, projectID)
-	if err != nil {
-		return Project{}, err
-	}
-	return project, addEvent(ctx, tx, channelID, "project.updated", project)
 }

@@ -93,9 +93,5 @@ ON CONFLICT(project_id,server_id) DO UPDATE SET lead=excluded.lead,worker=exclud
 	if err != nil {
 		return err
 	}
-	project, _, err = lookupProjectChannel(ctx, tx, project.ID)
-	if err != nil {
-		return err
-	}
-	return addEvent(ctx, tx, channelID, "project.updated", project)
+	return projectUpdated(ctx, tx, project.ID)
 }

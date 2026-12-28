@@ -233,11 +233,8 @@ UPDATE projects SET cost_profile=coalesce(?,cost_profile), use_home_folder=coale
 				return Project{}, err
 			}
 		}
-		project, channel, err := lookupProjectChannel(ctx, tx, projectID)
+		project, channel, err := publishProject(ctx, tx, projectID)
 		if err != nil {
-			return Project{}, err
-		}
-		if err := addEvent(ctx, tx, channel.ID, "project.updated", project); err != nil {
 			return Project{}, err
 		}
 		if accessChanged {

@@ -152,11 +152,5 @@ WHERE p.id=? ORDER BY m.seq DESC LIMIT 1`, projectID).
 // NotifyProject tells clients that something changed that the server adds to
 // every project it sends, such as its launch.
 func (s *Store) NotifyProject(ctx context.Context, projectID string) error {
-	return s.write(ctx, func(tx *sql.Tx) error {
-		project, channel, err := lookupProjectChannel(ctx, tx, projectID)
-		if err != nil {
-			return err
-		}
-		return addEvent(ctx, tx, channel.ID, "project.updated", project)
-	})
+	return s.write(ctx, func(tx *sql.Tx) error { return projectUpdated(ctx, tx, projectID) })
 }

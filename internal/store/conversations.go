@@ -123,11 +123,7 @@ func (s *Store) MoveProject(ctx context.Context, projectID, folder string, state
 		if _, err := tx.ExecContext(ctx, "UPDATE projects SET folder=? WHERE id=?", folder, projectID); err != nil {
 			return err
 		}
-		project, channel, err := lookupProjectChannel(ctx, tx, projectID)
-		if err != nil {
-			return err
-		}
-		return addEvent(ctx, tx, channel.ID, "project.updated", project)
+		return projectUpdated(ctx, tx, projectID)
 	})
 }
 

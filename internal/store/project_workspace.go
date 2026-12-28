@@ -22,7 +22,7 @@ func (s *Store) ProjectWorkspace(ctx context.Context, projectID string) (Project
 }
 
 func setWorkspaceFolders(ctx context.Context, tx *sql.Tx, projectID string, folders []WarmFolder) error {
-	project, channel, err := lookupProjectChannel(ctx, tx, projectID)
+	project, _, err := lookupProjectChannel(ctx, tx, projectID)
 	if err != nil {
 		return err
 	}
@@ -36,9 +36,5 @@ func setWorkspaceFolders(ctx context.Context, tx *sql.Tx, projectID string, fold
 	if _, err = tx.ExecContext(ctx, "UPDATE projects SET warm_folders=? WHERE id=?", data, projectID); err != nil {
 		return err
 	}
-	project.WarmFolders = folders
-	if err := addEvent(ctx, tx, channel.ID, "project.updated", project); err != nil {
-		return err
-	}
-	return nil
+	return projectUpdated(ctx, tx, projectID)
 }

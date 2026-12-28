@@ -51,11 +51,8 @@ func (s *Store) SetProjectLook(ctx context.Context, projectID, name string, icon
 		if _, err := tx.ExecContext(ctx, "UPDATE channels SET title=? WHERE id=?", name, channel.ID); err != nil {
 			return Project{}, err
 		}
-		project, channel, err := lookupProjectChannel(ctx, tx, projectID)
+		project, channel, err := publishProject(ctx, tx, projectID)
 		if err != nil {
-			return Project{}, err
-		}
-		if err := addEvent(ctx, tx, channel.ID, "project.updated", project); err != nil {
 			return Project{}, err
 		}
 		return project, addEvent(ctx, tx, channel.ID, "channel.updated", channel)

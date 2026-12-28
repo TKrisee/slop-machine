@@ -388,11 +388,8 @@ func revokeMCPGrants(ctx context.Context, tx *sql.Tx, id string) error {
 		if _, err := tx.ExecContext(ctx, "DELETE FROM project_mcp WHERE server_id=? AND project_id=?", id, projectID); err != nil {
 			return err
 		}
-		project, channel, err := lookupProjectChannel(ctx, tx, projectID)
+		project, channel, err := publishProject(ctx, tx, projectID)
 		if err != nil {
-			return err
-		}
-		if err := addEvent(ctx, tx, channel.ID, "project.updated", project); err != nil {
 			return err
 		}
 		if err := announceMCP(ctx, tx, project, channel.ID, before.MCPServers); err != nil {

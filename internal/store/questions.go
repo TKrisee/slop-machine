@@ -313,13 +313,18 @@ func saveResolvedQuestion(ctx context.Context, tx *sql.Tx, question Message) err
 	return err
 }
 
-// projectUpdated tells the open pages how the project stands now.
-func projectUpdated(ctx context.Context, tx *sql.Tx, projectID string) error {
+// publishProject tells the open pages how the project stands now.
+func publishProject(ctx context.Context, tx *sql.Tx, projectID string) (Project, Channel, error) {
 	project, channel, err := lookupProjectChannel(ctx, tx, projectID)
-	if err != nil {
-		return err
+	if err == nil {
+		err = addEvent(ctx, tx, channel.ID, "project.updated", project)
 	}
-	return addEvent(ctx, tx, channel.ID, "project.updated", project)
+	return project, channel, err
+}
+
+func projectUpdated(ctx context.Context, tx *sql.Tx, projectID string) error {
+	_, _, err := publishProject(ctx, tx, projectID)
+	return err
 }
 
 func saveQuestionCard(ctx context.Context, tx *sql.Tx, question Message) error {

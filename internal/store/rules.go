@@ -61,11 +61,7 @@ func (s *Store) ChangeRules(ctx context.Context, projectID string, drop, add []s
 		if text == "" {
 			return "", nil
 		}
-		project, channel, err := lookupProjectChannel(ctx, tx, projectID)
-		if err != nil {
-			return "", err
-		}
-		return text, addEvent(ctx, tx, channel.ID, "project.updated", project)
+		return text, projectUpdated(ctx, tx, projectID)
 	})
 }
 
@@ -80,11 +76,8 @@ func (s *Store) SetRule(ctx context.Context, projectID, id, text string) (Messag
 		if news == "" {
 			return Message{}, ErrInvalid
 		}
-		project, channel, err := lookupProjectChannel(ctx, tx, projectID)
+		project, channel, err := publishProject(ctx, tx, projectID)
 		if err != nil {
-			return Message{}, err
-		}
-		if err := addEvent(ctx, tx, channel.ID, "project.updated", project); err != nil {
 			return Message{}, err
 		}
 		message := Message{ChannelID: channel.ID, Author: appAuthor, Kind: "app", Text: news}
