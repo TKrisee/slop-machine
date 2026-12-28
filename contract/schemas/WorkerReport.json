@@ -53,7 +53,8 @@
             "detail",
             "access",
             "what",
-            "waits_for"
+            "waits_for",
+            "turn_here"
           ],
           "properties": {
             "detail": {
@@ -70,6 +71,10 @@
             "waits_for": {
               "type": ["string", "null"],
               "description": "The one worker whose word or work you wait for, by name, such as \"Worker 7\". You go on when they write to you or are finished. Otherwise null."
+            },
+            "turn_here": {
+              "type": "boolean",
+              "description": "true when all you still wait for is your turn at something that only one agent at a time can use on this computer, such as its screen or a program that can't run twice. The app may then have you go on on another computer, with what Git keeps of your work. Otherwise false."
             }
           }
         },

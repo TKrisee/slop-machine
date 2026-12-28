@@ -35,6 +35,17 @@ func (e *Engine) preparePartAttempt(ctx context.Context, s *projectState, part p
 	if err == nil && begun.commit != "" { // for the next one, if nothing comes from this folder either
 		err = e.cfg.Workspaces.KeepWork(ctx, s.ProjectID, tree, begun.commit)
 	}
+	if old := begun.tree; err == nil && old.Path != "" {
+		s.known(part.ID, func(f *partFacts) { f.moved = true })
+		// With a word after it, a check that passed there doesn't count as
+		// finished, also after a restart: files that Git doesn't keep are not here.
+		from := "the last state that was saved."
+		if begun.commit == "" {
+			from = "the start."
+		}
+		err = e.cfg.Store.SendPartMessage(ctx, store.PartMessageInput{ProjectID: s.ProjectID, PartID: s.partID(part.ID), ClientID: "moved:" + old.On + ":" + old.Path,
+			Text: "From here on " + on.Name + " works on this part, from " + from, Author: store.Author{Kind: "app", ID: "app", Name: "App"}})
+	}
 	if err != nil {
 		return tree, err
 	}

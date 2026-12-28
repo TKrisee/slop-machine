@@ -1,10 +1,12 @@
 package project
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"log/slog"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -45,7 +47,19 @@ func (s *projectState) stopped(pending []store.Message) (parts []string) {
 // So does the third stop of one part without a word from the customer: the Lead
 // and its worker can't solve it alone. One that only waits rests then, as long as
 // another part goes on. For another worker it does so at once, without the Lead.
+// One that waits for its turn on its computer may go on on another one instead.
 func (e *Engine) partStopped(ctx context.Context, s *projectState, r partResult) error {
+	if r.turn && errors.Is(r.err, errBlocked) {
+		to, err := e.freer(ctx, s, r.part)
+		if err != nil {
+			return err
+		}
+		if to.ID != "" {
+			s.known(r.part.ID, func(f *partFacts) { f.to, f.waited = to.ID, append(f.waited, cmp.Or(r.tree.On, store.MainComputer)) })
+			slog.Info("A part that waits for its turn goes to another computer", "project", s.ProjectID, "part", r.part.ID, "to", to.Name)
+			return e.partProgress(ctx, s, r.part, "queued", "", r.tree, r.provider, r.model)
+		}
+	}
 	waits, waitsErr := e.waits(ctx, s)
 	on, onErr := e.cfg.Store.PartOfWorker(ctx, s.ProjectID, s.Plan.Milestone.Number, r.awaits)
 	if waits[r.part.ID] = on; errors.Is(r.err, errBlocked) && s.canWait(waits, r.part.ID, nil) {

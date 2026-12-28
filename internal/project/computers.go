@@ -63,6 +63,9 @@ type partFacts struct {
 	lacked   []accessRequest    // what it needs, as it turned out there
 	lost     int                // how often in a row its computer went away, or parts couldn't go on there
 	gone     string             // the path of its folder that isn't there any more
+	to       string             // the ID of the computer it is on its way to, until its folder is there
+	waited   []string           // the computers it left because its turn didn't come
+	moved    bool               // its folder is new on another computer, so only what Git keeps is there
 	waitsFor string             // what it is shown to wait for
 }
 
@@ -110,22 +113,29 @@ type computerView struct {
 	Name        string   `json:"name"`
 	System      string   `json:"system"`
 	Connections []string `json:"connections,omitempty"`
-	Away        bool     `json:"away,omitempty"` // it can't be reached now
+	Away        bool     `json:"away,omitempty"`  // it can't be reached now
+	Parts       []string `json:"parts,omitempty"` // begun there, not finished
 }
 
 // computerViews lists those that can do the project's work, or nothing when
 // only this one can.
-func (e *Engine) computerViews(ctx context.Context, projectID string, settings store.Settings) (views []computerView, err error) {
+func (e *Engine) computerViews(ctx context.Context, s *projectState, settings store.Settings) (views []computerView, err error) {
 	list := e.computers()
 	if len(list) == 1 {
 		return nil, nil
 	}
-	if err := e.ownRules(ctx, projectID, &list[0]); err != nil {
+	if err := e.ownRules(ctx, s.ProjectID, &list[0]); err != nil {
 		return nil, err
 	}
+	begun := map[string][]string{}
+	s.mu.Lock()
+	for id, tree := range s.Attempts {
+		begun[cmp.Or(tree.On, store.MainComputer)] = append(begun[cmp.Or(tree.On, store.MainComputer)], id)
+	}
+	s.mu.Unlock()
 	for _, c := range list {
-		if only := settings.ProjectComputers[projectID]; only == "" || only == c.ID {
-			views = append(views, computerView{c.Name, c.System, c.Servers, !c.Reachable})
+		if only := settings.ProjectComputers[s.ProjectID]; only == "" || only == c.ID {
+			views = append(views, computerView{c.Name, c.System, c.Servers, !c.Reachable, slices.Sorted(slices.Values(begun[c.ID]))})
 		}
 	}
 	return views, nil
@@ -263,6 +273,36 @@ func (e *Engine) stays(ctx context.Context, s *projectState, part partSpec, tree
 	known := s.known(part.ID)
 	return tree.Path != "" && tree.Path != known.gone && (part.System == "" || part.System == on.System) &&
 		(settings.ProjectComputers[s.ProjectID] == on.ID || !slices.Contains(known.not, on.ID)), nil
+}
+
+// freer is the computer where a part goes on that only waits for its turn, if
+// there is one: it can do the part and has at least two fewer of the project's
+// unfinished parts, or none at all when the part hasn't waited there before. So
+// they spread out and don't go back and forth.
+func (e *Engine) freer(ctx context.Context, s *projectState, part partSpec) (bench.Computer, error) {
+	d, on := s.demand(part), map[string]int{}
+	s.mu.Lock()
+	here := cmp.Or(s.Attempts[part.ID].On, store.MainComputer)
+	for id, tree := range s.Attempts {
+		if to := s.facts[id].to; to != "" && id != part.ID { // it is on its way
+			on[to]++
+		} else {
+			on[cmp.Or(tree.On, store.MainComputer)]++
+		}
+	}
+	s.mu.Unlock()
+	d.Not = slices.Clone(d.Not)
+	waited := s.known(part.ID).waited
+	for _, c := range e.computers() {
+		if on[c.ID]+2 > on[here] && (on[c.ID] != 0 || slices.Contains(waited, c.ID)) {
+			d.Not = append(d.Not, c.ID)
+		}
+	}
+	c, err := e.chooseFor(ctx, s.ProjectID, d, nil, false)
+	if err != nil || c.ID == "" || d.Lacks(c.Computer) != "" {
+		return bench.Computer{}, err
+	}
+	return c.Computer, nil
 }
 
 // awaitedParts counts the parts that wait for a computer. The Lead can't start

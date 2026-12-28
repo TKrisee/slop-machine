@@ -25,6 +25,7 @@ type partResult struct {
 	provider, model string
 	workerName      string
 	awaits          string // the name of the worker that this one waits for
+	turn            bool   // it waits for its turn on its computer
 	check           checks.Result
 	review          string // what came of the Reviewer's look
 	err             error
@@ -80,7 +81,6 @@ type beginning struct {
 	tree    workspace.Worktree
 	on      string // the ID of the computer it is on, or was to be, "" for the main one
 	resumed bool   // the work of an earlier worker of the part is in the folder
-	moved   bool   // that one worked on another computer, so only what Git keeps is there
 }
 
 // prepareWavePart gives a part its folder: the one an earlier worker of the
@@ -99,9 +99,17 @@ func (e *Engine) prepareWavePart(ctx context.Context, s *projectState, part part
 	if err != nil {
 		return b, err
 	}
+	var to bench.Computer
+	if s.known(part.ID).to != "" { // things may have changed since it left
+		defer s.known(part.ID, func(f *partFacts) { f.to = "" })
+		if to, err = e.freer(ctx, s, part); err != nil {
+			return b, err
+		}
+		s.known(part.ID, func(f *partFacts) { f.to = to.ID })
+	}
 	// A part that moved to another folder starts again.
 	same := old.Path != "" && old.Project.Equal(member.Repository) && len(old.Siblings) == len(s.Members)-1
-	if same && stays {
+	if same && stays && to.ID == "" {
 		b = beginning{tree: old, on: old.On, resumed: true}
 		at, err := e.benchOf(old)
 		if err == nil {
@@ -134,7 +142,12 @@ func (e *Engine) prepareWavePart(ctx context.Context, s *projectState, part part
 			return beginning{}, err
 		}
 	}
-	c, err := e.partComputer(ctx, s, part, true)
+	c := bench.Chosen{Computer: to}
+	if to.ID == "" {
+		c, err = e.partComputer(ctx, s, part, true)
+	} else {
+		e.gave(to.ID)
+	}
 	switch {
 	case err != nil:
 		return beginning{}, err
@@ -143,28 +156,15 @@ func (e *Engine) prepareWavePart(ctx context.Context, s *projectState, part part
 	case c.ID == "":
 		return beginning{}, fmt.Errorf("%w: none of the customer's computers can do this part now. %s", errBlocked, strings.Join(c.Why, "; "))
 	}
-	if same {
-		// With a word after it, a check that passed there doesn't count as
-		// finished, also after a restart: files that Git doesn't keep are not here.
-		text := "From here on " + c.Name + " works on this part, from "
-		if begun.commit == "" {
-			text += "the start."
-		} else {
-			text += "the last state that was saved."
-		}
-		if err := e.cfg.Store.SendPartMessage(ctx, store.PartMessageInput{ProjectID: s.ProjectID, PartID: s.partID(part.ID), ClientID: "moved:" + old.On + ":" + old.Path,
-			Text: text, Author: store.Author{Kind: "app", ID: "app", Name: "App"}}); err != nil {
-			return beginning{}, err
-		}
-	}
-	b = beginning{resumed: begun.commit != "", moved: begun.commit != ""}
+	b = beginning{resumed: begun.commit != ""}
 	if c.ID != store.MainComputer {
 		b.on = c.ID
 	}
-	if b.tree, err = e.preparePartAttempt(ctx, s, part, c.Computer, begun); err == nil {
-		e.dropCopy(ctx, s, old)
+	if b.tree, err = e.preparePartAttempt(ctx, s, part, c.Computer, begun); err != nil {
+		return b, err
 	}
-	return b, err
+	e.dropCopy(ctx, s, old)
+	return b, nil
 }
 
 // runPart runs the part's worker in its folder.
@@ -238,7 +238,8 @@ func (e *Engine) runPart(ctx context.Context, s *projectState, part partSpec, be
 	result.workerName = actor
 	author := store.Author{ID: member, Name: actor, Kind: "worker", Provider: result.provider, Model: result.model}
 	setActor(ctx, actor, "is setting up the part")
-	if resumed && !begins.moved {
+	moved := s.known(part.ID).moved
+	if resumed && !moved {
 		if err := e.finishedBefore(ctx, s, &result, place); err != nil {
 			result.err = err
 			return
@@ -268,8 +269,8 @@ func (e *Engine) runPart(ctx context.Context, s *projectState, part partSpec, be
 			if resumed {
 				brief += "\nThis part was worked on before, and that work is still in this folder. If you remember doing it, go on where you were: what ran then has ended, and your $TMPDIR is empty. If not, look at it first. Keep what fits the assignment. The customer knows that the work goes on, so don't write that you're back."
 			}
-			if begins.moved {
-				brief += "\nIt was done on another computer that can't go on. What Git doesn't keep isn't here: do again what this part needs of it, such as installed packages and files for the customer."
+			if moved {
+				brief += "\nThis part was begun on another computer. What Git doesn't keep isn't here: do again what this part needs of it, such as installed packages and files for the customer."
 			}
 			input, briefed = strings.TrimSpace(brief+part.waited+"\n"+input), true
 		}
@@ -285,14 +286,14 @@ func (e *Engine) runPart(ctx context.Context, s *projectState, part partSpec, be
 		if err := e.askValid(turnCtx, channel, s, "WorkerReport", input, &report, func() error { return validateReport(report, untried) }); err != nil {
 			return err
 		}
-		s.known(part.ID, func(f *partFacts) { f.lost = 0 })
+		s.known(part.ID, func(f *partFacts) { f.lost, f.moved = 0, false })
 		result.summary = strings.TrimSpace(result.summary + "\n" + report.Summary)
 		if err := e.partReport(ctx, s, partID, report.runID, report.Summary, author); err != nil {
 			return err
 		}
 		if report.Status == "blocked" {
 			e.sayReport(ctx, s, member, "", report)
-			result.awaits = report.Blocker.WaitsFor
+			result.awaits, result.turn = report.Blocker.WaitsFor, report.Blocker.TurnHere && report.Blocker.Access == ""
 			err := fmt.Errorf("%w: %s", errBlocked, report.Blocker.Detail)
 			// On the main computer the Lead has the app install a missing program.
 			if report.Blocker.Access != "" && (report.Blocker.Access != "program" || tree.On != "") {

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -526,7 +527,7 @@ func TestAnotherComputerTakesOver(t *testing.T) {
 			runEngine(t, p.engine)
 			next(t, began)
 			leave(pc)
-			if input := next(t, inputs); !strings.Contains(input, "worked on before") || !strings.Contains(input, "It was done on another computer") {
+			if input := next(t, inputs); !strings.Contains(input, "worked on before") || !strings.Contains(input, "begun on another computer") {
 				t.Fatalf("its worker doesn't know what is there: %s", input)
 			}
 			delivered(t, p)
@@ -556,7 +557,7 @@ func TestUnfinishedWorkMovesAlong(t *testing.T) {
 			t.Fatalf("it went to %q", on)
 		}
 		for _, name := range files {
-			if _, err := os.Stat(filepath.Join(begins.tree.Path, name)); err != nil || !begins.moved {
+			if _, err := os.Stat(filepath.Join(begins.tree.Path, name)); err != nil || !s.known(part.ID).moved {
 				t.Fatalf("what was done isn't there: %v", err)
 			}
 		}
@@ -579,6 +580,147 @@ func TestUnfinishedWorkMovesAlong(t *testing.T) {
 	box.leave(bench.AwayLimit + time.Minute)
 	part.System = ""
 	moves(nil, "first.txt", "second.txt")
+}
+
+// turns is a milestone whose parts are begun on the main computer, before there
+// is another one.
+type turns struct {
+	anyRemoteProject
+	t *testing.T
+}
+
+func newTurns(t *testing.T, ids ...string) turns {
+	t.Helper()
+	w := turns{pausableParts(t, len(ids), nil, ids...), t}
+	for i := range ids {
+		gittest.Write(t, w.starts(i, "").tree.Path, "begun.txt", "begun\n")
+	}
+	return w
+}
+
+// moves has a part's worker wait for its turn, and tells if the part goes on
+// elsewhere.
+func (w turns) moves(i int, why error) bool {
+	w.t.Helper()
+	pending := func() int {
+		list, err := w.db.PendingProjectInputs(w.t.Context())
+		if err != nil {
+			w.t.Fatal(err)
+		}
+		return len(list)
+	}
+	part, before := w.state.Plan.Parts[i], pending()
+	if err := w.engine.partStopped(w.t.Context(), w.state, partResult{part: part, tree: w.state.Attempts[part.ID], workerName: "Ada", turn: true, awaits: "Lead", err: why}); err != nil {
+		w.t.Fatal(err)
+	}
+	leaves := w.state.known(part.ID).to != ""
+	if leaves && pending() != before {
+		w.t.Fatal("the Lead needn't do anything about it")
+	}
+	return leaves
+}
+
+func (w turns) starts(i int, on string) beginning {
+	w.t.Helper()
+	part := w.state.Plan.Parts[i]
+	if c, until, err := w.engine.awaited(w.t.Context(), w.state, part); err != nil || !until.IsZero() {
+		w.t.Fatalf("part %d waits for %q: %v", i+1, c.ID, err)
+	}
+	b, err := w.engine.prepareWavePart(w.t.Context(), w.state, part)
+	if err != nil || b.on != on {
+		w.t.Fatalf("part %d went to %q: %v", i+1, b.on, err)
+	}
+	return b
+}
+
+// Agents take turns at what only one of them can use on a computer, such as its
+// screen. One that only waits for that goes on where fewer are, with its work.
+func TestAPartThatWaitsForItsTurnGoesToAFreerComputer(t *testing.T) {
+	t.Parallel()
+	w := newTurns(t, "p-one", "p-two", "p-three", "p-four")
+	parts := w.state.Plan.Parts
+	if w.moves(0, errBlocked) {
+		t.Fatal("there is no other computer")
+	}
+	pc := withPC(t, w.engine, w.state)
+	parts[3].AccessNeeds = []accessRequest{{Access: "program", What: "a game engine", Program: "engine"}}
+	if w.moves(3, errBlocked) {
+		t.Fatal("the app installs its program only here")
+	}
+	if w.moves(1, errors.New("its servers may still run")) {
+		t.Fatal("a failure is lost")
+	}
+	if !w.moves(1, errBlocked) || !w.moves(2, errBlocked) {
+		t.Fatal("the other computer is free")
+	}
+	for _, i := range []int{1, 2} {
+		b := w.starts(i, "pc")
+		if _, err := os.Stat(filepath.Join(b.tree.Path, "begun.txt")); err != nil || !b.resumed {
+			t.Fatalf("its work isn't there: %v", err)
+		}
+	}
+	if w.moves(0, errBlocked) || w.moves(1, errBlocked) {
+		t.Fatal("as many are on each, so it would only wait there")
+	}
+	w.starts(1, "pc")
+	// Only the other computer can do this one, so it waits there.
+	pc.change(func(c *bench.Computer) { c.Servers = []string{"docs"} })
+	parts[1].Needs = []connectorNeed{{Server: "docs", Role: "worker"}}
+	delete(w.state.Attempts, "p-one")
+	delete(w.state.Attempts, "p-four")
+	if w.moves(1, errBlocked) {
+		t.Fatal("it went to a computer that can't do it")
+	}
+	two := w.state.Attempts["p-two"]
+	delete(w.state.Attempts, "p-two")
+	if w.moves(2, errBlocked) {
+		t.Fatal("it has waited on the main computer before")
+	}
+	w.state.Attempts["p-two"] = two
+	if !w.moves(2, errBlocked) {
+		t.Fatal("two are on the other computer, and none on the main one")
+	}
+	w.starts(2, "")
+}
+
+// It leaves its folder only once there is one on the other computer. Until
+// then it goes on where it was, as if it had never been about to go.
+func TestAPartThatCantLeaveGoesOn(t *testing.T) {
+	t.Parallel()
+	w := newTurns(t, "p-one", "p-two", "p-three")
+	withPC(t, w.engine, w.state)
+	box := w.engine.cfg.Computers.(*computerList).add(t, w.engine, w.state, "box", "Box")
+	box.change(func(c *bench.Computer) { c.Room = 0.5 })
+	if !w.moves(0, errBlocked) || !w.moves(1, errBlocked) {
+		t.Fatal("two computers are free")
+	}
+	w.starts(0, "pc")
+	old := w.state.Attempts["p-two"].Path
+	goesOn := func(why string) {
+		t.Helper()
+		if b := w.starts(1, ""); b.tree.Path != old || !b.resumed {
+			t.Fatalf("%s, and it isn't in its folder", why)
+		}
+	}
+	box.leave(0)
+	goesOn("the box is out of reach")
+	box.comeBack()
+	goesOn("it didn't ask again")
+	if !w.moves(1, errBlocked) {
+		t.Fatal("the box is free, though the PC has more room")
+	}
+	close(box.off) // the app hasn't noticed yet
+	if b, err := w.engine.prepareWavePart(t.Context(), w.state, w.state.Plan.Parts[1]); !errors.Is(err, bench.ErrAway) || b.on != "box" {
+		t.Fatalf("%q, %v", b.on, err)
+	}
+	goesOn("the box couldn't take it")
+	// Others than this project's agents may be using its computer.
+	delete(w.state.Attempts, "p-one")
+	delete(w.state.Attempts, "p-two")
+	if !w.moves(2, errBlocked) {
+		t.Fatal("nobody is at work on the PC")
+	}
+	w.starts(2, "pc")
 }
 
 // A part whose folder is gone, and that only a computer out of reach can take,
@@ -1506,7 +1648,8 @@ func TestTheLeadKnowsTheComputers(t *testing.T) {
 	}
 	pc := withPC(t, p.engine, p.state)
 	pc.change(func(c *bench.Computer) { c.System, c.Servers = "plan9", []string{"docs"} })
-	if text := packet(); !strings.Contains(text, `"Studio PC"`) || !strings.Contains(text, `"docs"`) || !strings.Contains(text, `"Mac"`) {
+	p.state.Attempts = map[string]workspace.Worktree{"p-one": {On: "pc"}}
+	if text := packet(); !strings.Contains(text, `"Studio PC"`) || !strings.Contains(text, `"docs"`) || !strings.Contains(text, `"Mac"`) || !regexp.MustCompile(`"parts": \[\s*"p-one"`).MatchString(text) {
 		t.Fatalf("the Lead reads %s", text)
 	}
 	next := p.state.Plan

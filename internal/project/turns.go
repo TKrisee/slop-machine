@@ -110,7 +110,7 @@ func (e *Engine) contextPacket(ctx context.Context, state *projectState) (string
 	answers, answersErr := e.answers(ctx, state)
 	times, timesErr := e.cfg.Store.WorkTimes(ctx, state.ProjectID)
 	settings, settingsErr := e.cfg.Store.Settings(ctx)
-	computers, computersErr := e.computerViews(ctx, state.ProjectID, settings)
+	computers, computersErr := e.computerViews(ctx, state, settings)
 	if err := errors.Join(tipErr, dirErr, answersErr, timesErr, settingsErr, computersErr); err != nil {
 		return "", err
 	}

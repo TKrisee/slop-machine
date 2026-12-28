@@ -186,6 +186,7 @@ type blocker struct {
 	Access   string `json:"access,omitempty"`
 	What     string `json:"what,omitempty"`
 	WaitsFor string `json:"waits_for,omitempty"` // another worker's name
+	TurnHere bool   `json:"turn_here,omitempty"` // it waits for what others use on this computer
 }
 
 type workerReport struct {
