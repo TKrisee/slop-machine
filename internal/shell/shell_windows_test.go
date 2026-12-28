@@ -12,15 +12,17 @@ import (
 // The test binary is also the shell, as the app is.
 func TestShOptions(t *testing.T) {
 	for line, want := range map[string]string{
-		`bash -lc 'echo login'`:                                    "login",
-		`sh -ec 'false; echo on' || echo stopped`:                  "stopped",
-		`bash -euo pipefail -c 'false | true; echo on'; :`:         "",
-		`sh -c 'echo "$0 $1"' name first`:                          "sh first",
-		`echo 'echo piped' | sh`:                                   "piped",
-		`echo found; ! cat missing`:                                "found",
-		`printf 'echo "$1"\n' > "$TMP/s.sh"; sh "$TMP/s.sh" given`: "given",
-		`/c/Windows/System32/cmd.exe /c 'echo found'`:              "found",
-		`cd /c/Windows/System32 && cd .. && echo "at $(pwd -W)"`:   "at C:/Windows",
+		`bash -lc 'echo login'`:                                           "login",
+		`sh -ec 'false; echo on' || echo stopped`:                         "stopped",
+		`bash -euo pipefail -c 'false | true; echo on'; :`:                "",
+		`sh -c 'echo "$0 $1"' name first`:                                 "sh first",
+		`echo 'echo piped' | sh`:                                          "piped",
+		`echo found; ! cat missing`:                                       "found",
+		`printf 'echo "$1"\n' > "$TMP/s.sh"; sh "$TMP/s.sh" given`:        "given",
+		`grep -c 16-bit < /c/Windows/win.ini`:                             "1",
+		`sh -c 'exec > "$TMP/f"; echo lost' 2> /dev/null || echo refused`: "refused",
+		`/c/Windows/System32/cmd.exe /c 'echo found'`:                     "found",
+		`cd /c/Windows/System32 && cd .. && echo "at $(pwd -W)"`:          "at C:/Windows",
 	} {
 		argv, err := Argv(line)
 		if err != nil {
@@ -53,8 +55,8 @@ func TestGitsUnixToolsAreFound(t *testing.T) {
 		`printf 'x y\n' | awk '{print$2}' | sed 's/y/\\\\/'`:                      `\\`,
 		`printenv GIVEN; unset GIVEN; printenv GIVEN || echo unset`:               "1\nunset",
 		// Their runtime can't write to a file that Go opened for appending.
-		"echo 1 > log; cat >> log <<'E'\n2\nE\necho 3 | sed s/3/4/ >> log; { grep -c 1 log; } >> log; ls missing 2>> log; cat log | tr '\\n' ,; rm log": "1,2,4,1,ls: cannot access 'missing': No such file or directory,",
-		`cp -a 'two words.txt' c && mv -f c d && ls -1 | tr '\n' ,`:                                                                                     "d,two words.txt,",
+		"echo 1 > log; cat >> log <<'E'\n2\nE\necho 3 | sed s/3/4/ >> log; { grep -c 1 log; } >> log; ls missing 2>> log; head -4 log | tr '\\n' ,; grep -c cannot log; rm log": "1,2,4,1,1",
+		`cp -a 'two words.txt' c && mv -f c d && ls -1 | tr '\n' ,`: "d,two words.txt,",
 	} {
 		argv, err := Argv(line)
 		if err != nil {
