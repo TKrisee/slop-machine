@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"maps"
 
@@ -55,14 +54,10 @@ func (s *Store) SaveMCPOAuth(ctx context.Context, id, target string, credentials
 	}
 	signedIn, before := credentials != nil, meta.SignedIn
 	meta.SignedIn = &signedIn
-	data, err := json.Marshal(meta)
-	if err != nil {
-		return err
-	}
 	defer s.wakeForAccess()
 	return s.write(ctx, func(tx *sql.Tx) error {
 		save := func() error {
-			_, err := tx.ExecContext(ctx, "UPDATE mcp_servers SET data=? WHERE id=?", data, id)
+			_, err := tx.ExecContext(ctx, "UPDATE mcp_servers SET data=? WHERE id=?", asJSON{meta}, id)
 			return err
 		}
 		if before != nil && *before == signedIn {

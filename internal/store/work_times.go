@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"time"
 )
@@ -31,26 +30,19 @@ func (c Clock) minutes() int { return (c.run(false).Worked + 59) / 60 }
 // runMilestone runs the clock of a part's milestone while any of its workers does.
 func runMilestone(ctx context.Context, tx *sql.Tx, part Part) error {
 	var working bool
-	var data []byte
+	var milestone Milestone
 	err := tx.QueryRowContext(ctx, `SELECT data,EXISTS(SELECT 1 FROM project_parts p JOIN project_members w ON w.id='worker:'||p.id
 WHERE p.project_id=m.project_id AND p.milestone=m.number AND json_extract(CAST(w.data AS TEXT),'$.state')='running')
-FROM project_milestones m WHERE project_id=? AND number=?`, part.ProjectID, part.Milestone).Scan(&data, &working)
+FROM project_milestones m WHERE project_id=? AND number=?`, part.ProjectID, part.Milestone).Scan(asJSON{&milestone}, &working)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil // a plan without a roadmap
-	}
-	var milestone Milestone
-	if err == nil {
-		err = json.Unmarshal(data, &milestone)
 	}
 	clock := milestone.run(working)
 	if err != nil || clock == milestone.Clock {
 		return err
 	}
 	milestone.Clock = clock
-	data, err = json.Marshal(milestone)
-	if err == nil {
-		_, err = tx.ExecContext(ctx, "UPDATE project_milestones SET data=? WHERE id=?", data, milestone.ID)
-	}
+	_, err = tx.ExecContext(ctx, "UPDATE project_milestones SET data=? WHERE id=?", asJSON{milestone}, milestone.ID)
 	return err
 }
 
@@ -81,12 +73,8 @@ type PartTime struct {
 func (s *Store) WorkTimes(ctx context.Context, projectID string) ([]MilestoneTime, error) {
 	times, err := queryAll(ctx, s.db, func(row scanner) (MilestoneTime, error) {
 		var out MilestoneTime
-		var data []byte
-		if err := row.Scan(&out.Project, &out.About, &data); err != nil {
-			return out, err
-		}
 		var milestone Milestone
-		err := json.Unmarshal(data, &milestone)
+		err := row.Scan(&out.Project, &out.About, asJSON{&milestone})
 		out.About, out.Milestone, out.State, out.Minutes = excerpt(out.About, 300), milestone.Title, milestone.State, milestone.minutes()
 		out.projectID, out.number = milestone.ProjectID, milestone.Index
 		return out, err
@@ -97,13 +85,9 @@ ORDER BY m.project_id=? DESC, m.rowid DESC LIMIT 20`, projectID)
 	for i := range times {
 		var partsErr error
 		times[i].Parts, partsErr = queryAll(ctx, s.db, func(row scanner) (PartTime, error) {
-			var partData, workerData []byte
 			var part Part
 			var worker Member
-			if err := row.Scan(&partData, &workerData); err != nil {
-				return PartTime{}, err
-			}
-			err := errors.Join(json.Unmarshal(partData, &part), json.Unmarshal(workerData, &worker))
+			err := row.Scan(asJSON{&part}, asJSON{&worker})
 			return PartTime{Part: part.Title, Minutes: worker.minutes(), Status: part.Status, Model: part.Model, Effort: part.Effort}, err
 		}, `SELECT p.data,w.data FROM project_parts p JOIN project_members w ON w.id='worker:'||p.id
 WHERE p.project_id=? AND p.milestone=? AND json_extract(CAST(p.data AS TEXT),'$.status')<>'cancelled' ORDER BY p.rowid`, times[i].projectID, times[i].number)

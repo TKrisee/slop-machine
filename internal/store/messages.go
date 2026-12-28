@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/rand"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -30,26 +29,19 @@ func scanMessage(row scanner) (Message, error) {
 	var message Message
 	var date, editedAt string
 	var consumedBefore, replyDeleted, handled bool
-	var rawReactions, rawAttachments []byte
 	var reactions []string
 	var reply ReplyRef
-	var card, rawInteraction []byte
+	var interaction messageInteraction
 	err := row.Scan(&message.ID, &message.ClientID, &message.ChannelID,
 		&message.Author.Kind, &message.Author.ID, &message.Author.Name, &message.Author.Provider, &message.Author.Model,
-		&date, &message.Kind, &message.Text, &message.Ping, &message.MentionsMe, &message.Seq, &card, &message.ProjectChannelID,
-		&message.ThreadOf, &rawInteraction, &message.Detail, &handled, &message.Pinned, &message.Deleted, &editedAt, &consumedBefore,
-		&reply.MessageID, &reply.Seq, &reply.AuthorName, &reply.AuthorKind, &reply.Excerpt, &replyDeleted, &reply.HasAttachment, &rawAttachments, &rawReactions)
+		&date, &message.Kind, &message.Text, &message.Ping, &message.MentionsMe, &message.Seq, asJSON{&message.Card}, &message.ProjectChannelID,
+		&message.ThreadOf, asJSON{&interaction}, &message.Detail, &handled, &message.Pinned, &message.Deleted, &editedAt, &consumedBefore,
+		&reply.MessageID, &reply.Seq, &reply.AuthorName, &reply.AuthorKind, &reply.Excerpt, &replyDeleted, &reply.HasAttachment, asJSON{&message.Attachments}, asJSON{&reactions})
 	if err != nil {
 		return Message{}, recordError(err)
 	}
 	message.At, err = time.Parse(time.RFC3339Nano, date)
 	if err != nil {
-		return Message{}, err
-	}
-	if err := json.Unmarshal(rawAttachments, &message.Attachments); err != nil {
-		return Message{}, err
-	}
-	if err := json.Unmarshal(rawReactions, &reactions); err != nil {
 		return Message{}, err
 	}
 	message.Reactions = make([]Reaction, len(reactions))
@@ -66,22 +58,10 @@ func scanMessage(row scanner) (Message, error) {
 	if message.Deleted {
 		message.Text = ""
 	}
-	if len(card) != 0 {
-		message.Card = new(MessageCard)
-		if err := json.Unmarshal(card, message.Card); err != nil {
-			return Message{}, err
-		}
-	}
-	if len(rawInteraction) != 0 {
-		var interaction messageInteraction
-		if err := json.Unmarshal(rawInteraction, &interaction); err != nil {
-			return Message{}, err
-		}
-		message.TargetMemberID, message.Action = interaction.TargetMemberID, interaction.Action
-		message.Skill, message.Folder = interaction.Skill, interaction.Folder
-		if !message.Deleted {
-			message.Collection = interaction.Collection
-		}
+	message.TargetMemberID, message.Action = interaction.TargetMemberID, interaction.Action
+	message.Skill, message.Folder = interaction.Skill, interaction.Folder
+	if !message.Deleted {
+		message.Collection = interaction.Collection
 	}
 	message.Waiting = !handled && message.waits()
 	if reply.MessageID != "" {
@@ -264,19 +244,12 @@ func insertMessage(ctx context.Context, tx *sql.Tx, message Message) (Message, e
 	if message.ReplyTo != nil {
 		replyID = message.ReplyTo.MessageID
 	}
-	var card []byte
+	var card, interaction any // NULL
 	if message.Card != nil {
-		card, err = json.Marshal(message.Card)
-		if err != nil {
-			return Message{}, err
-		}
+		card = asJSON{message.Card}
 	}
-	var interaction []byte
 	if message.TargetMemberID != "" || message.Action != nil || message.Skill != "" || len(message.Collection) != 0 || message.Folder != "" {
-		interaction, err = json.Marshal(messageInteraction{Skill: message.Skill, TargetMemberID: message.TargetMemberID, Action: message.Action, Collection: message.Collection, Folder: message.Folder})
-		if err != nil {
-			return Message{}, err
-		}
+		interaction = asJSON{messageInteraction{Skill: message.Skill, TargetMemberID: message.TargetMemberID, Action: message.Action, Collection: message.Collection, Folder: message.Folder}}
 	}
 	if _, err := tx.ExecContext(ctx, `
 INSERT INTO messages(id,seq,channel_id,client_id,author_kind,author_id,author_name,created_at,kind,body,reply_to,ping,mentions_me,card,linked_channel_id,author_provider,author_model,interaction,pinned,detail)

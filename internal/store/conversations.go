@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"database/sql"
-	"encoding/json"
 	"path/filepath"
 	"strings"
 	"unicode"
@@ -196,18 +195,9 @@ const projectColumns = `id,name,initials,color,folder,` + statusSQL + `,mileston
 func scanProject(row scanner) (Project, error) {
 	var project Project
 	var milestone MilestoneSummary
-	var mcp, folders, rules []byte
 	err := row.Scan(&project.ID, &project.Name, &project.Icon, &project.Color, &project.Folder,
-		&project.Status, &project.StatusText, &milestone.Index, &milestone.Total, &milestone.Title, &project.Rev, &project.Detail, &project.Profile, &project.Access, &folders, &project.Push, &project.PushAllowed, &project.CreatedFolder, &mcp, &rules)
-	if err == nil {
-		err = json.Unmarshal(rules, &project.Rules)
-	}
-	if err == nil && len(mcp) != 0 {
-		err = json.Unmarshal(mcp, &project.MCPServers)
-	}
-	if err == nil && len(folders) > 0 {
-		err = json.Unmarshal(folders, &project.WarmFolders)
-	}
+		&project.Status, &project.StatusText, &milestone.Index, &milestone.Total, &milestone.Title, &project.Rev, &project.Detail, &project.Profile, &project.Access, asJSON{&project.WarmFolders},
+		&project.Push, &project.PushAllowed, &project.CreatedFolder, asJSON{&project.MCPServers}, asJSON{&project.Rules})
 	if milestone.Index > 0 {
 		project.Milestone = &milestone
 	}

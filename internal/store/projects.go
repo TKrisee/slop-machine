@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -149,11 +148,7 @@ func (s *Store) SaveDelivery(ctx context.Context, input DeliveryInput) (Message,
 			return Message{}, err
 		}
 		if input.Launch != nil {
-			raw, err := json.Marshal(input.Launch)
-			if err != nil {
-				return Message{}, err
-			}
-			if _, err := tx.ExecContext(ctx, "INSERT INTO delivery_launches(message_id,spec) VALUES(?,?)", message.ID, raw); err != nil {
+			if _, err := tx.ExecContext(ctx, "INSERT INTO delivery_launches(message_id,spec) VALUES(?,?)", message.ID, asJSON{input.Launch}); err != nil {
 				return Message{}, err
 			}
 		}

@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"io/fs"
 	"net/url"
@@ -106,32 +105,24 @@ func shownCommand(argv []string) string {
 
 func (s *Store) ProjectLaunchTarget(ctx context.Context, projectID string) (LaunchTarget, error) {
 	var target LaunchTarget
-	var raw, card []byte
+	var delivery MessageCard
 	err := s.db.QueryRowContext(ctx, `
 SELECT p.id,p.folder,m.card,l.spec
 FROM projects p JOIN channels c ON c.project_id=p.id JOIN messages m ON m.channel_id=c.id AND m.kind='delivery'
 LEFT JOIN delivery_launches l ON l.message_id=m.id
 WHERE p.id=? ORDER BY m.seq DESC LIMIT 1`, projectID).
-		Scan(&target.ProjectID, &target.Folder, &card, &raw)
+		Scan(&target.ProjectID, &target.Folder, asJSON{&delivery}, asJSON{&target.Spec})
 	if err != nil {
 		return LaunchTarget{}, recordError(err)
 	}
-	var delivery MessageCard
-	if err := json.Unmarshal(card, &delivery); err != nil {
-		return LaunchTarget{}, err
-	}
 	target.MergedCheckSkipped = delivery.MergedCheckSkipped
-	if len(raw) == 0 {
+	if target.Spec == nil {
 		return LaunchTarget{}, ErrNotFound
-	}
-	var spec LaunchSpec
-	if err := json.Unmarshal(raw, &spec); err != nil {
-		return LaunchTarget{}, err
 	}
 	// A multi-folder launch runs in the delivered folder, while it is still
 	// one of the project's folders.
 	for _, folder := range delivery.Folders {
-		if folder.ID != spec.Folder {
+		if folder.ID != target.Spec.Folder {
 			continue
 		}
 		if folder.ID != MainFolderID {
@@ -145,7 +136,6 @@ WHERE p.id=? ORDER BY m.seq DESC LIMIT 1`, projectID).
 		}
 		target.Folder = folder.Path
 	}
-	target.Spec = &spec
 	return target, nil
 }
 

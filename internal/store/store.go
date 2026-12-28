@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -293,6 +294,22 @@ type scanner interface {
 	Scan(...any) error
 }
 
+// asJSON is a column that keeps what value points at as JSON. NULL leaves
+// that as it is.
+type asJSON struct{ value any }
+
+func (j asJSON) Value() (driver.Value, error) { return json.Marshal(j.value) }
+
+func (j asJSON) Scan(column any) error {
+	switch data := column.(type) {
+	case []byte:
+		return json.Unmarshal(data, j.value)
+	case string:
+		return json.Unmarshal([]byte(data), j.value)
+	}
+	return nil
+}
+
 // queryAll scans every row of a query.
 func queryAll[T any](ctx context.Context, q querier, scan func(scanner) (T, error), query string, args ...any) ([]T, error) {
 	rows, err := q.QueryContext(ctx, query, args...)
@@ -360,11 +377,7 @@ func reserveEvent(ctx context.Context, tx *sql.Tx, channel, kind string) (int64,
 }
 
 func writeEvent(ctx context.Context, tx *sql.Tx, seq int64, payload any) error {
-	data, err := json.Marshal(payload)
-	if err != nil {
-		return err
-	}
-	_, err = tx.ExecContext(ctx, "UPDATE events SET data=? WHERE seq=?", data, seq)
+	_, err := tx.ExecContext(ctx, "UPDATE events SET data=? WHERE seq=?", asJSON{payload}, seq)
 	return err
 }
 

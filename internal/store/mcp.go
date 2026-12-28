@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/rand"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"maps"
 	"net/url"
@@ -163,11 +162,8 @@ type mcpRow struct {
 func (s *Store) mcpRows(ctx context.Context, clause string, args ...any) ([]mcpRow, error) {
 	return queryAll(ctx, s.db, func(scan scanner) (mcpRow, error) {
 		var row mcpRow
-		var data []byte
-		if err := scan.Scan(&row.id, &row.name, &row.revision, &data); err != nil {
-			return row, err
-		}
-		return row, json.Unmarshal(data, &row.meta)
+		err := scan.Scan(&row.id, &row.name, &row.revision, asJSON{&row.meta})
+		return row, err
 	}, "SELECT m.id,m.name,m.revision,m.data FROM mcp_servers m"+clause, args...)
 }
 
@@ -299,13 +295,9 @@ func (s *Store) SaveMCPServers(ctx context.Context, id string, edits map[string]
 	}
 	err = s.write(ctx, func(tx *sql.Tx) error {
 		for _, row := range changes {
-			data, err := json.Marshal(row.meta)
-			if err != nil {
-				return err
-			}
 			if _, err := tx.ExecContext(ctx, `
 INSERT INTO mcp_servers(id,name,data,revision) VALUES(?,?,?,?)
-ON CONFLICT(id) DO UPDATE SET name=excluded.name,data=excluded.data,revision=excluded.revision`, row.id, row.name, data, row.revision); err != nil {
+ON CONFLICT(id) DO UPDATE SET name=excluded.name,data=excluded.data,revision=excluded.revision`, row.id, row.name, asJSON{row.meta}, row.revision); err != nil {
 				return err
 			}
 		}

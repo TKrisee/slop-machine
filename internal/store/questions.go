@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -143,13 +142,9 @@ func option(card *QuestionCard, id string) *QuestionOption {
 
 func (s *Store) QueueAnswer(ctx context.Context, questionID, clientID, text, optionID string) (Message, error) {
 	var channelID string
-	var raw []byte
-	if err := s.db.QueryRowContext(ctx, "SELECT channel_id,card FROM messages WHERE id=? AND kind='question'", questionID).Scan(&channelID, &raw); err != nil {
-		return Message{}, recordError(err)
-	}
 	var card MessageCard
-	if err := json.Unmarshal(raw, &card); err != nil {
-		return Message{}, err
+	if err := s.db.QueryRowContext(ctx, "SELECT channel_id,card FROM messages WHERE id=? AND kind='question'", questionID).Scan(&channelID, asJSON{&card}); err != nil {
+		return Message{}, recordError(err)
 	}
 	if card.toolCall() {
 		return s.answerCall(ctx, questionID, optionID)
@@ -328,11 +323,7 @@ func projectUpdated(ctx context.Context, tx *sql.Tx, projectID string) error {
 }
 
 func saveQuestionCard(ctx context.Context, tx *sql.Tx, question Message) error {
-	payload, err := json.Marshal(question.Card)
-	if err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, "UPDATE messages SET card=?,pinned=? WHERE id=?", payload, question.Pinned, question.ID); err != nil {
+	if _, err := tx.ExecContext(ctx, "UPDATE messages SET card=?,pinned=? WHERE id=?", asJSON{question.Card}, question.Pinned, question.ID); err != nil {
 		return err
 	}
 	return addEvent(ctx, tx, question.ChannelID, "message.updated", question)

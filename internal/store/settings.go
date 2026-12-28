@@ -64,15 +64,11 @@ type SettingsPatch struct {
 
 func readSettings(ctx context.Context, q querier) (Settings, error) {
 	settings := defaultSettings()
-	var raw []byte
-	err := q.QueryRowContext(ctx, "SELECT data FROM operator_settings").Scan(&raw)
+	err := q.QueryRowContext(ctx, "SELECT data FROM operator_settings").Scan(asJSON{&settings})
 	if errors.Is(err, sql.ErrNoRows) {
 		return settings, nil
 	}
-	if err != nil {
-		return Settings{}, err
-	}
-	return settings, json.Unmarshal(raw, &settings)
+	return settings, err
 }
 
 func setPreference[T any](dst *T, src *T) {
@@ -164,11 +160,7 @@ func (s *Store) UpdateSettingsWithCatalog(ctx context.Context, patch SettingsPat
 }
 
 func writeSettings(ctx context.Context, tx *sql.Tx, settings Settings) error {
-	data, err := json.Marshal(settings)
-	if err != nil {
-		return err
-	}
-	_, err = tx.ExecContext(ctx, "INSERT OR REPLACE INTO operator_settings(id,data) VALUES(1,?)", data)
+	_, err := tx.ExecContext(ctx, "INSERT OR REPLACE INTO operator_settings(id,data) VALUES(1,?)", asJSON{settings})
 	return err
 }
 

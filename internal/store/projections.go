@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"slices"
 	"strconv"
@@ -29,14 +28,8 @@ func readRecords[T any](ctx context.Context, q querier, statement string, args .
 
 func readRecord[T any](row scanner) (T, error) {
 	var item T
-	var data []byte
-	if err := row.Scan(&data); err != nil {
-		return item, recordError(err)
-	}
-	if err := json.Unmarshal(data, &item); err != nil {
-		return item, err
-	}
-	return item, nil
+	err := row.Scan(asJSON{&item})
+	return item, recordError(err)
 }
 
 func (s *Store) SaveProjectPlan(ctx context.Context, projectID string, plan ProjectPlan) error {
@@ -221,11 +214,7 @@ VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data`, part.ID, part
 
 // saveRecord upserts a projection row, its JSON last, and publishes it.
 func saveRecord(ctx context.Context, tx *sql.Tx, channelID, event string, record any, upsert string, keys ...any) error {
-	data, err := json.Marshal(record)
-	if err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, upsert, append(keys, data)...); err != nil {
+	if _, err := tx.ExecContext(ctx, upsert, append(keys, asJSON{record})...); err != nil {
 		return err
 	}
 	return addEvent(ctx, tx, channelID, event, record)
