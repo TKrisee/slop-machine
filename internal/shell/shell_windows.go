@@ -23,8 +23,15 @@ import (
 // runtimeFile is in the folder of every Unix tool that comes with Git.
 const runtimeFile = "msys-2.0.dll"
 
-// drive begins a path as Git Bash writes it.
-var drive = regexp.MustCompile(`^/([A-Za-z])(/|$)`)
+var drive = regexp.MustCompile(`^/[A-Za-z](/|$)`)
+
+// onDrive turns /c/folder, as Git Bash writes it, into C:/folder.
+func onDrive(path string) string {
+	if !drive.MatchString(path) {
+		return path
+	}
+	return strings.ToUpper(path[1:2]) + ":/" + strings.TrimPrefix(path[2:], "/")
+}
 
 func init() {
 	if len(os.Args) < 2 || os.Args[1] != internalArg {
@@ -100,12 +107,13 @@ func run(args []string) error {
 		interp.Params(append(append(settings, "--"), args...)...),
 		interp.CallHandler(func(ctx context.Context, args []string) ([]string, error) {
 			// What works in Git Bash: /c/folder for a program and with cd, and
-			// pwd -W for the folder as C:/folder.
-			args[0] = drive.ReplaceAllString(args[0], "$1:/")
+			// pwd -W for the folder as C:/folder. In its own name cmd.exe takes
+			// a slash for an option.
+			args[0] = filepath.FromSlash(onDrive(args[0]))
 			if slices.Equal(args, []string{"pwd", "-W"}) {
 				args = []string{"echo", filepath.ToSlash(interp.HandlerCtx(ctx).Dir)}
 			} else if args[0] == "cd" && len(args) > 1 {
-				args[len(args)-1] = drive.ReplaceAllString(args[len(args)-1], "$1:/")
+				args[len(args)-1] = onDrive(args[len(args)-1])
 			}
 			return args, nil
 		}),
