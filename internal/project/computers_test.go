@@ -1168,6 +1168,30 @@ func TestAPartWaitsForTheTrialOfTheOnlyComputerThatCanDoIt(t *testing.T) {
 	delivered(t, p)
 }
 
+// A part may wait for the answer, so what ends a trial early doesn't end them.
+func TestATrialThatCouldNotBeginIsMadeAgain(t *testing.T) {
+	t.Parallel()
+	p, _ := sharedParts(t, 1, nil, "p-one")
+	if err := p.db.AskAllAgain(t.Context(), "pc"); err != nil {
+		t.Fatal(err)
+	}
+	var again time.Time
+	due := func() []trial {
+		return p.engine.newTrials(t.Context(), p.state, nil, func(at time.Time) { again = at })
+	}
+	trials := due()
+	if len(trials) != 1 {
+		t.Fatalf("%+v", trials)
+	}
+	trials[0].members = []workspace.Project{{Folder: t.TempDir()}}
+	if err := p.engine.tryThere(t.Context(), trials[0]); err == nil {
+		t.Fatal("it began in a folder without a project")
+	}
+	if later := due(); len(later) != 0 || time.Until(again) > time.Minute || time.Until(again) < 30*time.Second {
+		t.Errorf("%+v, again at %v", later, again)
+	}
+}
+
 // A task that can't go to a computer says nothing about the project there.
 func TestATrialIsAboutWorkThatCanGoThere(t *testing.T) {
 	t.Parallel()

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -29,6 +28,7 @@ const (
 	// limitedAgain is when an agent that had no allowance left is asked again.
 	limitedAgain = time.Hour
 	untriedThere = "An agent couldn't try it out there."
+	trialPrefix  = "ready:" // of the engine's name for one, then the computer, a colon and the channel
 )
 
 type readyReport struct {
@@ -45,13 +45,6 @@ type trial struct {
 	key                  string
 }
 
-func trialKey(computerID, channelID string) string {
-	if computerID == "" {
-		return "ready:"
-	}
-	return "ready:" + computerID + ":" + channelID
-}
-
 // newTrials are the ones a project needs now. busy has those that run: each
 // computer looks at one project after the other.
 func (e *Engine) newTrials(ctx context.Context, s *projectState, busy map[string]bool, wakeAt func(time.Time)) (trials []trial) {
@@ -63,14 +56,15 @@ func (e *Engine) newTrials(ctx context.Context, s *projectState, busy map[string
 		return nil
 	}
 	for _, c := range e.computers()[1:] {
-		key := trialKey(c.ID, s.ChannelID)
+		key := trialPrefix + c.ID + ":" + s.ChannelID
 		_, tried := settings.ProjectReadiness[s.ProjectID][c.ID]
 		e.activeMu.Lock()
 		later := e.askLater[key]
 		e.activeMu.Unlock()
-		working := slices.ContainsFunc(slices.Collect(maps.Keys(busy)), func(other string) bool {
-			return busy[other] && strings.HasPrefix(other, trialKey(c.ID, ""))
-		})
+		working := false
+		for other := range busy {
+			working = working || strings.HasPrefix(other, trialPrefix+c.ID+":")
+		}
 		if tried || working || !c.Reachable || !c.Disk {
 			continue
 		}
@@ -98,8 +92,16 @@ func (e *Engine) newTrials(ctx context.Context, s *projectState, busy map[string
 }
 
 // tryThere asks, and keeps the answer, which a part may wait for.
-func (e *Engine) tryThere(ctx context.Context, t trial) error {
-	defer func() { e.activeMu.Lock(); e.wakeBuild(t.channelID); e.activeMu.Unlock() }()
+func (e *Engine) tryThere(ctx context.Context, t trial) (failure error) {
+	again := time.Minute
+	defer func() {
+		e.activeMu.Lock()
+		defer e.activeMu.Unlock()
+		if failure != nil && ctx.Err() == nil {
+			e.askLater[t.key] = time.Now().Add(again)
+		}
+		e.wakeBuild(t.channelID)
+	}()
 	var folders []workspace.Checkout
 	for _, project := range t.members {
 		tip, err := e.cfg.Workspaces.InternalTip(ctx, project)
@@ -131,10 +133,8 @@ func (e *Engine) tryThere(ctx context.Context, t trial) error {
 	case errors.Is(err, bench.ErrAway):
 		return nil // once it is back
 	case len(limitedProviders(err)) != 0:
-		e.activeMu.Lock()
-		e.askLater[t.key] = time.Now().Add(limitedAgain)
-		e.activeMu.Unlock()
-		return nil
+		again = limitedAgain
+		return err
 	case err != nil:
 		slog.Warn("An agent couldn't find out whether a project can be worked on", "project", t.projectID, "computer", t.on.Name, "error", err)
 		found.Ready, found.Missing = false, untriedThere

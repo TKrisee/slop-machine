@@ -60,7 +60,7 @@ type Engine struct {
 	publishAt map[string]time.Time            // when finished work that isn't online yet is tried again, by channel
 	behind    map[string]int                  // finished changes the customer's folder doesn't have, by project
 	tasks     map[string][]time.Time          // when each computer was given work lately
-	askLater  map[string]time.Time            // when an agent whose allowance was used up looks at a project again, by trialKey
+	askLater  map[string]time.Time            // when an agent that could not try a project out does it again, by its key
 }
 
 type projectState struct {
@@ -455,7 +455,7 @@ func (e *Engine) Run(stop context.Context) (runErr error) {
 				}
 				if cmd == "stop" { // Remove ends all of the project's jobs below
 					for key := range busy {
-						if strings.HasPrefix(key, trialKey("", "")) && strings.HasSuffix(key, ":"+message.ChannelID) {
+						if strings.HasPrefix(key, trialPrefix) && strings.HasSuffix(key, ":"+message.ChannelID) {
 							e.preempt(key, "stop")
 						}
 					}
@@ -554,11 +554,7 @@ func (e *Engine) Run(stop context.Context) (runErr error) {
 					}
 				}
 				for _, trial := range e.newTrials(ctx, state, busy, wakeAt) {
-					id := trialKey(trial.on.ID, key)
-					if failed[id] {
-						continue
-					}
-					start(id, id, true, func(jobCtx context.Context) error { return e.tryThere(jobCtx, trial) })
+					start(trial.key, trial.key, true, func(jobCtx context.Context) error { return e.tryThere(jobCtx, trial) })
 				}
 				if busy[key] {
 					continue
