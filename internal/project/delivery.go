@@ -372,7 +372,7 @@ func (e *Engine) reviewDelivery(ctx context.Context, s *projectState) error {
 	// The lead was opened with these candidates' folders; the next turn opens afresh.
 	defer e.releaseLead(s.ProjectID)
 
-	evidence := "Each part passed its own check, and no single check covers the combined work; do not claim it was checked as a whole."
+	evidence := "Each part passed its own check, and there was no separate check of the combined work; do not claim there was one."
 	if intent.Check != nil {
 		evidence = fmt.Sprintf("The verified check %q succeeded; output:\n%s\n%s", intent.Check.Command, intent.Check.Stdout, intent.Check.Stderr)
 	}
