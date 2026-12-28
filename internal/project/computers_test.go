@@ -489,6 +489,15 @@ func TestWhoGetsWork(t *testing.T) {
 	if got := choose(list, demand{}, allocation{only: "pc", since: now.Add(-time.Minute)}, now); got.awaited.ID != "pc" {
 		t.Errorf("an app that has just started doesn't give a computer time to connect: %+v", got)
 	}
+	list[1] = bench.Computer{ID: "pc", Name: "PC", System: "windows"} // all that is known before that
+	for _, d := range []demand{{system: "windows"}, {servers: []string{"assets"}}} {
+		if got := choose(list, d, allocation{since: now.Add(-time.Minute)}, now); got.awaited.ID != "pc" {
+			t.Errorf("a part that needs %+v doesn't wait for it to connect: %+v", d, got)
+		}
+	}
+	if got := choose(list, demand{system: "plan9"}, allocation{since: now.Add(-time.Minute)}, now); got.ID != "" || got.awaited.ID != "" {
+		t.Errorf("a part waits for a system that nobody has: %+v", got)
+	}
 }
 
 // Ten parts that start together don't all go to the computer that was free.

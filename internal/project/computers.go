@@ -113,11 +113,11 @@ func choose(list []bench.Computer, d demand, a allocation, now time.Time) (c cho
 	if c.ID != "" {
 		return c
 	}
-	for _, computer := range list[1:] { // the only one that can may be away, or still tried out
+	for _, computer := range list[1:] { // the only one that can may be away, still tried out, or not heard of since the start
 		there, until := computer, givenUp(computer, a.since)
 		there.Reachable = true
 		found, tried := a.ready[computer.ID]
-		if only < 0 && !d.installs && d.lacks(there) == "" && found.Ready == tried && until.After(now) && until.After(c.until) {
+		if only < 0 && !d.installs && (d.lacks(there) == "" || computer.Seen.IsZero() && cmp.Or(d.system, computer.System) == computer.System) && found.Ready == tried && until.After(now) && until.After(c.until) {
 			c.awaited, c.until = computer, until
 		}
 	}
