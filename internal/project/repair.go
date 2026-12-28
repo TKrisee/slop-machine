@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -112,21 +113,25 @@ func (e *Engine) settled(ctx context.Context, s *projectState, out leadTurn, hea
 	open, openErr := e.cfg.Store.OpenQuestions(ctx, s.ChannelID)
 	waits, waitsErr := e.waits(ctx, s)
 	err = errors.Join(err, openErr, waitsErr)
-	for _, wait := range out.Waiting {
-		if waits[wait.Part] = wait.On; !slices.Contains(stopped, wait.Part) {
-			err = errors.Join(err, fmt.Errorf("waiting names %q, which isn't a part that stopped", wait.Part))
-		}
-	}
 	writes := func(name string) bool {
 		return slices.ContainsFunc(out.Replies, func(r reply) bool {
 			return slices.ContainsFunc(r.To, func(to string) bool { return strings.EqualFold(to, name) })
 		})
 	}
+	maps.DeleteFunc(waits, func(id, _ string) bool { // who gets a message goes on
+		worker, err := e.cfg.Store.Member(ctx, s.ProjectID, workerID(s.partID(id)))
+		return err == nil && writes(worker.Name)
+	})
+	for _, wait := range out.Waiting {
+		if waits[wait.Part] = wait.On; !slices.Contains(stopped, wait.Part) {
+			err = errors.Join(err, fmt.Errorf("waiting names %q, which isn't a part that stopped", wait.Part))
+		}
+	}
 	for _, id := range stopped {
 		worker, memberErr := e.cfg.Store.Member(ctx, s.ProjectID, workerID(s.partID(id)))
 		if waits[id] != "" {
 			if !s.canWait(waits, id, open) && e.came(ctx, s, waits[id]) == "" {
-				err = errors.Join(err, fmt.Errorf("the part %s can't wait for %q: name an unfinished part that doesn't need this one, or the ID of an open question", id, waits[id]))
+				err = errors.Join(err, fmt.Errorf("the part %s can't wait for %q: name an unfinished part that doesn't wait for this one or need it, or the ID of an open question. When two wait for each other, write to the worker who goes first", id, waits[id]))
 			}
 			if writes(worker.Name) {
 				err = errors.Join(err, fmt.Errorf("a reply to %s starts the part %s again: send it, or let the part wait", worker.Name, id))

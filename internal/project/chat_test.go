@@ -1370,15 +1370,19 @@ func TestAPartRestsUntilAnotherWorkerIsReady(t *testing.T) {
 			t.Fatalf("paused %v, the Lead has %d notes, it rests %v", s.paused(), len(f.waiting()), rests(main))
 		}
 	}
+	stops(tests, main)
+	if len(f.waiting()) != 1 {
+		t.Error("the Lead doesn't hear of two that wait for each other")
+	}
 	if _, err := f.cfg.Store.SendAppMessage(ctx, store.AppMessageInput{ChannelID: s.ChannelID, ClientID: "ready", TargetMemberID: workerID(s.partID(main.ID)), Text: "I'm done here."}); err != nil {
 		t.Fatal(err)
 	}
 	if rests(main) {
 		t.Error("the other one's word doesn't end the wait")
 	}
-	stops(tests, main)
-	if len(f.waiting()) != 2 {
-		t.Error("the Lead doesn't hear of two that wait for each other")
+	stops(tests, main) // which hasn't started yet, such as in a paused project
+	if len(f.waiting()) != 2 || !rests(tests) {
+		t.Error("a wait that is over still makes a circle")
 	}
 	if err := f.partStopped(ctx, s, partResult{part: main, awaits: "Worker 2", err: errors.New("the session didn't end")}); err != nil || len(f.waiting()) != 3 {
 		t.Errorf("a failure hides behind the wait: %v", err)
@@ -1415,6 +1419,18 @@ func TestWhatAStoppedPartCanWaitFor(t *testing.T) {
 		if try(out) == nil {
 			t.Errorf("it waits for %s", what)
 		}
+	}
+	other, err := f.cfg.Store.Member(ctx, s.ProjectID, workerID(s.partID(tests)))
+	if err := errors.Join(err, f.rest(ctx, s, tests, main)); err != nil {
+		t.Fatal(err)
+	}
+	if err := try(on(tests)); err == nil || !strings.Contains(err.Error(), "write to the worker who goes first") {
+		t.Errorf("two wait for each other, and the Lead hears: %v", err)
+	}
+	first := on(tests)
+	first.Replies = []reply{{To: []string{other.Name}, Text: "You go first."}}
+	if err := try(first); err != nil {
+		t.Errorf("the Lead can't say who goes first: %v", err)
 	}
 	s.Plan.Parts[1].Dependencies = []string{main}
 	if try(on(tests)) == nil {

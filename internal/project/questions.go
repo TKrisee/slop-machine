@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 
@@ -80,14 +79,9 @@ func (e *Engine) heldParts(ctx context.Context, s *projectState) (held []string,
 		}
 	}
 	waits, err := e.waits(ctx, s)
-	pending, pendingErr := e.cfg.Store.PendingProjectInputs(ctx)
-	if errors.Join(err, pendingErr) != nil {
+	if err != nil {
 		return nil, true
 	}
-	maps.DeleteFunc(waits, func(id, _ string) bool { // a message ends the wait
-		worker := workerID(store.ProjectPartID(s.ProjectID, s.Plan.Milestone.Number, id))
-		return slices.ContainsFunc(pending, func(m store.Message) bool { return m.TargetMemberID == worker && !isNonWorkInput(m) })
-	})
 	for id := range waits {
 		if s.canWait(waits, id, cards) {
 			held = append(held, id)
@@ -96,17 +90,21 @@ func (e *Engine) heldParts(ctx context.Context, s *projectState) (held []string,
 	return held, false
 }
 
-// waits is what the unfinished parts wait for, both by ID.
+// waits is what the unfinished parts wait for, both by ID. A message to a part's
+// worker ends its wait, also when the part can't start yet.
 func (e *Engine) waits(ctx context.Context, s *projectState) (map[string]string, error) {
 	waits := map[string]string{}
 	stored, err := e.cfg.Store.PartWaits(ctx, s.ProjectID, s.Plan.Milestone.Number)
+	pending, pendingErr := e.cfg.Store.PendingProjectInputs(ctx)
 	for _, part := range s.Plan.Parts {
-		on := stored[store.ProjectPartID(s.ProjectID, s.Plan.Milestone.Number, part.ID)]
-		if _, done := s.Completed[part.ID]; on != "" && !done {
+		id := store.ProjectPartID(s.ProjectID, s.Plan.Milestone.Number, part.ID)
+		_, done := s.Completed[part.ID]
+		if on := stored[id]; on != "" && !done &&
+			!slices.ContainsFunc(pending, func(m store.Message) bool { return m.TargetMemberID == workerID(id) && !isNonWorkInput(m) }) {
 			waits[part.ID] = on
 		}
 	}
-	return waits, err
+	return waits, errors.Join(err, pendingErr)
 }
 
 // canWait reports whether what a part waits for can still come: the answer to

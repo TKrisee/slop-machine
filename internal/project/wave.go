@@ -164,7 +164,7 @@ func (e *Engine) nextParts(ctx context.Context, s *projectState, running map[str
 	if err := e.progress(ctx, s, "running", "Building milestone"); err != nil {
 		return nil, awaited, err
 	}
-	waits, err := e.waits(ctx, s)
+	waits, err := e.cfg.Store.PartWaits(ctx, s.ProjectID, s.Plan.Milestone.Number)
 	if err != nil {
 		return nil, awaited, err
 	}
@@ -172,7 +172,7 @@ func (e *Engine) nextParts(ctx context.Context, s *projectState, running map[str
 		if ready[i], err = e.settlePartSkills(ctx, s, part); err != nil {
 			return ready[:i], awaited, err
 		}
-		ready[i].waited = e.came(ctx, s, waits[part.ID])
+		ready[i].waited = e.came(ctx, s, waits[s.partID(part.ID)])
 	}
 	_, err = e.contextPacket(ctx, s) // with the answers since the last one
 	return ready, awaited, err
