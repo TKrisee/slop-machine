@@ -117,7 +117,7 @@ The launch link carries a one-time token in the `#t=` fragment. The app opens it
 - `POST /api/returned` says that the operator is back at the page, so finished work that isn't online yet is tried again at once. It answers `{ok}`.
 - `POST /api/quit` answers `{ok}` and ends the app. The agents' work goes on at the next start.
 - A computer with projects, or that others belong to, can't become a `helper`, and one that belongs to another can't become `main`: `400` with the reason.
-- Read-only fields: `computers` (`Computer[]`, those that belong to this one), `mainComputer` (the one this computer belongs to, with its `address`), `projectReadiness` (per project ID and computer ID: `ready`, `missing` with what isn't there in an agent's words, about 300 characters at most, and `at`; without an entry nobody has tried it), `projectTools` (per project ID the tools the operator decided about, as `{server, role, tool, allow}`; `POST /api/project/tool` and the cards change it), `providers` (CLI, version, sign-in state, models), `storage` (`appDataGB`, `freeGB`, `freeFloorGB`, `atFreeFloor`), `startPort`, `activePort`, `appVersion`, `appCommit`.
+- Read-only fields: `computers` (`Computer[]`, those that belong to this one), `mainComputer` (the one this computer belongs to, with its `address`), `projectReadiness` (per project ID and computer ID: `ready`, `missing` with what isn't there in an agent's words, about 300 characters at most, and `at`; without an entry nobody has tried it), `projectTools` (per project ID the tools the operator decided about, as `{server, role, tool, allow}`; `POST /api/project/tool` and the cards change it), `providers` (CLI, version, sign-in state, `account` as in `ComputerNow`, models), `storage` (`appDataGB`, `freeGB`, `freeFloorGB`, `atFreeFloor`), `startPort`, `activePort`, `appVersion`, `appCommit`.
 
 ## Computers
 
@@ -133,8 +133,8 @@ The launch link carries a one-time token in the `#t=` fragment. The app opens it
 | `POST /api/computers/leave` | `{}`. The main computer takes this one off its list, when it can be reached | `{ok}` |
 
 - What a change did arrives as a `computers` event, and what is saved of it also as `settings.updated`.
-- `ComputerNow`: `id`, `name`, `system` (`darwin`, `linux`, `windows`), `state`, `since` (of being away), `version` of the app there, `problem` (why it couldn't get the main computer's newer version), `busy` (`processor` and `memory` in percent, once measured), `work` (`{project, who, doing, since?}[]`, names for the operator; trying out a project is work too) and `trying` (the IDs of the projects it is trying out now).
-- `state` is `connected`, `connecting`, `away`, `outdated` (it has another version of the app) or `removed` (only of `main`: it has removed this computer).
+- `ComputerNow`: `id`, `name`, `system` (`darwin`, `linux`, `windows`), `state`, `since` (of being away), `version` of the app there, `problem` (why it couldn't get the main computer's newer version), `accounts` (what `codex` and `claude` work with there: an e-mail address, `an API key` or `an account without a name`), `differ` (those of the two that work with another account there than here), `busy` (`processor` and `memory` in percent, once measured), `work` (`{project, who, doing, since?}[]`, names for the operator; trying out a project is work too) and `trying` (the IDs of the projects it is trying out now).
+- `state` is `connected`, `connecting`, `away`, `outdated` (it has another version of the app), `account` (Codex or Claude works with another account there, so no work goes there) or `removed` (only of `main`: it has removed this computer).
 - When something doesn't work the answer is `400` with a sentence for the operator: a wrong code, one that doesn't work any more, nothing at the address, an address in another network, or another version.
 - Removing a computer also removes its entries in `projectComputers` and `projectReadiness`.
 

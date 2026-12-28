@@ -36,7 +36,7 @@ func runtimeWith(t *testing.T, accounts map[string]account) *providerRuntime {
 	for _, name := range []string{"codex", "claude"} {
 		if state, ok := accounts[name]; ok {
 			state.status.Provider, state.status.Installed = name, true
-			p.providers = append(p.providers, &provider{name: name, cli: stubCLI{}, read: func(context.Context, *account) {}, state: state})
+			p.providers = append(p.providers, &provider{name: name, cli: stubCLI{}, read: func(context.Context, providerCLI, *account) {}, state: state})
 		}
 	}
 	return p

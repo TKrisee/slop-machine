@@ -30,10 +30,11 @@ const (
 
 // Codex answers the app with the operator's whole configuration, API keys
 // included, and is told the token for the app's own tools. Keys and tokens are
-// hidden everywhere, whoever wrote them.
+// hidden everywhere, whoever wrote them, and so is the e-mail address of the
+// operator's account.
 var (
 	settings = []byte(`"origins":{`)
-	token    = regexp.MustCompile(`("Authorization":")[^"]*|((?:\\[nrt]|\b)(?i:bearer |authorization: basic ))[\w.~+/=-]{8,}`)
+	token    = regexp.MustCompile(`("(?:Authorization|email)": ?")[^"]*|((?:\\[nrt]|\b)(?i:bearer |authorization: basic ))[\w.~+/=-]{8,}`)
 )
 
 func hide(text []byte) []byte {

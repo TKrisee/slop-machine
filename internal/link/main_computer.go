@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"net"
 	"net/http"
 	"net/netip"
@@ -35,38 +36,42 @@ type Main struct {
 	settling sync.Mutex
 	again    *time.Timer // after it couldn't listen
 
-	mu      sync.Mutex
-	clients []*client
-	code    *code
-	server  *http.Server // while there is a client or a code
-	port    int
-	closed  bool
+	mu       sync.Mutex
+	accounts map[string]Account // that this computer's providers work with
+	clients  []*client
+	code     *code
+	server   *http.Server // while there is a client or a code
+	port     int
+	closed   bool
 }
 
 type client struct {
 	Paired
-	peer    *Peer
-	version string // when it isn't this one's
-	problem string // why it couldn't get this one's
-	seen    time.Time
-	greeted int // its connections so far, and the one that talks
-	talks   int
+	peer     *Peer
+	version  string // when it isn't this one's
+	problem  string // why it couldn't get this one's
+	accounts map[string]Account
+	ours     map[string]Account // that they were compared with
+	seen     time.Time
+	greeted  int // its connections so far, and the one that talks
+	talks    int
 }
 
 // ClientState is a paired computer as the owner sees it.
 type ClientState struct {
 	Paired
 	Connected bool
-	Seen      time.Time // when it was last connected since the app started
-	Version   string    // the one it has, when it needs this computer's
-	Problem   string    // why it couldn't get that, as it says itself
+	Seen      time.Time          // when it was last connected since the app started
+	Version   string             // the one it has, when it needs this computer's
+	Problem   string             // why it couldn't get that, as it says itself
+	Accounts  map[string]Account // that its providers work with. While they Differ from the ones here it isn't connected
 }
 
 // NewMain starts the main computer's end. With an error it can't listen, and
 // tries that again until it can.
 func NewMain(cfg MainConfig) (*Main, error) {
 	cfg.Config = cfg.ready()
-	m := &Main{cfg: cfg, port: cfg.Port}
+	m := &Main{cfg: cfg, port: cfg.Port, accounts: cfg.Accounts()}
 	for _, paired := range cfg.Clients {
 		m.clients = append(m.clients, &client{Paired: paired})
 	}
@@ -161,13 +166,23 @@ func (m *Main) talk(_ *http.Server, conn *tls.Conn, _ http.Handler) {
 	}
 	c.greeted++
 	turn := c.greeted
-	if asked.Version != m.cfg.Version {
-		c.version, c.problem = plain(asked.Version), asked.Problem // it isn't seen, as nobody can work there
+	refused := asked.Version != m.cfg.Version // it isn't seen, as nobody can work there
+	if refused {
+		c.version, c.problem = plain(asked.Version), asked.Problem
+	} else {
+		if p != nil && left(c.ours, m.accounts) {
+			p.end()
+			p = nil
+		}
+		said.Accounts = m.accounts
+		if refused = len(Differ(m.accounts, asked.Accounts)) != 0; refused {
+			c.version, c.accounts = "", asked.Accounts
+		}
 	}
 	m.mu.Unlock()
-	if asked.Version != m.cfg.Version {
+	if refused {
 		if p != nil {
-			p.end() // it is from before the update
+			p.end() // it is from before the update, or before somebody signed in with another account
 		}
 		_ = writeLine(line, said)
 		m.cfg.Changed()
@@ -191,6 +206,7 @@ func (m *Main) talk(_ *http.Server, conn *tls.Conn, _ http.Handler) {
 		return
 	}
 	c.seen, c.version, c.talks = time.Now(), "", turn
+	c.ours, c.accounts = said.Accounts, asked.Accounts
 	if fresh {
 		if c.peer != nil {
 			c.peer.end()
@@ -246,9 +262,23 @@ func (m *Main) Clients() []ClientState {
 	defer m.mu.Unlock()
 	states := make([]ClientState, len(m.clients))
 	for i, c := range m.clients {
-		states[i] = ClientState{Paired: c.Paired, Seen: c.seen, Version: c.version, Problem: c.problem, Connected: c.peer != nil && c.peer.connected()}
+		states[i] = ClientState{Paired: c.Paired, Seen: c.seen, Version: c.version, Problem: c.problem, Accounts: c.accounts, Connected: c.peer != nil && c.peer.connected()}
 	}
 	return states
+}
+
+// Renew has every client greet again that was compared with other accounts than
+// are here now.
+func (m *Main) Renew() {
+	now := m.cfg.Accounts()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.accounts = now
+	for _, c := range m.clients {
+		if c.peer != nil && !maps.Equal(c.ours, now) {
+			c.peer.drop()
+		}
+	}
 }
 
 // Peer is the conversation with a client, or nil while there is none.

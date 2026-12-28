@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -9,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/TKrisee/slop-machine/internal/link"
 	"github.com/TKrisee/slop-machine/internal/runner"
 	"github.com/TKrisee/slop-machine/internal/shell/shelltest"
 	"github.com/TKrisee/slop-machine/internal/store"
@@ -46,7 +48,7 @@ const claudeModels = `{"models":[
  {"value":"default","resolvedModel":"claude-opus-5-6","displayName":"Default (recommended)","supportedEffortLevels":["low","high"]},
  {"value":"opus","resolvedModel":"claude-opus-5-6","displayName":"Opus 5.6","supportedEffortLevels":["low","high"]},
  {"value":"claude-opus-4-8","resolvedModel":"claude-opus-4-8","displayName":"Opus 4.8","supportedEffortLevels":["low","high"]}],
- "account":{"subscriptionType":"Claude Pro"}}`
+ "account":{"subscriptionType":"Claude Pro","email":"Owner@example.com","organization":"Example"}}`
 
 func TestClaudeReportsItsModelsAndUsage(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
@@ -56,6 +58,9 @@ func TestClaudeReportsItsModelsAndUsage(t *testing.T) {
  "seven_day_opus":null,"extra_usage":{"is_enabled":` + extra + `},"seven_day_breakdown":{"as_of":"` + measured + `"}}}`
 	}
 	got := readFakeClaude(t, claudeModels, limits("43", "false"))
+	if got.who != (link.Account{ID: "owner@example.com", Workspace: "Example"}) || got.status.Account != "owner@example.com" {
+		t.Fatalf("account: %+v", got.who)
+	}
 	if len(got.status.Models) != 1 || got.status.Models[0].ID != "opus" || got.status.Models[0].Label != "Opus 5.6" ||
 		len(got.status.Models[0].Efforts) != 2 || got.status.SignInState != "signed_in" {
 		t.Fatalf("account: %+v", got.status)
@@ -79,7 +84,7 @@ func TestClaudeWithoutASubscription(t *testing.T) {
 		t.Fatalf("signed out: %+v", out)
 	}
 	key := readFakeClaude(t, `{"models":[],"account":{"tokenSource":"none","apiKeySource":"ANTHROPIC_API_KEY"}}`, `{"rate_limits":null}`)
-	if key.status.SignInState != "signed_in" || key.fresh() {
+	if key.status.SignInState != "signed_in" || key.who.ID != anAPIKey || key.fresh() {
 		t.Fatalf("API key: %+v", key)
 	}
 }
@@ -139,7 +144,7 @@ echo '{"type":"control_response","response":{"subtype":"success","request_id":"a
 
 func TestOpenPagesHearOfASignIn(t *testing.T) {
 	p := runtimeWith(t, both(10, 10))
-	p.providers[0].read = func(_ context.Context, a *account) { a.status.Note = "Signed in" }
+	p.providers[0].read = func(_ context.Context, _ providerCLI, a *account) { a.status.Note = "Signed in" }
 	before, err := p.database.Sequence(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -181,6 +186,159 @@ done
 	if len(got.windows) != 2 || got.windows[0] != (store.UsageWindow{Name: "5 h", UsedPct: 27}) || got.windows[1].Name != "week" ||
 		got.windows[1].ResetsAt != time.Unix(reset, 0).UTC().Format(time.RFC3339) || !got.blocked || !got.fresh() {
 		t.Fatalf("usage: %+v", got)
+	}
+}
+
+// An app server keeps the account that it was started with.
+func TestCodexIsStartedAgainAfterASignIn(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("CODEX_HOME", home)
+	signIn := func(account string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(home, "auth.json"), []byte(account), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(filepath.Join(home, "auth.json"), time.Time{}, time.Now().Add(time.Duration(len(account))*time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	signIn("me@private.example")
+	path := fakeCLI(t, filepath.Join(t.TempDir(), "codex"), `[ "$1" = --version ] && echo 'codex-cli 0.177.1' && exit
+account=$(cat "$CODEX_HOME/auth.json")
+while read -r line; do
+ id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
+ result='"result":{}'
+ case "$line" in
+ *'"account/read"'*) result='"result":{"account":{"type":"apiKey"},"requiresOpenaiAuth":true}'
+  [ "$account" = silent ] && result='"error":{"code":-1,"message":"later"}'
+  [ "${account#*@}" != "$account" ] && result='"result":{"account":{"type":"chatgpt","email":"'$account'"},"workspaceRouting":{"chatgptAccountId":"w1"}}' ;;
+ *'"account/rateLimits/read"'*) [ -e "$CODEX_HOME/refused" ] && [ "$(cat "$CODEX_HOME/refused")" = "$account" ] && result='"error":{"code":-32603,"message":"failed to fetch: 401 Unauthorized"}' ;;
+ *'"config/read"'*) result='"result":{"config":{}}' ;;
+ *'"thread/start"'*) result='"result":{"thread":{"id":"t1"}}' ;;
+ esac
+ [ -n "$id" ] && printf '{"id":%s,%s}\n' "$id" "$result"
+done
+`)
+	t.Setenv("PATH", filepath.Dir(path)+string(os.PathListSeparator)+os.Getenv("PATH"))
+	p := runtimeWith(t, nil)
+	discoverProviders(t.Context(), p, "test", t.TempDir())
+	t.Cleanup(func() { _ = p.Close() })
+	first, _ := p.at("codex")
+	if who := p.accounts(false)["codex"]; who != (link.Account{ID: "me@private.example", Workspace: "w1"}) || p.account("codex").status.Account != who.ID {
+		t.Fatalf("%+v", who)
+	}
+	session, err := first.Open(t.Context(), runner.SessionOptions{CWD: t.TempDir(), Role: "worker"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	signIn("Owner@company.example")
+	p.refresh(t.Context())
+	now, who := p.at("codex")
+	if now == first || who.ID != "owner@company.example" {
+		t.Fatalf("it goes on with %+v", who)
+	}
+	time.Sleep(1200 * time.Millisecond)
+	if !first.Available() {
+		t.Fatal("an agent at work lost its server")
+	}
+	if err := session.Close(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for end := time.Now().Add(10 * time.Second); first.Available(); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("the old server stays")
+		}
+	}
+
+	// Codex writes the file itself when it renews its key.
+	if err := os.Chtimes(filepath.Join(home, "auth.json"), time.Time{}, time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	p.refresh(t.Context())
+	if still, _ := p.at("codex"); still != now {
+		t.Fatal("the same account got another server")
+	}
+	// A sign-in that is over is said, and nothing else can be done about it.
+	if err := os.WriteFile(filepath.Join(home, "refused"), []byte("Owner@company.example"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p.refresh(t.Context())
+	if still, _ := p.at("codex"); still != now || !strings.Contains(p.account("codex").status.Note, "codex login") {
+		t.Fatalf("%+v", p.account("codex").status)
+	}
+	// Another key looks like the same account.
+	signIn("key")
+	p.refresh(t.Context())
+	first, _ = p.at("codex")
+	signIn("key 2")
+	p.refresh(t.Context())
+	now, who = p.at("codex")
+	if now == first || who.ID != anAPIKey {
+		t.Fatalf("it goes on with the old key: %+v", who)
+	}
+	// A server that has stopped doesn't stay away, and its account isn't taken for the new one's.
+	signIn("silent")
+	if err := now.Close(); err != nil {
+		t.Fatal(err)
+	}
+	p.refresh(t.Context())
+	again, who := p.at("codex")
+	if again == now || !again.Available() || who.ID != "" || p.account("codex").status.Note != "" {
+		t.Fatalf("%+v", p.account("codex"))
+	}
+}
+
+func TestASignOutCountsOnlyWhenItLasts(t *testing.T) {
+	p := runtimeWith(t, both(10, 10))
+	codex := p.provider("codex")
+	codex.state.status.SignInState = "signed_in"
+	codex.read = func(_ context.Context, _ providerCLI, a *account) { a.status.SignInState = "signed_out" }
+	for _, want := range []string{"signed_in", "signed_in", "signed_out"} {
+		if want == "signed_out" {
+			codex.out = codex.out.Add(-2 * time.Minute)
+		}
+		if p.refresh(t.Context()); p.account("codex").status.SignInState != want {
+			t.Fatalf("not %s: %+v", want, p.account("codex").status)
+		}
+	}
+}
+
+// working is a CLI whose agents end their turns at once.
+type working struct{ stubCLI }
+
+func (working) Open(context.Context, runner.SessionOptions) (runner.Channel, error) {
+	return atOnce{}, nil
+}
+
+type atOnce struct{}
+
+func (atOnce) Close(context.Context) error { return nil }
+
+func (atOnce) Start(context.Context, runner.TurnOptions) (*runner.Turn, error) {
+	turn, send := runner.NewTurn(nil, nil)
+	send(runner.Event{Kind: runner.EventEnd, Outcome: runner.OutcomeCompleted})
+	return turn, nil
+}
+
+func TestALeadGoesOnWithTheNewAccount(t *testing.T) {
+	p := runtimeWith(t, both(10, 10))
+	for _, provider := range p.providers {
+		provider.cli = working{}
+	}
+	for role, want := range map[string]error{"lead": runner.ErrChannelPolicyChanged, "worker": nil} {
+		opts, err := p.resolve(t.Context(), runner.SessionOptions{Role: role, Provider: "codex", Model: "astra", Effort: "low", CWD: t.TempDir()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		channel, err := p.Open(t.Context(), opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p.provider(opts.Provider).state.who = link.Account{ID: role + "@example.com"}
+		if _, err := channel.Start(t.Context(), runner.TurnOptions{}); !errors.Is(err, want) {
+			t.Fatalf("%s: %v", role, err)
+		}
 	}
 }
 

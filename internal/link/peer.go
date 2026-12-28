@@ -258,6 +258,15 @@ func (p *Peer) connected() bool {
 	return p.wire != nil
 }
 
+// drop ends the connection, after which the client greets again.
+func (p *Peer) drop() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.wire != nil {
+		p.wire.stop()
+	}
+}
+
 // end ends the conversation, its calls on both sides and its connection.
 func (p *Peer) end() {
 	p.mu.Lock()

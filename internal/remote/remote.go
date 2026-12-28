@@ -46,11 +46,13 @@ type Config struct {
 	// Listen is where a main computer waits for the others: link.DefaultPort in
 	// the whole local network, unless it is a host and a port. With 127.0.0.1
 	// only copies of the app on this computer can join.
-	Listen    string
-	Bench     *bench.Config      // for the agents here, also when they work for another computer
-	Providers func() []string    // that are signed in here
-	Disk      func(string) error // refuses new work when the disk of a folder is too full
-	Grace     time.Duration      // link.Config's, for tests
+	Listen string
+	Bench  *bench.Config // for the agents here, also when they work for another computer
+	// Accounts are those of the providers that are signed in here. Only
+	// computers with the same ones work together. now has it ask the CLIs first.
+	Accounts func(now bool) map[string]link.Account
+	Disk     func(string) error // refuses new work when the disk of a folder is too full
+	Grace    time.Duration      // link.Config's, for tests
 }
 
 // Computers is this computer's connection to the others, as their main one or
@@ -173,7 +175,8 @@ func (c *Computers) ends() (*link.Main, *helper) {
 
 func (c *Computers) link(ctx context.Context, methods map[string]link.Handler, began func(*link.Peer)) (link.Config, error) {
 	identity, err := link.LoadIdentity(ctx, c.cfg.Vault)
-	return link.Config{Identity: identity, Name: hostName(), Version: c.cfg.Version, Problem: c.cfg.Problem, Methods: methods, Began: began, Changed: c.update, Grace: c.cfg.Grace}, err
+	return link.Config{Identity: identity, Name: hostName(), Version: c.cfg.Version, Problem: c.cfg.Problem, Methods: methods, Began: began, Changed: c.update, Grace: c.cfg.Grace,
+		Accounts: func() map[string]link.Account { return c.cfg.Accounts(false) }}, err
 }
 
 // hostName is what this computer is called while the app runs.
@@ -497,9 +500,9 @@ func (c *Computers) update() {
 
 // now is what is known of the computers. The caller holds mu.
 func (c *Computers) now() (store.ComputersView, []bench.Computer) {
-	busy := c.busy
+	busy, accounts := c.busy, c.cfg.Accounts(false)
 	here := store.ComputerNow{Computer: store.Computer{ID: store.MainComputer, Name: hostName(), System: runtime.GOOS},
-		State: store.ComputerConnected, Version: c.cfg.Version, Busy: &busy, Work: c.workOn(store.MainComputer)}
+		State: store.ComputerConnected, Version: c.cfg.Version, Accounts: shown(accounts), Busy: &busy, Work: c.workOn(store.MainComputer)}
 	view := store.ComputersView{Adding: c.adding}
 	if c.helper != nil {
 		if goesOn(c.helper.by) { // after that its agents have stopped
@@ -510,7 +513,7 @@ func (c *Computers) now() (store.ComputersView, []bench.Computer) {
 		view.Main = &store.ComputerNow{Computer: *c.mine, State: store.ComputerConnecting, Version: c.cfg.Version}
 	}
 	view.Computers = append(view.Computers, here)
-	list := []bench.Computer{{ID: here.ID, Name: here.Name, System: here.System, Reachable: true, Seen: time.Now(), Providers: c.cfg.Providers(), Room: c.room, Disk: c.disk}}
+	list := []bench.Computer{{ID: here.ID, Name: here.Name, System: here.System, Reachable: true, Seen: time.Now(), Providers: slices.Sorted(maps.Keys(accounts)), Room: c.room, Disk: c.disk}}
 	var clients []link.ClientState
 	if c.main != nil {
 		clients = c.main.Clients()
@@ -524,11 +527,14 @@ func (c *Computers) now() (store.ComputersView, []bench.Computer) {
 		if there == nil {
 			there = &other{}
 		}
+		differ := link.Differ(accounts, client.Accounts)
 		computer := store.ComputerNow{Computer: store.Computer{ID: id, Name: plain(client.Name, 80), System: there.System},
-			State: store.ComputerAway, Since: client.Seen, Version: c.cfg.Version, Work: c.workOn(id), Trying: slices.Sorted(maps.Keys(c.trying[id]))}
+			State: store.ComputerAway, Since: client.Seen, Version: c.cfg.Version, Accounts: shown(client.Accounts), Work: c.workOn(id), Trying: slices.Sorted(maps.Keys(c.trying[id]))}
 		switch {
 		case client.Version != "":
 			computer.State, computer.Version, computer.Problem = store.ComputerOutdated, plain(client.Version, 40), plain(client.Problem, 300)
+		case len(differ) != 0:
+			computer.State, computer.Differ = store.ComputerOtherAccount, differ
 		case client.Connected && there.here():
 			busy := there.Busy
 			client.Seen = time.Now()
@@ -542,9 +548,25 @@ func (c *Computers) now() (store.ComputersView, []bench.Computer) {
 		}
 		list = append(list, bench.Computer{ID: id, Name: computer.Name, System: there.System, Bench: &away{c, id},
 			Reachable: computer.State == store.ComputerConnected, Seen: client.Seen,
-			Access: there.Access, Servers: there.Servers, Providers: there.Providers, Room: there.Room, Disk: there.Disk})
+			Access: there.Access, Servers: there.Servers, Room: there.Room, Disk: there.Disk,
+			// Nobody works with an account that may turn out to be another one.
+			Providers: slices.DeleteFunc(slices.Sorted(maps.Keys(computer.Accounts)), func(name string) bool {
+				mine, both := accounts[name]
+				return both && mine.ID == ""
+			})})
 	}
 	return view, list
+}
+
+// shown is a computer's accounts as people know them, by provider.
+func shown(accounts map[string]link.Account) map[string]string {
+	names := map[string]string{}
+	for _, provider := range []string{"codex", "claude"} {
+		if name := plain(accounts[provider].ID, 200); name != "" {
+			names[provider] = name
+		}
+	}
+	return names
 }
 
 // measureEvery is how often a computer looks how much of it is free.
@@ -560,11 +582,15 @@ func (c *Computers) watch() {
 		case <-ticker.C:
 		}
 		main, helper := c.ends()
+		if main != nil {
+			main.Renew()
+		}
 		if main != nil && len(main.Clients()) != 0 || helper != nil {
 			c.measure()
 			c.update()
 		}
 		if helper != nil {
+			helper.client.Renew()
 			helper.tellAbout()
 		}
 		c.mu.Lock()

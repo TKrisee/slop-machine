@@ -132,13 +132,12 @@ type (
 type (
 	// about is what it can do now.
 	about struct {
-		System    string
-		Access    store.Access
-		Servers   []string
-		Providers []string
-		Room      float64
-		Disk      bool
-		Busy      store.Busy
+		System  string
+		Access  store.Access
+		Servers []string
+		Room    float64
+		Disk    bool
+		Busy    store.Busy
 	}
 	// work has arrived with the last push.
 	work struct {
