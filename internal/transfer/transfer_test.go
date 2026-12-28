@@ -69,10 +69,26 @@ func start(t *testing.T) *setup {
 	return s
 }
 
+// work is the folders as a part's tree, which has them all.
+func (s *setup) work(writable ...string) (tree workspace.Worktree) {
+	for i, folder := range s.folders {
+		one := workspace.Worktree{Project: folder.Project, Base: folder.Commit}
+		for _, path := range folder.Submodules {
+			one.Submodules = append(one.Submodules, workspace.SubmoduleCheckout{Path: path})
+		}
+		if i == 0 {
+			tree = one.Allow(writable)
+		} else {
+			tree.Siblings = append(tree.Siblings, one)
+		}
+	}
+	return tree
+}
+
 // open starts an attempt that a server serves.
 func (s *setup) open(attempt, begun string, writable ...string) (*Attempt, Assignment, Peer) {
 	s.t.Helper()
-	a, err := s.main.Open(s.t.Context(), Work{Project: "project-1", Attempt: attempt, Folders: s.folders, Writable: writable, Begun: begun})
+	a, err := s.main.Open(s.t.Context(), "project-1", attempt, s.work(writable...), begun)
 	if err != nil {
 		s.t.Fatal(err)
 	}
@@ -565,7 +581,7 @@ func TestNothingElseOfTheProjectGoesOut(t *testing.T) {
 	gittest.Git(t, game, "update-index", "--cacheinfo", "160000,"+gittest.Git(t, lib, "commit-tree", older+"^{tree}", "-m", "x")+",lib")
 	inside := gittest.Git(t, game, "commit-tree", gittest.Git(t, game, "write-tree"), "-m", "x", "-p", s.folders[0].Commit)
 	for what, commit := range map[string]string{"an older commit": begun, "an older commit too": beside, "another commit of a submodule": inside} {
-		if _, err := s.main.Open(t.Context(), Work{Project: "project-1", Attempt: "attempt-2", Folders: s.folders, Begun: commit, Writable: []string{"lib"}}); err == nil {
+		if _, err := s.main.Open(t.Context(), "project-1", "attempt-2", s.work("lib"), commit); err == nil {
 			t.Errorf("work begun on %s was given", what)
 		}
 	}

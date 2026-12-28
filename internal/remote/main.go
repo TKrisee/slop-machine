@@ -433,15 +433,7 @@ func (b *away) Folder(ctx context.Context, job bench.Job) (workspace.Worktree, e
 func (b *away) open(ctx context.Context, peer *link.Peer, tree workspace.Worktree, begun string) (*attempt, error) {
 	name := filepath.Base(tree.GitDir)
 	project := strings.TrimSuffix(name, filepath.Ext(name))
-	of := transfer.Work{Project: project, Attempt: name, Writable: tree.Writable(), Begun: begun}
-	for _, folder := range append([]workspace.Worktree{tree}, tree.Siblings...) {
-		checkout := workspace.Checkout{Project: folder.Project, Commit: folder.Base}
-		for _, sub := range folder.Submodules {
-			checkout.Submodules = append(checkout.Submodules, sub.Path)
-		}
-		of.Folders = append(of.Folders, checkout)
-	}
-	files, err := b.c.files.Open(ctx, of)
+	files, err := b.c.files.Open(ctx, project, name, tree, begun)
 	if err != nil {
 		return nil, err
 	}

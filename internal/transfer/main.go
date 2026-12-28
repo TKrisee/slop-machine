@@ -24,23 +24,13 @@ type Main struct {
 	Limit      int64 // the most one attempt may send, in bytes
 }
 
-// Work is an attempt at a part on another computer.
-type Work struct {
-	Project, Attempt string
-	Folders          []workspace.Checkout // as for PrepareWork, the part's own first
-	Writable         []string             // the submodules of that one the part may change
-	// Begun is how far an earlier attempt came on it, as Take brought it here.
-	// It builds on the first folder's commit.
-	Begun string
-}
-
 // Attempt serves the files of one attempt and takes its work back. Its handler
 // is for the other computer's Client, and its methods for one caller at a time.
 type Attempt struct {
 	http.Handler
 	Assignment Assignment // to send to the other computer, again after Update
 	main       *Main
-	work       Work
+	writable   []string // the submodules that the part may change
 	dir        string
 	repos      map[string]*repository
 	open       context.Context // until Close, which ends every request
@@ -60,60 +50,63 @@ type repository struct {
 	store    string // where Git LFS keeps the operator's large files, once asked for
 }
 
-// Open makes the folders for an attempt, or finds those from before a restart.
-// It takes the same Work then, also when Update gave newer commits since.
-func (m *Main) Open(ctx context.Context, work Work) (*Attempt, error) {
-	dir, err := under(m.Root, work.Attempt)
+// Open makes the folders for an attempt at a project's part, or finds those from
+// before a restart. The part's tree says what goes out, and takes the same then,
+// also when Update gave newer commits since. begun is how far an earlier attempt
+// came on its Base, as Take brought it here, or "".
+func (m *Main) Open(ctx context.Context, project, attempt string, tree workspace.Worktree, begun string) (*Attempt, error) {
+	dir, err := under(m.Root, attempt)
 	if err != nil {
 		return nil, err
 	}
-	a := &Attempt{main: m, work: work, dir: dir, receiving: make(turn, 1), arrived: -1, repos: map[string]*repository{}, Assignment: Assignment{Project: work.Project, Attempt: work.Attempt}}
+	a := &Attempt{main: m, dir: dir, receiving: make(turn, 1), arrived: -1, repos: map[string]*repository{}, Assignment: Assignment{Project: project, Attempt: attempt}}
 	a.open, a.end = context.WithCancel(context.Background())
 	a.Handler = a.whileOpen(a.paths())
 	if err := os.MkdirAll(filepath.Join(dir, "sent"), 0o700); err != nil {
 		return nil, err
 	}
 	var paths, commits []string
-	for _, folder := range work.Folders {
+	folders := append([]workspace.Worktree{tree}, tree.Siblings...)
+	for _, folder := range folders {
 		paths = append(paths, folder.Project.Folder)
 	}
 	layout, err := workspace.CompositeLayout(paths)
 	if err != nil {
 		return nil, err
 	}
-	for i, folder := range work.Folders {
+	for i, folder := range folders {
 		f := Folder{Path: filepath.ToSlash(layout[i]), Repo: fmt.Sprint(i)}
-		if err := a.add(ctx, f.Repo, folder.Project, folder.Commit, i == 0); err != nil {
+		if err := a.add(ctx, f.Repo, folder.Project, folder.Base, i == 0); err != nil {
 			return nil, err
 		}
 		for at, sub := range folder.Project.Submodules {
 			s := Submodule{Path: sub.Path, Name: sub.Name}
-			if slices.Contains(folder.Submodules, sub.Path) {
+			if slices.ContainsFunc(folder.Submodules, func(there workspace.SubmoduleCheckout) bool { return there.Path == sub.Path }) {
 				s.Repo = fmt.Sprintf("%d.%d", i, at)
-				if err := a.add(ctx, s.Repo, sub.Repository, folder.Commit, false); err != nil {
+				if err := a.add(ctx, s.Repo, sub.Repository, folder.Base, false); err != nil {
 					return nil, err
 				}
 			}
 			f.Submodules = append(f.Submodules, s)
 		}
-		commits = append(commits, folder.Commit)
+		commits = append(commits, folder.Base)
 		a.Assignment.Folders = append(a.Assignment.Folders, f)
 	}
-	a.Allow(work.Writable)
-	if err := a.Update(ctx, commits); err != nil || work.Begun == "" {
+	a.Allow(tree.Writable())
+	if err := a.Update(ctx, commits); err != nil || begun == "" {
 		return a, err
 	}
-	if err := a.buildsOn(ctx, commits[0], work.Begun); err != nil {
+	if err := a.buildsOn(ctx, commits[0], begun); err != nil {
 		return nil, err
 	}
-	a.Assignment.Folders[0].Begun = work.Begun
-	return a, a.give(ctx, 0, work.Begun, false)
+	a.Assignment.Folders[0].Begun = begun
+	return a, a.give(ctx, 0, begun, false)
 }
 
 // Allow says which submodules the part may change from now on. Nothing may be on
 // its way from the other computer, which has to hear of it too.
 func (a *Attempt) Allow(writable []string) {
-	a.work.Writable = writable
+	a.writable = writable
 	a.Assignment.Allow(writable)
 	for _, sub := range a.Assignment.Folders[0].Submodules {
 		if sub.Repo != "" {
@@ -125,9 +118,9 @@ func (a *Attempt) Allow(writable []string) {
 // buildsOn refuses work whose history has more than the base, in a submodule
 // too: it would go out with it.
 func (a *Attempt) buildsOn(ctx context.Context, base, work string) error {
-	m, own := a.main.Workspaces, a.work.Folders[0].Project
-	old, links, err := m.LinkPair(ctx, own, base, work)
-	err = errors.Join(err, a.repos["0"].buildsOn(ctx, base, work))
+	own := a.repos["0"]
+	old, links, err := a.main.Workspaces.LinkPair(ctx, own.source, base, work)
+	err = errors.Join(err, own.buildsOn(ctx, base, work))
 	for _, sub := range a.Assignment.Folders[0].Submodules {
 		if err == nil && sub.Repo != "" {
 			err = a.repos[sub.Repo].buildsOn(ctx, old[sub.Path], links[sub.Path])
@@ -153,7 +146,7 @@ func (a *Attempt) Update(ctx context.Context, commits []string) error {
 // records for the submodules.
 func (a *Attempt) give(ctx context.Context, i int, commit string, base bool) error {
 	folder := a.Assignment.Folders[i]
-	links, err := a.main.Workspaces.Links(ctx, a.work.Folders[i].Project, commit)
+	links, err := a.main.Workspaces.Links(ctx, a.repos[folder.Repo].source, commit)
 	for _, sub := range folder.Submodules {
 		if err == nil && sub.Repo != "" {
 			err = a.repos[sub.Repo].give(ctx, links[sub.Path], base)
@@ -223,7 +216,8 @@ func (a *Attempt) Take(ctx context.Context, commit string) (workspace.Worktree, 
 		return workspace.Worktree{}, err
 	}
 	defer a.receiving.end()
-	m, own, first := a.main.Workspaces, a.work.Folders[0].Project, a.repos["0"]
+	m, first := a.main.Workspaces, a.repos["0"]
+	own := first.source
 	tree := workspace.Worktree{Path: filepath.Join(a.dir, "taken"), Project: own}
 	if last := a.Last(ctx); commit == "" || last != commit {
 		return tree, fmt.Errorf("the work at %q isn't what the other computer sent last, %q", commit, last)
@@ -266,7 +260,7 @@ func (a *Attempt) Take(ctx context.Context, commit string) (workspace.Worktree, 
 		}
 		from.Submodules[i].Repository.Folder = r.in
 	}
-	return tree, m.Adopt(ctx, own, from, tree.Base, commit, a.ref(), a.work.Writable)
+	return tree, m.Adopt(ctx, own, from, tree.Base, commit, a.ref(), a.writable)
 }
 
 // base is the commit given to the other computer that its work at commit
@@ -306,7 +300,7 @@ func (a *Attempt) takeLarge(ctx context.Context, r *repository, from, commit str
 		if openErr != nil {
 			return fmt.Errorf("the large file %s of the work hasn't arrived", hash)
 		}
-		_, saveErr := save(path, hash, a.work.Attempt, sent)
+		_, saveErr := save(path, hash, a.Assignment.Attempt, sent)
 		err = errors.Join(err, saveErr, sent.Close())
 	}
 	return err
@@ -327,7 +321,7 @@ func (r *repository) large(ctx context.Context, m *workspace.Manager, hash strin
 // ref keeps what Take brought in the operator's repositories, among the
 // unfinished work of copies here.
 func (a *Attempt) ref() string {
-	return workspace.ArchiveRef(a.work.Project, a.work.Attempt)
+	return workspace.ArchiveRef(a.Assignment.Project, a.Assignment.Attempt)
 }
 
 // Close ends all requests and removes the attempt's folders. What Take brought
@@ -340,7 +334,7 @@ func (a *Attempt) Close(ctx context.Context, combined bool) error {
 	defer a.receiving.end()
 	var err error
 	if combined {
-		err = a.main.Workspaces.Release(ctx, a.work.Folders[0].Project, a.ref())
+		err = a.main.Workspaces.Release(ctx, a.repos["0"].source, a.ref())
 	}
 	return errors.Join(err, checkscratch.RemoveAll(a.dir))
 }
