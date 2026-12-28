@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/TKrisee/slop-machine/internal/platform"
@@ -88,6 +89,12 @@ func run(args []string) error {
 	}
 	runner, err := interp.New(interp.StdIO(os.Stdin, os.Stdout, os.Stderr),
 		interp.Params(append(append(settings, "--"), args...)...),
+		interp.CallHandler(func(ctx context.Context, args []string) ([]string, error) {
+			if slices.Equal(args, []string{"pwd", "-W"}) { // Git Bash's, for the folder as C:/folder
+				args = []string{"echo", filepath.ToSlash(interp.HandlerCtx(ctx).Dir)}
+			}
+			return args, nil
+		}),
 		interp.ExecHandlers(full(tools), coreutils.ExecHandler, nested))
 	if err != nil {
 		return err

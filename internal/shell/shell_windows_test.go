@@ -19,6 +19,7 @@ func TestShOptions(t *testing.T) {
 		`echo 'echo piped' | sh`:                                   "piped",
 		`echo found; ! cat missing`:                                "found",
 		`printf 'echo "$1"\n' > "$TMP/s.sh"; sh "$TMP/s.sh" given`: "given",
+		`cd C:/Windows/System32 && cd .. && echo "at $(pwd -W)"`:   "at C:/Windows",
 	} {
 		argv, err := Argv(line)
 		if err != nil {
