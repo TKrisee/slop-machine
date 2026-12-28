@@ -40,8 +40,12 @@ func (p *place) Open(ctx context.Context, seat bench.Seat) (runner.Channel, erro
 	if err != nil {
 		return nil, err
 	}
+	web, servers, err := p.c.cfg.Bench.WebServers(ctx, p.project)
+	if err != nil {
+		return nil, err
+	}
 	asked := open{attemptID: attemptID{p.name}, Session: p.number(), Role: seat.Role, Model: seat.Model, Effort: seat.Effort,
-		Avoid: seat.Avoid, Tries: seat.Tries, Image: seat.Image, Chat: chat}
+		Avoid: seat.Avoid, Tries: seat.Tries, Image: seat.Image, Chat: chat, Servers: servers}
 	for i, pick := range picks {
 		asked.Skills = append(asked.Skills, skill{pick.Name, paths[i]})
 	}
@@ -49,8 +53,11 @@ func (p *place) Open(ctx context.Context, seat bench.Seat) (runner.Channel, erro
 		asked.Tools = append(asked.Tools, tool{one.Name, one.Description, one.InputSchema, one.Timeout, one.Aside})
 	}
 	p.mu.Lock()
-	at := &desk{tools: seat.Tools}
+	at := &desk{tools: seat.Tools, web: web}
 	at.open, at.close = context.WithCancel(p.c.ctx)
+	if web != nil {
+		context.AfterFunc(at.open, func() { _ = web.Close() })
+	}
 	p.sessions[asked.Session] = at
 	p.mu.Unlock()
 	on, err := ask[opened](ctx, p.talk(), "open", asked, nil)

@@ -23,6 +23,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -46,11 +47,27 @@ type Scope struct {
 	// Allowed answers whether the agent may use a server now. The settings can
 	// change while it works, so every call asks.
 	Allowed func(ctx context.Context, server string) (bool, error)
+	// Main has the servers that the main computer calls for an agent on this one.
+	Main *Main
 	// Internal tools are served by the app itself under their bare name, next
 	// to the namespaced upstream tools.
 	Internal []Internal
 	// Activity shows a call to a server until the function it returns is called.
 	Activity func(server string) (done func())
+}
+
+// Main is a session's servers on the main computer, where another session has
+// them: Offers and Call are that one's.
+type Main struct {
+	Servers []string // their names
+	Offers  func(ctx context.Context) ([]Offer, error)
+	Call    func(ctx context.Context, tool string, arguments json.RawMessage) (*mcp.CallToolResult, error)
+}
+
+// Offer is a server's tool in the agent's list, under the name it has there.
+type Offer struct {
+	Server string
+	Tool   *mcp.Tool
 }
 
 // Internal is an app-served tool. Handle returns the text the agent sees; an
@@ -81,16 +98,12 @@ type Session struct {
 	handler    http.Handler
 	upstreams  map[string]*upstream
 	refreshMu  sync.Mutex
-	tools      map[string]advertised
-	retries    int // of servers that didn't answer
+	toolsMu    sync.Mutex // for tools, which only change while refreshMu is held too, and offered
+	tools      map[string]Offer
+	offered    map[string]Offer // to an agent on another computer, when it last asked
+	retries    atomic.Int32     // of servers that didn't answer
 	closeOnce  sync.Once
 	closeErr   error
-}
-
-// advertised is an upstream tool in the agent's list.
-type advertised struct {
-	server string
-	tool   *mcp.Tool
 }
 
 type upstream struct {
@@ -115,7 +128,7 @@ func New(cfg Config) *Proxy {
 }
 
 func (p *Proxy) Open(scope Scope) (*Session, error) {
-	if len(scope.Servers)+len(scope.Internal) == 0 {
+	if len(scope.Servers)+len(scope.Internal) == 0 && scope.Main == nil {
 		return nil, errors.New("MCP session has no servers or tools")
 	}
 	if len(scope.Servers) != 0 && scope.Allowed == nil {
@@ -123,7 +136,7 @@ func (p *Proxy) Open(scope Scope) (*Session, error) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Session{proxy: p, token: rand.Text(), scope: scope, ctx: ctx, cancel: cancel,
-		upstreams: make(map[string]*upstream), tools: make(map[string]advertised)}
+		upstreams: make(map[string]*upstream), tools: make(map[string]Offer)}
 	for name, spec := range scope.Servers {
 		s.upstreams[name] = &upstream{spec: spec, readOnly: githubMCPHost(spec.URL)}
 	}
@@ -141,7 +154,7 @@ func (p *Proxy) Open(scope Scope) (*Session, error) {
 			ctx, end := context.WithCancel(ctx)
 			defer end()
 			defer context.AfterFunc(s.ctx, end)()
-			if method == "tools/list" && len(s.upstreams) != 0 {
+			if method == "tools/list" && (len(s.upstreams) != 0 || scope.Main != nil) {
 				s.refresh(ctx)
 			}
 			return next(ctx, method, req)
@@ -171,59 +184,11 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.handler.ServeHTTP(w, r)
 }
 
-// refresh lists the tools of every upstream the agent may use now and
-// advertises them as server__tool. A server that can't be reached contributes
-// no tools this time, and holds up neither the other servers nor the app's own
-// tools for long. It is asked again a few times, as the agent wouldn't: the
-// first start of one can take long, when it is downloaded.
+// refresh lists the servers' tools for the agent. A server that can't be
+// reached is asked again a few times, as the agent wouldn't: the first start of
+// one can take long, when it is downloaded.
 func (s *Session) refresh(ctx context.Context) {
-	s.refreshMu.Lock()
-	defer s.refreshMu.Unlock()
-	ctx, cancel := context.WithTimeout(ctx, connectTime)
-	defer cancel()
-	var servers sync.WaitGroup
-	var mu sync.Mutex
-	var missing atomic.Bool
-	seen := make(map[string]advertised)
-	for server, u := range s.upstreams {
-		servers.Go(func() {
-			if allowed, err := s.scope.Allowed(ctx, server); err != nil || !allowed {
-				return
-			}
-			client, err := u.connect(ctx, s)
-			if err != nil {
-				missing.Store(true)
-				return
-			}
-			for tool, err := range client.Tools(ctx, nil) {
-				if err != nil {
-					return
-				}
-				name := server + "__" + tool.Name
-				public := &mcp.Tool{Name: name, Title: tool.Title, Description: tool.Description, InputSchema: tool.InputSchema, OutputSchema: tool.OutputSchema, Annotations: tool.Annotations}
-				if !u.allows(public) || u.containsKnownSecret(public) {
-					continue
-				}
-				// Adding a tool announces a new list, which Claude then asks
-				// for, so one that is there already isn't added again.
-				tool := advertised{server, public}
-				if reflect.DeepEqual(s.tools[name], tool) || s.add(public, s.upstreamHandler(server, public)) {
-					mu.Lock()
-					seen[name] = tool
-					mu.Unlock()
-				}
-			}
-		})
-	}
-	servers.Wait()
-	for name := range s.tools {
-		if seen[name].tool == nil {
-			s.downstream.RemoveTools(name)
-		}
-	}
-	s.tools = seen
-	if missing.Load() && s.retries < 3 {
-		s.retries++
+	if s.list(ctx) && s.retries.Add(1) <= 3 {
 		time.AfterFunc(connectTime, func() {
 			if s.ctx.Err() == nil {
 				s.refresh(s.ctx)
@@ -232,12 +197,129 @@ func (s *Session) refresh(ctx context.Context) {
 	}
 }
 
+// list asks every upstream the agent may use now for its tools and advertises
+// them as server__tool. One that can't be reached contributes no tools this
+// time, and holds up neither the other servers nor the app's own tools for long.
+func (s *Session) list(ctx context.Context) (missing bool) {
+	s.refreshMu.Lock()
+	defer s.refreshMu.Unlock()
+	// The main computer waits for its own servers, and its answer has a way to go.
+	asking, stop := context.WithTimeout(ctx, connectTime*4/3)
+	defer stop()
+	ctx, cancel := context.WithTimeout(ctx, connectTime)
+	defer cancel()
+	var servers sync.WaitGroup
+	var mu sync.Mutex // for missing and seen
+	seen := make(map[string]Offer)
+	misses := func() { mu.Lock(); defer mu.Unlock(); missing = true }
+	offer := func(one Offer, handler mcp.ToolHandler) {
+		// Adding a tool announces a new list, which Claude then asks for, so one
+		// that is there already isn't added again.
+		if reflect.DeepEqual(s.tools[one.Tool.Name], one) || s.add(one.Tool, handler) {
+			mu.Lock()
+			defer mu.Unlock()
+			seen[one.Tool.Name] = one
+		}
+	}
+	for server, u := range s.upstreams {
+		servers.Go(func() {
+			if allowed, err := s.scope.Allowed(ctx, server); err != nil || !allowed {
+				return
+			}
+			client, err := u.connect(ctx, s)
+			if err != nil {
+				misses()
+				return
+			}
+			for tool, err := range client.Tools(ctx, nil) {
+				if err != nil {
+					return
+				}
+				name := server + "__" + tool.Name
+				public := &mcp.Tool{Name: name, Title: tool.Title, Description: tool.Description, InputSchema: tool.InputSchema, OutputSchema: tool.OutputSchema, Annotations: tool.Annotations}
+				if u.allows(public) && !u.containsKnownSecret(public) {
+					offer(Offer{server, public}, s.upstreamHandler(server, public))
+				}
+			}
+		})
+	}
+	if main := s.scope.Main; main != nil {
+		servers.Go(func() {
+			offers, err := main.Offers(asking)
+			for _, one := range offers {
+				offer(one, s.mainHandler(one))
+			}
+			if err != nil || slices.ContainsFunc(main.Servers, func(name string) bool {
+				return !slices.ContainsFunc(offers, func(one Offer) bool { return one.Server == name })
+			}) {
+				misses()
+			}
+		})
+	}
+	servers.Wait()
+	for name := range s.tools {
+		if seen[name].Tool == nil {
+			s.downstream.RemoveTools(name)
+		}
+	}
+	s.toolsMu.Lock()
+	defer s.toolsMu.Unlock()
+	s.tools = seen
+	return missing
+}
+
+// Offers lists the tools of the session's servers for an agent on another
+// computer, whose own session is there and asks again for what is missing.
+func (s *Session) Offers(ctx context.Context) []Offer {
+	s.list(ctx)
+	s.toolsMu.Lock()
+	defer s.toolsMu.Unlock()
+	s.offered = s.tools
+	return slices.SortedFunc(maps.Values(s.offered), func(a, b Offer) int { return strings.Compare(a.Tool.Name, b.Tool.Name) })
+}
+
+// Call calls one of them for that agent. The error doesn't say where the server
+// is, which only the main computer knows.
+func (s *Session) Call(ctx context.Context, tool string, arguments json.RawMessage) (*mcp.CallToolResult, error) {
+	s.toolsMu.Lock()
+	one, offered := s.offered[tool]
+	s.toolsMu.Unlock()
+	if !offered {
+		return refusal("You can't use " + tool + " now. Go on without it, or say what is missing."), nil
+	}
+	result, err := s.upstreamHandler(one.Server, one.Tool)(ctx, &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{Name: tool, Arguments: arguments}})
+	said := (*jsonrpc.Error)(nil)
+	switch {
+	case err == nil || errors.Is(err, errWithheld):
+		return result, err
+	case errors.As(err, &said) && !errors.Is(err, errUnsent):
+		return nil, errors.New(one.Server + " says: " + strings.ReplaceAll(said.Message, s.upstreams[one.Server].spec.URL, "its address"))
+	}
+	return nil, errors.New("the main computer can't reach " + one.Server + " now, or has to sign in there again")
+}
+
+// errUnsent is the library's own for a call that got no answer from the server.
+var errUnsent = &jsonrpc.Error{Code: -32005}
+
+// mainHandler has the main computer make the call. It asks there each time
+// whether the agent may.
+func (s *Session) mainHandler(one Offer) mcp.ToolHandler {
+	return func(ctx context.Context, request *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		if activity := s.scope.Activity; activity != nil {
+			defer activity(one.Server)()
+		}
+		return s.scope.Main.Call(ctx, one.Tool.Name, request.Params.Arguments)
+	}
+}
+
 // drop takes a server's tools off the agent's list, without asking the others.
 func (s *Session) drop(server string) {
 	s.refreshMu.Lock()
 	defer s.refreshMu.Unlock()
+	s.toolsMu.Lock()
+	defer s.toolsMu.Unlock()
 	for name, tool := range s.tools {
-		if tool.server == server {
+		if tool.Server == server {
 			s.downstream.RemoveTools(name)
 			delete(s.tools, name)
 		}
@@ -251,6 +333,9 @@ func (s *Session) add(tool *mcp.Tool, handler mcp.ToolHandler) (added bool) {
 	s.downstream.AddTool(tool, handler)
 	return true
 }
+
+// errWithheld is an answer that agents don't get.
+var errWithheld = errors.New("contained one of its own secrets, so it wasn't passed on")
 
 func (s *Session) upstreamHandler(server string, public *mcp.Tool) mcp.ToolHandler {
 	u, tool := s.upstreams[server], strings.TrimPrefix(public.Name, server+"__")
@@ -273,7 +358,7 @@ func (s *Session) upstreamHandler(server string, public *mcp.Tool) mcp.ToolHandl
 		}
 		result, err := client.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: request.Params.Arguments})
 		if err != nil && u.containsKnownSecret(err.Error()) || err == nil && u.containsKnownSecret(result) {
-			return nil, errors.New("the " + server + " server's answer contained one of its own secrets, so it wasn't passed on")
+			return nil, fmt.Errorf("the %s server's answer %w", server, errWithheld)
 		}
 		return result, err
 	}

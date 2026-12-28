@@ -33,6 +33,7 @@ type turnScope struct {
 	place                      *place // the folder the turns are in, whose Git a command may have changed
 	// appTools are app-served MCP tools for this session.
 	appTools []mcpproxy.Internal
+	main     *mcpproxy.Main // the main computer's servers, when this isn't it
 }
 
 var workerSkills = []string{"principle-prove-it-works", "principle-fix-root-causes", "principle-subtract-before-you-add", "report", "principle-test-behavior-not-implementation", "principle-attack-the-premise", "tdd", "web-pictures", "web-videos", "make-pictures"}

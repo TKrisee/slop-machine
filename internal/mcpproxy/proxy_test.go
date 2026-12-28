@@ -330,6 +330,9 @@ func TestUpstreamSecretsNeverReachAgents(t *testing.T) {
 	if err != nil || len(catalog.Tools) != 3 || slices.ContainsFunc(catalog.Tools, func(tool *mcp.Tool) bool { return tool.Name == "echo__leaky" }) {
 		t.Fatalf("catalog = %v, %v; want the tool whose definition names the stored token left out", catalog, err)
 	}
+	if offers := session.Offers(t.Context()); len(offers) != 3 {
+		t.Fatalf("offers for another computer = %v", offers)
+	}
 	for tool, secret := range map[string]string{"echo__whoami": token, "signed__whoami": oauthToken} {
 		result, err := client.CallTool(t.Context(), &mcp.CallToolParams{Name: tool})
 		if err == nil && !result.IsError {
@@ -337,6 +340,11 @@ func TestUpstreamSecretsNeverReachAgents(t *testing.T) {
 		}
 		if seen := fmt.Sprint(result, err); strings.Contains(seen, secret) || !strings.Contains(seen, "secrets") {
 			t.Fatalf("%s: agent saw %q; want a plain refusal without the token", tool, seen)
+		}
+		// Nor does another computer, whose agent asks through the session.
+		result, err = session.Call(t.Context(), tool, nil)
+		if seen := fmt.Sprint(result, err); err == nil || strings.Contains(seen, secret) || !strings.Contains(seen, "secrets") {
+			t.Fatalf("%s: another computer saw %q", tool, seen)
 		}
 	}
 }

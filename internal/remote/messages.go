@@ -8,6 +8,8 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/TKrisee/slop-machine/internal/bench"
 	"github.com/TKrisee/slop-machine/internal/checks"
 	"github.com/TKrisee/slop-machine/internal/costprofile"
@@ -26,10 +28,12 @@ type attemptID struct{ Attempt string }
 
 func (a attemptID) id() string { return a.Attempt }
 
-// told is a text for an agent, with the files it names.
+// told is a text for an agent, with the files it names, or the whole answer of
+// an MCP server.
 type told struct {
-	Text  string
-	Files []note `json:",omitempty"`
+	Text   string
+	Files  []note              `json:",omitempty"`
+	Answer *mcp.CallToolResult `json:",omitempty"`
 }
 
 // note is a file for agents, by its name in the project's folder of them there.
@@ -64,6 +68,7 @@ type (
 		Chat                       told
 		Skills                     []skill
 		Tools                      []tool
+		Servers                    []string `json:",omitempty"` // names of the project's web servers, which the main computer calls
 	}
 	// skill is one that comes with the files of Chat.
 	skill struct{ Name, Path string }
@@ -140,6 +145,8 @@ type (
 		attemptID
 		Commit string
 	}
+	// call is an agent's of one of the engine's tools ("tool"), or of a web
+	// server's. The session's turnOf asks which those are ("offers").
 	call struct {
 		attemptID
 		Session, Call int

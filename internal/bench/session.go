@@ -181,8 +181,16 @@ func (l *Local) openMCP(ctx context.Context, s *session, opts *runner.SessionOpt
 	if err != nil {
 		return err
 	}
+	var main []string
+	if scope.main != nil {
+		main = scope.main.Servers
+		maps.DeleteFunc(records, func(name string, _ store.MCPRuntimeDefinition) bool { // the project's own wins
+			return slices.ContainsFunc(main, func(other string) bool { return strings.EqualFold(name, other) })
+		})
+	}
 	opts.DeveloperInstructions += "\nUse only MCP tools made available through the Slop Machine project connection. Do not probe a separate native connector or guess a tool name. If a tool is absent, use available project evidence and state what you couldn't verify."
-	if names := slices.Sorted(maps.Keys(records)); len(names) != 0 {
+	if names := slices.AppendSeq(slices.Clone(main), maps.Keys(records)); len(names) != 0 {
+		slices.Sort(names)
 		opts.DeveloperInstructions += "\nThe project connection has these configured servers for this role: " + strings.Join(names, ", ") + ". These are server labels. Use the actual tools listed in the Slop Machine connection."
 	}
 	var tools []mcpproxy.Internal
@@ -212,37 +220,53 @@ func (l *Local) openMCP(ctx context.Context, s *session, opts *runner.SessionOpt
 			return handle(WithFiles(context.WithValue(ctx, workplaceKey{}, at), at.readFile), args)
 		}
 	}
-	if len(records)+len(tools) == 0 {
+	if len(records)+len(main)+len(tools) == 0 {
 		return nil
 	}
 	if !l.serves() {
 		return errors.New("project MCP proxy is unavailable")
 	}
-	upstreams := make(map[string]mcpproxy.Upstream, len(records))
-	for name, record := range records {
-		upstreams[name] = mcpproxy.Upstream{ID: record.ID, URL: record.URL, Resolve: func(ctx context.Context) (mcpproxy.Upstream, error) {
-			resolved, err := l.cfg.projects().ResolveMCPRuntime(ctx, scope.ProjectID, role, record.ID, record.Revision)
-			return mcpproxy.Upstream{ID: resolved.ID, Command: resolved.Command, Args: resolved.Args, URL: resolved.URL,
-				Env: resolved.Env, Headers: resolved.Headers, RequireOAuth: record.OAuth}, err
-		}}
+	with := l.cfg.servers(scope.ProjectID, role, records)
+	with.CWD, with.Main, with.Internal = scope.mcpDirectory, scope.main, tools
+	with.Activity = func(server string) func() {
+		if turn := s.turn.Load(); turn != nil {
+			return Step(turn.ctx, " is using "+server)
+		}
+		return func() {}
 	}
-	s.mcp, err = l.cfg.MCPProxy.Open(mcpproxy.Scope{
-		CWD: scope.mcpDirectory, Servers: upstreams,
-		Allowed: func(ctx context.Context, server string) (bool, error) {
-			return l.cfg.projects().MCPAllowed(ctx, scope.ProjectID, role, records[server].ID, records[server].Revision)
-		},
-		Internal: tools, Activity: func(server string) func() {
-			if turn := s.turn.Load(); turn != nil {
-				return Step(turn.ctx, " is using "+server)
-			}
-			return func() {}
-		},
-	})
-	if err != nil {
+	if s.mcp, err = l.cfg.MCPProxy.Open(with); err != nil {
 		return errors.New("could not open the project MCP session")
 	}
 	opts.MCPProxy = &runner.MCPProxy{URL: l.cfg.MCPProxyURL, Token: s.mcp.Token()}
 	return nil
+}
+
+// servers has a session use these servers for as long as the role may.
+func (c *Config) servers(projectID, role string, records map[string]store.MCPRuntimeDefinition) mcpproxy.Scope {
+	upstreams := make(map[string]mcpproxy.Upstream, len(records))
+	for name, record := range records {
+		upstreams[name] = mcpproxy.Upstream{ID: record.ID, URL: record.URL, Resolve: func(ctx context.Context) (mcpproxy.Upstream, error) {
+			resolved, err := c.projects().ResolveMCPRuntime(ctx, projectID, role, record.ID, record.Revision)
+			return mcpproxy.Upstream{ID: resolved.ID, Command: resolved.Command, Args: resolved.Args, URL: resolved.URL,
+				Env: resolved.Env, Headers: resolved.Headers, RequireOAuth: record.OAuth}, err
+		}}
+	}
+	return mcpproxy.Scope{Servers: upstreams, Allowed: func(ctx context.Context, server string) (bool, error) {
+		return c.projects().MCPAllowed(ctx, projectID, role, records[server].ID, records[server].Revision)
+	}}
+}
+
+// WebServers opens a session with the project's web servers for an agent in a
+// part's folder on another computer, where everyone has a worker's. Without
+// any it is nil.
+func (c *Config) WebServers(ctx context.Context, projectID string) (*mcpproxy.Session, []string, error) {
+	records, _, err := c.projects().MCPRuntimeCatalog(ctx, projectID, "worker")
+	maps.DeleteFunc(records, func(_ string, record store.MCPRuntimeDefinition) bool { return record.URL == "" })
+	if err != nil || len(records) == 0 {
+		return nil, nil, err
+	}
+	session, err := c.MCPProxy.Open(c.servers(projectID, "worker", records))
+	return session, slices.Sorted(maps.Keys(records)), err
 }
 
 // serves reports whether sessions can have the app's tools.

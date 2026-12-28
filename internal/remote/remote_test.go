@@ -140,6 +140,7 @@ type agent struct {
 	stopped context.Context
 	emit    func(runner.Event)
 	tool    func(name string, args any) string
+	mcp     *mcp.ClientSession // nil without tools
 }
 
 func (a *agent) write(name, text string) { gittest.Write(a.t, a.folder, name, text) }
@@ -164,7 +165,7 @@ func (s madeUp) Start(_ context.Context, options runner.TurnOptions) (*runner.Tu
 			stop()
 			return nil, err
 		}
-		done = func() { _ = session.Close() }
+		done, a.mcp = func() { _ = session.Close() }, session
 		a.tool = func(name string, args any) string {
 			result, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: name, Arguments: args})
 			if err != nil {

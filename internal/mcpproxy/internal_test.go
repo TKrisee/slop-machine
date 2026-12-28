@@ -140,39 +140,103 @@ func TestAServerThatStartsSlowlyComesLater(t *testing.T) {
 	upstream.AddTool(&mcp.Tool{Name: "check", InputSchema: map[string]any{"type": "object"}}, func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		return &mcp.CallToolResult{}, nil
 	})
-	var started atomic.Bool
-	serve := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return upstream }, nil)
-	fixture := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !started.Load() {
-			http.Error(w, "still starting", http.StatusServiceUnavailable)
-			return
-		}
-		serve.ServeHTTP(w, r)
-	}))
-	defer fixture.Close()
+	for name, elsewhere := range map[string]bool{"for an agent here": false, "for one on another computer": true} {
+		t.Run(name, func(t *testing.T) {
+			var started atomic.Bool
+			serve := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return upstream }, nil)
+			fixture := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if !started.Load() {
+					http.Error(w, "still starting", http.StatusServiceUnavailable)
+					return
+				}
+				serve.ServeHTTP(w, r)
+			}))
+			defer fixture.Close()
+			proxy := New(Config{})
+			defer proxy.Close()
+			downstream := httptest.NewServer(proxy)
+			defer downstream.Close()
+			session, err := proxy.Open(Scope{CWD: t.TempDir(), Servers: map[string]Upstream{"slow": {URL: fixture.URL}}, Allowed: allowed})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer session.Close()
+			if main := session; elsewhere {
+				session, err = proxy.Open(Scope{CWD: t.TempDir(), Main: &Main{Servers: []string{"slow"}, Call: main.Call,
+					Offers: func(ctx context.Context) ([]Offer, error) { return main.Offers(ctx), nil }}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer session.Close()
+			}
+			changed := make(chan struct{}, 9)
+			client := agentClientWith(t, downstream.URL, session, &mcp.ClientOptions{ToolListChangedHandler: func(context.Context, *mcp.ToolListChangedRequest) {
+				changed <- struct{}{}
+			}})
+			if catalog, err := client.ListTools(t.Context(), nil); err != nil || len(catalog.Tools) != 0 {
+				t.Fatalf("catalog of a server that is starting = %v, %v", catalog, err)
+			}
+			started.Store(true)
+			select {
+			case <-changed:
+			case <-time.After(5 * time.Second):
+				t.Fatal("the agent never heard of the server's tools")
+			}
+			if catalog, err := client.ListTools(t.Context(), nil); err != nil || len(catalog.Tools) != 1 {
+				t.Fatalf("catalog once it has started = %v, %v", catalog, err)
+			}
+			if result, err := client.CallTool(t.Context(), &mcp.CallToolParams{Name: "slow__check"}); err != nil || result.IsError {
+				t.Fatalf("a call = %v, %v", result, err)
+			}
+		})
+	}
+}
+
+// What a server announces later is for another computer's agent only once that
+// one has listed it.
+func TestAnotherComputerCallsOnlyWhatItWasOffered(t *testing.T) {
+	upstream := mcp.NewServer(&mcp.Implementation{Name: "growing", Version: "1"}, nil)
+	add := func(name string) {
+		upstream.AddTool(&mcp.Tool{Name: name, InputSchema: map[string]any{"type": "object"}}, func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			return &mcp.CallToolResult{}, nil
+		})
+	}
+	add("first")
+	fixture := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return upstream }, nil))
 	proxy := New(Config{})
+	defer fixture.Close()
 	defer proxy.Close()
-	downstream := httptest.NewServer(proxy)
-	defer downstream.Close()
-	session, err := proxy.Open(Scope{CWD: t.TempDir(), Servers: map[string]Upstream{"slow": {URL: fixture.URL}}, Allowed: allowed})
+	session, err := proxy.Open(Scope{Servers: map[string]Upstream{"growing": {URL: fixture.URL}}, Allowed: allowed})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer session.Close()
-	changed := make(chan struct{}, 9)
-	client := agentClientWith(t, downstream.URL, session, &mcp.ClientOptions{ToolListChangedHandler: func(context.Context, *mcp.ToolListChangedRequest) {
-		changed <- struct{}{}
-	}})
-	if catalog, err := client.ListTools(t.Context(), nil); err != nil || len(catalog.Tools) != 0 {
-		t.Fatalf("catalog of a server that is starting = %v, %v", catalog, err)
+	refused := func(tool string) bool {
+		t.Helper()
+		result, err := session.Call(t.Context(), "growing__"+tool, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result.IsError
 	}
-	started.Store(true)
-	select {
-	case <-changed:
-	case <-time.After(5 * time.Second):
-		t.Fatal("the agent never heard of the server's tools")
+	if !refused("first") {
+		t.Error("it could call a tool before it was offered")
 	}
-	if catalog, err := client.ListTools(t.Context(), nil); err != nil || len(catalog.Tools) != 1 {
-		t.Fatalf("catalog once it has started = %v, %v", catalog, err)
+	if offers := session.Offers(t.Context()); len(offers) != 1 || refused("first") {
+		t.Errorf("%v", offers)
+	}
+	add("second")
+	for heard := false; !heard; time.Sleep(10 * time.Millisecond) {
+		if t.Context().Err() != nil {
+			t.Fatal("the server's change never came")
+		}
+		session.toolsMu.Lock()
+		heard = len(session.tools) == 2
+		session.toolsMu.Unlock()
+	}
+	if !refused("second") || refused("first") {
+		t.Error("it could call a tool that it wasn't offered")
+	}
+	if offers := session.Offers(t.Context()); len(offers) != 2 || refused("second") {
+		t.Errorf("%v", offers)
 	}
 }

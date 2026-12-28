@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"runtime"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/TKrisee/slop-machine/internal/bench"
@@ -86,8 +87,7 @@ func (s *projectState) known(id string, changes ...func(*partFacts)) partFacts {
 
 // computers lists the computers that share the work. The first is this one.
 func (e *Engine) computers() []bench.Computer {
-	here := bench.Computer{ID: store.MainComputer, System: runtime.GOOS}
-	list := []bench.Computer{here}
+	list := []bench.Computer{{ID: store.MainComputer, System: runtime.GOOS}}
 	if e.cfg.Computers != nil {
 		list = slices.Clone(e.cfg.Computers.List())
 	}
@@ -95,14 +95,17 @@ func (e *Engine) computers() []bench.Computer {
 	return list
 }
 
-// ownRules fills in what the project's workers may use on the main computer.
-func (e *Engine) ownRules(ctx context.Context, projectID string, here *bench.Computer) error {
+// ownRules fills in what the project's workers may use on the main computer, and
+// its web servers on the others, where they win over one of the same name.
+func (e *Engine) ownRules(ctx context.Context, projectID string, list []bench.Computer) error {
 	own, err := e.cfg.Store.ProjectWorkspace(ctx, projectID)
 	servers, serversErr := e.cfg.Store.MCPPermissionServers(ctx, projectID)
-	here.Access, here.Servers = own.Access, nil
+	list[0].Access, list[0].Servers = own.Access, nil
 	for _, server := range servers {
-		if server.Roles.Worker {
-			here.Servers = append(here.Servers, server.Name)
+		for i, c := range list {
+			if server.Roles.Worker && (i == 0 || server.Web) {
+				list[i].Servers = append(slices.DeleteFunc(slices.Clone(c.Servers), func(own string) bool { return strings.EqualFold(own, server.Name) }), server.Name)
+			}
 		}
 	}
 	return errors.Join(err, serversErr)
@@ -124,7 +127,7 @@ func (e *Engine) computerViews(ctx context.Context, s *projectState, settings st
 	if len(list) == 1 {
 		return nil, nil
 	}
-	if err := e.ownRules(ctx, s.ProjectID, &list[0]); err != nil {
+	if err := e.ownRules(ctx, s.ProjectID, list); err != nil {
 		return nil, err
 	}
 	begun := map[string][]string{}
@@ -198,7 +201,7 @@ func (e *Engine) chooseFor(ctx context.Context, projectID string, d bench.Demand
 		return bench.Chosen{Computer: list[0]}, nil
 	}
 	settings, err := e.cfg.Store.Settings(ctx)
-	if err := errors.Join(err, e.ownRules(ctx, projectID, &list[0])); err != nil {
+	if err := errors.Join(err, e.ownRules(ctx, projectID, list)); err != nil {
 		return bench.Chosen{}, err
 	}
 	e.activeMu.Lock()

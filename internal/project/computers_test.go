@@ -1203,6 +1203,51 @@ func TestAProjectIsTriedOnAnotherComputer(t *testing.T) {
 	}
 }
 
+// The main computer calls a project's web servers for agents anywhere, so a
+// part that needs one can go to any computer. A server that is a program runs
+// where it is set up.
+func TestAProjectsWebServersCountOnEveryComputer(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	p, pc := sharedParts(t, 1, nil, "p-docs")
+	pc.change(func(c *bench.Computer) { c.Servers = []string{"Design"} }) // the agents there get the project's
+	servers, err := p.db.SaveMCPServers(ctx, "", map[string]store.MCPEdit{
+		"docs": {URL: "https://docs.example.test/mcp"}, "design": {URL: "https://design.example.test/mcp"}, "plans": {URL: "https://plans.example.test/mcp"}, "editor": {Command: "editor"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	roles := map[string]store.MCPRoles{}
+	for _, server := range servers {
+		roles[server.ID] = store.MCPRoles{Lead: true, Worker: server.Name != "plans"}
+	}
+	if _, err := p.db.UpdateProjectSettings(ctx, p.state.ProjectID, nil, roles, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	for server, there := range map[string]bool{"docs": true, "design": true, "Design": false, "plans": false, "editor": false} {
+		c, err := p.engine.chooseFor(ctx, p.state.ProjectID, bench.Demand{Servers: []string{server}, Not: []string{store.MainComputer}}, nil, false)
+		if err != nil || (c.ID == "pc") != there {
+			t.Errorf("a part that needs %s went to %q: %v %q", server, c.ID, err, c.Why)
+		}
+	}
+	settings, err := p.db.Settings(ctx)
+	views, viewsErr := p.engine.computerViews(ctx, p.state, settings)
+	if err := errors.Join(err, viewsErr); err != nil || len(views) != 2 || !slices.Equal(views[1].Connections, []string{"design", "docs"}) {
+		t.Errorf("the Lead reads %+v %v", views, err)
+	}
+	// Only what is set up there says something about that computer.
+	if own := p.engine.computers()[1].Servers; !slices.Equal(own, []string{"Design"}) {
+		t.Errorf("the other computer has %q", own)
+	}
+	// The Scout hears of a part that can go there now.
+	p.state.Plan.Parts[0].Needs = []connectorNeed{{Server: "docs", Role: "worker"}}
+	if err := p.db.AskAllAgain(ctx, "pc"); err != nil {
+		t.Fatal(err)
+	}
+	if trials := p.engine.newTrials(ctx, p.state, nil, func(time.Time) {}); len(trials) != 1 || !strings.Contains(trials[0].about, "What is being built now:") || !slices.Equal(trials[0].on.Servers, []string{"Design"}) {
+		t.Errorf("%+v", trials)
+	}
+}
+
 // A part that only the other computer can do doesn't begin on the main one
 // while an agent still finds out whether the project can be worked on there.
 func TestAPartWaitsForTheTrialOfTheOnlyComputerThatCanDoIt(t *testing.T) {
@@ -1259,7 +1304,7 @@ func TestATrialThatFailsIsMadeAgain(t *testing.T) {
 	if len(trials) != 1 {
 		t.Fatalf("%+v", trials)
 	}
-	trials[0].members = []workspace.Project{{Folder: t.TempDir()}}
+	trials[0].members = []memberState{{Repository: workspace.Project{Folder: t.TempDir()}}}
 	if err := p.engine.tryThere(t.Context(), trials[0]); err != nil || answer().Ready || answer().Missing != untriedThere {
 		t.Fatalf("%+v %v", answer(), err)
 	}

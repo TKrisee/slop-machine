@@ -23,6 +23,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/TKrisee/slop-machine/internal/bench"
 	"github.com/TKrisee/slop-machine/internal/checks"
 	"github.com/TKrisee/slop-machine/internal/costprofile"
@@ -628,6 +630,16 @@ func (h *helper) openSeat(ctx context.Context, j *job, in open, _ func(any) erro
 			Handle: func(ctx context.Context, args json.RawMessage) (string, error) {
 				return h.callTool(ctx, j, call{attemptID{j.name}, in.Session, j.number(), one.Name, args})
 			}})
+	}
+	if len(in.Servers) != 0 {
+		seat.Main = &mcpproxy.Main{Servers: in.Servers,
+			Offers: func(ctx context.Context) ([]mcpproxy.Offer, error) {
+				return ask[[]mcpproxy.Offer](ctx, j.peer, "offers", turnOf{attemptID: attemptID{j.name}, Session: in.Session}, nil)
+			},
+			Call: func(ctx context.Context, tool string, args json.RawMessage) (*mcp.CallToolResult, error) {
+				said, err := ask[told](ctx, j.peer, "tool", call{attemptID{j.name}, in.Session, j.number(), tool, args}, nil)
+				return said.Answer, err
+			}}
 	}
 	// The session goes on after this call, for as long as the job does.
 	cost, _ := costprofile.ChoiceOf(ctx)

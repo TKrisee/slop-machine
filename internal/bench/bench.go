@@ -105,6 +105,7 @@ type Seat struct {
 	Given               []skills.Skill      // more of those, which aren't in this computer's library
 	Chat                string              // how to write in the project chat
 	Tools               []mcpproxy.Internal // the engine's
+	Main                *mcpproxy.Main      // the project's web servers, on a computer that helps another one
 }
 
 // Session is an agent's on the main computer, outside of a part's folder.
@@ -343,7 +344,7 @@ func (p *place) Open(ctx context.Context, seat Seat) (runner.Channel, error) {
 	picks, _ := p.cfg.Skills.Pick(seat.Skills)
 	scope := turnScope{ProjectID: p.job.Project, AvoidProvider: seat.Avoid, Image: seat.Image, Picks: picks, Given: seat.Given, Chat: seat.Chat, ReadRoots: []string{p.notes},
 		CompositeReadRoots: p.tree.SiblingFolders(), GitData: p.tree.GitData(), UseHomeFolder: p.access >= store.AccessHigh,
-		mcpDirectory: p.tree.Path, appTools: slices.Clone(seat.Tools)}
+		mcpDirectory: p.tree.Path, appTools: slices.Clone(seat.Tools), main: seat.Main}
 	if seat.Role != "tester" && seat.Role != "ready" {
 		scope.Cache = p.request.Cache
 	}

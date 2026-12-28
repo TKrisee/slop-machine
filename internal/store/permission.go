@@ -21,6 +21,7 @@ type PermissionRequest struct {
 
 type MCPPermissionServer struct {
 	ID, Name, Revision string
+	Web                bool // it has an address, so the app reaches it for an agent on any computer
 	Roles              MCPRoles
 }
 
@@ -28,10 +29,10 @@ type MCPPermissionServer struct {
 func (s *Store) MCPPermissionServers(ctx context.Context, projectID string) ([]MCPPermissionServer, error) {
 	return queryAll(ctx, s.db, func(row scanner) (MCPPermissionServer, error) {
 		var server MCPPermissionServer
-		err := row.Scan(&server.ID, &server.Name, &server.Revision, &server.Roles.Lead, &server.Roles.Worker)
+		err := row.Scan(&server.ID, &server.Name, &server.Revision, &server.Web, &server.Roles.Lead, &server.Roles.Worker)
 		return server, err
 	}, `
-SELECT m.id,m.name,m.revision,coalesce(pm.lead,0),coalesce(pm.worker,0)
+SELECT m.id,m.name,m.revision,coalesce(json_extract(m.data,'$.URL'),'')<>'',coalesce(pm.lead,0),coalesce(pm.worker,0)
 FROM mcp_servers m LEFT JOIN project_mcp pm ON pm.project_id=? AND pm.server_id=m.id
 ORDER BY m.name,m.id`, projectID)
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -41,7 +42,7 @@ type readyReport struct {
 type trial struct {
 	on                   bench.Computer
 	projectID, channelID string
-	members              []workspace.Project // the main folder first
+	members              []memberState // the main folder first
 	about                string
 	key                  string
 }
@@ -52,37 +53,33 @@ func (e *Engine) newTrials(ctx context.Context, s *projectState, busy map[string
 	if e.cfg.Computers == nil || s.Starting || s.Done || s.Control != "" || s.Plan.Revision == 0 {
 		return nil
 	}
+	list := e.computers()
+	fit := slices.Clone(list) // with the project's web servers
 	settings, err := e.cfg.Store.Settings(ctx)
-	if err != nil || settings.ProjectComputers[s.ProjectID] != "" { // the operator has chosen
+	if errors.Join(err, e.ownRules(ctx, s.ProjectID, fit)) != nil || settings.ProjectComputers[s.ProjectID] != "" { // the operator has chosen
 		return nil
 	}
-	for _, c := range e.computers()[1:] {
+	for i, c := range list[1:] {
 		key := trialPrefix + c.ID + ":" + s.ChannelID
 		found, tried := settings.ProjectReadiness[s.ProjectID][c.ID]
-		working := false
-		for other := range busy {
-			working = working || strings.HasPrefix(other, trialPrefix+c.ID+":")
-		}
-		if working || !c.Reachable || !c.Disk || tried && found.Missing != untriedThere {
+		working := func(other string) bool { return strings.HasPrefix(other, trialPrefix+c.ID+":") }
+		if slices.ContainsFunc(slices.Collect(maps.Keys(busy)), working) || !c.Reachable || !c.Disk || tried && found.Missing != untriedThere {
 			continue
 		}
 		if later := found.At.Add(untriedAgain); time.Now().Before(later) {
 			wakeAt(later)
 			continue
 		}
-		run := trial{on: c, projectID: s.ProjectID, channelID: s.ChannelID, key: key,
+		run := trial{on: c, projectID: s.ProjectID, channelID: s.ChannelID, members: slices.Clone(s.Members), key: key,
 			about: "What the customer asked for, also to see which language they write:\n" + s.Request + "\n\nAbout the project:\n" + s.Brief}
 		planned := ""
 		for _, part := range s.Plan.Parts { // one that can't go there says nothing about the project
-			if d := s.demand(part); !d.Installs && d.Lacks(c) == "" {
+			if d := s.demand(part); !d.Installs && d.Lacks(fit[i+1]) == "" {
 				planned += fmt.Sprintf("\n- %s: %s Its check on the main computer: `%s`", part.Title, part.Goal, part.Check.Command)
 			}
 		}
 		if planned != "" {
 			run.about += "\n\nWhat is being built now:" + planned
-		}
-		for _, member := range s.Members {
-			run.members = append(run.members, member.Repository)
 		}
 		trials = append(trials, run)
 	}
@@ -93,12 +90,12 @@ func (e *Engine) newTrials(ctx context.Context, s *projectState, busy map[string
 func (e *Engine) askThere(ctx context.Context, t trial) (report readyReport, err error) {
 	defer e.cfg.Computers.Trying(t.projectID, t.on.ID)()
 	var folders []workspace.Checkout
-	for _, project := range t.members {
-		tip, err := e.cfg.Workspaces.InternalTip(ctx, project)
+	for _, member := range t.members {
+		tip, err := e.cfg.Workspaces.InternalTip(ctx, member.Repository)
 		if err != nil {
 			return report, err
 		}
-		folders = append(folders, wholeCopy(project, tip))
+		folders = append(folders, wholeCopy(member.Repository, tip))
 	}
 	err = e.visit(ctx, t.on, t.projectID, folders, readyLimit, bench.Seat{Role: "ready"}, func(ctx context.Context, place bench.Place, channel runner.Channel) (bool, error) {
 		input := "Find out whether agents can work on the project in " + place.Tree().Path + " on this computer."

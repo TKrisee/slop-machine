@@ -57,9 +57,11 @@ type attempt struct {
 // mostRead is how much those may be: they are for the chat.
 const mostRead = 2 << 30
 
-// desk is what a session has here: the engine's tools, whose calls end with it.
+// desk is what a session has here, whose calls end with it: the engine's tools,
+// and the project's web servers, nil without any.
 type desk struct {
 	tools []mcpproxy.Internal
+	web   *mcpproxy.Session
 	open  context.Context
 	close context.CancelFunc
 }
@@ -236,19 +238,42 @@ func (c *Computers) arrived(ctx context.Context, from *link.Peer, sent work) (no
 	return none{}, a.take(ctx, sent.Commit)
 }
 
-// tool runs one of the engine's tools for an agent on the other computer, which
-// can call those its open session has.
-func (c *Computers) tool(ctx context.Context, from *link.Peer, asked call) (told, error) {
-	a := c.given(from, asked.Attempt)
+// session finds what an open session of the other computer's has here.
+func (c *Computers) session(from *link.Peer, attempt string, number int) (*attempt, *desk, error) {
+	a := c.given(from, attempt)
 	if a == nil {
-		return told{}, bench.ErrGone
+		return nil, nil, bench.ErrGone
 	}
 	a.mu.Lock()
-	at, mirror := a.sessions[asked.Session], a.mirror
-	a.mu.Unlock()
-	if at == nil {
-		return told{}, errors.New("the session is closed")
+	defer a.mu.Unlock()
+	if at := a.sessions[number]; at != nil && a.peer == from { // agents there end with the connection
+		return a, at, nil
 	}
+	return nil, nil, errors.New("the session is closed")
+}
+
+// offers lists the tools of the session's web servers.
+func (c *Computers) offers(ctx context.Context, from *link.Peer, asked turnOf) ([]mcpproxy.Offer, error) {
+	_, at, err := c.session(from, asked.Attempt, asked.Session)
+	if err != nil || at.web == nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	defer context.AfterFunc(at.open, cancel)()
+	return at.web.Offers(ctx), nil
+}
+
+// tool runs one of the engine's tools, or one of a web server, for an agent on
+// the other computer, which can call those its open session has.
+func (c *Computers) tool(ctx context.Context, from *link.Peer, asked call) (told, error) {
+	a, at, err := c.session(from, asked.Attempt, asked.Session)
+	if err != nil {
+		return told{}, err
+	}
+	a.mu.Lock()
+	mirror := a.mirror
+	a.mu.Unlock()
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	defer context.AfterFunc(at.open, cancel)()
@@ -261,7 +286,11 @@ func (c *Computers) tool(ctx context.Context, from *link.Peer, asked call) (told
 			return mirror.tell(text)
 		}
 	}
-	return told{}, errors.New("there is no such tool")
+	if at.web == nil {
+		return told{}, errors.New("there is no such tool")
+	}
+	result, err := at.web.Call(ctx, asked.Name, asked.Args)
+	return told{Answer: result}, err
 }
 
 // reader reads what an agent there named in a call of a tool, or in its answer
@@ -332,9 +361,20 @@ func (a *attempt) take(ctx context.Context, commit string) error {
 // wait for taking: who holds that may wait for a request, which this ends.
 func (a *attempt) close(ctx context.Context, combined bool) error {
 	a.over.Store(true)
+	a.mu.Lock()
+	a.leave()
+	a.mu.Unlock()
 	a.giving.Lock()
 	defer a.giving.Unlock()
 	return a.files.Close(ctx, combined)
+}
+
+// leave ends what is left of its sessions. The caller holds mu.
+func (a *attempt) leave() {
+	for _, at := range a.sessions {
+		at.close()
+	}
+	a.sessions = map[int]*desk{}
 }
 
 // talk is the conversation that the attempt belongs to.
@@ -454,7 +494,8 @@ func (b *away) Resume(ctx context.Context, tree workspace.Worktree) error {
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	a.peer, a.sessions = peer, map[int]*desk{}
+	a.leave()
+	a.peer = peer
 	return nil
 }
 
