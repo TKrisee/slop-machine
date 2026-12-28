@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"maps"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -41,13 +42,16 @@ func readyParts[T any](p plan, completed map[string]T) []partSpec {
 	})
 }
 
-// ready are the parts that can start now: none of the next milestone once
-// this one is done, because its delivery comes first.
+// ready are the parts that can start now. Of the next milestone that is none once
+// this one is done, because its delivery comes first, and none that only another
+// system can check, because that check has to run here once more.
 func (s *projectState) ready() []partSpec {
 	if s.milestoneDone() {
 		return nil
 	}
-	return readyParts(s.Plan, s.Completed)
+	return slices.DeleteFunc(readyParts(s.Plan, s.Completed), func(part partSpec) bool {
+		return part.Milestone != 0 && cmp.Or(part.System, runtime.GOOS) != runtime.GOOS
+	})
 }
 
 // milestoneDone reports whether every part of the milestone is finished.

@@ -405,12 +405,13 @@ func TestWhatAPlanCanSayAboutEarlyParts(t *testing.T) {
 		"a later milestone":         {1, []partSpec{part("p-new", "r4", func(p *partSpec) { p.Milestone = 3 })}, planChanges{Keep: all}, "of its own milestone and of the next one"},
 		"another's requirement":     {1, []partSpec{part("p-new", "r1", func(p *partSpec) { p.Milestone = 2 })}, planChanges{Keep: all}, "unknown requirement r1"},
 		"the current one needs it":  {1, []partSpec{part("p-new", "r1", func(p *partSpec) { p.Dependencies = []string{"p-next"} })}, planChanges{Keep: all}, "for the next milestone"},
+		"without the finished one":  {1, nil, planChanges{Keep: []string{"p-main", "p-tests", "p-after"}, Cancel: []string{"p-next"}}, "is finished already"},
 		"its milestone begins":      {2, nil, planChanges{}, ""},
 		"with more parts":           {2, []partSpec{part("p-new", "r3", func(p *partSpec) { p.Dependencies = []string{"p-next"} })}, planChanges{}, ""},
 		"without the open one":      {2, nil, planChanges{Cancel: []string{"p-after"}}, ""},
 		"with another open one":     {2, []partSpec{part("p-after", "r3", nil)}, planChanges{}, ""},
-		"without the delivered one": {2, nil, planChanges{Cancel: []string{"p-next"}}, "delivered already"},
-		"the delivered one anew":    {2, []partSpec{part("p-next", "r3", nil)}, planChanges{}, "delivered already"},
+		"without the delivered one": {2, nil, planChanges{Cancel: []string{"p-next"}}, "is finished already"},
+		"the delivered one anew":    {2, []partSpec{part("p-next", "r3", nil)}, planChanges{}, "is finished already"},
 	} {
 		revision := base.Revision
 		next := plan{Milestone: milestone{Number: tc.number}, Revision: revision + 1, BasedOn: &revision, Parts: tc.parts, Changes: tc.changes}
@@ -483,25 +484,33 @@ func TestEarlyWorkWaitsForItsAnswer(t *testing.T) {
 	}
 }
 
-// Only a worker on another computer can check again what only that one runs, so
-// the part goes to one when its milestone begins.
-func TestEarlyWorkOfAnotherSystemIsDoneAgain(t *testing.T) {
+// What only another system can check begins with its milestone, as the check of
+// early work has to run here once more. A finished part needs no computer.
+func TestEarlyWorkOfAnotherSystemWaits(t *testing.T) {
 	t.Parallel()
 	f := earlyFixture(t, partSpec{ID: "p-next", System: runtime.GOOS}, partSpec{ID: "p-there", System: "another"})
-	for _, part := range f.state.Plan.Parts {
-		f.state.Completed[part.ID] = partReceipt{ID: part.ID}
+	can := func(id string) bool {
+		return slices.ContainsFunc(f.state.ready(), func(part partSpec) bool { return part.ID == id })
+	}
+	if !can("p-next") || can("p-there") {
+		t.Errorf("ready are %v", f.state.ready())
 	}
 	next := f.state.before(2)
-	if f.validateSystems(f.state, &next) == nil {
-		t.Error("a new part with the ID of a finished one needs no computer")
-	}
 	next.Changes = planChanges{Keep: []string{"p-next", "p-there"}}
+	applyRevision(f.state, next)
+	if !can("p-there") {
+		t.Error("it doesn't begin with its milestone")
+	}
+	if f.validateSystems(f.state, &next) == nil {
+		t.Error("it needs no computer")
+	}
+	f.state.Completed["p-there"] = partReceipt{ID: "p-there"}
 	if err := f.validateSystems(f.state, &next); err != nil {
 		t.Errorf("a finished part needs a computer: %v", err)
 	}
-	applyRevision(f.state, next)
-	if _, again := f.state.Completed["p-there"]; again || !f.state.Completed["p-next"].Early || f.state.milestoneDone() {
-		t.Errorf("finished are %v", f.state.Completed)
+	next.Changes = planChanges{}
+	if f.validateSystems(f.state, &next) == nil {
+		t.Error("a new part with the ID of a finished one needs none")
 	}
 }
 

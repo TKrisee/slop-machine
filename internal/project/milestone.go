@@ -1,13 +1,11 @@
 package project
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
-	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -201,7 +199,6 @@ func applyRevision(s *projectState, next plan) {
 		receipt, done := s.Completed[id]
 		if begins {
 			receipt.Early, receipt.Integration = true, workspace.Integration{Worktree: workspace.Worktree{Project: receipt.Integration.Worktree.Project}}
-			done = done && cmp.Or(next.part(id).System, runtime.GOOS) == runtime.GOOS // elsewhere only a worker can check it again
 		}
 		if done {
 			kept[id] = receipt
