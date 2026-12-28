@@ -91,7 +91,8 @@ func (e *Engine) heldParts(ctx context.Context, s *projectState) (held []string,
 }
 
 // waits is what the unfinished parts wait for, both by ID. A message to a part's
-// worker ends its wait, also when the part can't start yet.
+// worker ends its wait, also when the part can't start yet, but not that for the
+// part's milestone.
 func (e *Engine) waits(ctx context.Context, s *projectState) (map[string]string, error) {
 	waits := map[string]string{}
 	stored, err := e.cfg.Store.PartWaits(ctx, s.ProjectID, s.Plan.Milestone.Number)
@@ -99,8 +100,8 @@ func (e *Engine) waits(ctx context.Context, s *projectState) (map[string]string,
 	for _, part := range s.Plan.Parts {
 		id := s.storedID(part)
 		_, done := s.Completed[part.ID]
-		if on := stored[id]; on != "" && !done &&
-			!slices.ContainsFunc(pending, func(m store.Message) bool { return m.TargetMemberID == workerID(id) && !isNonWorkInput(m) }) {
+		if on := stored[id]; on != "" && !done && (on == store.MilestoneID(s.ProjectID, part.Milestone) ||
+			!slices.ContainsFunc(pending, func(m store.Message) bool { return m.TargetMemberID == workerID(id) && !isNonWorkInput(m) })) {
 			waits[part.ID] = on
 		}
 	}

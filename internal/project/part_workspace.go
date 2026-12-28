@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -191,37 +190,30 @@ func (e *Engine) bringIn(ctx context.Context, s *projectState, part partSpec, pl
 	return "\nWhat this part builds on has changed since then, so the app has called get_finished_work for you. " + answer, nil
 }
 
-// errNoCheck is a check that can't run once more, as nothing on the main
-// computer can run it.
-var errNoCheck = errors.New("the check needs another computer")
-
 // checkAgain runs a finished part's check once more, in its own folder with
 // its build caches, moved to commits, which are by repository. A folder that
 // was cleaned up while another part built on this one is made anew, and so is
 // one on another computer: this check runs without an agent, which only the
 // main computer does, and it is the plan's own command.
 func (e *Engine) checkAgain(ctx context.Context, s *projectState, part partSpec, commits map[string]string) (checks.Result, error) {
-	if part.System != "" && part.System != runtime.GOOS {
-		return checks.Result{}, errNoCheck
-	}
-	receipt, here := s.Completed[part.ID], e.computers()[0]
+	receipt, result, err := s.Completed[part.ID], checks.Result{}, bench.ErrGone
 	job := s.job(part, receipt.Attempt.Project)
 	if receipt.Attempt.On == "" {
-		result, err := e.local.Again(ctx, job, receipt.Attempt, commits)
-		if !errors.Is(err, bench.ErrGone) {
+		result, err = e.local.Again(ctx, job, receipt.Attempt, commits)
+	}
+	if errors.Is(err, bench.ErrGone) {
+		if receipt.Attempt, err = e.partFolder(ctx, s, part, e.computers()[0], earlier{}); err != nil {
 			return result, err
 		}
+		if _, err = e.local.Sit(ctx, job, receipt.Attempt); err == nil { // with the project's prepared folders
+			result, err = e.local.Again(ctx, job, receipt.Attempt, commits)
+		}
 	}
-	tree, err := e.partFolder(ctx, s, part, here, earlier{})
-	if err != nil {
-		return checks.Result{}, err
+	if err == nil && result.Passed {
+		receipt.Check, receipt.CheckedOn = result, commits
 	}
-	if _, err := e.local.Sit(ctx, job, tree); err != nil { // with the project's prepared folders
-		return checks.Result{}, err
-	}
-	receipt.Attempt = tree
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	s.Completed[part.ID] = receipt
-	s.mu.Unlock()
-	return e.local.Again(ctx, job, receipt.Attempt, commits)
+	return result, errors.Join(err, e.saveLocked(ctx, s))
 }

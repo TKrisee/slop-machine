@@ -284,6 +284,13 @@ func (m *Manager) mergeCommit(ctx context.Context, folder, files, one, two strin
 	return m.line(ctx, folder, "commit-tree", files, "-p", one, "-p", two, "-m", joinSubject)
 }
 
+// SameFiles reports whether two commits have the same files.
+func (m *Manager) SameFiles(ctx context.Context, p Project, one, other string) bool {
+	files, err := m.line(ctx, p.Folder, "rev-parse", "--verify", "--end-of-options", one+"^{tree}")
+	same, sameErr := m.line(ctx, p.Folder, "rev-parse", "--verify", "--end-of-options", other+"^{tree}")
+	return err == nil && sameErr == nil && files == same
+}
+
 // Contains reports whether the work on tip has the commit.
 func (m *Manager) Contains(ctx context.Context, p Project, tip, commit string) bool {
 	return m.isAncestor(ctx, p.Folder, commit, tip)

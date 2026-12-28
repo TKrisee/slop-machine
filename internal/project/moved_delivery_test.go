@@ -19,8 +19,22 @@ func operatorCommit(t *testing.T, folder, file string) {
 	gittest.Commit(t, folder, gittest.Files{file: "operator\n"})
 }
 
+// tips is where the app's own copy of each of the project's folders is.
+func tips(t *testing.T, e *Engine, s *projectState) map[string]string {
+	t.Helper()
+	commits := map[string]string{}
+	for _, member := range s.Members {
+		tip, err := e.cfg.Workspaces.InternalTip(t.Context(), member.Repository)
+		if err != nil {
+			t.Fatal(err)
+		}
+		commits[member.Repository.CommonDir] = tip
+	}
+	return commits
+}
+
 // partFolders gives each finished part its check runs in again, the ones no
-// other part depends on, its folder.
+// other part depends on, its folder. Their checks ran on what is there.
 func partFolders(t *testing.T, e *Engine, s *projectState) {
 	t.Helper()
 	if s.Attempts == nil {
@@ -35,7 +49,7 @@ func partFolders(t *testing.T, e *Engine, s *projectState) {
 		if receipt.Attempt, err = e.preparePartAttempt(t.Context(), s, part, e.computers()[0], earlier{}); err != nil {
 			t.Fatal(err)
 		}
-		receipt.ID, receipt.Check.Passed = part.ID, true
+		receipt.ID, receipt.Check.Passed, receipt.CheckedOn = part.ID, true, tips(t, e, s)
 		s.Completed[part.ID] = receipt
 		delete(s.Attempts, part.ID)
 	}

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -85,7 +86,7 @@ func (s *projectState) checkedAgain(p plan) []partSpec {
 	if s.online() {
 		return nil
 	}
-	return p.sinks()
+	return append(p.sinks(), p.current().sinks()...) // early parts can build on these
 }
 
 func (s *projectState) setAnchor(id, base string) { s.setStart(id, base, "") }
@@ -119,22 +120,15 @@ func (e *Engine) prepareDelivery(ctx context.Context, s *projectState) error {
 		}
 		commits[member.Repository.CommonDir] = tip
 	}
-	// Early work can come in after the check that proves the milestone, or clash
-	// with it, and what was finished before the milestone began was checked without
-	// the rest of it.
+	// Early work can have come in after the check of the last part, and what was
+	// finished before the milestone began was checked without the rest of it.
 	ends := s.Plan.current().sinks()
-	mixed := len(s.built().Parts) > len(s.Plan.current().Parts)
 	again := slices.DeleteFunc(slices.Clone(ends), func(part partSpec) bool {
-		done := s.Completed[part.ID]
-		return !done.Early && done.Check.Passed && (len(ends) > 1 || !mixed)
+		return len(ends) > 1 && !s.Completed[part.ID].Early
 	})
 	var err error
 	if intent.Check, err = e.checkOnce(ctx, s, again, commits, nil, "a part was checked again with everything that is finished now, and failed"); err != nil {
 		return err
-	}
-	if len(ends) == 1 && len(again) == 0 {
-		receipt := s.Completed[ends[0].ID].Check
-		intent.Check = &receipt
 	}
 	if len(built) == 0 {
 		// The milestone only tried something, or a worker built nothing. The
@@ -239,13 +233,24 @@ func (e *Engine) catchUp(ctx context.Context, s *projectState) error {
 	return e.save(ctx, s)
 }
 
-// checkOnce runs the checks of finished parts once more on commits, which are by
-// repository. It returns the result that proves the milestone: that of its only
-// last part, or none when that one can't run again here, since what it proved
-// before is over. When a check fails, the milestone starts over.
-func (e *Engine) checkOnce(ctx context.Context, s *projectState, parts []partSpec, commits, moved map[string]string, failed string) (proof *checks.Result, err error) {
-	ends := s.Plan.current().sinks()
+// proven reports whether a part's check ran on the files of these commits, which
+// are by repository.
+func (e *Engine) proven(ctx context.Context, s *projectState, part partSpec, commits map[string]string) bool {
+	on := s.Completed[part.ID].CheckedOn
+	return !slices.ContainsFunc(s.Members, func(m memberState) bool {
+		return !e.cfg.Workspaces.SameFiles(ctx, m.Repository, on[m.Repository.CommonDir], commits[m.Repository.CommonDir])
+	})
+}
+
+// checkOnce runs the checks of finished parts on commits, unless they ran on
+// those files before or need another system. When one fails, the milestone
+// starts over. It returns the result that proves the milestone on these commits:
+// that of its only last part, if it ran on them.
+func (e *Engine) checkOnce(ctx context.Context, s *projectState, parts []partSpec, commits, moved map[string]string, failed string) (*checks.Result, error) {
 	for _, part := range parts {
+		if part.System != "" && part.System != runtime.GOOS || e.proven(ctx, s, part, commits) {
+			continue
+		}
 		if err := e.admitWork(s.Repository.Folder); err != nil {
 			return nil, err
 		}
@@ -253,20 +258,17 @@ func (e *Engine) checkOnce(ctx context.Context, s *projectState, parts []partSpe
 		if ctx.Err() != nil {
 			return nil, ctx.Err() // a Stop, not a failing check
 		}
-		if errors.Is(err, errNoCheck) {
-			continue
-		}
 		if err == nil && !result.Passed {
 			err = checkFailure(result)
 		}
 		if err != nil {
 			return nil, e.restart(ctx, s, moved, part.ID, fmt.Errorf("%s: %w", failed, err))
 		}
-		if len(ends) == 1 && ends[0].ID == part.ID {
-			proof = &result
-		}
 	}
-	return proof, nil
+	if ends := s.Plan.current().sinks(); len(ends) == 1 && e.proven(ctx, s, ends[0], commits) {
+		return new(s.Completed[ends[0].ID].Check), nil
+	}
+	return nil, nil
 }
 
 // joinFolders brings the milestone together with the operator's own commits

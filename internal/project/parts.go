@@ -438,11 +438,16 @@ func (e *Engine) combine(ctx context.Context, s *projectState, r partResult, pac
 			return presenceErr
 		}
 		integration, err = e.resolveConflicts(ctx, s, channel, integration, "Preserve both parts. Context: "+packet, r.part.subject())
-		receipt.Check.Passed = false // that was with other files
 		e.finishPartWorker(ctx, s, partID)
 	}
 	if err != nil {
 		return err
+	}
+	if e.cfg.Workspaces.SameFiles(ctx, r.tree.Project, r.tree.Base, tip) { // then combining changed no file that it was checked with
+		receipt.CheckedOn = map[string]string{r.tree.Project.CommonDir: integration.Commit}
+		for _, other := range r.tree.Siblings {
+			receipt.CheckedOn[other.Project.CommonDir] = other.Base
+		}
 	}
 	if integration.Commit == tip {
 		// A part that changed nothing, such as one that only tests the others,

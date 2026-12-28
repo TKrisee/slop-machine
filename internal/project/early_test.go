@@ -90,6 +90,18 @@ func TestEarlyWorkStopsForTheReviewAndGoesOn(t *testing.T) {
 		waits, err := f.waits(ctx, loadState(t, f.Engine, f.state.ChannelID))
 		return err == nil && waits["p-after"] == store.MilestoneID(f.state.ProjectID, 2)
 	})
+	// The Lead answers the customer for it, and nothing starts it before.
+	worker := store.Message{TargetMemberID: workerID(store.ProjectPartID(f.state.ProjectID, 2, "p-after")), Author: store.Author{Kind: "operator"}}
+	f.mu.Lock()
+	delete(f.workers, "p-after")
+	f.mu.Unlock()
+	if _, _, err := f.cfg.Store.Post(ctx, store.ChatPost{ProjectID: f.state.ProjectID, From: leadID(f.state.ProjectID), To: worker.TargetMemberID, Text: "Print its own name."}); err != nil {
+		t.Fatal(err)
+	}
+	f.Wake()
+	if states, err := f.load(ctx); err != nil || states[f.state.ChannelID].addressee(worker) != leadID(f.state.ProjectID) {
+		t.Errorf("a message of the customer waits for the next milestone: %v", err)
+	}
 	f.mu.Lock()
 	long, asked := f.folders["p-long"], len(f.lead)
 	f.mu.Unlock()
@@ -107,6 +119,9 @@ func TestEarlyWorkStopsForTheReviewAndGoesOn(t *testing.T) {
 	}
 	f.waitFor("the review", func() bool { return len(f.lead) == 1 })
 	f.mu.Lock()
+	if f.began("p-after") {
+		t.Error("a message started a part that waits for its milestone")
+	}
 	if !f.stopped["p-long"] || !strings.Contains(f.lead[0], "p-next (p-next)") || strings.Contains(f.lead[0], "p-long (") {
 		t.Errorf("stopped=%v, the Lead reads:\n%s", f.stopped, f.lead[0])
 	}
