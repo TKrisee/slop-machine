@@ -144,7 +144,7 @@ func (e *Engine) handleControl(ctx context.Context, s *projectState, message sto
 			return err
 		}
 		if command == "pause-now" {
-			return e.post(ctx, s, "Project paused. Whoever is still at work writes down where they are and stops, after 3 minutes at the latest. Resume goes on from there.")
+			return e.post(ctx, s, "Project force paused. Whoever is still at work writes down where they are and stops, after 3 minutes at the latest. Resume goes on from there.")
 		}
 		return e.post(ctx, s, "Project paused. Whoever is at work finishes that first, unless you press Pause now. Nothing new starts until you press Resume.")
 	case "resume":
