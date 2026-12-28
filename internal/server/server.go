@@ -473,7 +473,7 @@ func (s *Server) writeStoreError(w http.ResponseWriter, err error) {
 	case errors.Is(err, costprofile.ErrProfileLeadRemoved):
 		writeError(w, http.StatusBadRequest, "Switch the Lead model before removing it from the profile.")
 	case errors.Is(err, mcpproxy.ErrNoAnswer):
-		writeError(w, http.StatusBadGateway, "The server didn't answer.")
+		writeError(w, http.StatusBadGateway, "The server didn't answer. If it needs a sign-in, do that first in the MCP servers section.")
 	case errors.Is(err, store.ErrMCPSignInRequired):
 		writeError(w, http.StatusConflict, "Sign in to this server first, in the MCP servers section.")
 	case errors.Is(err, store.ErrMCPCredentialsLocked):
