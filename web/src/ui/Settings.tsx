@@ -5,7 +5,7 @@ import { Markdown } from './Markdown';
 import { Select } from './Select';
 import { NumberField } from './NumberField';
 import { FolderBrowser } from './FolderBrowser';
-import { usageWindowNotes, withDay, windowName } from './when';
+import { usageWindowNotes, windowName } from './when';
 import { RELEASES, updateWords, updating } from './update-words';
 import type { UpdateState } from './useUpdate';
 import { TAB_KEY, initialSettingsTab, settingsTabs, type SettingsTab } from './settings-tabs';
