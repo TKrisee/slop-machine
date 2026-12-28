@@ -89,6 +89,32 @@ func TestReviewBindsToCheckedMilestoneAndRevision(t *testing.T) {
 	}
 }
 
+// Without anything new, the same review would come again and again.
+func TestAReworkChangesSomething(t *testing.T) {
+	t.Parallel()
+	p, target := initialPlan()
+	state := &projectState{Plan: p, Roadmap: []milestone{target}}
+	next := p
+	next.Revision, next.BasedOn = 2, &p.Revision
+	for _, part := range p.Parts {
+		next.Changes.Keep = append(next.Changes.Keep, part.ID)
+	}
+	output := leadTurn{Plan: &next, Review: &review{Milestone: 1, Revision: 1, Verdict: "rework", Summary: "Something is missing."}}
+	if err := validateReview(state, output); err == nil {
+		t.Error("a rework that keeps everything passed")
+	}
+	output.Questions = []question{{Text: "Is that all right?", Blocking: true}}
+	if err := validateReview(state, output); err != nil {
+		t.Errorf("a rework can't wait for the customer: %v", err)
+	}
+	more := p.Parts[0]
+	more.ID = "p-more"
+	next.Parts, output.Questions = append(slices.Clone(p.Parts), more), nil
+	if err := validateReview(state, output); err != nil {
+		t.Errorf("a rework with a new part: %v", err)
+	}
+}
+
 func TestAMilestoneIsPlannedSmall(t *testing.T) {
 	t.Parallel()
 	sized := func(number, parts int) plan {

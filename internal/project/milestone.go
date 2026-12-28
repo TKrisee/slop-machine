@@ -176,6 +176,12 @@ func validateReview(state *projectState, output leadTurn) error {
 		if output.Done || output.Plan == nil {
 			return errors.New("rework requires a revised current milestone")
 		}
+		if !slices.ContainsFunc(output.Plan.Parts, func(part partSpec) bool {
+			return part.Milestone == 0 && !slices.Contains(output.Plan.Changes.Keep, part.ID)
+		}) &&
+			!slices.ContainsFunc(output.Questions, func(q question) bool { return q.Blocking }) {
+			return errors.New("a rework without a new part leads to the same review again: add the part that puts it right, or ask the customer with a blocking question")
+		}
 		return state.validateRevision(output, current.Milestone.Number)
 	default:
 		return errors.New("review verdict must be accept or rework")

@@ -13,7 +13,7 @@ You get the read-only candidate tree, each part's results, the check outputs and
 
 ## Verdict
 - **accept** unless something the `goal` says isn't true yet, a requirement is unmet, or the product is visibly broken for the operator's `try_it` path.
-- **rework** names exactly what's missing, as new parts in the same milestone. Each rework part has a check that would have caught it.
+- **rework** names exactly what's missing, as new parts in the same milestone. Each rework part has a check that would have caught it. When only the customer can decide, ask them with a blocking question instead.
 - **Style nits, refactors and nice-to-haves never cause a rework.** They go into the next milestone's parts.
 
 ## The summary the operator sees (`summary_md`)
