@@ -177,7 +177,7 @@ button.now-row:hover{background:var(--bg2)}
 .now-row b{font-size:13px;font-weight:600;color:var(--tx0)}
 .now-doing{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 8px;font-size:12px}
 .now-row .doing-now{color:var(--tx2)}
-.now-row small{flex:none;font-size:12px;color:var(--tx3)}
+.now-row small{font-size:12px;color:var(--tx3)}
 /* Plan: the milestones, and in each its parts by state */
 .mile{border-top:1px solid var(--line);font-size:13px}
 .mile:first-child{border-top:0}

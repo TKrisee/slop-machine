@@ -216,6 +216,8 @@ export function SettingsView({ s, engine, update, projectId, openProject, go }: 
     about: <><section class="sectionbox"><h2>Slop Machine</h2>
       <div class="setting"><div><h2>Version</h2><p>{st.appVersion?.startsWith('v') ? 'Release build' : 'Built from source'}</p></div>
         <span class="pill about-version">{st.appVersion ?? 'Unknown'}</span></div>
+      <div class="setting"><div><h2>Website</h2><p>What Slop Machine does, and the downloads for your other computers.</p></div>
+        <a class="bt" href="https://tkrisee.github.io/slop-machine/" target="_blank" rel="noreferrer">Open</a></div>
       {st.appCommit && <div class="setting"><div><h2>Commit</h2><p>The source this build came from.</p></div><code class="about-commit">{st.appCommit}</code></div>}
       {st.providers.filter(p => p.installed).map(p => <div class="setting"><div><h2>{providerName(p.provider)} CLI</h2><p>Used for {providerName(p.provider)} agents.</p></div><code class="about-commit">{p.version}</code></div>)}
     </section>
