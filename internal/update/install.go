@@ -40,6 +40,7 @@ type Installer struct {
 	Working func() []string // the agents at work, without those that wait at the gate
 	Calm    time.Duration   // how long nobody may work before the app ends, so that all they did is saved
 	Quit    func()          // ends the app
+	Main    func() string   // the version of the computer this one helps, or "": both need the same
 
 	mu     sync.Mutex
 	now    *Install
@@ -126,6 +127,9 @@ func (i *Installer) Problem() string {
 
 func (i *Installer) install(ctx context.Context) error {
 	status := i.Check(ctx)
+	if main := i.Main(); main != "" {
+		status = i.fetch(ctx, "tags/"+main)
+	}
 	if status.State != "available" {
 		if status.Problem != "" {
 			return errors.New(status.Problem)
@@ -213,7 +217,7 @@ func said(words string, err error) error {
 func (i *Installer) quiet(ctx context.Context) error {
 	for since := time.Now(); time.Since(since) < i.Calm; {
 		names := i.Working()
-		if len(names) != 0 || i.Gate.busy() {
+		if len(names) != 0 || i.Gate.Busy() {
 			since = time.Now()
 		}
 		i.mu.Lock()

@@ -408,3 +408,22 @@ func TestClaudeKeepsAWorkersSessionForItsFolder(t *testing.T) {
 		t.Fatalf("left behind: %v, %v", left, err)
 	}
 }
+
+// A Lead's process can run for days. When the operator signs in meanwhile, it
+// would go on charging the key.
+func TestALeadOpensAgainWhenASubscriptionTakesTheKeysPlace(t *testing.T) {
+	c := startClaude(t, fakeClaude)
+	for role, want := range map[string]error{"lead": ErrChannelPolicyChanged, "worker": nil} {
+		c.subscribed.Store(false)
+		channel := openChannel(t, c, SessionOptions{CWD: t.TempDir(), Role: role})
+		collect(t, startTurn(t, channel, "plan"), OutcomeCompleted)
+		c.subscribed.Store(true)
+		turn, err := channel.Start(t.Context(), TurnOptions{Input: "plan", Schema: []byte(echoSchema)})
+		if !errors.Is(err, want) || want != nil && !errors.Is(err, ErrTurnNotDispatched) {
+			t.Fatalf("%s: %v", role, err)
+		}
+		if turn != nil {
+			collect(t, turn, OutcomeCompleted)
+		}
+	}
+}

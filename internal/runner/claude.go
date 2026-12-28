@@ -102,7 +102,9 @@ func (c *Claude) Account(ctx context.Context) (account, usage json.RawMessage) {
 	beside := about.Account.TokenSource == "claude.ai" && about.Account.APIKeySource == apiKey
 	if gone := about.Account.TokenSource == "none" && about.Account.APIKeySource == ""; beside || gone && c.subscribed.Load() {
 		c.subscribed.Store(beside)
-		return c.account(ctx)
+		if again, now := c.account(ctx); again != nil { // there was time for it
+			return again, now
+		}
 	}
 	return account, usage
 }
@@ -214,6 +216,7 @@ type claudeChannel struct {
 	startMu      sync.Mutex
 	closed       bool
 	resumed      bool // goes on with a kept session
+	subscribed   bool // Claude.subscribed when its process began
 	proc         *lineProcess
 	schema       []byte
 	home         string
@@ -362,6 +365,7 @@ func (s *claudeChannel) startLocked(schema []byte) error {
 	// Authentication stays with the operator's configured CLI. Restricted mode,
 	// explicit tools and strict MCP settings do not load local project settings.
 	var env []string
+	s.subscribed = s.parent.subscribed.Load()
 	for _, value := range s.parent.environ() {
 		name, _, _ := strings.Cut(value, "=")
 		if s.opts.ToolTimeout > 0 && name == "CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS" {
@@ -423,6 +427,10 @@ func (s *claudeChannel) Start(ctx context.Context, opts TurnOptions) (*Turn, err
 	if s.active != nil {
 		s.mu.Unlock()
 		return beforeDispatch(ErrTurnActive)
+	}
+	if s.proc != nil && s.opts.Role == "lead" && s.subscribed != s.parent.subscribed.Load() {
+		s.mu.Unlock()
+		return beforeDispatch(ErrChannelPolicyChanged) // a Lead's process can run for days, with the key or without
 	}
 	// A new CLI process registers the steering hook before its first turn.
 	hook := s.proc == nil

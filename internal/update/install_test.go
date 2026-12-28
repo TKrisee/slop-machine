@@ -111,3 +111,18 @@ func TestNewerNeedsTwoReleases(t *testing.T) {
 		}
 	}
 }
+
+// Two computers work together only with the same version, so one that helps
+// doesn't take a newer one than its main computer has.
+func TestAHelpingComputerGetsItsMainOnesVersion(t *testing.T) {
+	c := checker(t, "v1.0.0", http.StatusOK, "")
+	var asked []string
+	c.Client = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		asked = append(asked, filepath.Base(r.URL.Path))
+		return nil, http.ErrHandlerTimeout
+	})}
+	i := &Installer{Checker: c, Main: func() string { return "v1.1.0" }}
+	if err := i.install(t.Context()); err == nil || !slices.Equal(asked, []string{"latest", "v1.1.0"}) {
+		t.Fatalf("asked for %q: %v", asked, err)
+	}
+}

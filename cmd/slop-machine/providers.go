@@ -8,8 +8,10 @@ import (
 	"log/slog"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/TKrisee/slop-machine/internal/platform"
@@ -112,6 +114,7 @@ func (p *providerRuntime) refresh(ctx context.Context) {
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 	var group sync.WaitGroup
+	var changed atomic.Bool
 	for _, provider := range p.providers {
 		if provider.cli == nil {
 			continue
@@ -125,10 +128,23 @@ func (p *providerRuntime) refresh(ctx context.Context) {
 			}
 			p.mu.Lock()
 			defer p.mu.Unlock()
+			if !reflect.DeepEqual(next.status, provider.state.status) {
+				changed.Store(true)
+			}
 			provider.state = next
 		})
 	}
 	group.Wait()
+	if changed.Load() {
+		p.tell()
+	}
+}
+
+// tell has open pages show what changed here: they get it with the settings.
+func (p *providerRuntime) tell() {
+	if _, err := p.database.UpdateSettingsWithCatalog(context.Background(), store.SettingsPatch{}, nil); err != nil {
+		slog.Warn("open pages show an old state of the accounts and the storage", "error", err)
+	}
 }
 
 func (p *providerRuntime) provider(name string) *provider {
@@ -206,7 +222,7 @@ func (p *providerRuntime) usageView(ctx context.Context) []store.ProviderUsage {
 	for _, provider := range p.providers {
 		account, reserve := p.account(provider.name), settings.ReservePct[provider.name]
 		view := store.ProviderUsage{Provider: provider.name, Windows: []store.UsageWindow{}, ReservePct: reserve,
-			Fresh: account.fresh(), AtReserve: account.atReserve(reserve), SignInState: account.status.SignInState}
+			Fresh: account.fresh(), AtReserve: account.atReserve(reserve)}
 		if !account.at.IsZero() {
 			view.Windows = append(view.Windows, account.windows...)
 			view.ObservedAt = account.at.UTC().Format(time.RFC3339)
@@ -252,6 +268,7 @@ func (p *providerRuntime) measureStorage(ctx context.Context) {
 	p.mu.Lock()
 	p.storage = store.Storage{AppDataGB: float64(appBytes) / 1e9}
 	p.mu.Unlock()
+	p.tell()
 }
 
 func storageAtVolume(storage store.Storage, path string, floor *int) store.Storage {

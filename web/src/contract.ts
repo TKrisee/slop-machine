@@ -140,7 +140,7 @@ export interface Member { id: string; projectId: string; name: string; kind: 'le
   /** Seconds a worker took for its part in the runs that ended, and when the one that goes on began. */
   worked?: number; since?: string }
 export interface InboxItem { id: string; projectId?: string; channelId: string; messageId: string; seq: number; kind: 'question' | 'delivery' | 'mention'; /** Who wrote it. */ from: string; title: string; preview: string; /** What the operator answered. */ answer?: string; at: string; unread: boolean; resolved: boolean }
-export interface ProviderUsage { provider: Provider; signInState?: ProviderStatus['signInState']; windows: { name: string; usedPct: number; resetsAt?: string }[]; reservePct: number; atReserve: boolean; fresh: boolean;
+export interface ProviderUsage { provider: Provider; windows: { name: string; usedPct: number; resetsAt?: string }[]; reservePct: number; atReserve: boolean; fresh: boolean;
   /** When the windows were last read; with fresh=false they are the last known values. */
   observedAt?: string }
 export type Effort = 'low' | 'medium' | 'high' | 'xhigh';

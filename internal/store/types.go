@@ -579,8 +579,6 @@ type ProviderUsage struct {
 	AtReserve  bool          `json:"atReserve"`
 	Fresh      bool          `json:"fresh"`
 	ObservedAt string        `json:"observedAt,omitempty"`
-	// SignInState is the ProviderStatus's, which open pages get no other way.
-	SignInState string `json:"signInState,omitempty"`
 }
 
 type RuntimeView struct {

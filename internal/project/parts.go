@@ -444,7 +444,14 @@ func (e *Engine) giveFiles(ctx context.Context, s *projectState, r partResult) (
 // conflicts, closes the channel and commits the result.
 func (e *Engine) resolveConflicts(ctx context.Context, s *projectState, channel runner.Channel, integration workspace.Integration, prompt, subject string) (workspace.Integration, error) {
 	var report workerReport
-	rules, err := e.rulesText(ctx, s.ProjectID, false)
+	// An update of the app waits until the result is saved: the folder goes when the app ends.
+	ctx = e.cfg.Gate.Admit(ctx)
+	leave, err := e.cfg.Gate.Enter(ctx)
+	var rules string
+	if err == nil {
+		defer leave()
+		rules, err = e.rulesText(ctx, s.ProjectID, false)
+	}
 	if err == nil {
 		prompt = "Resolve the merge conflicts in " + strings.Join(integration.Conflicts, ", ") + ". The app commits the resolution. " + prompt + "\n" + rules
 		err = e.askValid(ctx, channel, s, "WorkerReport", prompt, &report, func() error {

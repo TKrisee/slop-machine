@@ -48,9 +48,8 @@ type Status struct {
 
 // Checker keeps the latest known release.
 type Checker struct {
-	Current  string
-	Endpoint string // the newest published release that is no draft and no prerelease
-	Client   *http.Client
+	Current string
+	Client  *http.Client
 	// Enabled reports the operator's "Check for updates" setting.
 	Enabled func(context.Context) bool
 	Now     func() time.Time
@@ -68,7 +67,7 @@ func New(current string, enabled func(context.Context) bool) *Checker {
 		Timeout:       20 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
-	return &Checker{Current: current, Endpoint: api + "/releases/latest", Client: client, Enabled: enabled, Now: time.Now}
+	return &Checker{Current: current, Client: client, Enabled: enabled, Now: time.Now}
 }
 
 // Status returns the last result without contacting GitHub.
@@ -131,7 +130,7 @@ func (c *Checker) check(ctx context.Context, manual bool) Status {
 	c.checking, c.checkingManual = done, manual
 	c.mu.Unlock()
 
-	status := c.fetch(ctx)
+	status := c.fetch(ctx, "latest")
 	status.CheckedAt = c.Now().UTC().Format(time.RFC3339)
 	c.mu.Lock()
 	if ctx.Err() == nil {
@@ -163,9 +162,11 @@ func archive(tag string) string {
 	return "slop-machine-" + tag + "-" + system + "-" + runtime.GOARCH + end
 }
 
-func (c *Checker) fetch(ctx context.Context) Status {
+// fetch asks for a release: "latest", the newest published one that is no draft
+// and no prerelease, or "tags/" and its version.
+func (c *Checker) fetch(ctx context.Context, which string) Status {
 	failed := func(problem string) Status { return Status{State: "failed", Problem: problem} }
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, c.Endpoint, nil)
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, api+"/releases/"+which, nil)
 	if err != nil {
 		return failed("Could not build the update request.")
 	}

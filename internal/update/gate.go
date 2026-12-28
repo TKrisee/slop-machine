@@ -58,7 +58,8 @@ func (g *Gate) count(change int) {
 	g.turns += change
 }
 
-func (g *Gate) busy() bool {
+// Busy reports whether a turn runs.
+func (g *Gate) Busy() bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	return g.turns != 0

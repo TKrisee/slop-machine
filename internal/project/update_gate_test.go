@@ -1,14 +1,18 @@
 package project
 
 import (
+	"context"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/TKrisee/slop-machine/internal/bench"
+	"github.com/TKrisee/slop-machine/internal/runner"
 	"github.com/TKrisee/slop-machine/internal/store"
 	"github.com/TKrisee/slop-machine/internal/update"
+	"github.com/TKrisee/slop-machine/internal/workspace"
 )
 
 func TestAnUpdateLetsWhoIsAtWorkFinishAndNobodyElseBegin(t *testing.T) {
@@ -99,5 +103,19 @@ func TestAWorkerThatWaitsForTheUpdateHasReadNothingYet(t *testing.T) {
 	<-done
 	if len(m.turns) == 0 || !strings.Contains(m.turns[0], "It's the left one.") {
 		t.Fatalf("the worker began without its message: %q", m.turns)
+	}
+}
+
+// The folder in which a worker resolved a conflict goes when the app ends, so
+// the update waits until that is saved, which comes after its turn.
+func TestAnUpdateWaitsUntilAResolvedConflictIsSaved(t *testing.T) {
+	t.Parallel()
+	f := newChatFixture(t)
+	gate, held := &update.Gate{Step: bench.Step}, false
+	f.cfg.Gate = gate
+	channel := closingChannel{scriptedChannel(func(context.Context, runner.TurnOptions) (*runner.Turn, error) { return nil, errors.New("enough") }), func() { held = gate.Busy() }}
+	_, _ = f.resolveConflicts(t.Context(), f.state, channel, workspace.Integration{Conflicts: []string{"prices.txt"}}, "Preserve both parts.", "Prices")
+	if !held || gate.Busy() {
+		t.Fatalf("after the turn the update waits: %t, and at the end: %t", held, gate.Busy())
 	}
 }

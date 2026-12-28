@@ -11,11 +11,6 @@ describe('unsequenced usage readings', () => {
     assert.deepEqual(next.usage, [claude]);
     assert.deepEqual(reduce(next, 7, { type: 'usage', data: { usage: [] } }).usage, []);
   });
-  it('show a sign-in without a reload', () => {
-    const base = { seq: 7, usage: [], settings: { providers: [{ provider: 'claude', signInState: 'signed_out' }, { provider: 'codex', signInState: 'signed_in' }] } };
-    const next = reduce(base, 7, { type: 'usage', data: { usage: [{ provider: 'claude', windows: [], signInState: 'signed_in' }] } });
-    assert.deepEqual(next.settings.providers.map(p => p.signInState), ['signed_in', 'signed_in']);
-  });
 });
 
 it('takes the computers as they are now, without moving the cursor', () => {

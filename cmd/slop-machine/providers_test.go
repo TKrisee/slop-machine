@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -111,8 +112,44 @@ echo '{"type":"control_response","response":{"subtype":"success","request_id":"a
 	if err := os.Remove(signedIn); err != nil {
 		t.Fatal(err)
 	}
-	if readClaude(t.Context(), claude, &got); got.status.SignInState != "signed_in" || !strings.Contains(got.status.Note, "each use costs money") {
-		t.Fatalf("with only the key left: %+v", got.status)
+	got.windows, got.blocked = []store.UsageWindow{{Name: "week", UsedPct: 100}}, true
+	if readClaude(t.Context(), claude, &got); got.status.SignInState != "signed_in" || !strings.Contains(got.status.Note, "each use costs money") || got.windows != nil || got.blocked {
+		t.Fatalf("with only the key left: %+v", got)
+	}
+}
+
+// With a key beside a subscription Claude Code is asked twice. When there is no
+// time for that, its first answer counts.
+func TestASlowSecondAnswerLosesNoModels(t *testing.T) {
+	path := fakeCLI(t, filepath.Join(t.TempDir(), "claude"), `[ "$1" = --version ] && echo '2.1.353 (Claude Code)' && exit
+cat >/dev/null
+[ -z "$ANTHROPIC_API_KEY" ] && exit 1
+echo '{"type":"control_response","response":{"subtype":"success","request_id":"account","response":{"models":[{"value":"opus","resolvedModel":"claude-opus-5-6","displayName":"Opus"}],"account":{"tokenSource":"claude.ai","apiKeySource":"ANTHROPIC_API_KEY"}}}}'
+`)
+	t.Setenv("ANTHROPIC_API_KEY", "made-up")
+	claude, err := runner.NewClaude(t.Context(), runner.Config{Executable: path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got account
+	if readClaude(t.Context(), claude, &got); len(got.status.Models) != 1 {
+		t.Fatalf("models: %+v", got.status)
+	}
+}
+
+func TestOpenPagesHearOfASignIn(t *testing.T) {
+	p := runtimeWith(t, both(10, 10))
+	p.providers[0].read = func(_ context.Context, a *account) { a.status.Note = "Signed in" }
+	before, err := p.database.Sequence(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 { // the second finds nothing new
+		p.refresh(t.Context())
+	}
+	events, err := p.database.Events(t.Context(), before, 10)
+	if err != nil || len(events) != 1 || events[0].Type != "settings.updated" {
+		t.Fatalf("%+v, %v", events, err)
 	}
 }
 

@@ -142,7 +142,7 @@ The launch link carries a one-time token in the `#t=` fragment. The app opens it
 
 `GET /api/update` returns the last `UpdateStatus` without contacting GitHub. `POST /api/update/check` checks now. `state` is `off`, `unchecked`, `checking`, `current`, `available`, `development` or `failed`, with `current`, and when known `latest`, `url` (the release page), `notes`, `publishedAt`, `checkedAt` and `problem`. The app checks one minute after start and then every 12 hours while `checkUpdates` is on.
 
-- `POST /api/update/install` puts the newest release in the app's place, and `POST /api/update/cancel` stops that until the new version is in place. Both return the `UpdateStatus` at once.
+- `POST /api/update/install` puts the newest release, or on a computer that helps its main computer's version, in the app's place, and `POST /api/update/cancel` stops that until the new version is in place. Both return the `UpdateStatus` at once.
 - `install` in the status says how far it is: `step` is `downloading`, `waiting` (for the agents at work, named in `waitsFor`), `restarting` or `failed` (with a `problem` for the operator). There is no answer while the app restarts. Then `current` is the new version, on the same port, and the page loads itself again. If something else has taken the port meanwhile, the app opens the browser at another one. After a restart that failed, `current` is the old one and `install` has the `problem`.
 
 ## Attachments
@@ -206,7 +206,7 @@ The full types are in `web/src/contract.ts`. The parts other code relies on:
 - `Milestone`: `name` is a few words for lists, `title` says what it delivers.
 - `Member`: `provider`, `model` and `effort` are those of its latest session. `computer` is the name of the computer it works on, when that isn't the main one. `Member.state`: `idle`, `running`, `waiting` (a worker between turns or not started), `offline` (finished). `worked` on a worker's `Member` and on a `Milestone` is how many seconds it took in the runs that ended, and `since` when the one that goes on began. `Milestone.state`: `done`, `current`, `next`.
 - `InboxItem.kind`: `question`, `delivery`, `mention`. `seq` is the message's own, `from` who wrote it, and `answer` what the operator answered, absent before that and when the app closed the question.
-- `ProviderUsage`: `windows` (`name`, `usedPct`, `resetsAt`), `reservePct`, `atReserve`, `fresh`, `observedAt`, `signInState` (as in `ProviderStatus`, so that a sign-in shows on open pages).
+- `ProviderUsage`: `windows` (`name`, `usedPct`, `resetsAt`), `reservePct`, `atReserve`, `fresh`, `observedAt`. A `settings.updated` event brings what changed in `Settings.providers` and `Settings.storage`.
 - `SearchHit.kind`: a message kind, `file` or `commit`.
 - `Effort`: `low`, `medium`, `high`, `xhigh`.
 
