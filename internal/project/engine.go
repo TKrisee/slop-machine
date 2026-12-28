@@ -295,7 +295,7 @@ func (e *Engine) Run(stop context.Context) (runErr error) {
 				case "pause":
 					pause.turn(true)
 				case "pause-now":
-					pause.now(e.grace, jobCancel)
+					pause.now(e.grace, jobCancel, false)
 				case "hurry":
 					pause.hurry()
 				default:

@@ -119,20 +119,23 @@ func (e *Engine) prepareDelivery(ctx context.Context, s *projectState) error {
 		}
 		commits[member.Repository.CommonDir] = tip
 	}
-	// Early work can come in after the check that proves the milestone, and what
-	// was finished before the milestone began was checked without the rest of it.
+	// Early work can come in after the check that proves the milestone, or clash
+	// with it, and what was finished before the milestone began was checked without
+	// the rest of it.
 	ends := s.Plan.current().sinks()
-	mixed := len(ends) == 1 && len(s.built().Parts) > len(s.Plan.current().Parts)
-	again := slices.DeleteFunc(slices.Clone(ends), func(part partSpec) bool { return !mixed && !s.Completed[part.ID].Early })
-	proof, err := e.checkOnce(ctx, s, again, commits, nil, "a part was checked again with everything that is finished now, and failed")
-	if err != nil {
+	mixed := len(s.built().Parts) > len(s.Plan.current().Parts)
+	again := slices.DeleteFunc(slices.Clone(ends), func(part partSpec) bool {
+		done := s.Completed[part.ID]
+		return !done.Early && (len(ends) > 1 || !mixed && done.Check.Passed)
+	})
+	var err error
+	if intent.Check, err = e.checkOnce(ctx, s, again, commits, nil, "a part was checked again with everything that is finished now, and failed"); err != nil {
 		return err
 	}
 	if len(ends) == 1 && len(again) == 0 {
 		receipt := s.Completed[ends[0].ID].Check
-		proof = &receipt
+		intent.Check = &receipt
 	}
-	intent.Check = proof
 	if len(built) == 0 {
 		// The milestone only tried something, or a worker built nothing. The
 		// Lead hears that no file changed, and its review says which it is.
@@ -141,7 +144,6 @@ func (e *Engine) prepareDelivery(ctx context.Context, s *projectState) error {
 	for _, member := range built {
 		id, tip := member.ID, tips[member.ID]
 		var candidate workspace.Delivery
-		var err error
 		if s.online() || tip == member.Anchor {
 			candidate, err = e.cfg.Workspaces.DeliverAsIs(ctx, member.Repository, member.Anchor, tip, tip)
 		} else {
@@ -164,10 +166,11 @@ func (e *Engine) prepareDelivery(ctx context.Context, s *projectState) error {
 	return e.save(ctx, s)
 }
 
-// gaveFiles says whether the customer got files out of this folder's parts.
+// gaveFiles says whether the customer got files out of this folder's parts in
+// this milestone.
 func (s *projectState) gaveFiles(member memberState) bool {
 	for _, receipt := range s.Completed {
-		if len(receipt.Files) != 0 && receipt.Attempt.Project.Equal(member.Repository) {
+		if len(receipt.Files) != 0 && !receipt.Early && receipt.Attempt.Project.Equal(member.Repository) {
 			return true
 		}
 	}
@@ -591,7 +594,9 @@ func (e *Engine) finishDelivery(ctx context.Context, s *projectState, programs [
 	}
 	p := s.Plan
 	done := intent.Review.Done
+	goal := s.Roadmap[p.Milestone.Number-1].Goal
 	s.Requirements, s.Roadmap = s.changedRoadmap(intent.Review.Roadmap)
+	s.Roadmap[p.Milestone.Number-1].Goal = goal // the one it was reviewed against
 	commit := intent.Members[0].Candidate.Candidate
 	if _, err := e.cfg.Store.SaveDelivery(ctx, store.DeliveryInput{
 		ProjectID: s.ProjectID, Commit: commit, Name: p.Milestone.Name, Title: p.Milestone.Title, Text: summary, Folders: folders,
@@ -605,7 +610,9 @@ func (e *Engine) finishDelivery(ctx context.Context, s *projectState, programs [
 	}
 	s.Delivery = nil
 	e.noteFolders(ctx, s)
-	s.Done = done
+	if s.Done = done; done { // the next one was given up, and may be another one some day
+		s.Plan = s.Plan.current()
+	}
 	var closes []string
 	if intent.Review.Plan != nil {
 		closes = s.revise(*intent.Review.Plan)

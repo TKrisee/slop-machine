@@ -1,11 +1,13 @@
 package project
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -187,19 +189,22 @@ func validateReview(state *projectState, output leadTurn) error {
 // the Lead adds to this one brings its turns. What a failure or the Lead's
 // review adds doesn't, or that could go on for ever.
 func applyRevision(s *projectState, next plan) {
-	if next.Milestone.Number != s.Plan.Milestone.Number {
+	begins := next.Milestone.Number != s.Plan.Milestone.Number
+	if begins {
 		s.Turns, s.Allowance, s.Repairs, s.Failures = 0, 3*len(next.Parts)+6, 0, 0
-		for id, receipt := range s.Completed {
-			receipt.Early, receipt.Integration = true, workspace.Integration{Worktree: workspace.Worktree{Project: receipt.Integration.Worktree.Project}}
-			s.Completed[id] = receipt
-		}
 	} else if s.Failures == 0 && !s.milestoneDone() {
-		s.Allowance = max(s.Allowance, 3*len(next.Parts)+6)
+		s.Allowance = max(s.Allowance, 3*len(next.current().Parts)+6)
 	}
 	kept := map[string]partReceipt{}
 	attempts := map[string]workspace.Worktree{}
 	for _, id := range next.Changes.Keep {
-		if receipt, ok := s.Completed[id]; ok {
+		receipt, done := s.Completed[id]
+		if begins {
+			receipt.Early, receipt.Integration = true, workspace.Integration{Worktree: workspace.Worktree{Project: receipt.Integration.Worktree.Project}}
+			system := cmp.Or(next.part(id).System, runtime.GOOS)
+			done = done && system == runtime.GOOS // elsewhere only a worker can check it again
+		}
+		if done {
 			kept[id] = receipt
 		}
 	}
@@ -307,7 +312,7 @@ func (e *Engine) askLead(ctx context.Context, channel runner.Channel, s *project
 				if err := e.validatePrograms(ctx, out.Plan); err != nil {
 					return err
 				}
-				if err := e.validateSystems(out.Plan); err != nil {
+				if err := e.validateSystems(s, out.Plan); err != nil {
 					return err
 				}
 				if out.Plan != nil && out.Plan.Workspace != nil {

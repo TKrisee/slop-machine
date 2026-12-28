@@ -1125,7 +1125,11 @@ func TestAPartElsewhereAsksForTheLeadsConnection(t *testing.T) {
 	}
 	part := p.state.Plan.Parts[0]
 	part.Needs = []connectorNeed{{Server: "docs", Role: "lead"}}
-	item := p.engine.startPart(t.Context(), p.state, part, "", nil)
+	at, err := p.engine.getInLine(t.Context(), p.state.ProjectID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	item := p.engine.startPart(t.Context(), p.state, part, "", at)
 	var need *accessNeed
 	if !errors.As(item.result.err, &need) || need.role != "lead" || item.result.tree.On != "pc" || item.on != "" {
 		t.Fatalf("no card: on %q, %v, %v", item.result.tree.On, item.result.err, item.setup)
@@ -1759,7 +1763,7 @@ func TestTheLeadKnowsTheComputers(t *testing.T) {
 	next := p.state.Plan
 	next.Parts = slices.Clone(next.Parts)
 	for system, fits := range map[string]bool{"": true, "plan9": true, "beos": false} {
-		if next.Parts[0].System = system; (p.engine.validateSystems(&next) == nil) != fits {
+		if next.Parts[0].System = system; (p.engine.validateSystems(p.state, &next) == nil) != fits {
 			t.Errorf("a part for %q", system)
 		}
 	}

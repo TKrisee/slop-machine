@@ -144,13 +144,13 @@ func (e *Engine) computerViews(ctx context.Context, s *projectState, settings st
 	return views, nil
 }
 
-// validateSystems refuses a part for a system that no computer has.
-func (e *Engine) validateSystems(next *plan) error {
+// validateSystems refuses an unfinished part for a system that no computer has.
+func (e *Engine) validateSystems(s *projectState, next *plan) error {
 	if next == nil {
 		return nil
 	}
 	for _, part := range next.Parts {
-		if part.System != "" && !slices.ContainsFunc(e.computers(), func(c bench.Computer) bool { return c.System == part.System }) {
+		if _, done := s.Completed[part.ID]; !done && part.System != "" && !slices.ContainsFunc(e.computers(), func(c bench.Computer) bool { return c.System == part.System }) {
 			return fmt.Errorf("part %s: none of the customer's computers has the system %s, so leave system null", part.ID, part.System)
 		}
 	}

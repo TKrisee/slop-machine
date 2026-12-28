@@ -2,7 +2,6 @@ package project
 
 import (
 	"context"
-	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -154,7 +153,7 @@ func (e *Engine) updateTool(s *projectState, part partSpec, place bench.Place) m
 // when the plan has changed that since or its milestone began after the part, and
 // says so for its worker.
 func (e *Engine) bringIn(ctx context.Context, s *projectState, part partSpec, place bench.Place) (news string, err error) {
-	tree, current := place.Tree(), true
+	tree, current, tips := place.Tree(), true, ""
 	s.mu.Lock()
 	done, members := maps.Clone(s.Completed), slices.Clone(s.Members)
 	s.mu.Unlock()
@@ -163,6 +162,7 @@ func (e *Engine) bringIn(ctx context.Context, s *projectState, part partSpec, pl
 		if err != nil {
 			return "", err
 		}
+		tips += tip
 		has := func(tip, commit string) bool { return e.cfg.Workspaces.Contains(ctx, folder.Project, tip, commit) }
 		early := slices.ContainsFunc(members, func(m memberState) bool { return m.Repository.Equal(folder.Project) && !has(folder.Base, m.start()) })
 		current = current && !early && has(tip, folder.Base) && !slices.ContainsFunc(part.Dependencies, func(id string) bool {
@@ -176,17 +176,19 @@ func (e *Engine) bringIn(ctx context.Context, s *projectState, part partSpec, pl
 	if current {
 		return "", nil
 	}
+	// With a word after it, a check that passed before doesn't count any more,
+	// also when the app stops right after the folder has changed.
+	if err := e.cfg.Store.SendPartMessage(ctx, store.PartMessageInput{ProjectID: s.ProjectID, PartID: s.partID(part), ClientID: "news:" + safeID(tips),
+		Text: "What this part builds on has changed, so its check has to pass again.", Author: store.Author{Kind: "app", ID: "app", Name: "App"}}); err != nil {
+		return "", err
+	}
 	answer, err := e.updateTool(s, part, place).Handle(ctx, nil)
 	if errors.Is(err, bench.ErrAway) || errors.Is(err, bench.ErrGone) {
 		return "", err
 	} else if err != nil { // its worker can put that right
 		answer = "It failed: " + err.Error()
 	}
-	// With a word after it, a check that passed before doesn't count any more,
-	// also after a restart.
-	err = e.cfg.Store.SendPartMessage(ctx, store.PartMessageInput{ProjectID: s.ProjectID, PartID: s.partID(part), ClientID: "news:" + rand.Text(),
-		Text: "What this part builds on has changed, so its check has to pass again.", Author: store.Author{Kind: "app", ID: "app", Name: "App"}})
-	return "\nWhat this part builds on has changed since then, so the app has called get_finished_work for you. " + answer, err
+	return "\nWhat this part builds on has changed since then, so the app has called get_finished_work for you. " + answer, nil
 }
 
 // errNoCheck is a check that can't run once more, as nothing on the main
@@ -214,10 +216,8 @@ func (e *Engine) checkAgain(ctx context.Context, s *projectState, part partSpec,
 	if err != nil {
 		return checks.Result{}, err
 	}
-	if receipt.Attempt.On != "" { // it never had the project's prepared folders here
-		if _, err := e.local.Sit(ctx, job, tree); err != nil {
-			return checks.Result{}, err
-		}
+	if _, err := e.local.Sit(ctx, job, tree); err != nil { // with the project's prepared folders
+		return checks.Result{}, err
 	}
 	receipt.Attempt = tree
 	s.mu.Lock()

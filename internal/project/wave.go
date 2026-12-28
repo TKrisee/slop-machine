@@ -17,6 +17,7 @@ import (
 type runningPart struct {
 	stop    context.CancelFunc
 	dropped bool // the plan has no use for it any more
+	yields  bool // it is of the next milestone, and makes room for one of this
 }
 
 // runParts builds the milestone. It starts every part whose dependencies are
@@ -27,9 +28,10 @@ type runningPart struct {
 // ones start at once. The worker limits bound how many run at the same time
 // (places). Beside that, finished parts go online.
 //
-// Parts of the next milestone run on places that are left. Once the milestone
-// itself is done, its delivery comes first: whoever is still at work writes down
-// where they are and stops, and goes on when their milestone begins.
+// Parts of the next milestone run on places that are left, and one of them stops
+// for each part of this one that finds no place. Once the milestone itself is
+// done, its delivery comes first: whoever is still at work writes down where they
+// are and stops, and goes on when their milestone begins.
 func (e *Engine) runParts(ctx context.Context, s *projectState, packet string) error {
 	if err := e.syncIntegration(ctx, s); err != nil {
 		return err
@@ -78,8 +80,7 @@ func (e *Engine) runParts(ctx context.Context, s *projectState, packet string) e
 		})
 		if !ending && s.milestoneDone() && !s.onHold() && slices.ContainsFunc(slices.Collect(maps.Values(running)), func(part *runningPart) bool { return !part.dropped }) {
 			ending = true
-			pause.now(e.grace, stopWork)
-			pause.last.Store(true)
+			pause.now(e.grace, stopWork, true)
 			_, err := e.cfg.Store.SendAppMessage(ctx, store.AppMessageInput{ChannelID: s.ChannelID, ClientID: fmt.Sprintf("ending:%d:%d", s.Plan.Milestone.Number, s.Plan.Revision),
 				Text: fmt.Sprintf("Everything planned for milestone %d is done. Whoever is at work on the next one writes down where they are and stops, after 3 minutes at the latest, and goes on once this one is reviewed.", s.Plan.Milestone.Number)})
 			failures = errors.Join(failures, err)
@@ -89,20 +90,29 @@ func (e *Engine) runParts(ctx context.Context, s *projectState, packet string) e
 			var ready []partSpec
 			ready, awaited, failures = e.nextParts(ctx, s, running)
 			for _, part := range ready {
-				var leave func()
-				if part.Milestone != 0 {
-					var err error
-					leave, err = e.sparePlace(ctx, s.ProjectID, len(running))
-					if failures = errors.Join(failures, err); leave == nil {
+				at, err := e.getInLine(ctx, s.ProjectID)
+				failures = errors.Join(failures, err)
+				select {
+				case <-at.ready:
+				default: // every place is taken
+					if part.Milestone != 0 {
+						at.leave()
 						if again := time.Now().Add(time.Minute); awaited.IsZero() || again.Before(awaited) {
 							awaited = again
 						}
-						break
+						continue
+					}
+					for id, other := range running {
+						if s.Plan.part(id).Milestone != 0 && !other.yields {
+							other.yields = true
+							other.stop()
+							break
+						}
 					}
 				}
 				partCtx, stop := context.WithCancel(work)
 				running[part.ID] = &runningPart{stop: stop}
-				go func() { finished <- e.startPart(partCtx, s, part, packet, leave) }()
+				go func() { finished <- e.startPart(partCtx, s, part, packet, at) }()
 			}
 		}
 		var look <-chan time.Time
@@ -152,8 +162,8 @@ func (e *Engine) runParts(ctx context.Context, s *projectState, packet string) e
 			part := running[item.result.part.ID]
 			part.stop()
 			delete(running, item.result.part.ID)
-			if stopped := item.result; ctx.Err() == nil && !part.dropped && ending && errors.Join(item.setup, stopped.err) != nil {
-				failures = errors.Join(failures, e.partProgress(ctx, s, stopped.part, "queued", "Stopped while the milestone before it is reviewed", stopped.tree, stopped.provider, stopped.model))
+			if stopped := item.result; ctx.Err() == nil && !part.dropped && (ending || part.yields) && errors.Join(item.setup, stopped.err) != nil {
+				failures = errors.Join(failures, e.partProgress(ctx, s, stopped.part, "queued", "It stopped, as the milestone before it comes first", stopped.tree, stopped.provider, stopped.model))
 			} else if ctx.Err() == nil && !part.dropped {
 				// A part whose next turn a pause refused goes on after it.
 				if err := e.settlePart(ctx, s, item, packet); !errors.Is(err, errInputPending) {
@@ -221,19 +231,13 @@ type startedPart struct {
 	on     string // the ID of the computer it was on, "" for the main one
 }
 
-// startPart takes a worker's place unless the part has one, prepares the part's
-// folder and runs its worker.
-func (e *Engine) startPart(ctx context.Context, s *projectState, part partSpec, packet string, leave func()) startedPart {
-	var err error
-	if leave == nil {
-		leave, err = e.takePlace(ctx, s.ProjectID)
-	}
-	if err != nil && !errors.Is(err, errInputPending) && ctx.Err() == nil {
-		return startedPart{result: partResult{part: part}, setup: err}
-	} else if err != nil {
+// startPart waits for its worker's place, prepares the part's folder and runs
+// the worker.
+func (e *Engine) startPart(ctx context.Context, s *projectState, part partSpec, packet string, at *place) startedPart {
+	defer at.leave()
+	if err := at.wait(ctx); err != nil {
 		return startedPart{result: partResult{part: part, err: err}}
 	}
-	defer leave()
 	prep, clear := e.activity(ctx, "", "Preparing the part's workspace", s.ChannelID, "thread:"+s.partID(part))
 	begins, err := e.prepareWavePart(prep, s, part)
 	clear()
@@ -285,7 +289,7 @@ func (e *Engine) settlePart(ctx context.Context, s *projectState, item startedPa
 		if asked {
 			return nil
 		}
-		if len(limitedProviders(result.err)) != 0 {
+		if len(limitedProviders(result.err)) != 0 && result.part.Milestone == 0 {
 			return errors.Join(partExecutionError(result.part.ID, result.err),
 				e.partProgress(ctx, s, result.part, "queued", "Waits for new allowance", result.tree, result.provider, result.model))
 		}

@@ -52,7 +52,7 @@ func (s *projectState) ready() []partSpec {
 
 // milestoneDone reports whether every part of the milestone is finished.
 func (s *projectState) milestoneDone() bool {
-	return len(readyParts(s.Plan.current(), s.Completed)) == 0
+	return !slices.ContainsFunc(s.Plan.current().Parts, func(part partSpec) bool { _, done := s.Completed[part.ID]; return !done })
 }
 
 // built is what a milestone that is done delivers: the plan without the next
@@ -273,7 +273,7 @@ func (e *Engine) runPart(ctx context.Context, s *projectState, part partSpec, be
 		return
 	}
 	var report workerReport
-	turnCtx, untried := bench.Untried(context.WithValue(ctx, seatKey{}, &seat{member: member, name: actor, channelID: s.ChannelID}))
+	turnCtx, untried := bench.Untried(context.WithValue(ctx, seatKey{}, &seat{member: member, name: actor, channelID: s.ChannelID, early: part.Milestone != 0}))
 	briefed := false
 	// turn has the worker work until its check passes. Its message is for the
 	// customer, or for the member it answers.
@@ -434,6 +434,7 @@ func (e *Engine) combine(ctx context.Context, s *projectState, r partResult, pac
 			return presenceErr
 		}
 		integration, err = e.resolveConflicts(ctx, s, channel, integration, "Preserve both parts. Context: "+packet, r.part.subject())
+		receipt.Check.Passed = false // that was with other files
 		e.finishPartWorker(ctx, s, partID)
 	}
 	if err != nil {

@@ -35,7 +35,7 @@ func partFolders(t *testing.T, e *Engine, s *projectState) {
 		if receipt.Attempt, err = e.preparePartAttempt(t.Context(), s, part, e.computers()[0], earlier{}); err != nil {
 			t.Fatal(err)
 		}
-		receipt.ID = part.ID
+		receipt.ID, receipt.Check.Passed = part.ID, true
 		s.Completed[part.ID] = receipt
 		delete(s.Attempts, part.ID)
 	}

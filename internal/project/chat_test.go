@@ -279,7 +279,7 @@ func TestAWishDoesNotMakeAMilestoneTooLarge(t *testing.T) {
 		next.Parts = append(next.Parts, part)
 	}
 	f.answer = func(prompt string) leadTurn {
-		if strings.Contains(prompt, "15 parts at most, and this plan has 16") {
+		if strings.Contains(prompt, "15 parts at most and the next one 15, and this plan has 16 and 0") {
 			return leadTurn{Replies: []reply{{Text: "It comes with the next milestone."}}}
 		}
 		return leadTurn{Plan: &next}
@@ -386,8 +386,12 @@ func TestAPauseAtTheEndOfTheBuildHolds(t *testing.T) {
 	f.finish["p-main"] <- "The command is in."
 	f.finish["p-tests"] <- "The tests are in."
 	waitFor(t, "the pause", func() bool { return loadState(t, f.Engine, f.state.ChannelID).Control == "pause" })
-	if s := loadState(t, f.Engine, f.state.ChannelID); len(s.Completed) != 2 || s.Delivery != nil {
+	s := loadState(t, f.Engine, f.state.ChannelID)
+	if len(s.Completed) != 2 || s.Delivery != nil {
 		t.Fatalf("%d parts are done, and the delivery began after the Pause: %+v", len(s.Completed), s.Delivery)
+	}
+	if s.Completed["p-main"].Check.Passed && s.Completed["p-tests"].Check.Passed {
+		t.Error("a check proves files that a conflict changed after it")
 	}
 }
 

@@ -45,7 +45,7 @@ func (e *Engine) applyLead(ctx context.Context, s *projectState, out leadTurn, s
 		s.Delivery = nil
 		closes = s.revise(*out.Plan)
 		if asked := operatorMessage(source.messages); asked.ID != "" {
-			s.Turns, s.Allowance, s.Repairs, s.Failures = 0, 3*len(s.Plan.Parts)+6, 0, 0
+			s.Turns, s.Allowance, s.Repairs, s.Failures = 0, 3*len(s.Plan.current().Parts)+6, 0, 0
 			s.LearningCorrections = append(s.LearningCorrections, learningTail(asked.Text))
 		}
 		s.resume() // the Lead has planned the work again, which ends a pause

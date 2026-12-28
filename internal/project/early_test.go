@@ -2,8 +2,10 @@ package project
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -110,7 +112,7 @@ func TestEarlyWorkStopsForTheReviewAndGoesOn(t *testing.T) {
 	}
 	clear(f.workers)
 	f.mu.Unlock()
-	if part, _ := storedPart(t, f, "p-long"); part.Status != "queued" || !strings.HasPrefix(part.Note, "Stopped while") {
+	if part, _ := storedPart(t, f, "p-long"); part.Status != "queued" || !strings.HasPrefix(part.Note, "It stopped, as") {
 		t.Errorf("the page shows it as %q, %q", part.Status, part.Note)
 	}
 	goOn()
@@ -129,6 +131,22 @@ func TestEarlyWorkStopsForTheReviewAndGoesOn(t *testing.T) {
 	}
 	f.finish["p-long"] <- "Done."
 	f.finish["p-after"] <- "Done."
+	waitFor(t, "the project", func() bool { return loadState(t, f.Engine, f.state.ChannelID).Done })
+}
+
+// Early work uses up no turns that this milestone may need.
+func TestEarlyWorkTakesNoTurns(t *testing.T) {
+	t.Parallel()
+	f := earlyFixture(t, partSpec{ID: "p-next"})
+	f.answer = func(prompt string) leadTurn { return f.second(prompt) }
+	runEngine(t, f.Engine)
+	f.waitFor("the workers", func() bool { return f.began("p-main", "p-tests", "p-next") })
+	if s := loadState(t, f.Engine, f.state.ChannelID); s.Turns != 2 {
+		t.Errorf("%d turns count", s.Turns)
+	}
+	for _, id := range []string{"p-next", "p-main", "p-tests"} {
+		f.finish[id] <- "Done."
+	}
 	waitFor(t, "the project", func() bool { return loadState(t, f.Engine, f.state.ChannelID).Done })
 }
 
@@ -180,6 +198,46 @@ func storedPart(t *testing.T, f *chatFixture, id string) (store.Part, bool) {
 		}
 	}
 	return store.Part{}, false
+}
+
+// Work of this milestone that finds no place takes that of early work, which goes
+// on in its folder once there is one again.
+func TestEarlyWorkMakesRoom(t *testing.T) {
+	t.Parallel()
+	f := earlyFixture(t, partSpec{ID: "p-next"})
+	f.finish["p-more"] = make(chan string, 2)
+	more := f.state.Plan.Parts[1]
+	more.ID = "p-more"
+	f.state.Plan.Parts = append(f.state.Plan.Parts, more)
+	for _, i := range []int{1, 3} {
+		f.state.Plan.Parts[i].Dependencies = []string{"p-main"}
+	}
+	f.state.Plan.Revision++
+	if err := errors.Join(f.projectPlan(t.Context(), f.state), f.save(t.Context(), f.state)); err != nil {
+		t.Fatal(err)
+	}
+	limitWorkers(t, f.Engine, 2)
+	f.answer = func(prompt string) leadTurn { return f.second(prompt) }
+	runEngine(t, f.Engine)
+	f.waitFor("the first two", func() bool { return f.began("p-main", "p-next") })
+	f.mu.Lock()
+	was := f.folders["p-next"]
+	delete(f.workers, "p-next")
+	f.mu.Unlock()
+	f.finish["p-main"] <- "Done."
+	f.waitFor("both others", func() bool { return f.began("p-tests", "p-more") })
+	if part, _ := storedPart(t, f, "p-next"); part.Status != "queued" || part.Note == "" || f.began("p-next") {
+		t.Errorf("the page shows it as %q, %q", part.Status, part.Note)
+	}
+	f.finish["p-tests"] <- "Done."
+	f.waitFor("the early one to go on", func() bool { return f.began("p-next") })
+	if f.folders["p-next"] != was {
+		t.Errorf("in %s after %s", f.folders["p-next"], was)
+	}
+	for _, id := range []string{"p-more", "p-next"} {
+		f.finish[id] <- "Done."
+	}
+	waitFor(t, "the project", func() bool { return loadState(t, f.Engine, f.state.ChannelID).Done })
 }
 
 // The current milestone's work comes first, also what can begin only later.
@@ -335,6 +393,62 @@ func TestWhatAPlanCanSayAboutEarlyParts(t *testing.T) {
 	s.Completed["p-after"] = partReceipt{ID: "p-after"}
 	if err := validateReview(s, accept); err != nil {
 		t.Errorf("finished early parts keep it from ending: %v", err)
+	}
+}
+
+// A used-up allowance pauses the project only when this milestone needs it.
+func TestEarlyWorkWithoutAllowanceRests(t *testing.T) {
+	t.Parallel()
+	f := earlyFixture(t, partSpec{ID: "p-next"})
+	limited := &modelOutcomeError{Outcome: runner.OutcomeLimited, Provider: "codex"}
+	for _, part := range f.state.Plan.Parts { // the other provider's is used up, too
+		f.state.known(part.ID, func(f *partFacts) { f.limited = limited })
+	}
+	if err := f.settlePart(t.Context(), f.state, startedPart{result: partResult{part: f.state.Plan.part("p-next"), err: limited}}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if part, _ := storedPart(t, f, "p-next"); part.Status != "queued" || part.WaitsFor != store.MilestoneID(f.state.ProjectID, 2) || len(f.waiting()) != 0 {
+		t.Errorf("it is %q and waits for %q", part.Status, part.WaitsFor)
+	}
+	if err := f.settlePart(t.Context(), f.state, startedPart{result: partResult{part: f.state.Plan.part("p-main"), err: limited}}, ""); len(limitedProviders(err)) != 1 {
+		t.Errorf("this milestone's own part: %v", err)
+	}
+}
+
+// Only a worker on another computer can check again what only that one runs, so
+// the part goes to one when its milestone begins.
+func TestEarlyWorkOfAnotherSystemIsDoneAgain(t *testing.T) {
+	t.Parallel()
+	f := earlyFixture(t, partSpec{ID: "p-next", System: runtime.GOOS}, partSpec{ID: "p-there", System: "another"})
+	for _, part := range f.state.Plan.Parts {
+		f.state.Completed[part.ID] = partReceipt{ID: part.ID}
+	}
+	if err := f.validateSystems(f.state, &f.state.Plan); err != nil {
+		t.Errorf("a finished part needs a computer: %v", err)
+	}
+	next := f.state.before(2)
+	next.Changes = planChanges{Keep: []string{"p-next", "p-there"}}
+	applyRevision(f.state, next)
+	if _, again := f.state.Completed["p-there"]; again || !f.state.Completed["p-next"].Early || f.state.milestoneDone() {
+		t.Errorf("finished are %v", f.state.Completed)
+	}
+}
+
+// The goal a milestone was reviewed against stays, and a project that ends
+// keeps nothing planned for a milestone that it doesn't have any more.
+func TestTheEndOfAProjectWithEarlyWork(t *testing.T) {
+	t.Parallel()
+	e, s, _ := checkedDelivery(t)
+	s.Roadmap[0].Goal = "It takes three words."
+	s.Plan.Parts = append(s.Plan.Parts, partSpec{ID: "p-next", Milestone: 2})
+	easier := s.Roadmap[0]
+	easier.Goal = "It starts."
+	s.Delivery.Review.Roadmap = &roadmapChange{Milestones: []milestone{easier}}
+	if err := e.deliver(t.Context(), s); err != nil {
+		t.Fatal(err)
+	}
+	if !s.Done || s.Roadmap[0].Goal != "It takes three words." || len(s.Plan.Parts) != 2 {
+		t.Errorf("done=%v with the goal %q and %d parts", s.Done, s.Roadmap[0].Goal, len(s.Plan.Parts))
 	}
 }
 

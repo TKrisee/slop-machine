@@ -79,8 +79,9 @@ func (e *Engine) ask(ctx context.Context, channel runner.Channel, state *project
 	if err != nil {
 		return err
 	}
-	runID, ends := "run-"+rand.Text(), false
+	runID, ends, charged := "run-"+rand.Text(), false, false
 	on, soon := pauses(ctx)
+	at, seated := ctx.Value(seatKey{}).(*seat)
 	if state != nil && !state.copied {
 		select {
 		case <-on:
@@ -88,16 +89,17 @@ func (e *Engine) ask(ctx context.Context, channel runner.Channel, state *project
 		default:
 		}
 		state.mu.Lock()
-		// The last turn of the allowance is kept for the Lead.
+		// The last turn is kept for the Lead, and work on the next milestone takes none.
 		limit := state.Allowance
 		if schema != "LeadTurn" && schema != "OperatorChanges" {
 			limit--
 		}
-		if !state.Done && state.Turns >= limit {
+		charged = !state.Done && !(seated && at.early)
+		if charged && state.Turns >= limit {
 			state.mu.Unlock()
 			return errAllowance
 		}
-		if !state.Done {
+		if charged {
 			state.Turns++
 		}
 		err := e.saveLocked(ctx, state)
@@ -106,8 +108,6 @@ func (e *Engine) ask(ctx context.Context, channel runner.Channel, state *project
 			return err
 		}
 	}
-	at, seated := ctx.Value(seatKey{}).(*seat)
-	charged := state != nil && !state.copied && !state.Done
 	err = bench.Turn(ctx, channel, runner.TurnOptions{Input: input, Schema: form}, out, func(turn *runner.Turn) func() {
 		stop, leave := callTime(ctx, turn, schema, soon), func() {}
 		if seated {

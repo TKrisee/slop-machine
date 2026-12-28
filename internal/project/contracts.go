@@ -327,8 +327,7 @@ func (s *projectState) validateRevision(out leadTurn, number int) error {
 	}
 	before := s.before(number)
 	for _, part := range before.Parts {
-		receipt, done := s.Completed[part.ID]
-		if done && (receipt.Early || number != s.Plan.Milestone.Number) && !slices.Contains(out.Plan.Changes.Keep, part.ID) {
+		if receipt, done := s.Completed[part.ID]; done && (receipt.Early || number != s.Plan.Milestone.Number) && !slices.Contains(out.Plan.Changes.Keep, part.ID) {
 			return fmt.Errorf("part %s is finished and delivered already: keep it, and plan a new part for what should change", part.ID)
 		}
 	}
@@ -430,11 +429,8 @@ const mostParts = 15
 func (p plan) tooLarge(before plan, most int) error {
 	n, had := len(p.current().Parts), len(before.current().Parts)
 	early, begun := len(p.Parts)-n, len(before.Parts)-had
-	if n > max(most, had) {
-		return fmt.Errorf("milestone %d can have %d parts at most, and this plan has %d: leave to later milestones what its goal can be met without", p.Milestone.Number, max(most, had), n)
-	}
-	if early > max(mostParts, begun) {
-		return fmt.Errorf("milestone %d can have %d parts at most, and this plan has %d", p.Milestone.Number+1, mostParts, early)
+	if n > max(most, had) || early > max(mostParts, begun) {
+		return fmt.Errorf("milestone %d can have %d parts at most and the next one %d, and this plan has %d and %d: leave to later milestones what their goals can be met without", p.Milestone.Number, max(most, had), max(mostParts, begun), n, early)
 	}
 	return nil
 }

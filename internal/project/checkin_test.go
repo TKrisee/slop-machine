@@ -145,14 +145,14 @@ func TestTheLeadHearsThatWorkersAreFree(t *testing.T) {
 	}
 	f.state.Roadmap = append(f.state.Roadmap, milestone{Number: 2, Title: "Later"})
 	limitWorkers(t, f.Engine, 1)
-	leave, err := f.takePlace(ctx, f.state.ProjectID)
+	at, err := f.getInLine(ctx, f.state.ProjectID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if told(2*time.Hour) != 0 || told(3*time.Hour) != 0 {
 		t.Fatal("told while every worker is busy")
 	}
-	leave()
+	at.leave()
 	if told(4*time.Hour) != 0 || told(4*time.Hour+idleFor-time.Second) != 0 {
 		t.Fatal("told before the time was up")
 	}
@@ -169,7 +169,7 @@ func TestTheLeadHearsThatWorkersAreFree(t *testing.T) {
 	next.Revision, next.BasedOn, next.Parts, next.Changes.Keep = prior+1, &prior, []partSpec{more}, []string{"p-main", "p-tests"}
 	refused := false
 	f.answer = func(prompt string) leadTurn {
-		if refused = strings.Contains(prompt, "2 parts at most, and this plan has 3"); refused {
+		if refused = strings.Contains(prompt, "2 parts at most and the next one 15, and this plan has 3 and 0"); refused {
 			return leadTurn{}
 		}
 		return leadTurn{Plan: &next}

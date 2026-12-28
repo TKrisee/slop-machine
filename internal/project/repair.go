@@ -68,7 +68,7 @@ func (e *Engine) partStopped(ctx context.Context, s *projectState, r partResult)
 			return e.partProgress(ctx, s, r.part, "queued", "", r.tree, r.provider, r.model)
 		}
 	}
-	if r.part.Milestone != 0 && r.workerName != "" {
+	if r.part.Milestone != 0 && (r.workerName != "" || len(limitedProviders(r.err)) != 0) {
 		return e.cfg.Store.UpdatePart(ctx, store.Part{ID: s.partID(r.part), ProjectID: s.ProjectID, Status: "queued",
 			Note: "It stopped, and goes on when its milestone begins", WaitsFor: store.MilestoneID(s.ProjectID, r.part.Milestone)})
 	}

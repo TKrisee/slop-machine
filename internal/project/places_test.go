@@ -32,11 +32,15 @@ func TestEachProjectKeepsToItsWorkerLimit(t *testing.T) {
 	take := func(ctx context.Context, project string) <-chan func() {
 		in := make(chan func(), 1)
 		go func() {
-			leave, err := e.takePlace(ctx, project)
-			if err != nil && !errors.Is(err, context.Canceled) {
+			at, err := e.getInLine(ctx, project)
+			if err = errors.Join(err, at.wait(ctx)); errors.Is(err, context.Canceled) {
+				at.leave()
+				in <- nil
+				return
+			} else if err != nil {
 				t.Error(err)
 			}
-			in <- leave
+			in <- at.leave
 		}()
 		return in
 	}
@@ -118,19 +122,18 @@ func TestAPlaceGivenToWorkThatEndsIsFreeAgain(t *testing.T) {
 	e, s, _ := checkedDelivery(t)
 	limitWorkers(t, e, 1)
 	for range 30 {
-		leave, err := e.takePlace(t.Context(), "")
+		first, err := e.getInLine(t.Context(), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		at, err := e.getInLine(t.Context(), s.ProjectID)
 		if err != nil {
 			t.Fatal(err)
 		}
 		ctx, end := context.WithCancel(t.Context())
 		over := make(chan startedPart, 1)
-		go func() { over <- e.startPart(ctx, s, s.Plan.Parts[0], "", nil) }()
-		waitFor(t, "the line", func() bool {
-			e.places.mu.Lock()
-			defer e.places.mu.Unlock()
-			return len(e.places.waiting) == 1
-		})
-		leave()
+		go func() { over <- e.startPart(ctx, s, s.Plan.Parts[0], "", at) }()
+		first.leave()
 		end()
 		<-over
 		if n := e.places.taken[s.ProjectID]; n != 0 {

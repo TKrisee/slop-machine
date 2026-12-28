@@ -2,7 +2,6 @@ package project
 
 import (
 	"context"
-	"maps"
 	"slices"
 	"sync"
 
@@ -20,6 +19,7 @@ type places struct {
 type place struct {
 	project string
 	ready   chan struct{} // closed when the place is theirs
+	leave   func()
 }
 
 // changePlaces applies a change with the limits as they are saved now, and lets
@@ -45,26 +45,12 @@ func (e *Engine) changePlaces(ctx context.Context, apply func(*places)) error {
 	return err
 }
 
-// sparePlace is a worker's place that is left beside so many workers of the
-// project, also those still in line, or nil. Work on the next milestone takes
-// only such a one, and never stands in line before the current one's.
-func (e *Engine) sparePlace(ctx context.Context, project string, beside int) (leave func(), err error) {
-	err = e.changePlaces(ctx, func(p *places) {
-		taken := maps.Clone(p.taken)
-		taken[project] = max(taken[project], beside)
-		if p.limits.WorkerFree(project, taken) {
-			p.taken[project]++
-			leave = func() { _ = e.changePlaces(context.WithoutCancel(ctx), func(p *places) { p.taken[project]-- }) }
-		}
-	})
-	return leave, err
-}
-
-// takePlace waits until one more worker of the project can start. The caller
-// gives the place back with leave.
-func (e *Engine) takePlace(ctx context.Context, project string) (leave func(), err error) {
-	mine := &place{project, make(chan struct{})}
-	leave = func() {
+// getInLine puts one more worker of the project in line for a place, which it
+// gets at once when one is free. The caller calls leave at the end, also when it
+// never got one.
+func (e *Engine) getInLine(ctx context.Context, project string) (*place, error) {
+	mine := &place{project: project, ready: make(chan struct{})}
+	mine.leave = func() {
 		_ = e.changePlaces(context.WithoutCancel(ctx), func(p *places) {
 			if i := slices.Index(p.waiting, mine); i >= 0 {
 				p.waiting = slices.Delete(p.waiting, i, i+1)
@@ -73,16 +59,17 @@ func (e *Engine) takePlace(ctx context.Context, project string) (leave func(), e
 			}
 		})
 	}
-	if err = e.changePlaces(ctx, func(p *places) { p.waiting = append(p.waiting, mine) }); err == nil {
-		select {
-		case <-mine.ready:
-			return leave, nil
-		case <-pausing(ctx):
-			err = errInputPending
-		case <-ctx.Done():
-			err = ctx.Err()
-		}
+	return mine, e.changePlaces(ctx, func(p *places) { p.waiting = append(p.waiting, mine) })
+}
+
+// wait returns once the place is theirs, or on a pause or stop.
+func (p *place) wait(ctx context.Context) error {
+	select {
+	case <-p.ready:
+		return nil
+	case <-pausing(ctx):
+		return errInputPending
+	case <-ctx.Done():
+		return ctx.Err()
 	}
-	leave()
-	return nil, err
 }

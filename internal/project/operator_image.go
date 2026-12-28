@@ -10,11 +10,14 @@ import (
 // operatorImage makes the picture a customer asks for in the Shop. It neither
 // creates a project nor enters the delivery pipeline.
 func (e *Engine) operatorImage(ctx context.Context, message store.Message, request imageRequest) error {
-	leave, err := e.takePlace(ctx, "")
+	at, err := e.getInLine(ctx, "")
+	defer at.leave()
+	if err == nil {
+		err = at.wait(ctx)
+	}
 	if err != nil {
 		return err
 	}
-	defer leave()
 	ctx, clear := e.activity(ctx, "Image worker", "Generating your image", message.ChannelID)
 	defer clear()
 	clientID := "image:" + message.ID
