@@ -28,16 +28,10 @@ export function NumberField({ value, min, max, onChange, label, unit }: {
     sent.current = next;
     saving.current++;
     queue.current = queue.current.then(async () => {
-      let saved = false;
-      try {
-        saved = await save.current(next);
-        if (saved) confirmed.current = next;
-      } finally {
-        // Only the newest queued save can release its own duplicate guard.
-        if (!saved && saving.current === 1) sent.current = null;
-        saving.current--;
-      }
-    }).catch(() => undefined);
+      if (await save.current(next)) confirmed.current = next;
+      else if (saving.current === 1) sent.current = null; // only the newest queued save can release its own duplicate guard
+      saving.current--;
+    });
   };
   // A value saved elsewhere replaces the shown one only while no edit of ours is waiting or saving.
   useEffect(() => {
@@ -48,30 +42,28 @@ export function NumberField({ value, min, max, onChange, label, unit }: {
     setText(String(value));
   }, [value]);
   useEffect(() => flush, []);
-  const schedule = (v: number, now: boolean) => {
+  const set = (n: number, now = false, typed?: string) => {
+    const v = clamp(n);
+    setLocal(v);
+    setText(typed ?? String(v));
     pending.current = v;
     clearTimeout(timer.current);
     if (now) flush();
     else timer.current = setTimeout(flush, NUMBER_SAVE_DELAY_MS);
   };
-  const set = (n: number, now = false) => {
-    const v = clamp(n);
-    setLocal(v);
-    setText(String(v));
-    schedule(v, now);
+  /** Drops an edit that isn't saved yet. Returns the number from before it. */
+  const drop = () => {
+    clearTimeout(timer.current);
+    pending.current = null;
+    const before = sent.current ?? confirmed.current;
+    setLocal(before);
+    return before;
   };
   const type = (raw: string) => {
     const digits = raw.replace(/\D/g, '');
-    setText(digits);
-    if (digits) {
-      const v = clamp(Number(digits));
-      setLocal(v);
-      schedule(v, false);
-    } else {
-      clearTimeout(timer.current);
-      pending.current = null;
-      setLocal(sent.current ?? confirmed.current);
-    }
+    if (digits) return set(Number(digits), false, digits);
+    drop();
+    setText('');
   };
   const commitText = () => {
     if (text === '') setText(String(local));
@@ -85,12 +77,8 @@ export function NumberField({ value, min, max, onChange, label, unit }: {
         else if (e.key === 'ArrowUp') { e.preventDefault(); set(local + 1); }
         else if (e.key === 'ArrowDown') { e.preventDefault(); set(local - 1); }
         else if (e.key === 'Escape') {
-          clearTimeout(timer.current);
-          pending.current = null;
-          const previous = sent.current ?? confirmed.current;
-          sent.current = previous;
-          setLocal(previous);
-          setText(String(previous));
+          sent.current = drop();
+          setText(String(sent.current));
         }
       }} />
     {unit && <span class="nf-unit">{unit(Number(text) || local)}</span>}
