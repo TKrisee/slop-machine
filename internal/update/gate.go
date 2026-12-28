@@ -52,6 +52,16 @@ func (g *Gate) Enter(ctx context.Context) (leave func(), err error) {
 	return func() { g.count(-1) }, nil
 }
 
+// Hold begins work that has a turn in it and is only saved at its end, which
+// leave says. In the context it returns turns don't wait.
+func (g *Gate) Hold(ctx context.Context) (held context.Context, leave func()) {
+	held = g.Admit(ctx)
+	if leave, _ = g.Enter(held); leave == nil { // the app ends, which its next step finds out
+		leave = func() {}
+	}
+	return held, leave
+}
+
 func (g *Gate) count(change int) {
 	g.mu.Lock()
 	defer g.mu.Unlock()

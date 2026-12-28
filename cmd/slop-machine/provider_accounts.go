@@ -30,8 +30,8 @@ func readClaude(ctx context.Context, claude *runner.Claude, a *account) {
 	if json.Unmarshal(account, &about) == nil {
 		a.status.SignInState = signInState(about.Account.TokenSource != "none" || about.Account.APIKeySource != "")
 		a.status.Note = ""
-		if key := about.Account.APIKeySource; key != "" {
-			a.windows, a.blocked = nil, false // a subscription's, from before
+		if key := about.Account.APIKeySource; key != "" && about.Account.TokenSource != "claude.ai" {
+			a.windows, a.blocked, a.at = nil, false, time.Time{} // a subscription's, from before
 			a.status.Note = "It works with your API key (" + key + "), so each use costs money. To use a subscription, sign in with claude auth login"
 		}
 		a.status.Models = nil

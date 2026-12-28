@@ -122,6 +122,8 @@ func (e *Engine) join(ctx context.Context, s *projectState, repo workspace.Proje
 	if !errors.As(err, &conflict) {
 		return joined, err
 	}
+	ctx, leave := e.cfg.Gate.Hold(ctx) // what the agent does is lost until it is saved
+	defer leave()
 	folder, err := e.cfg.Workspaces.PrepareConflict(ctx, repo, conflict)
 	defer e.dropCopy(ctx, s, folder.Worktree)
 	if err != nil {

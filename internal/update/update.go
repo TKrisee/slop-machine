@@ -50,6 +50,7 @@ type Status struct {
 type Checker struct {
 	Current string
 	Client  *http.Client
+	follow  string // the version of the computer this one helps, which counts instead of the newest
 	// Enabled reports the operator's "Check for updates" setting.
 	Enabled func(context.Context) bool
 	Now     func() time.Time
@@ -128,9 +129,13 @@ func (c *Checker) check(ctx context.Context, manual bool) Status {
 	}
 	done := make(chan struct{})
 	c.checking, c.checkingManual = done, manual
+	which := "latest"
+	if c.follow != "" {
+		which = "tags/" + c.follow
+	}
 	c.mu.Unlock()
 
-	status := c.fetch(ctx, "latest")
+	status := c.fetch(ctx, which)
 	status.CheckedAt = c.Now().UTC().Format(time.RFC3339)
 	c.mu.Lock()
 	if ctx.Err() == nil {

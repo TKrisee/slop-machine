@@ -112,8 +112,8 @@ echo '{"type":"control_response","response":{"subtype":"success","request_id":"a
 	if err := os.Remove(signedIn); err != nil {
 		t.Fatal(err)
 	}
-	got.windows, got.blocked = []store.UsageWindow{{Name: "week", UsedPct: 100}}, true
-	if readClaude(t.Context(), claude, &got); got.status.SignInState != "signed_in" || !strings.Contains(got.status.Note, "each use costs money") || got.windows != nil || got.blocked {
+	got.windows, got.blocked, got.at = []store.UsageWindow{{Name: "week", UsedPct: 100}}, true, time.Now()
+	if readClaude(t.Context(), claude, &got); got.status.SignInState != "signed_in" || !strings.Contains(got.status.Note, "each use costs money") || got.windows != nil || got.blocked || got.fresh() {
 		t.Fatalf("with only the key left: %+v", got)
 	}
 }
@@ -132,8 +132,8 @@ echo '{"type":"control_response","response":{"subtype":"success","request_id":"a
 		t.Fatal(err)
 	}
 	var got account
-	if readClaude(t.Context(), claude, &got); len(got.status.Models) != 1 {
-		t.Fatalf("models: %+v", got.status)
+	if readClaude(t.Context(), claude, &got); len(got.status.Models) != 1 || got.status.Note != "" {
+		t.Fatalf("%+v", got.status)
 	}
 }
 

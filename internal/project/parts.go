@@ -373,6 +373,9 @@ func (e *Engine) combine(ctx context.Context, s *projectState, r partResult, pac
 	partID := s.partID(r.part.ID)
 	ctx, clear := e.activity(ctx, "App", "The app is adding the finished part to the project", s.ChannelID, "thread:"+partID)
 	defer clear()
+	// What an agent does here about a conflict is lost until all of it is saved.
+	ctx, leave := e.cfg.Gate.Hold(ctx)
+	defer leave()
 	receipt := partReceipt{ID: r.part.ID, Summary: r.summary, Provider: r.provider, Model: r.model, WorkerName: r.workerName,
 		Attempt: r.tree, Check: r.check, Review: r.review}
 	tip, err := e.cfg.Workspaces.InternalTip(ctx, r.tree.Project)
@@ -444,14 +447,7 @@ func (e *Engine) giveFiles(ctx context.Context, s *projectState, r partResult) (
 // conflicts, closes the channel and commits the result.
 func (e *Engine) resolveConflicts(ctx context.Context, s *projectState, channel runner.Channel, integration workspace.Integration, prompt, subject string) (workspace.Integration, error) {
 	var report workerReport
-	// An update of the app waits until the result is saved: the folder goes when the app ends.
-	ctx = e.cfg.Gate.Admit(ctx)
-	leave, err := e.cfg.Gate.Enter(ctx)
-	var rules string
-	if err == nil {
-		defer leave()
-		rules, err = e.rulesText(ctx, s.ProjectID, false)
-	}
+	rules, err := e.rulesText(ctx, s.ProjectID, false)
 	if err == nil {
 		prompt = "Resolve the merge conflicts in " + strings.Join(integration.Conflicts, ", ") + ". The app commits the resolution. " + prompt + "\n" + rules
 		err = e.askValid(ctx, channel, s, "WorkerReport", prompt, &report, func() error {

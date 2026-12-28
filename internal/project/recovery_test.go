@@ -724,8 +724,8 @@ func TestStaleLeadChannelReopensOnceWithoutChargingRejectedTurn(t *testing.T) {
 	if backend.calls != 1 || len(backend.opens) != 2 || backend.opens[1].Effort != "low" || backend.opens[1].Model != model ||
 		!strings.Contains(backend.turns[0].Input, "Read the checked candidate") ||
 		backend.opens[1].WritableRoot != "" || !slices.Equal(backend.opens[1].ReadRoots, backend.opens[0].ReadRoots) ||
-		engine.leads[state.ProjectID] != nil {
-		t.Fatalf("reopened choice incorrect: paid=%d opens=%d", backend.calls, len(backend.opens))
+		engine.leads[state.ProjectID] != nil || state.Turns != 3 {
+		t.Fatalf("reopened choice incorrect: paid=%d opens=%d turns=%d", backend.calls, len(backend.opens), state.Turns)
 	}
 }
 

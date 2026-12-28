@@ -84,7 +84,7 @@ func (e *Engine) ask(ctx context.Context, channel runner.Channel, state *project
 		leave := e.listen(at, turn)
 		return func() { leave(); stop() }
 	})
-	if charged && errors.Is(err, bench.ErrAway) { // it has to be done again
+	if charged && (errors.Is(err, bench.ErrAway) || errors.Is(err, runner.ErrChannelPolicyChanged)) { // it has to be done again
 		state.mu.Lock()
 		state.Turns = max(0, state.Turns-1)
 		err = errors.Join(err, e.saveLocked(ctx, state))

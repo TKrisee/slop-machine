@@ -121,8 +121,14 @@ func TestAHelpingComputerGetsItsMainOnesVersion(t *testing.T) {
 		asked = append(asked, filepath.Base(r.URL.Path))
 		return nil, http.ErrHandlerTimeout
 	})}
-	i := &Installer{Checker: c, Main: func() string { return "v1.1.0" }}
-	if err := i.install(t.Context()); err == nil || !slices.Equal(asked, []string{"latest", "v1.1.0"}) {
-		t.Fatalf("asked for %q: %v", asked, err)
+	i := &Installer{Checker: c}
+	for _, main := range []string{"v1.1.0", ""} { // off at the second try
+		i.Main = func() string { return main }
+		if err := i.install(t.Context()); err == nil {
+			t.Fatal("it installed something")
+		}
+	}
+	if !slices.Equal(asked, []string{"v1.1.0", "v1.1.0"}) {
+		t.Fatalf("asked for %q", asked)
 	}
 }

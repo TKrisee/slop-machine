@@ -126,10 +126,12 @@ func (i *Installer) Problem() string {
 }
 
 func (i *Installer) install(ctx context.Context) error {
-	status := i.Check(ctx)
 	if main := i.Main(); main != "" {
-		status = i.fetch(ctx, "tags/"+main)
+		i.Checker.mu.Lock()
+		i.follow = main // also when that computer is off at the next try
+		i.Checker.mu.Unlock()
 	}
+	status := i.Check(ctx)
 	if status.State != "available" {
 		if status.Problem != "" {
 			return errors.New(status.Problem)
