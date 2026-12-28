@@ -20,7 +20,7 @@ func TestHistoryShowsCommitsAndWhatDiffers(t *testing.T) {
 	p := attach(t, m, folder)
 	history := func(commit, other, path string) string {
 		t.Helper()
-		out, err := m.History(t.Context(), p, commit, other, path)
+		out, err := m.History(t.Context(), p, "", commit, other, path)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -43,14 +43,17 @@ func TestHistoryShowsCommitsAndWhatDiffers(t *testing.T) {
 	hidden := gittest.Commit(t, folder, gittest.Files{"level.txt": "three\n"})
 	gittest.Git(t, folder, "update-ref", ArchiveRef("project-x", "worktree-1"), hidden)
 	gittest.Git(t, folder, "checkout", "--quiet", "-")
-	if out, err := m.History(t.Context(), p, hidden, "", ""); err == nil {
+	if out, err := m.History(t.Context(), p, "", hidden, "", ""); err == nil {
 		t.Fatalf("another agent's unfinished work shows: %s", out)
+	}
+	if shown, err := m.History(t.Context(), p, hidden, hidden, "", ""); err != nil || !strings.Contains(shown, "+three") {
+		t.Fatalf("want what is to be delivered: %v\n%s", err, shown)
 	}
 	gittest.Git(t, folder, "tag", "kept", hidden)
 	if shown := history("kept", "", ""); !strings.Contains(shown, "+three") {
 		t.Fatalf("want what the tag has:\n%s", shown)
 	}
-	if out, err := m.History(t.Context(), p, "--output="+filepath.Join(root, "made"), "", ""); err == nil {
+	if out, err := m.History(t.Context(), p, "", "--output="+filepath.Join(root, "made"), "", ""); err == nil {
 		t.Fatalf("an option was taken for a commit: %s", out)
 	}
 }

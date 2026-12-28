@@ -115,7 +115,7 @@ func (e *Engine) leadAnswer(ctx context.Context, s *projectState, message store.
 	case "learn":
 		sent.Store(true) // often there is nothing to learn
 		session.OnlyPicks, session.Servers = false, s.Repository.Folder
-		session.Tools = []mcpproxy.Internal{e.historyTool(s), e.skillTool(s.ProjectID)}
+		session.Tools = []mcpproxy.Internal{e.historyTool(s.ProjectID), e.skillTool(s.ProjectID)}
 	case "approved":
 		session.Servers = s.Repository.Folder
 		collect := e.collectionTool(s.ProjectID)

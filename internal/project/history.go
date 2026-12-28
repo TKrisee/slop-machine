@@ -11,7 +11,7 @@ import (
 
 // historyTool lets an agent look into the project's history. Only the app
 // runs Git, so without it a question about an earlier version stays open.
-func (e *Engine) historyTool(s *projectState) mcpproxy.Internal {
+func (e *Engine) historyTool(projectID string) mcpproxy.Internal {
 	return mcpproxy.Internal{
 		Name: "read_history", Description: "Look into the project's history, read-only: without a commit the latest commits, with one what it changed, and with two what differs between them. What the project's current work has finished is in it, and your own unfinished work isn't.",
 		InputSchema: map[string]any{
@@ -28,11 +28,19 @@ func (e *Engine) historyTool(s *projectState) mcpproxy.Internal {
 			if err := json.Unmarshal(args, &in); err != nil {
 				return "", errors.New("commit, other, path and folder are texts")
 			}
+			s, err := e.stateOf(ctx, projectID) // as it is now: a Lead's session lasts longer than a milestone
+			if err != nil {
+				return "", err
+			}
 			member, err := s.member(in.Folder)
 			if err != nil {
 				return "", err
 			}
-			out, err := e.cfg.Workspaces.History(ctx, member.Repository, in.Commit, in.Other, in.Path)
+			ready := "" // the commit that the Lead reviews
+			if s.Delivery != nil && s.Delivery.member(member.ID) != nil {
+				ready = s.Delivery.member(member.ID).Candidate.Candidate
+			}
+			out, err := e.cfg.Workspaces.History(ctx, member.Repository, ready, in.Commit, in.Other, in.Path)
 			if err == nil && strings.TrimSpace(out) == "" {
 				out = "Nothing."
 			}

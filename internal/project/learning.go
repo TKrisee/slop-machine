@@ -29,7 +29,7 @@ func learningTail(text string) string { return bench.Tail(text, 1600) }
 
 // leadTools are the app's tools of a Lead session.
 func (e *Engine) leadTools(ctx context.Context, s *projectState) []mcpproxy.Internal {
-	return append(append(e.chatTools(s.ProjectID, leadID(s.ProjectID)), e.collectionTool(s.ProjectID), e.historyTool(s), e.skillTool(s.ProjectID), e.programTool()),
+	return append(append(e.chatTools(s.ProjectID, leadID(s.ProjectID)), e.collectionTool(s.ProjectID), e.historyTool(s.ProjectID), e.skillTool(s.ProjectID), e.programTool()),
 		e.local.Pictures(ctx, s.ProjectID)...)
 }
 

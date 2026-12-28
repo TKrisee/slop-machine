@@ -2,6 +2,7 @@ package project
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -128,6 +129,11 @@ func TestPartThatChangesNothingIsFinishedWhenItsCheckPasses(t *testing.T) {
 		return scriptedChannel(func(ctx context.Context, turn runner.TurnOptions) (*runner.Turn, error) {
 			if strings.HasPrefix(turn.Input, "Review milestone") {
 				review = turn.Input
+				_, commit, _ := strings.Cut(review, "(commit ")
+				commit, _, _ = strings.Cut(commit, ")")
+				if shown, err := p.engine.historyTool(p.state.ProjectID).Handle(ctx, json.RawMessage(`{"commit":"`+commit+`"}`)); err != nil || !strings.Contains(shown, "+done") {
+					t.Errorf("the Lead can't look at what it reviews: %v\n%s", err, shown)
+				}
 			}
 			if !strings.Contains(turn.Input, "Your part is p-together ") {
 				return channel.Start(ctx, turn)
