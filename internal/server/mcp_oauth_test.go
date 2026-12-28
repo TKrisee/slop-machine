@@ -16,6 +16,10 @@ import (
 	"github.com/TKrisee/slop-machine/internal/store"
 )
 
+type oauthTransportFunc func(*http.Request) (*http.Response, error)
+
+func (f oauthTransportFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
 func TestMCPOAuthSettingsFlowBindsStateResourceAndRotates(t *testing.T) {
 	db := openStore(t, credential.New(credentialtest.New(), t.TempDir()))
 	ctx := t.Context()
@@ -104,10 +108,9 @@ func TestMCPKnownOAuthServerDoesNotFallbackToAnonymous(t *testing.T) {
 	}
 	id := rows[0].ID
 	oauth := NewMCPOAuth(db, "http://127.0.0.1:8412")
-	client, err := oauth.HTTPClient(ctx, id, mcpproxy.Upstream{ID: id, URL: resource})
-	if err != nil {
-		t.Fatal(err)
-	}
+	client := &http.Client{Transport: oauthTransportFunc(func(req *http.Request) (*http.Response, error) {
+		return oauth.Send(req, mcpproxy.Upstream{ID: id, URL: resource})
+	})}
 	requests := 0
 	previous := http.DefaultTransport
 	http.DefaultTransport = oauthTransportFunc(func(req *http.Request) (*http.Response, error) {

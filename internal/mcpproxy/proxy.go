@@ -31,8 +31,10 @@ import (
 )
 
 type Config struct {
-	// HTTPClient supplies OAuth for one configured upstream, or nil for none.
-	HTTPClient func(context.Context, string, Upstream) (*http.Client, error)
+	// SignedIn sends a request to a server without headers of its own, with the
+	// token of the operator's sign-in if there is one. The response names the
+	// request that went out. nil sends it as it is.
+	SignedIn func(*http.Request, Upstream) (*http.Response, error)
 }
 
 type Upstream struct {
@@ -517,11 +519,7 @@ func (u *upstream) connect(ctx context.Context, s *Session) (*mcp.ClientSession,
 	}
 	var transport mcp.Transport
 	if spec.URL != "" {
-		client, err := s.httpClient(ctx, u, spec)
-		if err != nil {
-			return nil, err
-		}
-		transport = &mcp.StreamableClientTransport{Endpoint: spec.URL, HTTPClient: client}
+		transport = &mcp.StreamableClientTransport{Endpoint: spec.URL, HTTPClient: s.httpClient(u, spec)}
 	} else {
 		// command and args may use only the variables the server receives
 		// anyway, such as $HOME; env values, often secrets, stay as written.
@@ -548,46 +546,28 @@ func (u *upstream) connect(ctx context.Context, s *Session) (*mcp.ClientSession,
 	return connected, nil
 }
 
-type headerTransport struct {
-	headers map[string]string
-	base    http.RoundTripper
-}
+type roundTripFunc func(*http.Request) (*http.Response, error)
 
-func (t headerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	req = req.Clone(req.Context())
-	for name, value := range t.headers {
-		req.Header.Set(name, value)
-	}
-	return t.base.RoundTrip(req)
-}
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
-// oauthTransport remembers the OAuth token each request carried, so an answer
+// httpClient sends the server's headers with each request, or the operator's
+// sign-in when it has none. The token that went out is remembered, so an answer
 // that echoes it is withheld.
-type oauthTransport struct {
-	base http.RoundTripper
-	u    *upstream
-}
-
-func (t oauthTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	resp, err := t.base.RoundTrip(req)
-	if resp != nil && resp.Request != nil {
-		t.u.remember(resp.Request.Header.Get("Authorization"))
-	}
-	return resp, err
-}
-
-func (s *Session) httpClient(ctx context.Context, u *upstream, spec Upstream) (*http.Client, error) {
-	base := http.DefaultTransport
-	if len(spec.Headers) == 0 && s.proxy.cfg.HTTPClient != nil {
-		client, err := s.proxy.cfg.HTTPClient(ctx, spec.ID, spec)
-		if err != nil {
-			return nil, err
+func (s *Session) httpClient(u *upstream, spec Upstream) *http.Client {
+	return &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if len(spec.Headers) == 0 && s.proxy.cfg.SignedIn != nil {
+			resp, err := s.proxy.cfg.SignedIn(req, spec)
+			if resp != nil && resp.Request != nil {
+				u.remember(resp.Request.Header.Get("Authorization"))
+			}
+			return resp, err
 		}
-		if client != nil {
-			base = oauthTransport{base: client.Transport, u: u}
+		req = req.Clone(req.Context())
+		for name, value := range spec.Headers {
+			req.Header.Set(name, value)
 		}
-	}
-	return &http.Client{Transport: headerTransport{headers: maps.Clone(spec.Headers), base: base}}, nil
+		return http.DefaultTransport.RoundTrip(req)
+	})}
 }
 
 func (s *Session) Close() error {

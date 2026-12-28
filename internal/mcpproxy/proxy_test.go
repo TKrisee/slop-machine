@@ -23,10 +23,6 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-type roundTripFunc func(*http.Request) (*http.Response, error)
-
-func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
-
 func everything(context.Context, string) (store.MCPRules, error) {
 	return store.MCPRules{Mode: store.MCPAll}, nil
 }
@@ -373,12 +369,11 @@ func TestGitHubMCPToolsAreReadOnly(t *testing.T) {
 	defer fixture.Close()
 	target, _ := url.Parse(fixture.URL)
 	// Requests for GitHub's MCP host reach the local fixture instead.
-	toFixture := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+	proxy := New(Config{SignedIn: func(r *http.Request, _ Upstream) (*http.Response, error) {
 		r = r.Clone(r.Context())
 		r.URL.Scheme, r.URL.Host, r.Host = target.Scheme, target.Host, target.Host
 		return http.DefaultTransport.RoundTrip(r)
-	})}
-	proxy := New(Config{HTTPClient: func(context.Context, string, Upstream) (*http.Client, error) { return toFixture, nil }})
+	}})
 	defer proxy.Close()
 	downstream := httptest.NewServer(proxy)
 	defer downstream.Close()
@@ -418,12 +413,12 @@ func TestUpstreamSecretsNeverReachAgents(t *testing.T) {
 	fixture := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return upstream }, nil))
 	defer fixture.Close()
 	const oauthToken = "synthetic-oauth-token"
-	signedIn := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+	var renewed atomic.Int64 // each request has a token of its own
+	proxy := New(Config{SignedIn: func(r *http.Request, _ Upstream) (*http.Response, error) {
 		r = r.Clone(r.Context())
-		r.Header.Set("Authorization", "Bearer "+oauthToken)
+		r.Header.Set("Authorization", fmt.Sprintf("Bearer %d-%s", renewed.Add(1), oauthToken))
 		return http.DefaultTransport.RoundTrip(r)
-	})}
-	proxy := New(Config{HTTPClient: func(context.Context, string, Upstream) (*http.Client, error) { return signedIn, nil }})
+	}})
 	defer proxy.Close()
 	downstream := httptest.NewServer(proxy)
 	defer downstream.Close()

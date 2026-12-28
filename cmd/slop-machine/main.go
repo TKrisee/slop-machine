@@ -146,7 +146,7 @@ func runWithOptions(ctx context.Context, dataDirectory string, noBrowser, enable
 	port = listener.Addr().(*net.TCPAddr).Port
 	oauth := server.NewMCPOAuth(database, "http://"+address)
 	defer oauth.Close()
-	proxy := mcpproxy.New(mcpproxy.Config{HTTPClient: oauth.HTTPClient})
+	proxy := mcpproxy.New(mcpproxy.Config{SignedIn: oauth.Send})
 	defer proxy.Close()
 	executable, err := os.Executable()
 	if err != nil {

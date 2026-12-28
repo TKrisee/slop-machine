@@ -184,35 +184,27 @@ func (o *MCPOAuth) callback(r *http.Request) error {
 	}
 }
 
-type oauthTransportFunc func(*http.Request) (*http.Response, error)
-
-func (f oauthTransportFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
-
-// HTTPClient adds the stored OAuth token to an upstream's requests. A server
-// with no stored token is used anonymously unless it requires sign-in.
-func (o *MCPOAuth) HTTPClient(ctx context.Context, id string, upstream mcpproxy.Upstream) (*http.Client, error) {
-	if upstream.URL == "" || len(upstream.Headers) != 0 {
-		return nil, nil
+// Send adds the stored OAuth token to a request to an upstream without static
+// headers. A server with no stored token is used anonymously unless it requires
+// sign-in.
+func (o *MCPOAuth) Send(req *http.Request, upstream mcpproxy.Upstream) (*http.Response, error) {
+	token, err := o.refresh(req.Context(), upstream.ID, upstream.URL)
+	if err != nil {
+		return nil, err
 	}
-	return &http.Client{Transport: oauthTransportFunc(func(req *http.Request) (*http.Response, error) {
-		token, err := o.refresh(req.Context(), id, upstream.URL)
-		if err != nil {
-			return nil, err
+	if token == nil {
+		if upstream.RequireOAuth {
+			return nil, errMCPOAuth
 		}
-		if token == nil {
-			if upstream.RequireOAuth {
-				return nil, errMCPOAuth
-			}
-			return transport(o.client).RoundTrip(req)
-		}
-		out := req.Clone(req.Context())
-		token.SetAuthHeader(out)
-		resp, err := transport(o.client).RoundTrip(out)
-		if err == nil && resp.StatusCode == http.StatusUnauthorized {
-			o.requireSignIn(req.Context(), id, upstream.URL)
-		}
-		return resp, err
-	})}, nil
+		return transport(o.client).RoundTrip(req)
+	}
+	out := req.Clone(req.Context())
+	token.SetAuthHeader(out)
+	resp, err := transport(o.client).RoundTrip(out)
+	if err == nil && resp.StatusCode == http.StatusUnauthorized {
+		o.requireSignIn(req.Context(), upstream.ID, upstream.URL)
+	}
+	return resp, err
 }
 
 func transport(client *http.Client) http.RoundTripper {
