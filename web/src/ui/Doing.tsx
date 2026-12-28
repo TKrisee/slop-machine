@@ -8,6 +8,6 @@ export function Doing({ activity: { text, since, others }, beside }: { activity:
   const minutes = since ? Math.floor((Date.now() - Date.parse(since)) / 60_000) : 0;
   const own = beside && [': ', ' is ', ' '].map(joint => beside + joint).find(start => text.startsWith(start));
   const shown = (own ? text[own.length].toUpperCase() + text.slice(own.length + 1) : text).replace(/`/g, '');
-  const rest = (minutes > 0 ? ` (${minutes} min)` : '') + (others ? ` · ${others} more at work` : '');
+  const rest = (minutes > 0 ? ` (${minutes} min)` : '') + (others ? `, ${others} more at work` : '');
   return <span class="doing-now" title={shown + rest}>{shown}{rest && <span class="muted">{rest}</span>}</span>;
 }

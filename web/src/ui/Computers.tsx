@@ -57,7 +57,7 @@ export function ComputersSection({ s, view, engine, openProjects }: { s: Snapsho
     const only = projectsOnlyOn(st, s.projects, c.id);
     return <Fragment key={c.id}>
       <div class="setting computer"><div><h2>{c.name} <State c={c} /></h2>
-        <p>{[systemName(c.system), c.state === 'connected' && busyLine(c)].filter(Boolean).join(' · ')}</p>
+        <p>{[systemName(c.system), c.state === 'connected' && busyLine(c)].filter(Boolean).join('. ')}</p>
         {help && <p>{help}{c.state === 'away' && ' After ten minutes, another computer takes over its tasks.'}</p>}
         {c.state === 'connected' && <><WorkOn c={c} />
           <p>Projects that can run there use it by themselves. <button type="button" class="link-btn accent" onClick={openProjects}>The projects’ settings</button> show which ones can.</p></>}
@@ -75,7 +75,7 @@ export function ComputersSection({ s, view, engine, openProjects }: { s: Snapsho
     {problem && <p class="send-error" role="alert">{problem}</p>}
     <section class="sectionbox">
       <div class="setting computer"><div><h2>{here.name} <span class="pill">This computer</span></h2>
-        <p>{[systemName(here.system), busyLine(here)].filter(Boolean).join(' · ')}</p><WorkOn c={here} /></div></div>
+        <p>{[systemName(here.system), busyLine(here)].filter(Boolean).join('. ')}</p><WorkOn c={here} /></div></div>
       {others.map(other)}
     </section>
     <section class="sectionbox">

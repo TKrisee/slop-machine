@@ -189,7 +189,7 @@ function Now({ s, project: p, engine, go, onOpenPart, onPlan }: {
   const others = members.filter(m => (m.kind === 'lead' || m.kind === 'tester') && m.state === 'running');
   const trying = (s.computers?.computers ?? []).filter(c => c.trying?.includes(p.id));
   const reviewer = members.find(m => m.kind === 'reviewer');
-  const model = (on: Part | Member, computer?: string) => <small>{[modelShort(on, s.settings.providers), worksOn(s.computers, computer)].filter(Boolean).join(' · ')}</small>;
+  const model = (on: Part | Member, computer?: string) => <small>{[modelShort(on, s.settings.providers), worksOn(s.computers, computer)].filter(Boolean).join(', ')}</small>;
   const activity = (partId?: string) => s.activity[s.channels.find(c => c.projectId === p.id && (partId ? c.partId === partId : c.kind === 'project'))?.id ?? ''];
   return <>
     <p class="pm"><span class={`dot ${projectDot(p.status)}`}></span> {p.statusText}</p>
