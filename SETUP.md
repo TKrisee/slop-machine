@@ -12,7 +12,7 @@ Read **Requirements** in [docs/install.md](docs/install.md), and **On Linux** on
 - `git --version`
 - `codex --version` and `codex login status`. Codex is needed even if Claude does all the work.
 - `claude --version` and `claude auth status`, if the user wants Claude agents too.
-- Whether Slop Machine is already here. Look for a running one too: `pgrep -fl slop-machine`, on Windows `Get-Process 'Slop Machine'`. If there is one, this is an update. The user first presses **Stop Slop Machine** under **Settings** > **App & storage**, when no agent is at work.
+- Whether Slop Machine is already here. Look for a running one too: `pgrep -fl slop-machine`, on Windows `Get-Process 'Slop Machine'`. If there is one, this is an update: the user presses **Update now** under **Settings** > **About**, and the app does the rest. Only if that button isn't there, as before 0.7.0, or can't do it, go on here. Then the user first presses **Stop Slop Machine** under **Settings** > **App & storage**, when no agent is at work.
 
 Install what is missing or too old in the way its own documentation says. For a sign-in, `codex login` or `claude auth login`, tell the user how to open a terminal and give them one line at a time to paste.
 
