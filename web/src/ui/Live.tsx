@@ -211,8 +211,8 @@ function Now({ s, project: p, engine, go, onOpenPart, onPlan }: {
       return <div key={m.id} class="now-row" title={modelLine(m, s.settings.providers)}><Mark look={m.kind === 'lead' ? 'lead' : 'in'} text={m.name[0]} />
         <div><b>{m.name}</b><div class="now-doing">{doing?.text.startsWith(m.name) ? <Doing activity={{ ...doing, others: undefined }} beside={m.name} /> : <span class="doing-now">Working</span>}{model(m, m.computer)}</div></div></div>;
     })}
-    {trying.map(c => <div key={c.id} class="now-row"><Mark look="in" text="?" />
-      <div><b>Trying this project out</b><div class="now-doing"><span class="doing-now">Can it be worked on there?</span><small>{worksOn(s.computers, c.name)}</small></div></div></div>)}
+    {trying.map(c => <div key={c.id} class="now-row"><Mark look="in" text="S" />
+      <div><b>Scout</b><div class="now-doing"><span class="doing-now">Trying this project out</span><small>{worksOn(s.computers, c.name)}</small></div></div></div>)}
     {working.map(x => {
       const doing = activity(x.id);
       const reviewed = reviewer && doing?.text.startsWith(reviewer.name);

@@ -425,7 +425,7 @@ func (c *Computers) Trying(project, computer string) (done func()) {
 	if c.trying[computer] == nil {
 		c.trying[computer] = map[string]store.Work{}
 	}
-	c.trying[computer][project] = store.Work{Project: names[project], Who: "an agent", Doing: "finding out if it can work on this project", Since: time.Now()}
+	c.trying[computer][project] = store.Work{Project: names[project], Who: "Scout", Doing: "finding out if this project can be worked on here", Since: time.Now()}
 	c.mu.Unlock()
 	c.update()
 	return func() {

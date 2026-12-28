@@ -1056,7 +1056,7 @@ func TestWhatThePagesShow(t *testing.T) {
 	}
 	eventually(t, "the other computer shows it too", func() bool {
 		work := o.helper.View().Computers[0].Work
-		return len(work) == 1 && work[0].Who == "an agent" && work[0].Project != ""
+		return len(work) == 1 && work[0].Who == "Scout" && work[0].Project != ""
 	})
 	done()
 	if there := o.main.View().Computers[1]; len(there.Trying)+len(there.Work) != 0 {
