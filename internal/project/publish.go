@@ -473,7 +473,7 @@ func (e *Engine) sayNews(ctx context.Context, s *projectState, member memberStat
 			if link != "" {
 				text += ", " + link
 			}
-			if err := e.sayNew(ctx, s, "merged:"+pub.Main, "", text+".", listed(ours)); err != nil {
+			if err := e.sayNew(ctx, s, "merged:"+pub.Main, "", text+".", s.merged(ours)); err != nil {
 				return err
 			}
 		}
@@ -517,6 +517,26 @@ func listed(commits []workspace.Commit) string {
 	return "- " + strings.Join(titles, "\n- ") + more
 }
 
+// behind is what the plan's part that this commit came from left.
+func (s *projectState) behind(commit workspace.Commit) partReceipt {
+	at := slices.IndexFunc(s.Plan.Parts, func(part partSpec) bool { return part.subject() == commit.Subject })
+	if at < 0 {
+		return partReceipt{}
+	}
+	return s.Completed[s.Plan.Parts[at].ID]
+}
+
+// merged says of each of these commits what changed and what the Reviewer tried.
+func (s *projectState) merged(commits []workspace.Commit) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	tasks := taskTitles(commits)
+	for i, commit := range commits {
+		tasks[i] = strings.TrimSpace(tasks[i] + "\n" + s.behind(commit).Summary + "\n" + s.behind(commit).Review)
+	}
+	return strings.Join(tasks, "\n\n")
+}
+
 // pullRequestText is the title and the description of a pull request with
 // these commits. child links the pull request of a submodule's part of them.
 func (s *projectState) pullRequestText(commits []workspace.Commit, child string) (title, body string) {
@@ -527,13 +547,9 @@ func (s *projectState) pullRequestText(commits []workspace.Commit, child string)
 	if title = titles[0]; len(titles) > 1 {
 		title += fmt.Sprintf(" and %d more", len(titles)-1)
 	}
-	summaries := map[string]string{}
-	for _, part := range s.Plan.Parts {
-		summaries[part.subject()], _, _ = strings.Cut(strings.TrimSpace(s.Completed[part.ID].Summary), "\n")
-	}
 	for i, commit := range commits {
 		body += "- **" + titles[i] + "**"
-		if summary := summaries[commit.Subject]; summary != "" {
+		if summary, _, _ := strings.Cut(strings.TrimSpace(s.behind(commit).Summary), "\n"); summary != "" {
 			body += ": " + summary
 		}
 		body += "\n"

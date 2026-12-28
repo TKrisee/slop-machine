@@ -18,6 +18,7 @@ import (
 	"github.com/TKrisee/slop-machine/internal/gittest"
 	"github.com/TKrisee/slop-machine/internal/runner"
 	"github.com/TKrisee/slop-machine/internal/store"
+	"github.com/TKrisee/slop-machine/internal/workspace"
 )
 
 // fakeGitHub merges pull requests in the bare repositories under root, as
@@ -244,6 +245,18 @@ func (p *onlineProject) said(t *testing.T, text string) []store.Message {
 
 const onGitHub = "ssh://git@github.com/example/app.git"
 
+// The details of a merge say what changed and what the Reviewer tried, as far as
+// the app knows the commit.
+func TestAMergeSaysWhatChanged(t *testing.T) {
+	t.Parallel()
+	p, _ := initialPlan()
+	s := &projectState{Plan: p, Completed: map[string]partReceipt{"p-main": {Summary: "The command takes input.", Review: "The Reviewer typed three words."}}}
+	got := s.merged([]workspace.Commit{{Subject: p.Parts[0].subject()}, {Subject: p.Parts[1].subject()}, {Subject: "Format the code"}})
+	if want := "Build command\nThe command takes input.\nThe Reviewer typed three words.\n\nTest errors\n\nFormat the code"; got != want {
+		t.Fatalf("got %q", got)
+	}
+}
+
 // A finished part is in main online while the next one is still at work, with
 // a pull request of its own. The customer's folder gets both with the
 // milestone, as the very commits that are online, and the Lead knows.
@@ -273,6 +286,8 @@ func TestEachFinishedPartIsMergedAtOnce(t *testing.T) {
 	for _, part := range []string{"p-one", "p-two"} {
 		if said := p.said(t, "“Write "+part+"” is merged into main online, [#"); len(said) != 1 {
 			t.Fatalf("the merge of %s was said %d times:\n%s", part, len(said), p.chat(t))
+		} else if said[0].Detail != "Write "+part+"\nWrote "+part+".txt.\nMore about it." {
+			t.Fatalf("the details of the merge of %s: %q", part, said[0].Detail)
 		}
 	}
 	review := p.lead[len(p.lead)-1]
