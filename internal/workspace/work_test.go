@@ -99,24 +99,53 @@ func TestACheckLeavesTheFolderAsCommitted(t *testing.T) {
 	expectFile(t, tree.Path, "part.txt", "edited again\n")
 }
 
-// A worker's change in a submodule it may only read, or in one it didn't
-// get, is refused by name, and goes through once it is undone.
-func TestCommitRefusesSubmodulesTheWorkMayNotChange(t *testing.T) {
+// Files in a submodule that isn't part of the work are refused by name, and it
+// goes through once they are gone.
+func TestCommitRefusesFilesInASubmoduleTheWorkDoesNotHave(t *testing.T) {
 	t.Parallel()
 	m, p, _ := submoduleProject(t, "art", "audio")
 	tree := prepare(t, m, p, "", "art")
-	tree.Submodules[0].ReadOnly = true
 	gittest.Write(t, tree.Path, "part.txt", "work\n")
-	for _, file := range []string{"art/new.txt", "audio/new.txt"} {
-		gittest.Write(t, tree.Path, file, "asset\n")
-		if _, err := m.Commit(t.Context(), tree, "Part"); !errors.Is(err, ErrUnsafe) || !strings.Contains(err.Error(), filepath.Dir(file)) {
-			t.Fatalf("%s: %v", file, err)
-		}
-		if err := os.Remove(filepath.Join(tree.Path, file)); err != nil {
-			t.Fatal(err)
-		}
+	gittest.Write(t, tree.Path, "audio/new.txt", "asset\n")
+	if _, err := m.Commit(t.Context(), tree, "Part"); !errors.Is(err, ErrUnsafe) || !strings.Contains(err.Error(), `"audio"`) {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(tree.Path, "audio/new.txt")); err != nil {
+		t.Fatal(err)
 	}
 	capture(t, m, tree, "part.txt")
+}
+
+// Nobody else could put back what changed in a submodule the work only reads:
+// its worker may not write there. What a program left there holds nothing up,
+// and of a changed file the worker hears once.
+func TestASubmoduleTheWorkOnlyReadsIsPutBack(t *testing.T) {
+	t.Parallel()
+	m, p, _ := submoduleProject(t, "art")
+	tree := prepare(t, m, p, "", "art").Allow(nil)
+	gittest.Write(t, tree.Path, "part.txt", "work\n")
+	asBefore := func() {
+		t.Helper()
+		expectFile(t, tree.Path, "art/asset.txt", "original\n")
+		if _, err := os.Lstat(filepath.Join(tree.Path, "art/made/cache.bin")); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("a file that a program left is still there: %v", err)
+		}
+	}
+	gittest.Write(t, tree.Path, "art/made/cache.bin", "cache\n")
+	first := capture(t, m, tree, "part.txt")
+	asBefore()
+
+	gittest.Write(t, tree.Path, "part.txt", "more work\n")
+	gittest.Write(t, tree.Path, "art/made/cache.bin", "cache\n")
+	gittest.Write(t, tree.Path, "art/asset.txt", "changed\n")
+	_, err := m.Commit(t.Context(), tree, "Part")
+	if !errors.Is(err, ErrUnsafe) || !strings.Contains(err.Error(), "the app has put") || !strings.Contains(err.Error(), "art/asset.txt") || strings.Contains(err.Error(), "cache") {
+		t.Fatalf("its worker hears %v", err)
+	}
+	asBefore()
+	if again := capture(t, m, tree, "part.txt"); again == first {
+		t.Fatal("the next try has nothing of the work")
+	}
 }
 
 // Finished work is checked once more on newer commits in the part's own

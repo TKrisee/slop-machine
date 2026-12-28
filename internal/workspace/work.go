@@ -49,10 +49,7 @@ func (m *Manager) Restore(ctx context.Context, tree Worktree) error {
 		return err
 	}
 	for _, t := range tree.repositories() {
-		if _, err := m.gitIn(ctx, t, nil, "reset", "--quiet", "--hard"); err != nil {
-			return err
-		}
-		if _, err := m.gitIn(ctx, t, nil, "clean", "--quiet", "-ffd"); err != nil {
+		if err := m.undo(ctx, t); err != nil {
 			return err
 		}
 	}
@@ -60,6 +57,36 @@ func (m *Manager) Restore(ctx context.Context, tree Worktree) error {
 		return err
 	}
 	return nil
+}
+
+func (m *Manager) undo(ctx context.Context, tree Worktree) error {
+	_, err := m.gitIn(ctx, tree, nil, "reset", "--quiet", "--hard")
+	if err == nil {
+		_, err = m.gitIn(ctx, tree, nil, "clean", "--quiet", "-ffd")
+	}
+	return err
+}
+
+// putBack undoes what changed in a submodule that the work only reads. Its
+// worker couldn't, as it may not write there. New files are what programs leave,
+// such as their caches, so only a changed file is an error. The next Commit
+// finds nothing to put back.
+func (m *Manager) putBack(ctx context.Context, sub SubmoduleCheckout) error {
+	if files, _, err := m.ownChanges(ctx, sub.Tree); err != nil || len(files) == 0 {
+		return err
+	}
+	out, err := m.gitIn(ctx, sub.Tree, nil, "diff", "--name-only", "--no-renames", "-z", "HEAD")
+	if err == nil {
+		err = m.undo(ctx, sub.Tree)
+	}
+	changed := splitNUL(out)
+	if err != nil || len(changed) == 0 {
+		return err
+	}
+	for i, file := range changed {
+		changed[i] = path.Join(sub.Path, file)
+	}
+	return fmt.Errorf("%w: submodule %q is read-only in this work, so the app has put back what changed there: %s. Go on without that change, or report that this work has to write there", ErrUnsafe, sub.Path, strings.Join(changed, ", "))
 }
 
 // Place moves a finished part's folder and its siblings to other commits,
@@ -164,12 +191,8 @@ func (m *Manager) Commit(ctx context.Context, tree Worktree, subject string) (st
 		}
 		child := tree.Submodules[at]
 		if child.ReadOnly {
-			files, _, err := m.ownChanges(ctx, child.Tree)
-			if err != nil {
+			if err := m.putBack(ctx, child); err != nil {
 				return "", err
-			}
-			if len(files) != 0 {
-				return "", readOnly(sub.Path, files)
 			}
 			continue
 		}
@@ -216,10 +239,6 @@ func refusePath(p Project, path string, there bool) error {
 		return fmt.Errorf("%w: %q looks like a file with passwords or keys, so it wasn't committed. Leave it out of the change, or commit a template such as .env.example instead", ErrUnsafe, path)
 	}
 	return nil
-}
-
-func readOnly(submodule string, files []string) error {
-	return fmt.Errorf("%w: submodule %q is read-only in this work, but files in it changed. Put them back: %s", ErrUnsafe, submodule, strings.Join(files, ", "))
 }
 
 // privateKeys refuses files that hold a private key. grep runs git grep on

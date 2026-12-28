@@ -33,7 +33,7 @@ func (m *Manager) Adopt(ctx context.Context, p, from Project, base, commit, ref 
 		}
 		changed = append(changed, i)
 		if !slices.Contains(writable, sub.Path) {
-			return readOnly(sub.Path, []string{"its commit"})
+			return fmt.Errorf("%w: submodule %q is read-only in this work, but its commit changed", ErrUnsafe, sub.Path)
 		}
 		// One in it, which Commit can't make, would stop all work on the project.
 		if _, err := m.Links(ctx, sub.Repository, after); err != nil {

@@ -203,6 +203,26 @@ func (t Worktree) repositories() []Worktree {
 	return append(out, t)
 }
 
+// Allow is the folder with these of its submodules open to its work, and the
+// others only to be read.
+func (t Worktree) Allow(submodules []string) Worktree {
+	t.Submodules = slices.Clone(t.Submodules)
+	for i, child := range t.Submodules {
+		t.Submodules[i].ReadOnly = !slices.Contains(submodules, child.Path)
+	}
+	return t
+}
+
+// Writable are the submodules open to its work.
+func (t Worktree) Writable() (paths []string) {
+	for _, child := range t.Submodules {
+		if !child.ReadOnly {
+			paths = append(paths, child.Path)
+		}
+	}
+	return paths
+}
+
 // SiblingFolders are the paths of the read-only folders beside the work's.
 func (t Worktree) SiblingFolders() []string {
 	var folders []string
