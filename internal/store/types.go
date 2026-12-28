@@ -258,6 +258,7 @@ type SetupStep struct {
 type StartCard struct {
 	Existing string `json:"existing,omitempty"`
 	Adding   string `json:"adding,omitempty"`
+	Goal     string `json:"goal,omitempty"` // when it is done
 	First    string `json:"first"`
 	Assuming string `json:"assuming"`
 	Installs string `json:"installs,omitempty"` // the programs Start lets the app install, in words

@@ -5,6 +5,7 @@ import { answeredByYou, answeredSince, changedFiles, grantCard, receivedAnswers,
 it('shows only what a start card says, and takes no typed text as its Start', () => {
   const start = { adding: 'A reminder the day before.', first: 'A booking page.', assuming: 'One barber.' };
   assert.deepEqual(startLines(start).map(line => line.label), ["What I'd add", "You'll get first", "I'm assuming"]);
+  assert.equal(startLines({ ...start, goal: 'You see each booking in your list.' })[1].label, "It's done when");
   assert.equal(startLines({ ...start, existing: 'A page with your opening hours.' })[0].text, 'A page with your opening hours.');
   assert.match(startLines({ ...start, installs: 'Godot, a free game engine' }).at(-1).text, /^Godot, a free game engine\. It goes in the app's own folder/);
   assert.equal(grantCard({ type: 'question', question: 'You want bookings.', start }), true);

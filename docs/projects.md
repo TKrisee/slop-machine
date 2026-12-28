@@ -30,11 +30,13 @@ Every project starts with one card, and nothing is built before you say yes to i
 
 - what the lead understood, with the problem behind it;
 - what is already there, for a project you had before. The lead reads through it first, without changing anything;
-- what it would add, what you'll get first, and what it assumes;
+- what it would add;
+- when it's done: what you can check yourself at the end, and what you might expect but won't get. A wish such as "faster" is a number there;
+- what you'll get first, and what it assumes;
 - which missing programs the app installs when you press **Start** (see [Missing programs](settings.md#missing-programs));
 - where the project goes. **Change** puts a new project in another new folder.
 
-If something is wrong, write it in the project's chat. You get a new card, and the old one says it was replaced. The first plan is made with the card, so work begins as soon as you press **Start** or tell the lead to go ahead. After that, new requests in the project need no OK: the lead says what it understood and carries on.
+If something is wrong, or the goal should be another one, write it in the project's chat. You get a new card, and the old one says it was replaced. The first plan is made with the card, so work begins as soon as you press **Start** or tell the lead to go ahead. After that, new requests in the project need no OK: the lead says what it understood and when it's done, and carries on.
 
 If you only want a project set up, there is no card: the lead says that it is ready, and it waits as **Ready** until you write what you want. Work that only tries something, such as whether a program starts, ends with the result and adds nothing to your project.
 

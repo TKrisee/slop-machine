@@ -282,6 +282,7 @@
             "understood_md",
             "existing_md",
             "adding_md",
+            "goal_md",
             "first_md",
             "assuming_md",
             "folder",
@@ -301,6 +302,10 @@
             "adding_md": {
               "type": ["string", "null"],
               "description": "What you'd add that they didn't ask for, and why it helps them. Null when nothing is worth adding"
+            },
+            "goal_md": {
+              "type": "string",
+              "description": "When all of it is done: what the customer can then check themselves, with a number where it is about how fast, big or good, and last, if there is anything, what they might expect but won't get. One to three plain sentences"
             },
             "first_md": {"type": "string", "description": "What they get first, and what comes after that"},
             "assuming_md": {

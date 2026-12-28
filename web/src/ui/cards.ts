@@ -14,10 +14,11 @@ export const answeredByYou = (c: Extract<Card, { type: 'question' }>) => Boolean
 export const waitsForYou = (inbox: InboxItem[]) => inbox.filter(i => !i.resolved && (i.unread || i.kind === 'question')).length;
 
 /** The lines of a start card under what the lead understood. */
-export function startLines({ existing, adding, first, assuming, installs }: StartCard): { label: string; text: string }[] {
+export function startLines({ existing, adding, goal, first, assuming, installs }: StartCard): { label: string; text: string }[] {
   return [
     { label: "What's already there", text: existing ?? '' },
     { label: "What I'd add", text: adding ?? '' },
+    { label: "It's done when", text: goal ?? '' },
     { label: "You'll get first", text: first },
     { label: "I'm assuming", text: assuming },
     { label: 'The app installs', text: installs ? `${installs}. It goes in the app's own folder, so nothing else on your computer changes.` : '' },

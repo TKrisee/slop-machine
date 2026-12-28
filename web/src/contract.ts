@@ -83,7 +83,7 @@ export type Card =
   | { type: 'replan'; rev: number; kept: string[]; cancelled: string[]; added: string[] }
   | { type: 'question'; question: string; assumption: string; continuing: string; blocking: boolean; options?: { id: string; label: string; detail: string }[]; answered?: string; answerMessageId?: string; folderPicker?: boolean;
       /** The project's start card: `question` is what the lead understood, and nothing is built before Start. */
-      start?: { existing?: string; adding?: string; first: string; assuming: string; installs?: string; programs?: string };
+      start?: { existing?: string; adding?: string; goal?: string; first: string; assuming: string; installs?: string; programs?: string };
       /** What the operator does, in order, to set up what the lead asks for. Done once the project can use the step's MCP server. */
       setup?: { text: string; server?: string | null; done?: boolean }[];
       /** The plan's parts that wait for the answer; none on a blocking question means all the work waits. */

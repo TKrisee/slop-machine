@@ -17,7 +17,7 @@ func startTurn(understood string) leadTurn {
 	p, m := initialPlan()
 	adding := "A reminder the day before."
 	return leadTurn{Plan: &p, Start: &startProposal{
-		Understood: understood, Adding: &adding, First: "The booking page.", Assuming: "One barber.", Brief: "Notes for later: " + understood,
+		Understood: understood, Adding: &adding, Goal: "You see each booking in your list.", First: "The booking page.", Assuming: "One barber.", Brief: "Notes for later: " + understood,
 		Requirements: []requirement{{ID: "r1", Text: "Book a slot"}, {ID: "r2", Text: "See the bookings"}},
 		Milestones:   []milestone{m, {Number: 2, Title: "Reminders"}},
 	}}
@@ -59,7 +59,7 @@ func TestAProjectWaitsForStartOnItsNewestCard(t *testing.T) {
 	e, agents, s := waitingProject(t, startTurn("Customers book themselves."), startTurn("Customers book one of two barbers."))
 	handled(t, e.execute(ctx, s))
 	first := openCard(t, e, s.ChannelID)
-	if q := first.Card.QuestionCard; q.Question != "Customers book themselves." || *q.Start != (store.StartCard{Adding: "A reminder the day before.", First: "The booking page.", Assuming: "One barber."}) ||
+	if q := first.Card.QuestionCard; q.Question != "Customers book themselves." || *q.Start != (store.StartCard{Adding: "A reminder the day before.", Goal: "You see each booking in your list.", First: "The booking page.", Assuming: "One barber."}) ||
 		len(q.Options) != 1 || q.Options[0].Label != "Start" {
 		t.Fatalf("the card doesn't say what the Lead wrote: %+v", q)
 	}
@@ -85,7 +85,7 @@ func TestAProjectWaitsForStartOnItsNewestCard(t *testing.T) {
 
 	handled(t, e.answerCard(ctx, s, replyOnCard(t, e, second, "", startOption)))
 	noPending(t, e)
-	if s = loadState(t, e, s.ChannelID); s.Starting || e.parked(ctx, s) || !strings.HasPrefix(s.Brief, "Notes for later: Customers book one of two barbers.") || !strings.Contains(s.Brief, "One barber.") || len(s.Roadmap) != 2 {
+	if s = loadState(t, e, s.ChannelID); s.Starting || e.parked(ctx, s) || !strings.HasPrefix(s.Brief, "Notes for later: Customers book one of two barbers.") || !strings.Contains(s.Brief, "You see each booking in your list.") || !strings.Contains(s.Brief, "One barber.") || len(s.Roadmap) != 2 {
 		t.Fatalf("Start didn't start the agreed plan: starting=%v brief=%q", s.Starting, s.Brief)
 	}
 }

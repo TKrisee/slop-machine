@@ -134,7 +134,7 @@ func (e *Engine) applyStart(ctx context.Context, s *projectState, out leadTurn, 
 		return err
 	}
 	s.mu.Lock()
-	s.Brief = start.Brief + "\n\nThe start card said: " + start.Understood + "\nAssumed: " + start.Assuming
+	s.Brief = start.Brief + "\n\nThe start card said: " + start.Understood + "\nIt's done when: " + start.Goal + "\nAssumed: " + start.Assuming
 	s.Requirements, s.Roadmap, s.Assumptions = start.Requirements, start.Milestones, nil
 	s.setPlan(*out.Plan)
 	s.Done = false
@@ -153,7 +153,7 @@ func (e *Engine) applyStart(ctx context.Context, s *projectState, out leadTurn, 
 	programs, installs := e.missingPrograms(ctx, s)
 	if _, err := e.cfg.Store.SaveQuestion(ctx, store.QuestionInput{
 		ChannelID: s.ChannelID, ClientID: source.key, Question: start.Understood, Blocking: true, Replaces: true,
-		Start:   &store.StartCard{Existing: text(start.Existing), Adding: text(start.Adding), First: start.First, Assuming: start.Assuming, Installs: installs, Programs: strings.Join(programs, " ")},
+		Start:   &store.StartCard{Existing: text(start.Existing), Adding: text(start.Adding), Goal: start.Goal, First: start.First, Assuming: start.Assuming, Installs: installs, Programs: strings.Join(programs, " ")},
 		Options: []store.QuestionOption{{ID: startOption, Label: "Start"}},
 	}); err != nil {
 		return err

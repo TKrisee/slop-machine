@@ -127,6 +127,7 @@ type startProposal struct {
 	Understood   string        `json:"understood_md"`
 	Existing     *string       `json:"existing_md"`
 	Adding       *string       `json:"adding_md"`
+	Goal         string        `json:"goal_md"`
 	First        string        `json:"first_md"`
 	Assuming     string        `json:"assuming_md"`
 	Folder       *string       `json:"folder"`
@@ -249,8 +250,8 @@ func validateDestination(in destination, existing map[string]bool) error {
 // validateStart checks a start card's roadmap and first plan, and that the
 // customer has something to read in it.
 func validateStart(start startProposal, first *plan) error {
-	if strings.TrimSpace(start.Understood) == "" || strings.TrimSpace(start.First) == "" || strings.TrimSpace(start.Assuming) == "" {
-		return errors.New("the start card needs understood_md, first_md and assuming_md")
+	if slices.ContainsFunc([]string{start.Understood, start.Goal, start.First, start.Assuming}, func(text string) bool { return strings.TrimSpace(text) == "" }) {
+		return errors.New("the start card needs understood_md, goal_md, first_md and assuming_md")
 	}
 	if first == nil || len(start.Milestones) == 0 {
 		return errors.New("the start card comes with its milestones and the plan for the first one")
