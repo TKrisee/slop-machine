@@ -192,6 +192,7 @@ type blocker struct {
 
 type workerReport struct {
 	runID   string   // Assigned by the app to the turn that returned this report.
+	paused  bool     // The turn had to end before the work was done.
 	Status  string   `json:"status"`
 	Summary string   `json:"summary"`
 	Message *string  `json:"message"` // posted in the project chat
@@ -456,7 +457,7 @@ func validateCheck(check checkSpec) error {
 // untried refuses that nothing can be done.
 func validateReport(report workerReport, untried func() error) error {
 	switch {
-	case report.Status == "done" && report.Blocker == nil:
+	case report.Status == "done" && report.Blocker == nil, report.paused:
 		return nil
 	case report.Status == "blocked" && report.Blocker != nil:
 		return untried()

@@ -68,6 +68,31 @@ func TestCancelLetsTheWorkGoOn(t *testing.T) {
 	}
 }
 
+func TestAHurriedUpdateWaitsNoLongerThanItsGrace(t *testing.T) {
+	hastened := make(chan struct{}, 2)
+	i := &Installer{Checker: New("v1.0.0", nil), Gate: &Gate{}, Calm: 50 * time.Millisecond, Grace: 200 * time.Millisecond,
+		Working: func() []string { return []string{"Kiln"} }, Hasten: func() { hastened <- struct{}{} }}
+	quiet := make(chan error, 1)
+	go func() { quiet <- i.quiet(t.Context()) }()
+	for i.Status(t.Context()).Install == nil {
+		time.Sleep(time.Millisecond)
+	}
+	select {
+	case <-quiet:
+		t.Fatal("the update didn't wait for Kiln")
+	case <-time.After(300 * time.Millisecond):
+	}
+	pressed := time.Now()
+	i.Hurry()
+	i.Hurry() // the time isn't extended, and nobody is told twice
+	if !i.Status(t.Context()).Install.Hurried {
+		t.Fatal("the page doesn't say so")
+	}
+	if err := <-quiet; err != nil || time.Since(pressed) < i.Grace || len(hastened) != 1 {
+		t.Fatalf("it waited %s and told them %d times: %v", time.Since(pressed), len(hastened), err)
+	}
+}
+
 func TestCancelLeavesWhatIsKnownOfTheRelease(t *testing.T) {
 	c := checker(t, "v1.0.0", http.StatusOK, `{"tag_name":"v1.1.0","html_url":"https://github.com/TKrisee/slop-machine/releases/tag/v1.1.0"}`)
 	if status := c.Check(t.Context()); status.State != "available" {

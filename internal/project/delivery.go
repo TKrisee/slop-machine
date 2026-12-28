@@ -267,11 +267,12 @@ func (e *Engine) joinFolders(ctx context.Context, s *projectState) error {
 		if err != nil {
 			return err
 		}
-		tree := d.Worktree
-		if *d, err = e.cfg.Workspaces.DeliverAsIs(ctx, repo, d.Anchor, d.Tip, both); err != nil {
+		next, err := e.cfg.Workspaces.DeliverAsIs(ctx, repo, d.Anchor, d.Tip, both)
+		if err != nil {
 			return err
 		}
-		d.Worktree, moved = tree, true
+		next.Worktree = d.Worktree
+		*d, moved = next, true
 	}
 	if !moved {
 		return nil

@@ -285,10 +285,16 @@ func TestNoCardOutlivesItsCall(t *testing.T) {
 // asks in a paused project: it answers the operator there.
 func TestAPauseEndsTheWaits(t *testing.T) {
 	t.Parallel()
+	for _, control := range []string{"pause", "pause-now"} {
+		t.Run(control, func(t *testing.T) { pauseEndsTheWaits(t, control) })
+	}
+}
+
+func pauseEndsTheWaits(t *testing.T, control string) {
 	r := newToolRoom(t)
 	worker := r.ask(t.Context(), r.worker("One", "add"), 1)
 	lead := r.ask(t.Context(), r.lead("add"), 2)
-	pause, err := r.QueueControl(t.Context(), r.project.ID, "press", "pause")
+	pause, err := r.QueueControl(t.Context(), r.project.ID, "press", control)
 	r.must(err)
 	r.gets("a worker", worker, ToolPaused)
 	r.gets("the lead, whose turn the pause waits for", lead, ToolPaused)

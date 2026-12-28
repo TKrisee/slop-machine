@@ -236,9 +236,9 @@ func (e *Engine) runPart(ctx context.Context, s *projectState, part partSpec, be
 			return
 		}
 	}
-	if resumed && !moved {
-		if err := e.finishedBefore(ctx, s, &result, place); err != nil {
-			result.err = err
+	last := ""
+	if resumed || moved { // there may be a report without any files yet
+		if last, result.err = e.finishedBefore(ctx, s, &result, place, moved); result.err != nil {
 			return
 		}
 	}
@@ -268,6 +268,9 @@ func (e *Engine) runPart(ctx context.Context, s *projectState, part partSpec, be
 			if resumed {
 				brief += "\nThis part was worked on before, and that work is still in this folder. If you remember doing it, go on where you were: what ran then has ended, and your $TMPDIR is empty. If not, look at it first. Keep what fits the assignment. The customer knows that the work goes on, so don't write that you're back." + news
 			}
+			if last != "" {
+				brief += "\nThe last report on it, which may be older than some of what is in the folder: " + last
+			}
 			if moved {
 				brief += "\nThis part was begun in another folder, maybe on another computer. What Git doesn't keep isn't here: do again what this part needs of it, such as installed packages and files for the customer."
 			}
@@ -289,6 +292,9 @@ func (e *Engine) runPart(ctx context.Context, s *projectState, part partSpec, be
 		result.summary = strings.TrimSpace(result.summary + "\n" + report.Summary)
 		if err := e.partReport(ctx, s, partID, report.runID, report.Summary, author); err != nil {
 			return err
+		}
+		if report.paused {
+			return errInputPending // whoever goes on reads the report
 		}
 		if report.Status == "blocked" {
 			e.sayReport(ctx, s, member, "", report)
@@ -329,18 +335,19 @@ func (e *Engine) runPart(ctx context.Context, s *projectState, part partSpec, be
 
 // finishedBefore takes up a part whose worker had finished when the work was
 // stopped: its last check passed on the files as they are, and nobody has
-// written to the worker since. Only the Reviewer's look is missing.
-func (e *Engine) finishedBefore(ctx context.Context, s *projectState, r *partResult, place bench.Place) error {
+// written to the worker since. Only the Reviewer's look is missing. It returns
+// that worker's last report, which the next one reads otherwise.
+func (e *Engine) finishedBefore(ctx context.Context, s *projectState, r *partResult, place bench.Place, moved bool) (string, error) {
 	report, check, err := e.cfg.Store.PartReport(ctx, s.ProjectID, s.partID(r.part.ID))
-	if err != nil || !check.Passed || check.Command != r.part.Check.Command && r.tree.On == "" { // elsewhere the worker writes it
-		return err
+	if err != nil || moved || !check.Passed || check.Command != r.part.Check.Command && r.tree.On == "" { // elsewhere the worker writes it
+		return report, err
 	}
 	last := checks.Result{TreeID: check.TreeID, Command: check.Command, Passed: true, ExitCode: check.ExitCode, Stdout: check.OutputTail}
 	if same, err := place.TakeUp(ctx, last); err != nil || !same {
-		return err
+		return report, err
 	}
 	r.summary, r.commit, r.check = report, last.TreeID, last
-	return nil
+	return report, nil
 }
 
 // switchProvider runs a part again after its worker hit a usage limit, when
@@ -442,11 +449,14 @@ func (e *Engine) resolveConflicts(ctx context.Context, s *projectState, channel 
 	if err == nil {
 		prompt = "Resolve the merge conflicts in " + strings.Join(integration.Conflicts, ", ") + ". The app commits the resolution. " + prompt + "\n" + rules
 		err = e.askValid(ctx, channel, s, "WorkerReport", prompt, &report, func() error {
-			if report.Status != "done" {
+			if report.Status != "done" && !report.paused {
 				return errors.New("a successful conflict resolution is required")
 			}
 			return validateReport(report, nil)
 		})
+	}
+	if err == nil && report.paused {
+		err = errInputPending
 	}
 	bench.Close(channel)
 	if err != nil {

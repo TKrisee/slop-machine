@@ -218,9 +218,10 @@ func (e *Engine) chatLines(ctx context.Context, projectID string, messages []sto
 
 // pressed says what a press on Stop, Pause or Resume means for the agents.
 var pressed = map[string]string{
-	"stop":   "pressed Stop: all work ended there and waits.",
-	"pause":  "pressed Pause: whoever is at work finishes it first, and nothing new starts.",
-	"resume": "pressed Resume: the stop or pause before this is over, and the work goes on.",
+	"stop":      "pressed Stop: all work ended there and waits.",
+	"pause":     "pressed Pause: whoever is at work finishes it first, and nothing new starts.",
+	"pause-now": "pressed Pause now: whoever was at work wrote down where they were and stopped, and nothing new starts.",
+	"resume":    "pressed Resume: the stop or pause before this is over, and the work goes on.",
 }
 
 // chatLine shows a message to an agent as "#12 2 Jan 15:04 Worker 1 → Worker 2: text".

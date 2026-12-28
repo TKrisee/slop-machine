@@ -397,7 +397,7 @@ func parse(entry []byte) (header, error) {
 // command reports whether the chat's / menu lists the skill: the app's own
 // choice, and skills whose header says so. The app's commands come first.
 func (h header) command() bool {
-	return !slices.Contains([]string{"stop", "pause", "resume", "model", "open"}, h.Name) && (h.Invocable == true ||
+	return !slices.Contains([]string{"stop", "pause", "pause-now", "resume", "model", "open"}, h.Name) && (h.Invocable == true ||
 		slices.Contains([]string{"bro", "ketchup", "sharpen", "reframe", "in-your-own-words", "tdd", "unslop", "status", "eta", "how", "why", "teach", "correct", "learn", "approved"}, h.Name))
 }
 

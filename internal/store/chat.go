@@ -182,8 +182,8 @@ JOIN channels c ON c.id=m.channel_id
 WHERE c.project_id=? AND c.part_id IS NULL AND NOT m.deleted AND m.kind IN ('text','question','delivery') AND (m.body<>'' OR EXISTS(SELECT 1 FROM attachments a WHERE a.message_id=m.id))
 AND coalesce(json_extract(CAST(m.interaction AS TEXT),'$.Action.kind'),'')<>'remove'
 AND (?='' OR m.author_id=? OR json_extract(CAST(m.interaction AS TEXT),'$.TargetMemberID')=?
- OR json_extract(CAST(m.interaction AS TEXT),'$.Action.kind') IN ('stop','pause','resume'))
-AND instr(CASE WHEN json_extract(CAST(m.interaction AS TEXT),'$.Action.kind') IN ('stop','pause','resume') THEN '/stop /pause /resume' ELSE lower(m.body) END,lower(?))>0 ORDER BY m.seq DESC LIMIT ?`, projectID, member, member, member, find, limit)
+ OR json_extract(CAST(m.interaction AS TEXT),'$.Action.kind') IN ('stop','pause','pause-now','resume'))
+AND instr(CASE WHEN json_extract(CAST(m.interaction AS TEXT),'$.Action.kind') IN ('stop','pause','pause-now','resume') THEN '/stop /pause /pause-now pause now /resume' ELSE lower(m.body) END,lower(?))>0 ORDER BY m.seq DESC LIMIT ?`, projectID, member, member, member, find, limit)
 	slices.Reverse(messages)
 	return messages, err
 }

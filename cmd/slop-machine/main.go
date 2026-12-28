@@ -156,7 +156,7 @@ func runWithOptions(ctx context.Context, dataDirectory string, noBrowser, enable
 	if err != nil {
 		return fmt.Errorf("resolve app executable: %w", err)
 	}
-	updates = &update.Installer{Context: ctx, Program: place, Gate: &update.Gate{Step: bench.Step}, Calm: 3 * time.Second, Quit: quit, Main: func() (string, bool) { return "", false },
+	updates = &update.Installer{Context: ctx, Program: place, Gate: &update.Gate{Step: bench.Step}, Calm: 3 * time.Second, Grace: update.Grace, Hasten: func() {}, Quit: quit, Main: func() (string, bool) { return "", false },
 		Working: func() []string { return database.Working(update.Held) },
 		Checker: update.New(server.Version, func(checkCtx context.Context) bool {
 			settings, err := database.Settings(checkCtx)
@@ -220,6 +220,7 @@ func runWithOptions(ctx context.Context, dataDirectory string, noBrowser, enable
 			}
 			config.AgentProblem = reportAgentStartupProblem(serviceContext, database, err)
 		} else {
+			updates.Hasten = agents.engine.Hurry
 			config.WakeProjects = agents.engine.Wake
 			config.Reacted = agents.engine.Reacted
 			config.RulesChanged = agents.engine.RulesChanged

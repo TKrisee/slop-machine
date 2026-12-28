@@ -14,6 +14,7 @@ it('offers a release, and on a computer that belongs to another one says who com
 it('says how far the update is, whatever the release check says', () => {
   const at = install => ({ state: 'unchecked', current: 'v0.6.0', install });
   assert.match(updateWords(at({ step: 'waiting', waitsFor: ['Kiln', 'Mara'] }))[1], /^Kiln and Mara finish first\./);
+  assert.match(updateWords(at({ step: 'waiting', waitsFor: ['Kiln'], hurried: true }))[1], /after 3 minutes at the latest/);
   assert.match(updateWords(at({ step: 'waiting' }))[1], /^They finish first\./);
   assert.match(updateWords(at({ step: 'failed', problem: 'No room.' }))[1], /^No room\. .*yourself\.$/);
   assert.equal(updating(at({ step: 'restarting' })), true);

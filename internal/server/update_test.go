@@ -18,6 +18,7 @@ func (f *fakeUpdates) Check(context.Context) update.Status {
 func (f *fakeUpdates) Install() {
 	f.status.Install = &update.Install{Step: "waiting", WaitsFor: []string{"Mara"}}
 }
+func (f *fakeUpdates) Hurry()  { f.status.Install.Hurried = true }
 func (f *fakeUpdates) Cancel() { f.status.Install = nil }
 
 func TestThePageChecksInstallsAndCancels(t *testing.T) {

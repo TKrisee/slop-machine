@@ -319,9 +319,19 @@ func TestChatterSettingHasTwoChoices(t *testing.T) {
 func TestAPressWaitsUntilTheAppHasDoneIt(t *testing.T) {
 	s, ctx := newStore(t), t.Context()
 	p, _ := newProject(t, s, "Project")
+	for _, control := range []string{"pause", "pause-now", "resume"} {
+		if _, err := s.QueueControl(ctx, p.ID, control, control); err != nil {
+			t.Fatal(err)
+		}
+	}
 	press, err := s.QueueControl(ctx, p.ID, "press", "stop")
 	if err != nil || !press.Waiting {
 		t.Fatalf("a press isn't shown as waiting: %+v %v", press, err)
+	}
+	for _, find := range []string{"", "/resume", "Pause now"} {
+		if all, err := s.ChatLog(ctx, p.ID, "worker:someone", find, 9); err != nil || len(all) != 4 {
+			t.Fatalf("an agent that looks for %q finds %d of the four presses: %v", find, len(all), err)
+		}
 	}
 	if err := s.MarkProjectInput(ctx, press.ID); err != nil {
 		t.Fatal(err)

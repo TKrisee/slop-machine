@@ -346,18 +346,21 @@ func TestASmallPartIsNotReviewed(t *testing.T) {
 	}
 }
 
-type countedSteer struct{ *atomic.Int32 }
+type countedSteer struct {
+	*atomic.Int32
+	err error
+}
 
 func (c countedSteer) Steer(context.Context, string) error {
 	c.Add(1)
-	return nil
+	return c.err
 }
 
 func TestWhoTriesSomethingIsAskedForTheAnswerBeforeTheTimeIsUp(t *testing.T) {
 	t.Parallel()
 	asked := func(ctx context.Context) int {
-		turn := countedSteer{new(atomic.Int32)}
-		stop := callTime(ctx, turn)
+		turn := countedSteer{Int32: new(atomic.Int32)}
+		stop := callTime(ctx, turn, "Reviewer", nil)
 		time.Sleep(100 * time.Millisecond)
 		stop()
 		return int(turn.Load())
@@ -370,5 +373,23 @@ func TestWhoTriesSomethingIsAskedForTheAnswerBeforeTheTimeIsUp(t *testing.T) {
 	defer cancel()
 	if soon, early, picture := asked(soon), asked(early), asked(picture); soon != 1 || early != 0 || picture != 0 {
 		t.Fatalf("asked %d times when the time was up, %d times at the start, and %d times while a picture was made", soon, early, picture)
+	}
+}
+
+// Only a worker who has heard it reports for whoever goes on: the one whose turn
+// ends at that moment may really be blocked.
+func TestWhoDidNotHearThatTheWorkPausesReportsForThemselves(t *testing.T) {
+	t.Parallel()
+	soon := make(chan struct{})
+	close(soon)
+	for schema, want := range map[string]int32{"WorkerReport": 1, "LeadTurn": 0} {
+		for _, err := range []error{nil, runner.ErrTurnEnded} {
+			turn := countedSteer{new(atomic.Int32), err}
+			stop := callTime(t.Context(), turn, schema, soon)
+			time.Sleep(50 * time.Millisecond)
+			if told := stop(); told != (err == nil && want == 1) || turn.Load() != want {
+				t.Errorf("%s with %v: told %t after %d messages", schema, err, told, turn.Load())
+			}
+		}
 	}
 }

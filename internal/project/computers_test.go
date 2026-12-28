@@ -549,6 +549,38 @@ func TestAnotherComputerTakesOver(t *testing.T) {
 	}
 }
 
+// A worker that has only looked around so far leaves no files, but the next
+// one still reads what it found out.
+func TestAReportMovesAlongWithoutFiles(t *testing.T) {
+	t.Parallel()
+	reported, inputs := make(chan struct{}), make(chan string, 1)
+	var p anyRemoteProject
+	p, pc := sharedParts(t, 2, func(ctx context.Context, w at) (*workerReport, error) {
+		switch {
+		case w.id != "p-long":
+		case w.there:
+			id := p.state.partID(w.id)
+			if err := p.engine.cfg.Store.SendPartMessage(ctx, store.PartMessageInput{ProjectID: p.state.ProjectID, PartID: id, ClientID: "found-out",
+				Text: "The gate opens too early.", Author: store.Author{Kind: "worker", ID: workerID(id), Name: "Worker 1"}}); err != nil {
+				return nil, err
+			}
+			close(reported)
+			<-ctx.Done()
+			return nil, ctx.Err()
+		default:
+			inputs <- w.input
+		}
+		return nil, nil
+	}, "p-long", "p-after after p-long")
+	runEngine(t, p.engine)
+	next(t, reported)
+	pc.leave(bench.AwayLimit + time.Minute)
+	if input := next(t, inputs); !strings.Contains(input, "The gate opens too early.") || strings.Contains(input, "worked on before") {
+		t.Fatalf("its worker doesn't know what was found out: %s", input)
+	}
+	delivered(t, p)
+}
+
 // What was done goes along each time, also when a computer that took over sent
 // nothing itself, and when the Lead gives the part to another system.
 func TestUnfinishedWorkMovesAlong(t *testing.T) {

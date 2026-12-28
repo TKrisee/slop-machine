@@ -3,10 +3,15 @@ package update
 import (
 	"context"
 	"sync"
+	"time"
 )
 
 // Held is what an agent does whose turn can't begin, after its name.
 const Held = " waits for the app’s update"
+
+// Grace is how long whoever is at work has when the operator doesn't want to
+// wait for them.
+const Grace = 3 * time.Minute
 
 // Gate is where agents' turns begin. While the app wants to start again as a
 // new version it is closed: the turns that run come to their end, and no new

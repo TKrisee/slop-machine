@@ -92,7 +92,7 @@ Everyone writes in one chat, and you see all of it. "Worker 1 → Worker 2" show
 
 Type `/` in the message box. Without the slash, a word such as "stop" is an ordinary message to the lead.
 
-- `/stop` stops everyone at once: their files stay, but a test that was running starts over later. `/pause` lets everyone finish what they are at, which can take a while, and starts nothing new. `/resume` continues after either. The header buttons do the same, and the pressed one shows when the app is still at it. The chat shows the app's answer to them, not the press itself. You can also tell the lead in the chat to go on.
+- `/stop` stops everyone at once: their files stay, but a test that was running starts over later. `/pause` lets everyone finish what they are at, which can take a while, and starts nothing new. If that takes too long, press the button again, which now says **Pause now**, or send `/pause-now`: everyone writes down where they are and stops, after 3 minutes at the latest. Only a test that needs longer starts over later. `/resume` continues after any of them, from those notes. The header buttons do the same, and the pressed one shows when the app is still at it. The chat shows the app's answer to them, not the press itself. You can also tell the lead in the chat to go on.
 - `/status` gets a short status reply from the lead, or from the worker you tag while it is working.
 - `/how`, `/why` and `/teach` get the lead to explain, from the project's own history, how something works, why it was done that way, or the idea behind it. They change nothing.
 - `/correct` asks the lead to prevent a recurring project mistake with a checked fix.

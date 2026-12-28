@@ -249,7 +249,7 @@ export interface SkillRow {
 export interface LocalSkill { name: string; sourceLabel: string; imported: boolean }
 /** One file of a library skill, for the inline reader. */
 export interface SkillFile { path: string; size: number; text?: string; binary?: boolean }
-export type ControlAction = 'stop' | 'pause' | 'resume';
+export type ControlAction = 'stop' | 'pause' | 'pause-now' | 'resume';
 export type ProjectFile = Attachment & { messageId: string; channelId: string; at: string; authorName: string };
 export const UPLOAD_MAX_BYTES = 50_000_000;
 export const UPLOAD_MAX_FILES = 10;
@@ -297,7 +297,7 @@ export interface UpdateStatus {
   checkedAt?: string;
   problem?: string;
   /** Set after Update now, until the app has started again or the operator has cancelled. */
-  install?: { step: 'downloading' | 'waiting' | 'restarting' | 'failed'; /** The agents still at work. */ waitsFor?: string[]; problem?: string };
+  install?: { step: 'downloading' | 'waiting' | 'restarting' | 'failed'; /** The agents still at work. */ waitsFor?: string[]; /** They have been told to end soon. */ hurried?: boolean; problem?: string };
 }
 /** The engine client; httpEngine is its only implementation. */
 export type Engine = ReturnType<typeof import('./http-engine').httpEngine>;

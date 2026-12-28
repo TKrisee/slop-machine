@@ -344,26 +344,25 @@ func (s *Store) SendPartMessage(ctx context.Context, input PartMessageInput) err
 	})
 }
 
-// PartReport is what a part's worker last reported, with its check, or
-// nothing when the worker has more to do: the part's thread goes on after the
-// check, or someone has written to the worker since.
+// PartReport is what a part's worker last reported, with its check unless the
+// worker has more to do: the part's thread goes on after the check, or someone
+// has written to the worker since.
 func (s *Store) PartReport(ctx context.Context, projectID, partID string) (report string, check CheckSummary, err error) {
 	project, thread, _, err := partChannels(ctx, s.db, projectID, partID)
 	if err != nil {
 		return "", check, err
 	}
 	messages, err := listMessages(ctx, s.db, project.ID, partID, false, 0, 40)
+	more := false
 	for _, message := range slices.Backward(messages) {
-		switch {
-		case message.TargetMemberID == "worker:"+partID:
-			return "", CheckSummary{}, err
-		case message.ChannelID != thread.ID:
-		case check.Command != "":
+		switch worker := "worker:" + partID; {
+		case message.ChannelID != thread.ID && message.TargetMemberID != worker:
+		case message.Kind == "check" && !more:
+			check, more = message.Card.CheckSummary, true
+		case message.ChannelID == thread.ID && message.Author.ID == worker:
 			return message.Text, check, err
-		case message.Kind != "check":
-			return "", check, err
 		default:
-			check = message.Card.CheckSummary
+			check, more = CheckSummary{}, true
 		}
 	}
 	return "", CheckSummary{}, err

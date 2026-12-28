@@ -17,7 +17,7 @@ export const Mark = ({ look, text }: { look: string; text: string }) => <div cla
 
 export const isGrant = (m: M) => grantCard(m.card);
 
-export const presses: Record<string, string> = { stop: 'Stopping…', pause: 'Pausing…', resume: 'Resuming…', remove: 'Removing the project…' };
+export const presses: Record<string, string> = { stop: 'Stopping…', pause: 'Pausing…', 'pause-now': 'Pausing…', resume: 'Resuming…', remove: 'Removing the project…' };
 /** What a press on Stop, Pause, Resume or Remove is doing. The app's own line says how it went, so the press has no row. */
 export const pressed = (m?: M) => m?.author.kind === 'operator' && m.action ? presses[m.action.kind] : undefined;
 

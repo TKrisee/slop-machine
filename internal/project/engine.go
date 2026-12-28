@@ -50,6 +50,7 @@ type Engine struct {
 	given     map[string]bool                 // waiting messages an agent has, by message
 	unheard   map[string]bool                 // the customer's messages a busy Lead didn't hear in time: true until answerOnce has answered
 	patience  time.Duration                   // how long the customer waits for that
+	grace     time.Duration                   // how long whoever is at work has when the customer presses Pause now
 	seats     map[string]bool                 // projects whose Lead is at work, by channel
 	handed    map[string][]stateChange        // changes for the job that writes the project's state, by channel
 	builds    map[string]chan struct{}        // running builds, by channel
@@ -85,7 +86,7 @@ type projectState struct {
 	Starting             bool                 `json:",omitempty"` // the customer hasn't pressed Start yet
 	Done                 bool                 // nothing is left to do; before the start, the customer wants nothing yet
 	Control              string               // "stop" or "pause", as the customer pressed
-	ControlSeq           int64                // where in the chat they did
+	ControlSeq           int64                // where in the chat they did, or had it go on since
 	Repairs              int                  // failures of the milestone as a whole
 	Failures             int                  // parts that failed since the last one finished
 	facts                map[string]partFacts // what turned out about each part, see known
@@ -167,7 +168,7 @@ func (s *projectState) goOn(asked store.Message) {
 	if s.Control != "" && asked.Seq < s.ControlSeq {
 		return
 	}
-	s.Control = ""
+	s.Control, s.ControlSeq = "", max(s.ControlSeq, asked.Seq)
 	s.Turns, s.Repairs, s.Failures = 0, 0, 0
 	s.resume()
 }
@@ -219,7 +220,7 @@ func New(cfg Config) *Engine {
 	engine := &Engine{
 		cfg: cfg, wake: make(chan struct{}, 1), places: places{taken: map[string]int{}},
 		leads: map[string]runner.Channel{}, leadMCP: map[string]string{}, active: map[string]func(string){},
-		live: map[string]*liveTurn{}, given: map[string]bool{}, unheard: map[string]bool{}, patience: 20 * time.Second, seats: map[string]bool{},
+		live: map[string]*liveTurn{}, given: map[string]bool{}, unheard: map[string]bool{}, patience: 20 * time.Second, grace: update.Grace, seats: map[string]bool{},
 		handed: map[string][]stateChange{}, builds: map[string]chan struct{}{}, reviews: map[string]int{}, idle: map[string]idling{},
 		settling: 15 * time.Second, publishAt: map[string]time.Time{}, behind: map[string]int{}, tasks: map[string][]time.Time{}, since: time.Now(),
 	}
@@ -289,9 +290,14 @@ func (e *Engine) Run(stop context.Context) (runErr error) {
 		e.activeMu.Lock()
 		if interruptible {
 			e.active[key] = func(command string) {
-				if command == "pause" {
+				switch command {
+				case "pause":
 					pause.turn(true)
-				} else {
+				case "pause-now":
+					pause.now(e.grace, jobCancel)
+				case "hurry":
+					pause.hurry()
+				default:
 					jobCancel()
 				}
 			}
@@ -393,8 +399,15 @@ func (e *Engine) Run(stop context.Context) (runErr error) {
 				if cmd == "" || failed[message.ID] || removals[message.ChannelID] && cmd != "remove" || state == nil && cmd != "remove" {
 					continue
 				}
+				if cmd == "stop" || cmd == "pause-now" { // Remove ends all of the project's jobs below
+					for key := range busy {
+						if strings.HasPrefix(key, trialPrefix) && strings.HasSuffix(key, ":"+message.ChannelID) || cmd != "stop" && key == testerKey(message.ChannelID) {
+							e.preempt(key, cmd)
+						}
+					}
+				}
 				if controls[message.ChannelID] {
-					if cmd == "stop" { // also while an earlier Pause waits
+					if cmd == "stop" || cmd == "pause-now" { // also while an earlier Pause waits
 						e.preempt(message.ChannelID, cmd)
 					}
 					continue
@@ -409,10 +422,14 @@ func (e *Engine) Run(stop context.Context) (runErr error) {
 						}
 					}
 				}
-				if (cmd == "pause" || cmd == "resume") && e.toBuild(state, message, func(ctx context.Context, s *projectState) error {
-					return e.handleControl(ctx, s, message, cmd)
+				if cmd != "stop" && cmd != "remove" && e.toBuild(state, message, func(ctx context.Context, s *projectState) error {
+					err := e.handleControl(ctx, s, message, cmd)
+					if cmd == "pause-now" { // the build may have turned the first one off, before it had this
+						e.preempt(s.ChannelID, cmd)
+					}
+					return err
 				}) {
-					if cmd == "pause" {
+					if cmd != "resume" {
 						e.preempt(message.ChannelID, cmd)
 					}
 					continue
@@ -422,15 +439,8 @@ func (e *Engine) Run(stop context.Context) (runErr error) {
 				if testerEnds {
 					e.preempt(testerKey(message.ChannelID), "stop")
 				}
-				if cmd == "stop" { // Remove ends all of the project's jobs below
-					for key := range busy {
-						if strings.HasPrefix(key, trialPrefix) && strings.HasSuffix(key, ":"+message.ChannelID) {
-							e.preempt(key, "stop")
-						}
-					}
-				}
 				if busy[message.ChannelID] {
-					if slices.Contains([]string{"stop", "pause", "remove"}, cmd) && state != nil {
+					if cmd != "resume" && state != nil {
 						e.preempt(message.ChannelID, cmd)
 					}
 					continue

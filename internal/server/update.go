@@ -12,6 +12,7 @@ type UpdateChecker interface {
 	Status(context.Context) update.Status
 	Check(context.Context) update.Status
 	Install()
+	Hurry()
 	Cancel()
 }
 

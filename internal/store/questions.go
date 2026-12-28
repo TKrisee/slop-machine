@@ -149,7 +149,7 @@ func (s *Store) QueueControl(ctx context.Context, projectID, clientID, action st
 		return Message{}, err
 	}
 	switch action {
-	case "pause", "stop":
+	case "pause", "pause-now", "stop":
 		if err := s.write(ctx, func(tx *sql.Tx) error { return closeCalls(ctx, tx, channel.ID, pausedCall) }); err != nil {
 			return Message{}, err
 		}

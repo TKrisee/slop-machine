@@ -224,6 +224,7 @@ export function SettingsView({ s, engine, update, projectId, openProject, go }: 
         <div class="about-update">
           {failed && download && <a class="bt" href={download} target="_blank" rel="noreferrer">Download</a>}
           {(failed || u?.state === 'available' && !u.install && !s.computers?.main) && <button type="button" class="bt pri" onClick={() => void update.install()}>{failed ? 'Try again' : 'Update now'}</button>}
+          {u?.install?.step === 'waiting' && !u.install.hurried && <button type="button" class="bt" data-tip="They write down where they are and stop. A test that takes longer than 3 minutes starts over after the update." onClick={() => void update.hurry()}>Don’t wait</button>}
           {!updating(u) ? !failed && <button type="button" class="bt" disabled={u?.state === 'checking'} onClick={() => void update.check()}>{u?.state === 'checking' ? 'Checking…' : 'Check now'}</button>
             : u?.install?.step !== 'restarting' && !s.computers?.main && <button type="button" class="bt" onClick={() => void update.cancel()}>Cancel</button>}
         </div></div>

@@ -33,14 +33,40 @@ func tryFor(ctx context.Context, limit time.Duration) (context.Context, context.
 	return context.WithTimeout(context.WithValue(ctx, tryKey{}, time.Now().Add(limit)), limit)
 }
 
-// callTime does so for such a turn, until the returned function is called.
-func callTime(ctx context.Context, turn steerer) func() bool {
-	end, limited := ctx.Value(tryKey{}).(time.Time)
-	return time.AfterFunc(time.Until(end)-lastCall, func() {
-		if limited {
-			_ = turn.Steer(ctx, "Your time is up. Start nothing new and answer now, with what you have seen so far. Don't wait for a command that still runs: it ends when you answer. Say also what you didn't get to.")
+const timeUp = "Your time is up. Start nothing new and answer now, with what you have seen so far. Don't wait for a command that still runs: it ends when you answer. Say also what you didn't get to."
+
+// endings is what a turn is told that has to end soon, by its answer's schema.
+// Any other one, such as the Lead's plan, is no use half done.
+var endings = map[string]string{"Reviewer": timeUp, "Tester": timeUp,
+	"WorkerReport": "The work has to pause, and you are stopped in 3 minutes. Start nothing new, and don't wait for a command that still runs: it ends when you answer. Your files stay as they are. " +
+		"Answer now: `done` only if your check has already passed on them, and otherwise `blocked`, with a `summary` for whoever goes on with the part from here: what is done, what you were at, what you found out and what comes next. Write nothing in the chat."}
+
+// callTime tells a turn to answer when its time is up or it has to end soon,
+// until the returned function is called. That one says whether it was told to
+// end soon.
+func callTime(ctx context.Context, turn steerer, schema string, soon <-chan struct{}) func() bool {
+	var up <-chan time.Time
+	if end, limited := ctx.Value(tryKey{}).(time.Time); limited {
+		up = time.After(time.Until(end) - lastCall)
+	}
+	over, told := make(chan struct{}), make(chan bool, 1)
+	go func() {
+		words, early := endings[schema], false
+		if words == "" {
+			soon = nil
 		}
-	}).Stop
+		select {
+		case <-up:
+			words = timeUp
+		case <-soon:
+			early = true
+		case <-over:
+			told <- false
+			return
+		}
+		told <- turn.Steer(ctx, words) == nil && early
+	}()
+	return func() bool { close(over); return <-told }
 }
 
 func (e *Engine) ask(ctx context.Context, channel runner.Channel, state *projectState, schema, input string, out any) error {
@@ -53,10 +79,11 @@ func (e *Engine) ask(ctx context.Context, channel runner.Channel, state *project
 	if err != nil {
 		return err
 	}
-	runID := "run-" + rand.Text()
+	runID, ends := "run-"+rand.Text(), false
+	on, soon := pauses(ctx)
 	if state != nil && !state.copied {
 		select {
-		case <-pausing(ctx):
+		case <-on:
 			return errInputPending
 		default:
 		}
@@ -82,21 +109,22 @@ func (e *Engine) ask(ctx context.Context, channel runner.Channel, state *project
 	at, seated := ctx.Value(seatKey{}).(*seat)
 	charged := state != nil && !state.copied && !state.Done
 	err = bench.Turn(ctx, channel, runner.TurnOptions{Input: input, Schema: form}, out, func(turn *runner.Turn) func() {
-		stop := callTime(ctx, turn)
-		if !seated {
-			return func() { stop() }
+		stop, leave := callTime(ctx, turn, schema, soon), func() {}
+		if seated {
+			leave = e.listen(at, turn)
 		}
-		leave := e.listen(at, turn)
-		return func() { leave(); stop() }
+		return func() { leave(); ends = stop() }
 	})
-	if charged && (errors.Is(err, bench.ErrAway) || errors.Is(err, runner.ErrTurnNotDispatched)) { // it has to be done again
+	paused := false
+	if report, ok := out.(*workerReport); ok && err == nil {
+		paused = ends && report.Status == "blocked"
+		report.runID, report.paused = runID, paused
+	}
+	if charged && (paused || errors.Is(err, bench.ErrAway) || errors.Is(err, runner.ErrTurnNotDispatched)) { // it has to be done again
 		state.mu.Lock()
 		state.Turns = max(0, state.Turns-1)
 		err = errors.Join(err, e.saveLocked(ctx, state))
 		state.mu.Unlock()
-	}
-	if report, ok := out.(*workerReport); ok && err == nil {
-		report.runID = runID
 	}
 	return err
 }

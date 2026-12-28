@@ -43,7 +43,7 @@ The launch link carries a one-time token in the `#t=` fragment. The app opens it
 | `GET /api/search` | `q` (up to 200 characters), optional `projectId`, `before`, `limit` (default 50) | `{hits: SearchHit[], nextBefore?}`. `#12` finds the message with that number first, as `named`, or the question when that message is a pressed answer |
 | `POST /api/send` | `SendCommand`: `clientId`, `channelId`, `text`, `ping`, `attachmentIds` (up to 10), optional `replyTo`, `targetMemberId`, `skill` | `{ok, message}` |
 | `POST /api/answer` | `messageId`, `clientId`, and `text` or `optionId`. A folder chosen for a card is `optionId: "folder"` with its path as `text` | `{ok, message}` |
-| `POST /api/control` | `projectId`, `clientId`, `action`: `stop`, `pause` or `resume`. The text of a sent message never controls a project. | `{ok, message}` |
+| `POST /api/control` | `projectId`, `clientId`, `action`: `stop`, `pause`, `pause-now` or `resume`. The text of a sent message never controls a project. | `{ok, message}` |
 | `POST /api/edit` | `messageId`, `text` | `{ok, message}` |
 | `POST /api/delete` | `messageId` | `{ok, message}` |
 | `POST /api/react` | `messageId`, `emoji` (up to 64 bytes, no spaces), `on` | `{ok, message}` |
@@ -142,8 +142,8 @@ The launch link carries a one-time token in the `#t=` fragment. The app opens it
 
 `GET /api/update` returns the last `UpdateStatus` without contacting GitHub. `POST /api/update/check` checks now. `state` is `off`, `unchecked`, `checking`, `current`, `available`, `development` or `failed`, with `current`, and when known `latest`, `url` (the release page), `notes`, `publishedAt`, `checkedAt` and `problem`. The app checks one minute after start and then every 12 hours while `checkUpdates` is on.
 
-- `POST /api/update/install` puts the newest release, or on a computer that helps its main computer's version, in the app's place, and `POST /api/update/cancel` stops that until the new version is in place. Both return the `UpdateStatus` at once.
-- `install` in the status says how far it is: `step` is `downloading`, `waiting` (for the agents at work, named in `waitsFor`), `restarting` or `failed` (with a `problem` for the operator). There is no answer while the app restarts. Then `current` is the new version, on the same port, and the page loads itself again. If something else has taken the port meanwhile, the app opens the browser at another one. After a restart that failed, `current` is the old one and `install` has the `problem`.
+- `POST /api/update/install` puts the newest release, or on a computer that helps its main computer's version, in the app's place, `POST /api/update/hurry` has the agents it waits for end within three minutes, and `POST /api/update/cancel` stops the update until the new version is in place. All return the `UpdateStatus` at once.
+- `install` in the status says how far it is: `step` is `downloading`, `waiting` (for the agents at work, named in `waitsFor`, with `hurried` once they were told to end soon), `restarting` or `failed` (with a `problem` for the operator). There is no answer while the app restarts. Then `current` is the new version, on the same port, and the page loads itself again. If something else has taken the port meanwhile, the app opens the browser at another one. After a restart that failed, `current` is the old one and `install` has the `problem`.
 
 ## Attachments
 

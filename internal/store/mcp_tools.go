@@ -81,7 +81,7 @@ func (s *Store) MCPRules(ctx context.Context, projectID, role, id, revision stri
 	if projectID != AnyProject {
 		settings, err := readSettings(ctx, s.db)
 		project, _, projectErr := lookupProjectChannel(ctx, s.db, projectID)
-		pausing, pausingErr := s.pressed(ctx, projectID, "pause", "stop")
+		pausing, pausingErr := s.pressed(ctx, projectID, "pause pause-now stop")
 		if err := errors.Join(err, projectErr, pausingErr); err != nil {
 			return MCPRules{}, err
 		}

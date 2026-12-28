@@ -85,6 +85,9 @@ pre.check-output{max-height:220px;overflow:auto;white-space:pre-wrap;overflow-wr
 .tools .tb:disabled{cursor:default} .tools .tb:disabled:not([aria-busy=true]){opacity:.45}
 .spin{width:14px;height:14px;border:2px solid var(--line2);border-top-color:var(--acc);border-radius:50%;animation:spin 1s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
+/* Takes the place of the button just pressed, so it shows only when a double click is over. */
+.tb.late{animation:late 1s}
+@keyframes late{from,99%{visibility:hidden}}
 @media (prefers-reduced-motion:reduce){.spin{animation:none}}
 .m:hover .tools-h,.m .tools-h.open{display:flex}
 .tools-h.open{z-index:5}

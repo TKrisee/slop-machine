@@ -2,6 +2,7 @@ package project
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/TKrisee/slop-machine/internal/runner"
 	"github.com/TKrisee/slop-machine/internal/store"
+	"github.com/TKrisee/slop-machine/internal/update"
 	"github.com/TKrisee/slop-machine/internal/workspace"
 )
 
@@ -255,6 +257,118 @@ func TestResumeFillsTheFreePlacesBesideAWorkerThatIsStillAtIt(t *testing.T) {
 	}
 	finish()
 	waitFor(t, "the delivery", func() bool { return loadState(t, p.engine, p.state.ChannelID).Done })
+}
+
+// A build that ends before it acts on a press leaves it to the next step. What
+// the customer has pressed since then counts, whatever comes first there.
+func TestALaterPressCountsMoreThanAnEarlierOne(t *testing.T) {
+	t.Parallel()
+	for name, presses := range map[string][]string{"goes on": {"pause", "resume"}, "stays stopped": {"pause", "resume", "stop"}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			p := pausableParts(t, 1, func(string) error { return nil }, "p-one")
+			ctx := t.Context()
+			_, over := p.engine.openBuild(p.state.ChannelID)
+			for i, press := range presses {
+				message, err := p.db.QueueControl(ctx, p.state.ProjectID, press, press)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if i == 0 && !p.engine.toBuild(p.state, message, func(ctx context.Context, s *projectState) error {
+					return p.engine.handleControl(ctx, s, message, press)
+				}) {
+					t.Fatal("the build didn't take the pause")
+				}
+			}
+			over()
+			runEngine(t, p.engine)
+			if presses[len(presses)-1] == "resume" {
+				waitFor(t, "the delivery after Resume", func() bool { return loadState(t, p.engine, p.state.ChannelID).Done })
+				return
+			}
+			waitFor(t, "all presses", func() bool {
+				inputs, err := p.db.PendingProjectInputs(ctx)
+				return err == nil && len(inputs) == 0
+			})
+			snapshot, err := p.db.Snapshot(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if s, shown := loadState(t, p.engine, p.state.ChannelID), snapshot.Projects[0].StatusText; s.Control != "stop" || shown != "Stopped" {
+				t.Fatalf("control %q, shown as %q", s.Control, shown)
+			}
+		})
+	}
+}
+
+// Pause now has whoever is at work write down where they are, stops whoever
+// doesn't, and leaves the rest to Resume.
+func TestPauseNowStopsEveryoneAndResumeGoesOnFromTheirReports(t *testing.T) {
+	t.Parallel()
+	p := pausableParts(t, 2, func(string) error { return nil }, "p-writes", "p-deaf")
+	p.engine.grace = 300 * time.Millisecond
+	done := p.engine.cfg.Runner.(*testRouter).Providers["codex"]
+	var mu sync.Mutex
+	stuck, inputs := "I can't go on.", map[string][]string{}
+	p.engine.cfg.Runner = &testRouter{Providers: map[string]runner.Runner{"codex": scriptedRunner(func(ctx context.Context, opts runner.SessionOptions) (runner.Channel, error) {
+		channel, err := done.Open(ctx, opts)
+		if err != nil || opts.Role != "worker" {
+			return channel, err
+		}
+		return scriptedChannel(func(ctx context.Context, options runner.TurnOptions) (*runner.Turn, error) {
+			_, rest, _ := strings.Cut(options.Input, "Your part is ")
+			id, _, _ := strings.Cut(rest, " ")
+			mu.Lock()
+			inputs[id] = append(inputs[id], options.Input)
+			first := len(inputs[id]) == 1
+			mu.Unlock()
+			if !first {
+				return channel.Start(ctx, options)
+			}
+			var send func(runner.Event)
+			var turn *runner.Turn
+			turn, send = runner.NewTurn(func(_ context.Context, told string) error {
+				if id == "p-writes" && strings.Contains(told, "has to pause") {
+					data, _ := json.Marshal(workerReport{Status: "blocked", Summary: "Half of the file is written.", Message: &stuck, Blocker: &blocker{Detail: "paused"}})
+					send(runner.Event{Kind: runner.EventFinal, Data: data})
+					send(runner.Event{Kind: runner.EventEnd, Outcome: runner.OutcomeCompleted})
+				}
+				return nil
+			}, func(context.Context) error {
+				send(runner.Event{Kind: runner.EventEnd, Outcome: runner.OutcomeInterrupted})
+				return nil
+			})
+			return turn, nil
+		}), nil
+	})}}
+	ctx := runEngine(t, p.engine)
+	atWork := func() int { return len(p.db.Working(update.Held)) }
+	press := func(action string) {
+		t.Helper()
+		if _, err := p.db.QueueControl(ctx, p.state.ProjectID, action, action); err != nil {
+			t.Fatal(err)
+		}
+		p.engine.Wake()
+	}
+	waitFor(t, "both workers", func() bool { mu.Lock(); defer mu.Unlock(); return len(inputs) == 2 && atWork() == 2 })
+	press("pause")
+	waitFor(t, "the pause", func() bool { return loadState(t, p.engine, p.state.ChannelID).Control == "pause" })
+	time.Sleep(2 * p.engine.grace)
+	if atWork() != 2 {
+		t.Fatal("Pause stopped someone who was at work")
+	}
+	press("pause-now")
+	waitFor(t, "the end of all work", func() bool { return atWork() == 0 })
+	if s := loadState(t, p.engine, p.state.ChannelID); s.Control != "pause" || s.Turns != 1 || s.Failures != 0 || len(s.Completed) != 0 || s.Wait != nil {
+		t.Fatalf("after Pause now: %+v", s)
+	}
+	press("resume")
+	waitFor(t, "the delivery", func() bool { return loadState(t, p.engine, p.state.ChannelID).Done })
+	mu.Lock()
+	defer mu.Unlock()
+	if len(inputs["p-writes"]) != 2 || !strings.Contains(inputs["p-writes"][1], "Half of the file is written.") || len(inputs["p-deaf"]) != 2 || strings.Contains(p.chat(t), stuck) {
+		t.Fatalf("they went on with %q\n%s", inputs, p.chat(t))
+	}
 }
 
 // The third failure in a row pauses the project, also for a part that waits

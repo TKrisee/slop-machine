@@ -25,6 +25,8 @@ type Install struct {
 	Step string `json:"step"`
 	// WaitsFor names the agents that are still at work.
 	WaitsFor []string `json:"waitsFor,omitempty"`
+	// Hurried says that they have been told to end soon.
+	Hurried bool `json:"hurried,omitempty"`
 	// Problem says in plain words why it failed.
 	Problem string `json:"problem,omitempty"`
 }
@@ -39,6 +41,8 @@ type Installer struct {
 	Gate    *Gate
 	Working func() []string // the agents at work, without those that wait at the gate
 	Calm    time.Duration   // how long nobody may work before the app ends, so that all they did is saved
+	Grace   time.Duration   // how long the update still waits once they are hurried
+	Hasten  func()          // has the agents at work end soon
 	Quit    func()          // ends the app
 	// Main says whether this computer helps another one, and that one's version
 	// if it is there and newer: both need the same.
@@ -46,6 +50,7 @@ type Installer struct {
 
 	mu     sync.Mutex
 	now    *Install
+	late   time.Time // when the update stops waiting for the agents, once they are hurried
 	cancel context.CancelFunc
 }
 
@@ -88,7 +93,7 @@ func (i *Installer) Install() {
 		return
 	}
 	ctx, cancel := context.WithCancel(i.Context)
-	i.now, i.cancel = &Install{Step: "downloading"}, cancel
+	i.now, i.late, i.cancel = &Install{Step: "downloading"}, time.Time{}, cancel
 	go func() {
 		defer cancel()
 		if err := i.install(ctx); err == nil {
@@ -107,6 +112,16 @@ func (i *Installer) Cancel() {
 	defer i.mu.Unlock()
 	if i.cancel != nil {
 		i.cancel()
+	}
+}
+
+// Hurry has the agents that the update waits for end soon.
+func (i *Installer) Hurry() {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	if i.now != nil && i.now.Step == "waiting" && i.late.IsZero() {
+		i.now, i.late = &Install{Step: "waiting", WaitsFor: i.now.WaitsFor, Hurried: true}, time.Now().Add(i.Grace)
+		i.Hasten()
 	}
 }
 
@@ -219,15 +234,20 @@ func said(words string, err error) error {
 	return errors.New(words)
 }
 
-// quiet returns once nobody has worked for a while.
+// quiet returns once nobody has worked for a while, or their time is up.
 func (i *Installer) quiet(ctx context.Context) error {
 	for since := time.Now(); time.Since(since) < i.Calm; {
 		names := i.Working()
+		i.mu.Lock()
+		hurried := !i.late.IsZero()
+		if hurried && time.Now().After(i.late) {
+			i.mu.Unlock()
+			return nil
+		}
 		if len(names) != 0 || i.Gate.Busy() {
 			since = time.Now()
 		}
-		i.mu.Lock()
-		i.now = &Install{Step: "waiting", WaitsFor: names}
+		i.now = &Install{Step: "waiting", WaitsFor: names, Hurried: hurried}
 		i.mu.Unlock()
 		select {
 		case <-time.After(i.Calm / 10):

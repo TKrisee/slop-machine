@@ -3,7 +3,7 @@ import type { Engine, UpdateStatus } from '../contract';
 import { loadAgain } from '../http-engine';
 import { updating } from './update-words';
 
-export interface UpdateState { status: UpdateStatus | null; check: () => Promise<void>; install: () => Promise<void>; cancel: () => Promise<void> }
+export interface UpdateState { status: UpdateStatus | null; check: () => Promise<void>; install: () => Promise<void>; hurry: () => Promise<void>; cancel: () => Promise<void> }
 
 /** The release check and the update, read from the app twice a minute, and every second while it updates itself. */
 export function useUpdate(engine: Engine): UpdateState {
@@ -30,6 +30,7 @@ export function useUpdate(engine: Engine): UpdateState {
     catch { setStatus(current => current && { ...current, state: 'failed', problem: 'The app could not check. Try again.' }); }
   };
   const install = async () => setStatus(await engine.installUpdate());
+  const hurry = async () => setStatus(await engine.hurryUpdate());
   const cancel = async () => setStatus(await engine.cancelUpdate());
-  return { status, check, install, cancel };
+  return { status, check, install, hurry, cancel };
 }

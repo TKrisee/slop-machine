@@ -206,6 +206,10 @@ export function httpEngine() {
     async installUpdate() {
       return post<UpdateStatus>('/api/update/install', {});
     },
+    /** Have the agents that the update waits for end soon. */
+    async hurryUpdate() {
+      return post<UpdateStatus>('/api/update/hurry', {});
+    },
     async cancelUpdate() {
       return post<UpdateStatus>('/api/update/cancel', {});
     },

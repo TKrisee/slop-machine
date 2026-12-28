@@ -14,7 +14,7 @@ export function updateWords(u: UpdateStatus | null, main = '', shares = false): 
   const checked = u?.checkedAt ? ` Checked ${withDay(u.checkedAt)}.` : '';
   switch (u?.install?.step) {
     case 'downloading': return ['Downloading the new version…', 'Your agents go on working meanwhile.'];
-    case 'waiting': return ['Waiting for your agents', u.install.waitsFor?.length
+    case 'waiting': return u.install.hurried ? ['Stopping your agents', 'They write down where they are and stop, after 3 minutes at the latest. After the update they go on from there.'] : ['Waiting for your agents', u.install.waitsFor?.length
       ? `${listed(u.install.waitsFor)} ${u.install.waitsFor.length === 1 ? 'finishes' : 'finish'} first. Until the update is done, nobody starts anything new.`
       : 'They finish first. Until the update is done, nobody starts anything new.'];
     case 'restarting': return ['Starting again…', 'This page comes back by itself, in about half a minute. If it doesn’t, open Slop Machine again.'];

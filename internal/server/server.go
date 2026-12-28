@@ -182,6 +182,7 @@ func (s *Server) routes() *http.ServeMux {
 			s.updateStatus(w, r, func() { s.Updates.Check(r.Context()) })
 		},
 		"POST /api/update/install":            func(w http.ResponseWriter, r *http.Request) { s.updateStatus(w, r, s.Updates.Install) },
+		"POST /api/update/hurry":              func(w http.ResponseWriter, r *http.Request) { s.updateStatus(w, r, s.Updates.Hurry) },
 		"POST /api/update/cancel":             func(w http.ResponseWriter, r *http.Request) { s.updateStatus(w, r, s.Updates.Cancel) },
 		"POST /api/send":                      jsonRoute(s, s.send),
 		"POST /api/answer":                    jsonRoute(s, s.answer),
