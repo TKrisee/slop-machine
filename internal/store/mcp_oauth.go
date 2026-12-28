@@ -73,7 +73,7 @@ func (s *Store) SaveMCPOAuth(ctx context.Context, id, target string, credentials
 				return err
 			}
 		}
-		projects, err := readRecords[string](ctx, tx, "SELECT json_quote(project_id) FROM project_mcp WHERE server_id=? ORDER BY project_id", id)
+		projects, err := queryAll(ctx, tx, scanValue[string], "SELECT project_id FROM project_mcp WHERE server_id=? ORDER BY project_id", id)
 		if err != nil {
 			return err
 		}

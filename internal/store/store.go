@@ -311,6 +311,23 @@ func queryAll[T any](ctx context.Context, q querier, scan func(scanner) (T, erro
 	return result, rows.Err()
 }
 
+// queryMap reads two columns, the first as the key.
+func queryMap[T any](ctx context.Context, q querier, query string, args ...any) (map[string]T, error) {
+	result := map[string]T{}
+	_, err := queryAll(ctx, q, func(row scanner) (key string, err error) {
+		var value T
+		err = row.Scan(&key, &value)
+		result[key] = value
+		return key, err
+	}, query, args...)
+	return result, err
+}
+
+func scanValue[T any](row scanner) (value T, err error) {
+	err = row.Scan(&value)
+	return value, err
+}
+
 func currentSequence(ctx context.Context, q querier) (int64, error) {
 	var seq int64
 	err := q.QueryRowContext(ctx, "SELECT coalesce(max(seq), 0) FROM events").Scan(&seq)

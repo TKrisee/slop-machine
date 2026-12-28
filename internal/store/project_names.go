@@ -15,18 +15,5 @@ func (s *Store) ProjectStatus(ctx context.Context, projectID string) (string, er
 // ProjectNames supplies the operator's saved labels without loading any chat,
 // repository contents, or runtime settings.
 func (s *Store) ProjectNames(ctx context.Context) (map[string]string, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT id,name FROM projects")
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	names := make(map[string]string)
-	for rows.Next() {
-		var id, name string
-		if err := rows.Scan(&id, &name); err != nil {
-			return nil, err
-		}
-		names[id] = name
-	}
-	return names, rows.Err()
+	return queryMap[string](ctx, s.db, "SELECT id,name FROM projects")
 }

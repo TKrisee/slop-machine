@@ -192,12 +192,8 @@ func (a *liveActivity) view() (map[string]Activity, <-chan struct{}) {
 
 // AtWork lists who works on the projects now, by computer.
 func (s *Store) AtWork(ctx context.Context) (map[string][]Work, error) {
-	names, at, seen := map[string]string{}, map[string][]Work{}, map[*ActivityHandle]bool{}
-	rows, err := queryAll(ctx, s.db, func(row scanner) (chat [2]string, err error) { return chat, row.Scan(&chat[0], &chat[1]) },
-		"SELECT c.id,p.name FROM channels c JOIN projects p ON p.id=c.project_id WHERE c.part_id IS NULL")
-	for _, chat := range rows {
-		names[chat[0]] = chat[1]
-	}
+	at, seen := map[string][]Work{}, map[*ActivityHandle]bool{}
+	names, err := queryMap[string](ctx, s.db, "SELECT c.id,p.name FROM channels c JOIN projects p ON p.id=c.project_id WHERE c.part_id IS NULL")
 	s.activity.mu.Lock()
 	defer s.activity.mu.Unlock()
 	for id, c := range s.activity.channels {

@@ -154,15 +154,6 @@ func (edit MCPEdit) merge(old MCPRuntimeServer) (MCPRuntimeServer, error) {
 	return next, err
 }
 
-func mcpKeys(values map[string]string) []string {
-	keys := make([]string, 0, len(values))
-	for key := range values {
-		keys = append(keys, key)
-	}
-	slices.Sort(keys)
-	return keys
-}
-
 type mcpRow struct {
 	id, name, revision string
 	meta               mcpMetadata
@@ -279,7 +270,7 @@ func (s *Store) SaveMCPServers(ctx context.Context, id string, edits map[string]
 		}
 		revision := "mcp-" + rand.Text()
 		row := mcpRow{id: cmp.Or(id, revision), name: name, revision: revision, meta: mcpMetadata{Command: next.Command, Args: next.Args, URL: next.URL,
-			EnvKeys: mcpKeys(next.Env), HeaderKeys: mcpKeys(next.Headers)}}
+			EnvKeys: slices.Sorted(maps.Keys(next.Env)), HeaderKeys: slices.Sorted(maps.Keys(next.Headers))}}
 		targetChanged = id != "" && edit.destinationChanged(base)
 		if !targetChanged && !row.meta.static() {
 			row.meta.SignedIn = old.meta.SignedIn
@@ -359,11 +350,7 @@ func (s *Store) RemoveMCPServer(ctx context.Context, id string) error {
 }
 
 func revokeMCPGrants(ctx context.Context, tx *sql.Tx, id string) error {
-	projects, err := queryAll(ctx, tx, func(row scanner) (string, error) {
-		var project string
-		err := row.Scan(&project)
-		return project, err
-	}, "SELECT project_id FROM project_mcp WHERE server_id=? ORDER BY project_id", id)
+	projects, err := queryAll(ctx, tx, scanValue[string], "SELECT project_id FROM project_mcp WHERE server_id=? ORDER BY project_id", id)
 	if err != nil {
 		return err
 	}

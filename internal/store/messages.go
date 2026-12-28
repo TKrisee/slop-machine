@@ -130,8 +130,7 @@ func (s *Store) Message(ctx context.Context, id string) (Message, error) {
 
 // queryMessages reads every message a WHERE clause selects.
 func queryMessages(ctx context.Context, q querier, where string, args ...any) ([]Message, error) {
-	return queryAll(ctx, q, func(row scanner) (Message, error) { return scanMessage(row) },
-		"SELECT "+messageColumns+messageJoin+where, args...)
+	return queryAll(ctx, q, scanMessage, "SELECT "+messageColumns+messageJoin+where, args...)
 }
 
 // messageByClient is the message an author already sent with a client ID,

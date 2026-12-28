@@ -167,8 +167,8 @@ ON CONFLICT(project_id) DO UPDATE SET milestone=excluded.milestone,revision=excl
 			chatCard.Type, chatCard.ReplanCard = kind, replan
 		}
 
-		previousPins, err := readRecords[string](ctx, tx,
-			"SELECT json_quote(id) FROM messages WHERE channel_id=? AND pinned AND kind IN ('plan','replan')", projectChannel.ID)
+		previousPins, err := queryAll(ctx, tx, scanValue[string],
+			"SELECT id FROM messages WHERE channel_id=? AND pinned AND kind IN ('plan','replan')", projectChannel.ID)
 		if err != nil {
 			return err
 		}
@@ -277,13 +277,8 @@ func (s *Store) UpdatePart(ctx context.Context, update Part) error {
 
 // PartWaits is what a milestone's parts wait for, by the part's ID.
 func (s *Store) PartWaits(ctx context.Context, projectID string, milestone int) (map[string]string, error) {
-	parts, err := readRecords[Part](ctx, s.db, `SELECT data FROM project_parts
-WHERE project_id=? AND milestone=? AND json_extract(CAST(data AS TEXT),'$.waitsFor') IS NOT NULL`, projectID, milestone)
-	waits := make(map[string]string, len(parts))
-	for _, part := range parts {
-		waits[part.ID] = part.WaitsFor
-	}
-	return waits, err
+	return queryMap[string](ctx, s.db, `SELECT id,json_extract(CAST(data AS TEXT),'$.waitsFor') AS waits FROM project_parts
+WHERE project_id=? AND milestone=? AND waits IS NOT NULL`, projectID, milestone)
 }
 
 // PartOfWorker is the ID that a milestone's plan has for the part of a worker,

@@ -29,21 +29,7 @@ WHERE h.message_id IS NULL AND NOT m.deleted AND (m.author_kind='operator' OR
 }
 
 func (s *Store) ProjectStates(ctx context.Context) (map[string][]byte, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT project_id,state FROM project_states JOIN projects p ON p.id=project_id")
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	states := make(map[string][]byte)
-	for rows.Next() {
-		var id string
-		var state []byte
-		if err := rows.Scan(&id, &state); err != nil {
-			return nil, err
-		}
-		states[id] = state
-	}
-	return states, rows.Err()
+	return queryMap[[]byte](ctx, s.db, "SELECT project_id,state FROM project_states JOIN projects p ON p.id=project_id")
 }
 
 // SaveProjectState stores a project's state. The messages in inputs count as
@@ -75,10 +61,6 @@ func (s *Store) MarkProjectInput(ctx context.Context, ids ...string) error {
 	})
 }
 
-type statementExecutor interface {
-	ExecContext(context.Context, string, ...any) (sql.Result, error)
-}
-
 // markInput records a handled message once and tells the open chats that it
 // no longer waits.
 func markInput(ctx context.Context, tx *sql.Tx, id string) (bool, error) {
@@ -100,8 +82,8 @@ INSERT INTO handled_inputs(message_id) SELECT id FROM messages WHERE id=? ON CON
 	return true, err
 }
 
-func saveProjectState(ctx context.Context, q statementExecutor, projectID string, state []byte) error {
-	result, err := q.ExecContext(ctx, `
+func saveProjectState(ctx context.Context, tx *sql.Tx, projectID string, state []byte) error {
+	result, err := tx.ExecContext(ctx, `
 INSERT INTO project_states(project_id,state) SELECT id,? FROM projects WHERE id=?
 ON CONFLICT(project_id) DO UPDATE SET state=excluded.state`, state, projectID)
 	if err != nil {

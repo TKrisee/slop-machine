@@ -159,7 +159,7 @@ func (s *Store) Snapshot(ctx context.Context) (Snapshot, error) {
 			return Snapshot{}, err
 		}
 		// An agent's reaction has its name after the emoji.
-		if snapshot.Reactions, err = queryAll(ctx, tx, func(row scanner) (emoji string, err error) { return emoji, row.Scan(&emoji) }, `
+		if snapshot.Reactions, err = queryAll(ctx, tx, scanValue[string], `
 SELECT r.emoji FROM message_reactions r JOIN messages m ON m.id=r.message_id
 WHERE instr(r.emoji,' ')=0 GROUP BY r.emoji ORDER BY count(*) DESC,max(m.seq) DESC LIMIT 6`); err != nil {
 			return Snapshot{}, err
