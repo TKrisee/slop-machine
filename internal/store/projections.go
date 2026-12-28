@@ -88,6 +88,7 @@ ON CONFLICT(project_id) DO UPDATE SET milestone=excluded.milestone,revision=excl
 			named[previous[id].Worker] = true
 		}
 		card := PlanCard{Rev: plan.Revision, Parts: make([]PlanPart, 0, len(plan.Parts))}
+		replan := ReplanCard{Kept: []string{}, Cancelled: []string{}, Added: []string{}}
 		current := make(map[string]bool, len(plan.Parts))
 		for _, part := range plan.Parts {
 			part.ProjectID, part.Milestone = projectID, plan.Milestone
@@ -123,11 +124,17 @@ ON CONFLICT(project_id) DO UPDATE SET milestone=excluded.milestone,revision=excl
 			}
 			current[part.ID] = true
 			card.Parts = append(card.Parts, PlanPart{ID: part.ID, Title: part.Title, Status: part.Status, Detail: part.CheckCommand})
+			if keep[part.ID] {
+				replan.Kept = append(replan.Kept, part.Title)
+			} else {
+				replan.Added = append(replan.Added, part.Title)
+			}
 		}
 		for _, old := range prior {
 			if current[old.ID] || old.Status == "cancelled" {
 				continue
 			}
+			replan.Cancelled = append(replan.Cancelled, old.Title)
 			old.Status = "cancelled"
 			if err := writePart(ctx, tx, projectChannel.ID, old); err != nil {
 				return err
@@ -141,49 +148,30 @@ ON CONFLICT(project_id) DO UPDATE SET milestone=excluded.milestone,revision=excl
 		chatCard := &MessageCard{Type: kind, PlanCard: &card}
 		if currentMilestone == plan.Milestone && currentRevision > 0 {
 			kind = "replan"
-			replan := &ReplanCard{Kept: []string{}, Cancelled: []string{}, Added: []string{}}
-			for _, part := range card.Parts {
-				if keep[part.ID] {
-					replan.Kept = append(replan.Kept, part.Title)
-				} else {
-					replan.Added = append(replan.Added, part.Title)
-				}
-			}
-			for _, part := range prior {
-				if !current[part.ID] && part.Status != "cancelled" {
-					replan.Cancelled = append(replan.Cancelled, part.Title)
-				}
-			}
 			if len(replan.Cancelled)+len(replan.Added) == 0 {
 				return nil // only a later milestone changed, which the Lead tells them
 			}
-			chatCard.Type, chatCard.ReplanCard = kind, replan
+			chatCard.Type, chatCard.ReplanCard = kind, &replan
 		}
 
-		previousPins, err := queryAll(ctx, tx, scanValue[string],
-			"SELECT id FROM messages WHERE channel_id=? AND pinned AND kind IN ('plan','replan')", projectChannel.ID)
+		pinned, err := queryMessages(ctx, tx, "WHERE m.channel_id=? AND m.pinned AND m.kind IN ('plan','replan')", projectChannel.ID)
 		if err != nil {
 			return err
 		}
-		for _, id := range previousPins {
-			if _, err := tx.ExecContext(ctx, "UPDATE messages SET pinned=0 WHERE id=?", id); err != nil {
+		for _, old := range pinned {
+			if _, err := tx.ExecContext(ctx, "UPDATE messages SET pinned=0 WHERE id=?", old.ID); err != nil {
 				return err
 			}
-			old, err := queryMessage(ctx, tx, "WHERE m.id=?", id)
-			if err != nil {
-				return err
-			}
+			old.Pinned = false
 			if err := addEvent(ctx, tx, projectChannel.ID, "message.updated", old); err != nil {
 				return err
 			}
 		}
-		if _, err := insertMessage(ctx, tx, Message{
+		_, err = insertMessage(ctx, tx, Message{
 			ChannelID: projectChannel.ID, Author: appAuthor, Kind: kind,
 			Card: chatCard, Pinned: true,
-		}); err != nil {
-			return err
-		}
-		return nil
+		})
+		return err
 	})
 }
 
