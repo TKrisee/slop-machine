@@ -24,11 +24,11 @@ func (p *place) checkTool() mcpproxy.Internal {
 		Handle: func(ctx context.Context, args json.RawMessage) (string, error) {
 			const early = messageCame + "Then call run_check again for the result. Change no file before that: the folder is put back to how it was when the check began, so your change would be lost."
 			var in struct{ Command string }
-			if p.cfg.OwnChecks && json.Unmarshal(args, &in) != nil {
+			if p.cfg.Helps && json.Unmarshal(args, &in) != nil {
 				return "", errors.New("command must be a shell command")
 			}
 			start := func(ctx context.Context) (string, error) { return p.runCheckTool(ctx, in.Command) }
-			if !p.cfg.OwnChecks {
+			if !p.cfg.Helps {
 				in.Command = p.job.Check
 			} else if strings.TrimSpace(in.Command) == "" {
 				start = nil // it waits for the one that still runs
@@ -40,7 +40,7 @@ func (p *place) checkTool() mcpproxy.Internal {
 			return said, err
 		},
 	}
-	if p.cfg.OwnChecks {
+	if p.cfg.Helps {
 		tool.Description = fmt.Sprintf("Check your files as they are now, in your folder, with one line of POSIX shell. The plan's check was written for another computer: %q. Give the command that proves the same here, with paths as C:/folder/file on Windows, and leave out nothing that it checks. What the check changes in your folder is undone afterwards, except in folders Git ignores, so edit nothing until you have its result. Call it after your last edit; your part counts as done only with a check that passed on the final files. Leave command out to wait for a check that still runs. Do not run it separately in a shell.", p.job.Check)
 		tool.InputSchema = map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{
 			"command": map[string]any{"type": []string{"string", "null"}, "maxLength": 128 << 10}}}
@@ -112,7 +112,7 @@ func (l *Local) checkRequest(job Job, tree workspace.Worktree) (checks.Request, 
 // currentAccess gives a command the access the project has as it starts: the
 // operator can change it while an agent works.
 func (l *Local) currentAccess(ctx context.Context, projectID string, req *checks.Request) error {
-	settings, err := l.cfg.projects().ProjectWorkspace(ctx, projectID)
+	settings, err := l.cfg.workspace(ctx, projectID)
 	level := settings.Access
 	req.ChecksOutsideSandbox, req.UseHomeFolder, req.Unfenced = level.Programs(), level >= store.AccessHigh, level == store.AccessFull
 	return err

@@ -36,7 +36,7 @@ func (p *place) Open(ctx context.Context, seat bench.Seat) (runner.Channel, erro
 	// Skills are this computer's, so they go over like the other files.
 	library := p.c.cfg.Bench.Skills
 	picks, _ := library.Pick(seat.Skills)
-	chat, paths, err := p.mirror.give(seat.Chat, picks)
+	chat, given, err := p.mirror.give(seat.Chat, picks)
 	if err != nil {
 		return nil, err
 	}
@@ -46,13 +46,7 @@ func (p *place) Open(ctx context.Context, seat bench.Seat) (runner.Channel, erro
 		return nil, err
 	}
 	asked := open{attemptID: attemptID{p.name}, Session: int(p.numbers.Add(1)), Role: seat.Role, Model: seat.Model, Effort: seat.Effort,
-		Avoid: seat.Avoid, Tries: seat.Tries, Image: seat.Image, Chat: chat, Servers: servers}
-	for i, pick := range picks {
-		asked.Skills = append(asked.Skills, skill{pick.Name, paths[i]})
-	}
-	for _, one := range seat.Tools {
-		asked.Tools = append(asked.Tools, tool{one.Name, one.Description, one.InputSchema, one.Timeout, one.Aside})
-	}
+		Avoid: seat.Avoid, Tries: seat.Tries, Image: seat.Image, Chat: chat, Skills: given, Tools: seat.Tools, Servers: servers}
 	p.mu.Lock()
 	at.open, at.close = context.WithCancel(p.c.ctx)
 	if at.web != nil {

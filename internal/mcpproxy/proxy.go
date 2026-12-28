@@ -78,12 +78,13 @@ type Offer struct {
 }
 
 // Internal is an app-served tool. Handle returns the text the agent sees; an
-// error is returned to the agent as a tool error, not a protocol failure.
+// error is returned to the agent as a tool error, not a protocol failure. The
+// rest goes to a computer whose agent has the tool of this one.
 type Internal struct {
 	Name, Description string
 	InputSchema       map[string]any
 	Timeout           time.Duration
-	Handle            func(ctx context.Context, arguments json.RawMessage) (string, error)
+	Handle            func(ctx context.Context, arguments json.RawMessage) (string, error) `json:"-"`
 	// Aside has a message for the agent set a call aside. The agent calls the
 	// tool again for the result.
 	Aside bool

@@ -47,8 +47,8 @@ func (m *mirror) tell(text string) (told, error) {
 	return said, err
 }
 
-// give does so with skills, and returns their paths there.
-func (m *mirror) give(text string, picks []skills.Skill) (said told, paths []string, err error) {
+// give does so with skills, and returns them with their paths there.
+func (m *mirror) give(text string, picks []skills.Skill) (said told, given []skill, err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	next := map[string]mirroredFile{}
@@ -68,7 +68,7 @@ func (m *mirror) give(text string, picks []skills.Skill) (said told, paths []str
 		}); err != nil {
 			return said, nil, err
 		}
-		paths = append(paths, path.Join(m.there, at(pick.Path)))
+		given = append(given, skill{pick.Name, path.Join(m.there, at(pick.Path))})
 	}
 	if err := m.find(next, text); err != nil {
 		return said, nil, err
@@ -78,7 +78,7 @@ func (m *mirror) give(text string, picks []skills.Skill) (said told, paths []str
 	for name, file := range next {
 		said.Files = append(said.Files, note{name, file.stamp})
 	}
-	return said, paths, nil
+	return said, given, nil
 }
 
 // find adds the files that a text names.

@@ -122,7 +122,7 @@ func (c *Computers) connect(ctx context.Context, main store.Computer) error {
 	h.git.Dropped = c.cfg.Bench.Workspaces.Dropped
 	h.files = transfer.Client{Root: filepath.Join(root, "projects"+workspace.Unindexed), Workspaces: h.git}
 	cfg := *c.cfg.Bench
-	cfg.Workspaces, cfg.Projects, cfg.OwnChecks, cfg.KeepWarm = h.git, allowed{c.store}, true, true
+	cfg.Workspaces, cfg.Helps, cfg.KeepWarm = h.git, true, true
 	h.bench = bench.New(&cfg)
 	own, err := c.link(ctx, map[string]link.Handler{
 		"begin": handler(h.begin), "folder": handler(h.folder), "resume": handler(h.resume), "drop": handler(h.drop),
@@ -147,27 +147,6 @@ func (c *Computers) connect(ctx context.Context, main store.Computer) error {
 	defer c.mu.Unlock()
 	c.helper = h
 	return nil
-}
-
-// allowed is what agents may use here, whatever project of the main computer's
-// they work on.
-type allowed struct{ store *store.Store }
-
-func (a allowed) ProjectWorkspace(ctx context.Context, _ string) (store.ProjectWorkspace, error) {
-	settings, err := a.store.Settings(ctx)
-	return store.ProjectWorkspace{Access: settings.WorkAccess}, err
-}
-
-func (a allowed) MCPRuntimeCatalog(ctx context.Context, _, role string) (map[string]store.MCPRuntimeDefinition, string, error) {
-	return a.store.MCPRuntimeCatalog(ctx, store.AnyProject, role)
-}
-
-func (a allowed) MCPRules(ctx context.Context, _, role, id, revision string) (store.MCPRules, error) {
-	return a.store.MCPRules(ctx, store.AnyProject, role, id, revision)
-}
-
-func (a allowed) ResolveMCPRuntime(ctx context.Context, _, role, id, revision string) (store.MCPRuntimeServer, error) {
-	return a.store.ResolveMCPRuntime(ctx, store.AnyProject, role, id, revision)
 }
 
 // main is the main computer for this one's pages.
@@ -629,15 +608,14 @@ func (h *helper) openSeat(ctx context.Context, j *job, in open, _ func(any) erro
 	if err != nil {
 		return opened{}, err
 	}
-	seat := bench.Seat{Role: in.Role, Model: in.Model, Effort: in.Effort, Avoid: in.Avoid, Tries: in.Tries, Image: in.Image, Chat: chat}
+	seat := bench.Seat{Role: in.Role, Model: in.Model, Effort: in.Effort, Avoid: in.Avoid, Tries: in.Tries, Image: in.Image, Chat: chat, Tools: in.Tools}
 	for _, one := range in.Skills {
 		seat.Given = append(seat.Given, skills.Skill{Name: one.Name, Path: one.Path})
 	}
-	for _, one := range in.Tools {
-		seat.Tools = append(seat.Tools, mcpproxy.Internal{Name: one.Name, Description: one.Description, InputSchema: one.InputSchema, Timeout: one.Timeout, Aside: one.Aside,
-			Handle: func(ctx context.Context, args json.RawMessage) (string, error) {
-				return h.callTool(ctx, j, call{attemptID{j.name}, in.Session, int(j.numbers.Add(1)), one.Name, args})
-			}})
+	for i, one := range in.Tools {
+		seat.Tools[i].Handle = func(ctx context.Context, args json.RawMessage) (string, error) {
+			return h.callTool(ctx, j, call{attemptID{j.name}, in.Session, int(j.numbers.Add(1)), one.Name, args})
+		}
 	}
 	if len(in.Servers) != 0 {
 		seat.Main = &mcpproxy.Main{Servers: in.Servers,

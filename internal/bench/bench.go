@@ -142,14 +142,6 @@ type CheckExecutor interface {
 	RunWorkerCommand(context.Context, checks.Request) (checks.Result, error)
 }
 
-// Projects says what counts for a project's agents on this computer.
-type Projects interface {
-	ProjectWorkspace(ctx context.Context, projectID string) (store.ProjectWorkspace, error)
-	MCPRuntimeCatalog(ctx context.Context, projectID, role string) (map[string]store.MCPRuntimeDefinition, string, error)
-	MCPRules(ctx context.Context, projectID, role, id, revision string) (store.MCPRules, error)
-	ResolveMCPRuntime(ctx context.Context, projectID, role, id, revision string) (store.MCPRuntimeServer, error)
-}
-
 type Config struct {
 	MCPProxy         *mcpproxy.Proxy
 	MCPProxyURL      string
@@ -160,21 +152,31 @@ type Config struct {
 	Schemas, Prompts fs.FS
 	Skills           *skills.Library
 	CostPolicy       func(context.Context, string) (costprofile.Policy, error)
-	// Projects is nil for the projects of this computer's own, which the store has.
-	Projects Projects
-	// OwnChecks has the worker say its check's command. The job's was written
-	// for another computer and only tells what to prove: nothing runs it here.
-	OwnChecks bool
+	// Helps is for a computer that helps another one. What agents may use there
+	// is the same for every project of that one's, which the store doesn't know.
+	// And the worker says its check's command: the job's was written for another
+	// computer and only tells what to prove, so nothing runs it there.
+	Helps bool
 	// KeepWarm has work begin with the warm folders of the work before. It is
 	// for a computer that helps another one, where nobody else fills them.
 	KeepWarm bool
 }
 
-func (c *Config) projects() Projects {
-	if c.Projects != nil {
-		return c.Projects
+// workspace is what a project's agents may use on this computer.
+func (c *Config) workspace(ctx context.Context, projectID string) (store.ProjectWorkspace, error) {
+	if !c.Helps {
+		return c.Store.ProjectWorkspace(ctx, projectID)
 	}
-	return c.Store
+	settings, err := c.Store.Settings(ctx)
+	return store.ProjectWorkspace{Access: settings.WorkAccess}, err
+}
+
+// serversOf is the project whose MCP servers in the store a project's agents get.
+func (c *Config) serversOf(projectID string) string {
+	if c.Helps {
+		return store.AnyProject
+	}
+	return projectID
 }
 
 // Local is the bench of the computer the app runs on.
@@ -230,7 +232,7 @@ func (l *Local) Save(ctx context.Context, job Job, tree workspace.Worktree) (wor
 }
 
 func (l *Local) Sit(ctx context.Context, job Job, tree workspace.Worktree) (Place, error) {
-	config, err := l.cfg.projects().ProjectWorkspace(ctx, job.Project)
+	config, err := l.cfg.workspace(ctx, job.Project)
 	if err != nil {
 		return nil, err
 	}
@@ -249,7 +251,7 @@ func (l *Local) Sit(ctx context.Context, job Job, tree workspace.Worktree) (Plac
 		return nil, fmt.Errorf("warm folder setup: %w", err)
 	}
 	request, err := l.checkRequest(job, tree)
-	if l.cfg.OwnChecks {
+	if l.cfg.Helps {
 		request.Command = ""
 	}
 	notes := l.cfg.Store.ProjectDir(job.Project)
@@ -355,7 +357,7 @@ func (p *place) Tree() workspace.Worktree { return p.tree }
 func (p *place) Programs() bool { return p.access.Programs() }
 
 func (p *place) Open(ctx context.Context, seat Seat) (runner.Channel, error) {
-	settings, err := p.cfg.projects().ProjectWorkspace(ctx, p.job.Project) // it may have changed since the last one
+	settings, err := p.cfg.workspace(ctx, p.job.Project) // it may have changed since the last one
 	if err != nil {
 		return nil, err
 	}

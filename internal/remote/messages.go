@@ -14,6 +14,7 @@ import (
 	"github.com/TKrisee/slop-machine/internal/checks"
 	"github.com/TKrisee/slop-machine/internal/costprofile"
 	"github.com/TKrisee/slop-machine/internal/link"
+	"github.com/TKrisee/slop-machine/internal/mcpproxy"
 	"github.com/TKrisee/slop-machine/internal/runner"
 	"github.com/TKrisee/slop-machine/internal/store"
 	"github.com/TKrisee/slop-machine/internal/transfer"
@@ -73,18 +74,11 @@ type (
 		Image                      bool
 		Chat                       told
 		Skills                     []skill
-		Tools                      []tool
-		Servers                    []string `json:",omitempty"` // names of the project's web servers, which the main computer calls
+		Tools                      []mcpproxy.Internal // calling one is a call to the main computer
+		Servers                    []string            `json:",omitempty"` // names of the project's web servers, which the main computer calls
 	}
 	// skill is one that comes with the files of Chat.
 	skill struct{ Name, Path string }
-	// tool is one of the engine's. Calling it is a call to the main computer.
-	tool struct {
-		Name, Description string
-		InputSchema       map[string]any
-		Timeout           time.Duration
-		Aside             bool
-	}
 	// turnOf is about a turn of a session. Its number is used once.
 	turnOf struct {
 		attemptID

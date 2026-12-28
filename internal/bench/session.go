@@ -181,7 +181,7 @@ func (l *Local) openSession(ctx context.Context, opts runner.SessionOptions, rol
 }
 
 func (l *Local) openMCP(ctx context.Context, s *session, opts *runner.SessionOptions, role string, scope turnScope) error {
-	records, _, err := l.cfg.projects().MCPRuntimeCatalog(ctx, scope.ProjectID, role)
+	records, _, err := l.cfg.Store.MCPRuntimeCatalog(ctx, l.cfg.serversOf(scope.ProjectID), role)
 	if err != nil {
 		return err
 	}
@@ -255,16 +255,17 @@ const answerTime = time.Hour
 // servers has a session use these servers as far as the operator allows who
 // calls: when they have to be asked, waits holds the call until they answer.
 func (c *Config) servers(who store.ToolCall, records map[string]store.MCPRuntimeDefinition, waits *mcpproxy.Background) mcpproxy.Scope {
+	project := c.serversOf(who.ProjectID)
 	upstreams := make(map[string]mcpproxy.Upstream, len(records))
 	for name, record := range records {
 		upstreams[name] = mcpproxy.Upstream{ID: record.ID, URL: record.URL, Resolve: func(ctx context.Context) (mcpproxy.Upstream, error) {
-			resolved, err := c.projects().ResolveMCPRuntime(ctx, who.ProjectID, who.Role, record.ID, record.Revision)
+			resolved, err := c.Store.ResolveMCPRuntime(ctx, project, who.Role, record.ID, record.Revision)
 			return mcpproxy.Upstream{ID: resolved.ID, Command: resolved.Command, Args: resolved.Args, URL: resolved.URL,
 				Env: resolved.Env, Headers: resolved.Headers, RequireOAuth: record.OAuth}, err
 		}}
 	}
 	rules := func(ctx context.Context, server string) (store.MCPRules, error) {
-		return c.projects().MCPRules(ctx, who.ProjectID, who.Role, records[server].ID, records[server].Revision)
+		return c.Store.MCPRules(ctx, project, who.Role, records[server].ID, records[server].Revision)
 	}
 	return mcpproxy.Scope{Servers: upstreams, Rules: rules, MayCall: func(ctx context.Context, call store.ToolCall, arguments json.RawMessage) (store.ToolAnswer, error) {
 		var given map[string]json.RawMessage
@@ -289,7 +290,7 @@ func (c *Config) servers(who store.ToolCall, records map[string]store.MCPRuntime
 // works in a part's folder on another computer, where everyone has a worker's.
 // waits holds its calls as those of an agent here. Without any server it is nil.
 func (c *Config) WebServers(ctx context.Context, projectID, member string, waits *mcpproxy.Background) (*mcpproxy.Session, []string, error) {
-	records, _, err := c.projects().MCPRuntimeCatalog(ctx, projectID, "worker")
+	records, _, err := c.Store.MCPRuntimeCatalog(ctx, projectID, "worker")
 	maps.DeleteFunc(records, func(_ string, record store.MCPRuntimeDefinition) bool { return record.URL == "" })
 	if err != nil || len(records) == 0 {
 		return nil, nil, err
