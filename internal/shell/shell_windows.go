@@ -81,14 +81,14 @@ func run(args []string) error {
 		defer file.Close()
 		source, args = file, args[1:]
 	}
-	addGitTools()
+	tools := addGitTools()
 	program, err := syntax.NewParser().Parse(source, name)
 	if err != nil {
 		return err
 	}
 	runner, err := interp.New(interp.StdIO(os.Stdin, os.Stdout, os.Stderr),
 		interp.Params(append(append(settings, "--"), args...)...),
-		interp.ExecHandlers(coreutils.ExecHandler, nested))
+		interp.ExecHandlers(full(tools), coreutils.ExecHandler, nested))
 	if err != nil {
 		return err
 	}
@@ -96,17 +96,37 @@ func run(args []string) error {
 }
 
 // addGitTools makes head, tail, grep, sed and the other Unix tools found that
-// come with Git for Windows, whose installer leaves them out of PATH. They are
-// last there: some have the name of a tool a build needs, such as link. A
-// limited command brings its own.
-func addGitTools() {
-	if tail, err := exec.LookPath("tail"); err == nil {
-		if _, err := os.Stat(filepath.Join(filepath.Dir(tail), "msys-2.0.dll")); err == nil {
-			return
+// come with Git for Windows, whose installer leaves them out of PATH, and
+// returns their folder. They are last there: some have the name of a tool a
+// build needs, such as link. A limited command brings its own.
+func addGitTools() string {
+	for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
+		if _, err := os.Stat(filepath.Join(dir, "msys-2.0.dll")); err == nil {
+			return dir
 		}
 	}
-	if tools := gitTools(); tools != "" {
+	tools := gitTools()
+	if tools != "" {
 		_ = os.Setenv("PATH", os.Getenv("PATH")+string(os.PathListSeparator)+tools)
+	}
+	return tools
+}
+
+// full runs Git's own tool where this shell's lacks common options, such as
+// find's -maxdepth, or where Windows has another program of that name.
+func full(tools string) func(interp.ExecHandlerFunc) interp.ExecHandlerFunc {
+	return func(next interp.ExecHandlerFunc) interp.ExecHandlerFunc {
+		return func(ctx context.Context, args []string) error {
+			switch args[0] {
+			case "cat", "cp", "find", "ls", "mv", "sort", "xargs":
+				if tool := filepath.Join(tools, args[0]+".exe"); tools != "" {
+					if _, err := os.Stat(tool); err == nil {
+						args = append([]string{tool}, args[1:]...)
+					}
+				}
+			}
+			return next(ctx, args)
+		}
 	}
 }
 

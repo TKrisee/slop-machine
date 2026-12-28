@@ -38,14 +38,25 @@ func TestGitsUnixToolsAreFound(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	argv, err := Argv(`printf 'one\ntwo\nthree\n' | head -2 | tail -1 | sed s/w/W/ | grep -c tWo`)
-	if err != nil {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "two words.txt"), []byte("b\na\nb\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command(argv[0], argv[1:]...)
-	cmd.Env = append(cmd.Environ(), "PATH="+filepath.Dir(git)+string(os.PathListSeparator)+filepath.Join(os.Getenv("SystemRoot"), "System32"))
-	if out, err := cmd.CombinedOutput(); err != nil || strings.TrimSpace(string(out)) != "1" {
-		t.Fatalf("%q %v", out, err)
+	for line, want := range map[string]string{
+		`printf 'one\ntwo\nthree\n' | head -2 | tail -1 | sed s/w/W/ | grep -c tWo`:   "1",
+		`find . -maxdepth 1 -type f -print0 | xargs -0 -r cat | sort -u | tr -d '\n'`: "ab",
+		`cp -a 'two words.txt' c && mv -f c d && ls -1 | tr '\n' ,`:                   "d,two words.txt,",
+	} {
+		argv, err := Argv(line)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command(argv[0], argv[1:]...)
+		cmd.Dir = dir
+		cmd.Env = append(cmd.Environ(), "PATH="+filepath.Join(os.Getenv("SystemRoot"), "System32")+string(os.PathListSeparator)+filepath.Dir(git))
+		if out, err := cmd.CombinedOutput(); err != nil || strings.TrimSpace(string(out)) != want {
+			t.Errorf("%s: %q %v", line, out, err)
+		}
 	}
 }
 

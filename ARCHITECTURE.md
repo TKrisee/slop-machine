@@ -416,7 +416,7 @@ The fence covers what the app starts itself. Codex's own shell runs in Codex's s
 
 `platform.Group` ends a command together with everything it started: a process group on macOS and Linux, a job object on Windows. A program that starts a session of its own leaves the group; it stays behind the fence.
 
-On Windows the app's own binary is also the shell (`internal/shell`), through the interpreter of `mvdan.cc/sh`. The shell Git for Windows brings can't start at low integrity. It is a POSIX shell there too, so paths are written with `/`; the tool texts and the plan schema say so.
+On Windows the app's own binary is also the shell (`internal/shell`), through the interpreter of `mvdan.cc/sh`. The shell Git for Windows brings can't start at low integrity. It is a POSIX shell there too, so paths are written with `/`; the tool texts and the plan schema say so. Simple commands such as `rm` and `mkdir` are part of it. For those with options that its own lack, and for `sort`, it takes the tools that come with Git (`full`).
 
 ### Git in a copy
 
