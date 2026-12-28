@@ -434,9 +434,6 @@ func (e *Engine) reviewDelivery(ctx context.Context, s *projectState) error {
 		source.key = "pause:" + rand.Text()                                 // the same review can be paused again
 		return cmp.Or(e.applyLead(ctx, s, output, source), errInputPending) // Resume has it reviewed
 	}
-	if output.Review.Verdict == "accept" { // a rework drops the delivery, now or when it is reviewed again
-		intent.Review = output
-	}
 	err = e.applyLead(ctx, s, output, source)
 	if err == nil && s.Delivery == nil {
 		err = e.flushCleanup(ctx, s)

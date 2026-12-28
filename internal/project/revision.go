@@ -32,6 +32,7 @@ func (e *Engine) applyLead(ctx context.Context, s *projectState, out leadTurn, s
 		out.Plan.settleChanges()
 	}
 	if revise && !s.Done {
+		s.Delivery = nil // if this fails halfway, another one is prepared and reviewed
 		// The parts it cancels leave the combined work before the plan is saved.
 		if _, err := e.lineUp(ctx, s, *out.Plan, out.Plan.Changes.Keep); err != nil {
 			return err
@@ -42,13 +43,14 @@ func (e *Engine) applyLead(ctx context.Context, s *projectState, out leadTurn, s
 	if revise {
 		s.Requirements, s.Roadmap = s.changedRoadmap(out.Roadmap)
 		s.Done = false // a follow-up reopens a finished roadmap
-		s.Delivery = nil
 		closes = s.revise(*out.Plan)
 		if asked := operatorMessage(source.messages); asked.ID != "" {
 			s.Turns, s.Allowance, s.Repairs, s.Failures = 0, 3*len(s.Plan.current().Parts)+6, 0, 0
 			s.LearningCorrections = append(s.LearningCorrections, learningTail(asked.Text))
 		}
 		s.resume() // the Lead has planned the work again, which ends a pause
+	} else if out.Review != nil {
+		s.Delivery.Review = out // accepted, and only now, with all that came along saved
 	}
 	s.keepNotes(out)
 	err := e.saveLocked(ctx, s, messageIDs(source.messages)...)

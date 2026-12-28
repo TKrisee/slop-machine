@@ -86,41 +86,60 @@ func TestOnlyACheckOnWhatIsDeliveredProvesIt(t *testing.T) {
 }
 
 // Only an accepted milestone is delivered, also when the app couldn't act on the
-// review and the project paused.
+// review and the project paused. Then it is reviewed again.
 func TestARefusedMilestoneIsNeverDelivered(t *testing.T) {
 	t.Parallel()
 	f := newChatFixture(t)
+	folder, reviews := f.state.Repository.Folder, 0
 	f.answer = func(prompt string) leadTurn {
 		if !strings.HasPrefix(prompt, "Review milestone") {
 			return leadTurn{}
 		}
-		if err := os.Rename(f.state.Repository.Folder, f.state.Repository.Folder+"-away"); err != nil {
+		if reviews++; reviews == 2 {
+			return leadTurn{Done: true, Review: &review{Milestone: 1, Revision: f.state.Plan.Revision, Verdict: "accept", Summary: "It is fast enough."}}
+		}
+		if err := os.Rename(folder, folder+"-away"); err != nil {
 			t.Error(err)
 		}
 		more, revision := f.state.Plan.Parts[0], f.state.Plan.Revision
 		more.ID = "p-more"
 		return leadTurn{Review: &review{Milestone: 1, Revision: revision, Verdict: "rework", Summary: "It is too slow."},
-			Plan: &plan{Milestone: f.state.Plan.Milestone, Revision: revision + 1, BasedOn: &revision, Parts: []partSpec{more}, Changes: planChanges{Keep: []string{"p-main", "p-tests"}}}}
+			Plan: &plan{Milestone: f.state.Plan.Milestone, Revision: revision + 1, BasedOn: &revision, Parts: []partSpec{more}, Changes: planChanges{Keep: []string{"p-main"}, Cancel: []string{"p-tests"}}}}
 	}
 	ctx := runEngine(t, f.Engine)
 	f.waitFor("both workers", func() bool { return len(f.workers) == 2 })
 	f.finish["p-main"] <- "Done."
 	f.finish["p-tests"] <- "Done."
 	waitFor(t, "the pause", func() bool { return loadState(t, f.Engine, f.state.ChannelID).paused() })
-	if err := os.Rename(f.state.Repository.Folder+"-away", f.state.Repository.Folder); err != nil {
+	if err := os.Rename(folder+"-away", folder); err != nil {
 		t.Fatal(err)
 	}
-	s := loadState(t, f.Engine, f.state.ChannelID)
-	if s.Delivery == nil || s.Delivery.Review.Review != nil {
-		t.Fatalf("it goes on with %+v", s.Delivery)
-	}
-	// Nor has it begun when the customer has the files already, from online.
-	candidate := s.Delivery.Members[0].Candidate
-	if err := f.cfg.Workspaces.Deliver(ctx, s.Repository, candidate); err != nil {
+	if _, err := f.cfg.Store.QueueControl(ctx, f.state.ProjectID, "on", "resume"); err != nil {
 		t.Fatal(err)
 	}
-	if f.deliveryStarted(ctx, s) {
-		t.Error("a milestone that nobody accepted counts as delivered in part")
+	f.Wake()
+	waitFor(t, "the project", func() bool { return loadState(t, f.Engine, f.state.ChannelID).Done })
+	if reviews != 2 {
+		t.Fatalf("it was delivered after %d reviews", reviews)
+	}
+}
+
+// An acceptance counts once everything that came with it is saved.
+func TestAnAcceptanceIsSavedLast(t *testing.T) {
+	t.Parallel()
+	e, s, _ := checkedDelivery(t)
+	accepted := s.Delivery.Review
+	accepted.Answered, s.Delivery.Review = []string{"gone"}, leadTurn{}
+	if err := e.cfg.Workspaces.Deliver(t.Context(), s.Repository, s.Delivery.Members[0].Candidate); err != nil {
+		t.Fatal(err)
+	}
+	said := []store.Message{{ID: "said", Author: store.Author{Kind: "operator"}}}
+	if err := e.applyLead(t.Context(), s, accepted, leadSource{key: "review", messages: said}); err == nil || s.Delivery.Review.Review != nil || e.deliveryStarted(t.Context(), s) {
+		t.Fatalf("it counts as accepted: %v", err)
+	}
+	accepted.Answered = nil
+	if err := e.applyLead(t.Context(), s, accepted, leadSource{key: "review"}); err != nil || !e.deliveryStarted(t.Context(), s) {
+		t.Fatalf("it doesn't count as accepted: %v", err)
 	}
 }
 
