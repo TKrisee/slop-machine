@@ -167,6 +167,9 @@ func (s *Store) Send(ctx context.Context, input SendInput) (Message, error) {
 				return Message{}, err
 			}
 			message.ReplyTo = replyTo(reply)
+			if input.Ping && channel.Kind == "project" && reply.Author.Kind == "worker" {
+				message.TargetMemberID = cmp.Or(input.TargetMemberID, reply.Author.ID)
+			}
 			if input.action != nil {
 				if err := validateQuestionAnswer(reply.Card.QuestionCard, input.action.OptionID, input.Text); err != nil {
 					return Message{}, err

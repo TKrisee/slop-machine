@@ -1126,6 +1126,22 @@ func (f *chatFixture) workersDone(parts ...string) bool {
 	return !slices.ContainsFunc(parts, func(id string) bool { _, done := s.Completed[id]; return !done })
 }
 
+// A reply goes to the worker who wrote the message, like a tag, unless the
+// customer takes the @ off it.
+func TestAReplyGoesToWhoWroteTheMessage(t *testing.T) {
+	t.Parallel()
+	f := newChatFixture(t)
+	worker := f.worker("p-main")
+	shown, _, err := f.say(t.Context(), store.ChatPost{ProjectID: f.state.ProjectID, From: worker, Text: "This is the door."})
+	handled(t, err)
+	for ping, want := range map[bool]string{true: worker, false: leadID(f.state.ProjectID)} {
+		reply, err := f.cfg.Store.Send(t.Context(), store.SendInput{ClientID: fmt.Sprint(ping), ChannelID: f.state.ChannelID, Text: "Make it wider.", ReplyTo: shown.ID, Ping: ping})
+		if err != nil || f.state.addressee(reply) != want {
+			t.Errorf("with the @ %t it goes to %s: %v", ping, f.state.addressee(reply), err)
+		}
+	}
+}
+
 func TestATagGoesToThatAgentAlone(t *testing.T) {
 	t.Parallel()
 	f := newChatFixture(t)
