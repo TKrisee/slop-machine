@@ -41,7 +41,6 @@ h1 { width: min-content; margin-left: -.02em; font: 400 calc(14.6 * var(--u))/.8
 .slime { position: absolute; top: 0; left: 0; width: 100%; fill: var(--slime); }
 .narrow { display: none; }
 figcaption { font-size: 16px; }
-.app figcaption { padding: 14px var(--side); background: #fff; }
 
 section, footer { padding: 72px var(--side) 0; }
 .start, .facts { display: grid; grid-template-columns: 5fr 8fr; column-gap: 5vw; }
@@ -97,7 +96,6 @@ footer { padding-bottom: 72px; }
   .narrow { display: block; }
   .app { padding-top: 13vw; }
   .app img { width: 100%; }
-  .app figcaption { padding-top: 12px; }
   .look > p { font-size: 19px; }
   .shots { display: block; margin-top: 36px; }
   .shots .opened { width: 86%; margin-top: -26%; }
