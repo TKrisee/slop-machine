@@ -299,6 +299,10 @@ func (e *Engine) askLead(ctx context.Context, channel runner.Channel, s *project
 				if err := e.validateNotes(ctx, s, out); err != nil {
 					return err
 				}
+				said := len(out.Questions) != 0 || slices.ContainsFunc(out.Replies, func(r reply) bool { return len(r.To) == 0 && !store.IsEmoji(r.Text) })
+				if out.Plan == nil && !said && at != nil && heardNote(at.heard, onlineNote) {
+					return errors.New("the chat says that you look at why finished parts aren't merged online: say in a reply what you found and how it goes on, or plan the repair")
+				}
 				if out.Plan == nil {
 					return valid()
 				}

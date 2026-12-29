@@ -41,6 +41,12 @@ func (s *projectState) stopped(pending []store.Message) (parts []string) {
 	return parts
 }
 
+// heardNote says whether these messages have a note of the app's of this kind,
+// which is how its ID begins.
+func heardNote(heard []store.Message, kind string) bool {
+	return slices.ContainsFunc(heard, func(m store.Message) bool { return strings.HasPrefix(m.ClientID, kind) })
+}
+
 // partStopped has the Lead decide at once how a part goes on, while the rest
 // of the milestone runs. The third failure in a row, with no part finished in
 // between, pauses the project: a large milestone may have more of them, but not
@@ -115,7 +121,7 @@ func (e *Engine) settled(ctx context.Context, s *projectState, out leadTurn, hea
 	if out.Plan != nil || all || len(stopped) == 0 {
 		return nil
 	}
-	if slices.ContainsFunc(heard, func(m store.Message) bool { return strings.HasPrefix(m.ClientID, stoppedNote+":") }) &&
+	if heardNote(heard, stoppedNote+":") &&
 		!slices.ContainsFunc(out.Questions, func(q question) bool { return q.Blocking && len(q.Parts) == 0 }) {
 		return errors.New("nothing goes on as planned: return a revised plan, or a blocking question without parts")
 	}

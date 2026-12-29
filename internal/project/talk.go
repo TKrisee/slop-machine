@@ -233,7 +233,7 @@ func (e *Engine) readChat(ctx context.Context, s *projectState, at *seat) (chang
 	case s.Starting:
 		prompt += "\n" + s.startPrompt() + "\nIf the messages change anything, return the whole start card and plan again with the correction in it. If they only ask something, answer in replies and leave the card as it is. If the customer says to start with the card as it stands, put the card's ID in answered."
 	case s.Done && !bare:
-		prompt += fmt.Sprintf("\nEverything planned so far is delivered. For requested work, return a roadmap that goes on with milestone %d, and the plan for that milestone, based on revision %d with revision %d. Leave the changes lists empty.", len(s.Roadmap)+1, s.Plan.Revision, s.Plan.Revision+1)
+		prompt += fmt.Sprintf("\nEverything planned so far is delivered. For more work, return a roadmap that goes on with milestone %d, and the plan for that milestone, based on revision %d with revision %d. Leave the changes lists empty.", len(s.Roadmap)+1, s.Plan.Revision, s.Plan.Revision+1)
 	case s.Delivery != nil:
 		prompt += "\nThe finished milestone is being checked and delivered. If a message changes it, return a corrected plan for this milestone. To hold the delivery for the customer, ask a blocking question."
 	}
@@ -274,7 +274,7 @@ func (e *Engine) readChat(ctx context.Context, s *projectState, at *seat) (chang
 		if !slices.ContainsFunc(at.heard, func(m store.Message) bool { return !strings.HasPrefix(m.ClientID, offerNote) }) {
 			most = 0 // free workers are no reason to add to this milestone
 		}
-		repairs := len(s.stopped(at.heard)) != 0 || slices.ContainsFunc(at.heard, func(m store.Message) bool { return strings.HasPrefix(m.ClientID, onlineNote) })
+		repairs := len(s.stopped(at.heard)) != 0 || heardNote(at.heard, onlineNote)
 		err := s.validateRevision(*out, number)
 		if err == nil && !repairs {
 			err = out.Plan.tooLarge(s.before(number), most)

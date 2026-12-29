@@ -168,6 +168,9 @@ func newOnlineProject(t *testing.T, url string, parts ...string) *onlineProject 
 				p.mu.Lock()
 				p.lead = append(p.lead, turn.Input)
 				p.mu.Unlock()
+				if strings.Contains(turn.Input, "say in a reply what you found") {
+					return jsonTurn(leadTurn{Replies: []reply{{Text: "GitHub couldn't load a package."}}})
+				}
 				if !strings.Contains(turn.Input, "Review milestone ") {
 					return jsonTurn(leadTurn{}) // it reads the app's messages, and says nothing
 				}
@@ -445,6 +448,24 @@ func TestWhatCannotBeMergedIsSaidOnceAndTriedAgain(t *testing.T) {
 				t.Fatalf("the merge wasn't said:\n%s", p.chat(t))
 			}
 		})
+	}
+}
+
+// The chat says that the Lead looks at a failed check, and the app doesn't run
+// it again. So the Lead can't keep what it found to itself, or nobody would know
+// why the work of a finished project still waits.
+func TestTheLeadSaysWhatItFoundAboutAFailedCheck(t *testing.T) {
+	t.Parallel()
+	p := newOnlineProject(t, onGitHub, "p-one")
+	p.github.checks = githubpr.ChecksPending
+	p.run(t)
+	p.github.checks = githubpr.ChecksFailed
+	p.engine.publish(t.Context(), p.state, func(step func() error) error { return step() })
+	if err := answerChat(t, p.engine, p.state); err != nil {
+		t.Fatal(err)
+	}
+	if said := p.said(t, "couldn't load a package"); len(said) != 1 || said[0].Author.Kind != "lead" {
+		t.Fatalf("the last word is the app's:\n%s", p.chat(t))
 	}
 }
 
