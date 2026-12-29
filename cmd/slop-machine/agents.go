@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"time"
 
 	"github.com/TKrisee/slop-machine/contract/schemas"
 	"github.com/TKrisee/slop-machine/internal/backup"
@@ -108,10 +109,17 @@ func openAgentRuns(ctx context.Context, providers *providerRuntime, platformRunt
 	if err != nil {
 		return nil, err
 	}
+	admitWork := func(path string) error {
+		err := admit(path)
+		for ; err != nil && checkscratch.Deleting() && ctx.Err() == nil; err = admit(path) { // what turns left behind still takes the space
+			time.Sleep(100 * time.Millisecond)
+		}
+		return err
+	}
 	engine := project.New(project.Config{
 		Config: here, Computers: computers,
 		PullRequests: binding.pulls, ProgramsWriting: platform.ProgramsWriting, ProjectsDir: projects, CostUsage: providers.usageView,
-		WorkActivity: platformRuntime.WorkActivity, AdmitWork: admit, Gate: gate,
+		WorkActivity: platformRuntime.WorkActivity, AdmitWork: admitWork, Gate: gate,
 	})
 	keepProviders = true
 	app := backup.App{Version: server.Version, Store: database, Workspaces: workspaces, Data: dataDirectory, Install: programs.Install}

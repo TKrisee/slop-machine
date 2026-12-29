@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"strconv"
 	"testing"
+	"time"
 )
 
 func TestTempClearEmptiesAndCloseRemoves(t *testing.T) {
@@ -116,5 +117,50 @@ func TestRemoveAllFollowsNoLink(t *testing.T) {
 	}
 	if info, err := os.Stat(kept); err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0o500 {
 		t.Fatalf("the folder the link leads to changed: %v %v", info, err)
+	}
+}
+
+// A tool can leave many gigabytes. Neither the next turn nor the app's end and
+// start wait until they are deleted, and nothing of them stays.
+func TestWhatTakesLongToDeleteHoldsNothingUp(t *testing.T) {
+	owner, err := Owner(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	goOn := make(chan struct{})
+	removeAll = func(path string) error { <-goOn; return RemoveAll(path) }
+	temp, err := NewTemp(owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ended := make(chan error, 1)
+	go func() {
+		err := os.WriteFile(filepath.Join(temp.Path, "big"), nil, 0o600)
+		err = errors.Join(err, temp.Clear())
+		if entries, readErr := os.ReadDir(temp.Path); readErr != nil || len(entries) != 0 {
+			err = errors.Join(err, readErr, errors.New("the next turn finds the files of the last one"))
+		}
+		ended <- errors.Join(err, temp.Close())
+	}()
+	select {
+	case err := <-ended:
+		if err != nil {
+			t.Error(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("a turn's end waits until its files are deleted")
+	}
+	if !Deleting() {
+		t.Error("nobody can tell that files are still being deleted")
+	}
+	close(goOn)
+	for end := time.Now().Add(10 * time.Second); Deleting(); time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("the files are never gone")
+		}
+	}
+	removeAll = RemoveAll
+	if left, err := filepath.Glob(filepath.Join(systemTemp(), "ac-"+owner+"*")); err != nil || len(left) != 0 {
+		t.Errorf("it left %v, %v", left, err)
 	}
 }

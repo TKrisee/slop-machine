@@ -477,6 +477,8 @@ Git in a copy still follows the operator's settings, such as filters and signing
 
 Every check run and every writable agent turn gets its own folder under `/tmp/ac-<owner>…` (`checkscratch.NewTemp`). The path is kept short so Unix socket paths fit. For an agent turn it holds `home/` and `tmp/` (`runner/scratch.go`).
 
+Tools can leave many gigabytes there, which take the disk up to a minute to delete. So the files move aside in one step and are deleted beside the work: a turn's end, the next turn, and the app's start and end wait 200 ms for that at most. What is left when the app ends goes at its next start. On Windows, a folder with an open file can't move and is deleted where it is. Until the files are gone, `Deleting` says so, and work that lacks space waits for that before its project pauses.
+
 How each provider gets it:
 
 - Codex gets it through `shell_environment_policy`;

@@ -165,7 +165,7 @@ func (t *Turn) end(event Event) {
 	// emptied now doesn't fail the turn: the channel's close removes it.
 	if event.Outcome != OutcomeDisconnected {
 		if err := t.scratch.clear(); err != nil {
-			slog.Warn("Could not empty the turn's scratch; it goes when the channel closes", "error", err)
+			slog.Warn("Could not delete all of the turn's temporary files; the rest goes when the app starts again, or before", "error", err)
 		}
 	}
 	if t.stalled && (event.Outcome == OutcomeCompleted || event.Outcome == OutcomeInterrupted || event.Outcome == OutcomeFailed) {

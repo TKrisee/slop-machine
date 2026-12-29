@@ -7,9 +7,12 @@ import (
 	"encoding/hex"
 	"errors"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"runtime"
+	"sync/atomic"
+	"time"
 )
 
 // Temp is a private temporary folder short enough for Unix socket paths.
@@ -19,7 +22,7 @@ type Temp struct {
 
 // Owner names the run folders of one data folder with a short hash of it,
 // and removes the ones its earlier runs left: when the app starts, a run
-// folder still there belongs to a run that ended without removing it. Eight
+// folder still there belongs to a run that ended before it was removed. Eight
 // hex characters keep another data folder's live runs, such as a preview's,
 // apart (two collide 1 in 4 billion) and the paths short enough for sockets.
 func Owner(dataDir string) (string, error) {
@@ -29,11 +32,10 @@ func Owner(dataDir string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	var failure error
-	for _, dir := range leftovers {
-		failure = errors.Join(failure, RemoveAll(dir))
+	if err := remove(leftovers...); err != nil { // the next start tries again
+		slog.Warn("Could not delete all temporary files of an earlier run", "error", err)
 	}
-	return owner, failure
+	return owner, nil
 }
 
 // NewTemp makes a new run folder for owner in /tmp (the system temporary
@@ -59,23 +61,64 @@ func systemTemp() string {
 	return "/tmp"
 }
 
-// Clear empties the folder, keeping it for the next turn.
+// Clear empties the folder, keeping it for the next turn. What was in it moves
+// aside first, so that the next turn can begin while it is still deleted.
 func (t *Temp) Clear() error {
 	entries, err := os.ReadDir(t.Path)
+	if err != nil || len(entries) == 0 {
+		return err
+	}
+	aside, err := os.MkdirTemp(filepath.Dir(t.Path), filepath.Base(t.Path)+"-")
 	if err != nil {
 		return err
 	}
 	for _, entry := range entries {
-		if err := RemoveAll(filepath.Join(t.Path, entry.Name())); err != nil {
-			return err
+		old := filepath.Join(t.Path, entry.Name())
+		if os.Rename(old, filepath.Join(aside, entry.Name())) != nil { // such as a file that is open, on Windows
+			err = errors.Join(err, RemoveAll(old))
 		}
 	}
-	return nil
+	return errors.Join(err, remove(aside))
 }
 
 // Close removes the folder and everything in it.
 func (t *Temp) Close() error {
-	return RemoveAll(t.Path)
+	return remove(t.Path)
+}
+
+// patience is how long the end of a turn, or the app's start and end, waits
+// until files are deleted.
+const patience = 200 * time.Millisecond
+
+var (
+	deleting  atomic.Int32
+	removeAll = RemoveAll // a test makes it slow
+)
+
+// Deleting reports whether such files are still on their way out, so that the
+// disk will soon have more free space than it has now.
+func Deleting() bool { return deleting.Load() != 0 }
+
+// remove deletes folders. That goes on beside the work when it takes longer:
+// a tool can leave many gigabytes in them. What is still there when the app
+// ends goes at its next start.
+func remove(folders ...string) error {
+	done := make(chan error, 1)
+	deleting.Add(1)
+	go func() {
+		defer deleting.Add(-1)
+		var failure error
+		for _, folder := range folders {
+			failure = errors.Join(failure, removeAll(folder))
+		}
+		done <- failure
+	}()
+	select {
+	case err := <-done:
+		return err
+	case <-time.After(patience):
+		return nil
+	}
 }
 
 // RemoveAll deletes path without following a link in it, also one a program
