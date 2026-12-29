@@ -10,7 +10,8 @@ export interface Project {
   rev: number;
   /** Cost profile override; absent or null follows Settings. */
   profile?: ProfileName | null;
-  /** How to open the delivered app: open a file, or run a start command and open its local URL. */
+  /** How to open the delivered app: open a file, or run a start command and open its local URL.
+   * The label is empty when the latest delivery has none, but the app from before still runs. */
   launch?: { kind: 'open' | 'run'; label: string; running?: boolean; url?: string;
     /** The exact start command, only for `run`. Shown before the operator presses the button. */
     command?: string;

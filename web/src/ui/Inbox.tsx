@@ -97,7 +97,7 @@ function Opened({ s, engine, go, onChannel, onOpenAttachment, onMarkUnread, item
     ...messageActions(engine, onMarkUnread, onOpenAttachment, fail),
     favorites: s.reactions,
     project,
-    onLaunch: project?.launch && latest ? launch : undefined,
+    onLaunch: project?.launch?.label && latest ? launch : undefined,
     notOnline: latest ? project?.notOnline : undefined,
     onChooseFolder: () => setChoosing(true),
     answerReceived: q => receivedAnswers(s.messages[item.channelId] ?? []).get(q.id),

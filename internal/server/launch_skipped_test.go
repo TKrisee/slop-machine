@@ -12,6 +12,7 @@ import (
 
 type manualLaunchRecorder struct {
 	targets []store.LaunchTarget
+	running store.LaunchResult
 	err     error
 }
 
@@ -20,9 +21,9 @@ func (r *manualLaunchRecorder) Launch(_ context.Context, target store.LaunchTarg
 	return store.LaunchResult{}, r.err
 }
 
-func (*manualLaunchRecorder) Stop(string) {}
+func (r *manualLaunchRecorder) Stop(string) { r.running = store.LaunchResult{} }
 
-func (*manualLaunchRecorder) Status(string) store.LaunchResult { return store.LaunchResult{} }
+func (r *manualLaunchRecorder) Status(string) store.LaunchResult { return r.running }
 
 func TestExplicitlySkippedCheckPreviewRequiresManualLaunch(t *testing.T) {
 	ctx := t.Context()
@@ -67,5 +68,13 @@ func TestExplicitlySkippedCheckPreviewRequiresManualLaunch(t *testing.T) {
 	apiCall(t, handler, cookie, "POST", "/api/launch", command, 404)
 	if len(controller.targets) != 1 {
 		t.Fatal("latest unknown check reused the previous launch")
+	}
+	// The app of the milestone before runs on, and can still be stopped.
+	controller.running = store.LaunchResult{Running: true, URL: "http://127.0.0.1:4000"}
+	if snapshot := apiCall(t, handler, cookie, "GET", "/api/snapshot", "", 200).Body.String(); !strings.Contains(snapshot, `"launch":{"kind":"run","label":"","running":true,"url":"http://127.0.0.1:4000"}`) {
+		t.Fatalf("the page doesn't know what runs: %s", snapshot)
+	}
+	if apiCall(t, handler, cookie, "POST", "/api/launch/stop", command, 200); controller.running.Running {
+		t.Fatal("it still runs")
 	}
 }

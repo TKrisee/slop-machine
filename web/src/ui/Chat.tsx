@@ -103,7 +103,7 @@ export function Chat({ s, engine, channelId, onChannel, onOpenChannel, onOpenPar
     onReply: setReplyTo,
     onChooseFolder: m => setFolderQuestion(m),
     onDirect: id => setTarget(members.find(x => x.id === id) ?? null),
-    onLaunch: project?.launch ? launch : undefined,
+    onLaunch: project?.launch?.label ? launch : undefined,
     notOnline: project?.notOnline,
     project,
   };
