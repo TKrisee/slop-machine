@@ -24,7 +24,16 @@ func showTrayIcon(open func() error, quit func()) (remove func()) {
 			slog.Warn("could not open the app from its icon", "error", err)
 		}
 	}
-	var shown atomic.Bool
+	var shown, removing atomic.Bool
+	// The icon's window is what Windows asks to close, also when the user signs
+	// out or shuts down. The process may be ended as soon as the window has
+	// answered, so it doesn't until the app has ended by itself.
+	closed := func() {
+		if !removing.Load() {
+			quit()
+			select {}
+		}
+	}
 	ready := func() {
 		shown.Store(true)
 		systray.SetIcon(logo.Icon)
@@ -54,10 +63,11 @@ func showTrayIcon(open func() error, quit func()) (remove func()) {
 			}
 			time.Sleep(time.Second)
 		}
-		systray.Run(ready, nil)
+		systray.Run(ready, closed)
 	}()
 	return func() {
 		if shown.Load() {
+			removing.Store(true)
 			systray.Quit()
 		}
 	}
