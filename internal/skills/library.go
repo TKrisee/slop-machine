@@ -343,9 +343,18 @@ func (l *Library) Upload(files map[string][]byte) error {
 }
 
 // Save keeps what an agent wrote as a skill: a new one, or a new text for the
-// one with that name, whose other files stay.
+// one with that name, whose other files stay. Without a description, the one in
+// the text's own header counts.
 func (l *Library) Save(name, description, text string, more map[string][]byte) error {
 	files, top := map[string][]byte{}, map[string]any{}
+	own, text := split(text)
+	if strings.TrimSpace(description) == "" {
+		var said header
+		if err := yaml.Unmarshal([]byte(own), &said); err != nil {
+			return unreadable(err)
+		}
+		description = said.Description
+	}
 	have, err := l.read(name)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
@@ -370,7 +379,6 @@ func (l *Library) Save(name, description, text string, more map[string][]byte) e
 		return err
 	}
 	maps.Copy(files, more)
-	_, text = split(text)
 	files["SKILL.md"] = join(string(header), text)
 	return errors.Join(l.save(note{Source: Learned}, files), l.tidy())
 }
@@ -385,13 +393,22 @@ func parse(entry []byte) (header, error) {
 	var h header
 	text, _ := split(string(entry))
 	if err := yaml.Unmarshal([]byte(text), &h); err != nil {
-		return h, Refused("The header of this SKILL.md can't be read: " + err.Error())
+		return h, unreadable(err)
 	}
 	h.Description = strings.Join(strings.Fields(h.Description), " ")
-	if !namePattern.MatchString(h.Name) || h.Description == "" {
-		return h, Refused("A SKILL.md starts with a header that gives its name, in lowercase letters, numbers and hyphens, and a description.")
+	switch {
+	case h.Name == "" && h.Description == "":
+		return h, Refused("A SKILL.md starts with a header that gives its name and a description.")
+	case !namePattern.MatchString(h.Name):
+		return h, Refused(fmt.Sprintf("“%s” can't be a skill's name: use lowercase letters, numbers and hyphens, 63 at most.", h.Name))
+	case h.Description == "":
+		return h, Refused("The skill " + h.Name + " has no description: say in one line when to apply it.")
 	}
 	return h, nil
+}
+
+func unreadable(err error) error {
+	return Refused("The header of this SKILL.md can't be read: " + err.Error())
 }
 
 // command reports whether the chat's / menu lists the skill: the app's own

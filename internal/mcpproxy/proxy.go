@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"net/http"
 	"net/url"
@@ -513,6 +514,7 @@ func (s *Session) internalHandler(tool Internal) mcp.ToolHandler {
 		}
 		text, err := tool.Handle(ctx, arguments)
 		if err != nil {
+			slog.Debug("a tool of the app's answered with an error", "tool", tool.Name, "error", err)
 			return refusal(err.Error()), nil
 		}
 		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: text}}}, nil

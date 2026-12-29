@@ -195,6 +195,21 @@ func TestAgentsLeaveArchivedAndPublishedSkillsAlone(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
+	for _, wrong := range []struct{ name, text, says string }{
+		{"new-one", "without one", "description"},
+		{"new-one", "---\nname: new-one\ndescription: Apply when: always\n---\ntext", "header"},
+		{"New One", "---\nname: new-one\ndescription: Mine\n---\ntext", "lowercase"},
+	} {
+		if err := library.Save(wrong.name, "", wrong.text, nil); err == nil || !strings.Contains(err.Error(), wrong.says) {
+			t.Errorf("the answer to %+v: %v", wrong, err)
+		}
+	}
+	if err := library.Save("whole", "", "---\nname: whole\ndescription: Apply when it is whole\n---\nthe text", nil); err != nil {
+		t.Fatal(err)
+	}
+	if skill, _ := get(t, library, "whole"); skill.Description != "Apply when it is whole" {
+		t.Fatalf("the description in its own header is lost: %+v", skill)
+	}
 	const description = `Apply when: a "quoted" case`
 	if err := library.Save("new-one", description, "first", nil); err != nil {
 		t.Fatal(err)

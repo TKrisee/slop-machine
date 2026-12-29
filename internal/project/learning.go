@@ -46,7 +46,7 @@ func (e *Engine) skillTool(projectID string) mcpproxy.Internal {
 			"properties": map[string]any{
 				"name":        text("The skill's name, in lowercase letters, numbers and hyphens."),
 				"description": text("When to apply it, in one line. The library's list shows only this."),
-				"text":        text("The whole text of its SKILL.md."),
+				"text":        text("The whole text of its SKILL.md, with or without the header."),
 				"out_of_use":  map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Names of learned skills this one replaces. Without a name and a text: the ones the customer doesn't want any more."},
 				"learned":     text("What every project does from now on because of this, in one plain sentence. The chat shows it to the customer."),
 				"files":       filesArgument,
