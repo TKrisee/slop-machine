@@ -120,11 +120,12 @@ export function SettingsView({ s, engine, update, projectId, openProject, go }: 
   const failed = u?.install?.step === 'failed';
   // A computer that helps needs its main one's version.
   const main = s.computers?.main, download = !main ? u?.url ?? RELEASES : main.state === 'outdated' && RELEASES.replace('latest', `tag/${main.version}`);
-  const [headline, detail] = updateWords(u, s.computers?.main?.name, (s.computers?.computers.length ?? 0) > 1);
+  const others = (s.computers?.computers.length ?? 0) > 1;
+  const [headline, detail] = updateWords(u, main?.name, others);
   const panels: Record<SettingsTab, preact.JSX.Element> = {
     general: <>
       <section class="sectionbox"><h2>Work</h2>
-        <div class="setting"><div><h2>Worker limit</h2><p>How many workers can work at once, in all projects{(s.computers?.computers.length ?? 0) > 1 && ' and on all computers'} together.{given > 0 && ` The projects’ own limits take ${given} of them.`}</p></div>
+        <div class="setting"><div><h2>Worker limit</h2><p>How many workers can work at once, in all projects{others && ' and on all computers'} together.{given > 0 && ` The projects’ own limits take ${given} of them.`}</p></div>
           <NumberField label="Worker limit" value={st.workerLimit} min={Math.max(1, given)} max={64} unit={n => n === 1 ? 'worker' : 'workers'}
             onChange={n => save({ workerLimit: n }, 'Worker limit')} /></div>
         <div class="setting"><div><h2>Agent chatter</h2><p>How much the agents write on their own. They always answer you.</p></div>
@@ -191,9 +192,10 @@ export function SettingsView({ s, engine, update, projectId, openProject, go }: 
         <div class="setting"><div><h2>Keep the computer awake while working</h2><p>Only while agents work. Closing the lid still puts it to sleep.</p></div>
           <Switch on={st.keepAwake} label="Keep the computer awake" set={v => void save({ keepAwake: v }, 'Keep awake')} /></div>
         <div class="setting"><div><h2>Debug logs</h2>
-          <p>For finding a fault. Everything the app and its agents do goes into files on this computer, and each file goes after three days. They hold your projects' content, so send them only to someone you trust.</p></div>
+          <p>For finding a fault. Everything the app and its agents do{others && ', also on your other computers,'} goes into files on this computer, and each file goes after three days.{main && ` The switch on ${main.name} counts here too, and the files also go there.`} They hold your projects' content, so send them only to someone you trust.</p></div>
           <div class="btnrow"><button type="button" class="bt" onClick={() => { setProblem(''); engine.openDebugLogs().catch(e => setProblem(e instanceof Error ? e.message : 'Could not open the folder')); }}>Open the folder</button>
             {st.debugFlag ? <span class="pill ok" title="It was started with --debug">On for this run</span>
+              : main ? <span class={`pill ${st.debugLogs ? 'ok' : ''}`}>{st.debugLogs ? 'On' : 'Off'}</span>
               : <Switch on={st.debugLogs} label="Debug logs" set={v => void save({ debugLogs: v }, 'Debug logs')} />}</div></div>
         <div class="setting"><div><h2>Stop Slop Machine</h2><p>{quit ? 'Slop Machine has stopped. You can close this page.' : 'Agents stop too. Their work goes on when you open the app again.'}</p></div>
           <button type="button" class="bt" disabled={quit} onClick={() => void engine.quit().then(() => setQuit(true), () => setProblem('Could not stop'))}>Stop</button></div>

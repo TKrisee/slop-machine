@@ -104,11 +104,12 @@ type (
 		attemptID
 		Last checks.Result
 	}
-	// doing is for the other computer's own pages. A later one has a higher
-	// number.
+	// doing is for the other computer's own pages, and says whether it writes
+	// debug logs. A later one has a higher number.
 	doing struct {
 		Number int
 		Work   []store.Work
+		Logs   bool
 	}
 )
 
@@ -149,6 +150,13 @@ type (
 	work struct {
 		attemptID
 		Commit string
+	}
+	// log is what the other computer wrote in one of its debug logs, from At on.
+	// The answer is where the copy here ends then.
+	log struct {
+		Name string
+		At   int64
+		More []byte
 	}
 	// call is an agent's of one of the engine's tools ("tool"), or of a web
 	// server's. The session's turnOf asks which those are ("offers").

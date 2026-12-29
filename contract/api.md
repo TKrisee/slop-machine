@@ -104,7 +104,8 @@ The launch link carries a one-time token in the `#t=` fragment. The app opens it
 | `reservePct` | per provider `codex`, `claude`: 0–100 (5) |
 | `switchWorkersOnLimit` | boolean (true) |
 | `startOnLogin`, `keepAwake`, `checkUpdates` | boolean (true) |
-| `allowPush`, `debugLogs` | boolean (false) |
+| `allowPush` | boolean (false) |
+| `debugLogs` | boolean (false). A computer that belongs to another takes over that one's |
 | `port` | 1024–65535 (47800), used from the next start |
 | `projectsDir` | folder (`~/Slop Machine Projects`) |
 | `backupFolder` | the folder for daily backups, or an empty one for none (none) |

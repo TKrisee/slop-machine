@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"maps"
 	"net"
 	"net/http"
@@ -28,6 +29,7 @@ import (
 	"github.com/TKrisee/slop-machine/internal/costprofile"
 	"github.com/TKrisee/slop-machine/internal/credential"
 	"github.com/TKrisee/slop-machine/internal/credential/credentialtest"
+	"github.com/TKrisee/slop-machine/internal/debug"
 	"github.com/TKrisee/slop-machine/internal/gittest"
 	"github.com/TKrisee/slop-machine/internal/link"
 	"github.com/TKrisee/slop-machine/internal/mcpproxy"
@@ -1311,6 +1313,93 @@ func TestWhatThePagesShow(t *testing.T) {
 	// Its agents stop when the main computer is away for long.
 	o.cable.set(true)
 	eventually(t, "nothing is done there any more", func() bool { return len(o.helper.View().Computers[0].Work) == 0 })
+}
+
+// It doesn't run beside others, as there is one log in a process: here it is
+// the helping computer's, with the copies of the main one below it.
+func TestTheDebugLogsComeToTheMainComputer(t *testing.T) {
+	usual := slog.Default()
+	if err := debug.Open(t.TempDir(), "v0", false); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		slog.SetDefault(usual)
+		if err := debug.Turn(false); err != nil {
+			t.Error(err)
+		}
+	})
+	write := func(name, text string) {
+		t.Helper()
+		file, err := os.OpenFile(filepath.Join(debug.Folder(), name), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = file.WriteString(text)
+		if err := errors.Join(err, file.Close()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const before = "20261229-010101.001-worker-1.jsonl"
+	if err := os.Mkdir(debug.Folder(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	write(before, strings.Repeat("what it did\n", 250_000)) // more than goes at once
+	write("notes.txt", "the owner's")
+	o := newOffice(t)
+	_, helper := o.helper.ends()
+	arrived := func(what string) {
+		t.Helper()
+		eventually(t, what, func() bool {
+			for _, own := range debug.Logs() {
+				copies, _ := filepath.Glob(filepath.Join(debug.Folder(), "*", own.Name()))
+				if len(copies) != 1 || fileIn(t, copies[0]) != fileIn(t, debug.Folder(), own.Name()) {
+					return false
+				}
+			}
+			return true
+		})
+	}
+	arrived("what was written before the conversation is there")
+	saved := func(on bool) {
+		t.Helper()
+		eventually(t, "the other computer has the main one's switch", func() bool {
+			settings, err := o.helper.bench.Store.Settings(t.Context())
+			return err == nil && settings.DebugLogs == on && debug.On() == on
+		})
+	}
+	if err := debug.Turn(true); err != nil {
+		t.Fatal(err)
+	}
+	o.main.update()
+	saved(true)
+	slog.Debug("into an open file")
+	if err := helper.sendNew(helper.client.Peer(), map[string]int64{}); err != nil {
+		t.Fatal(err)
+	}
+	arrived("the new line is there")
+	o.cable.set(true)
+	eventually(t, "the conversation is over", func() bool { return helper.client.Peer() == nil })
+	write(before, "while it was away\n")
+	if err := debug.Turn(false); err != nil {
+		t.Fatal(err)
+	}
+	o.cable.set(false)
+	arrived("the rest follows")
+	saved(false)
+	if _, err := helper.doing(t.Context(), helper.client.Peer(), doing{Number: 1000, Logs: true}); err != nil {
+		t.Fatal(err)
+	}
+	saved(true)
+	if copies, _ := filepath.Glob(filepath.Join(debug.Folder(), "*", "notes.txt")); len(copies) != 0 {
+		t.Errorf("a file that is no log went over: %v", copies)
+	}
+	from := &link.Peer{Paired: link.Paired{Name: "../The Studio's PC", Fingerprint: "0a1b2c3d4e"}}
+	for _, room := range []bool{false, true} {
+		end, err := (&Computers{disk: room}).collect(t.Context(), from, log{before, 0, []byte("x")})
+		if _, missing := os.Stat(filepath.Join(debug.Folder(), "-The-Studio-s-PC-0a1b2c", before)); (err == nil) != room || (end == 1) != room || (missing == nil) != room {
+			t.Errorf("room %v: ends at %d, %v, %v", room, end, err, missing)
+		}
+	}
 }
 
 func TestNobodyWorksWithAnotherAccount(t *testing.T) {

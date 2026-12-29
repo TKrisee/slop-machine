@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -21,6 +22,7 @@ import (
 	"github.com/TKrisee/slop-machine/internal/bench"
 	"github.com/TKrisee/slop-machine/internal/checkscratch"
 	"github.com/TKrisee/slop-machine/internal/costprofile"
+	"github.com/TKrisee/slop-machine/internal/debug"
 	"github.com/TKrisee/slop-machine/internal/link"
 	"github.com/TKrisee/slop-machine/internal/mcpproxy"
 	"github.com/TKrisee/slop-machine/internal/transfer"
@@ -134,6 +136,20 @@ func (c *Computers) Clean(live []string) {
 func (c *Computers) hear(_ context.Context, from *link.Peer, said about) (none, error) {
 	c.note(from, said, false)
 	return none{}, nil
+}
+
+var unnamable = regexp.MustCompile(`[^\pL\pN]+`)
+
+// collect adds to the copy of another computer's debug log, in a folder with
+// that computer's name. While the disk here is too full, nothing is added.
+func (c *Computers) collect(_ context.Context, from *link.Peer, said log) (int64, error) {
+	c.mu.Lock()
+	room := c.disk
+	c.mu.Unlock()
+	if !room {
+		return 0, errors.New("the disk is too full")
+	}
+	return debug.Collect(unnamable.ReplaceAllString(plain(from.Name, 80), "-")+"-"+from.Fingerprint[:6], said.Name, said.At, said.More)
 }
 
 // left takes a computer out of the list that has disconnected itself: it comes

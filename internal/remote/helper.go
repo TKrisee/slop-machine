@@ -28,6 +28,7 @@ import (
 	"github.com/TKrisee/slop-machine/internal/bench"
 	"github.com/TKrisee/slop-machine/internal/checks"
 	"github.com/TKrisee/slop-machine/internal/costprofile"
+	"github.com/TKrisee/slop-machine/internal/debug"
 	"github.com/TKrisee/slop-machine/internal/link"
 	"github.com/TKrisee/slop-machine/internal/mcpproxy"
 	"github.com/TKrisee/slop-machine/internal/platform"
@@ -54,6 +55,7 @@ type helper struct {
 	making sync.RWMutex // folders, which cleaning up must not take for leftovers
 	noting sync.Mutex   // files for agents, one after the other
 	stamps map[string]string
+	shows  sync.Mutex // one change of shown after the other
 	shown  doing      // as the pages have it, guarded by Computers.mu
 	by     *link.Peer // the conversation that said it; so is this
 	gone   bool       // the main computer has removed this one; and this
@@ -209,6 +211,7 @@ func (h *helper) tellAbout() {
 // takes it up again, or has it done elsewhere.
 func (h *helper) watch(peer *link.Peer) {
 	slog.Info("connected to the main computer")
+	go h.sendLogs(peer)
 	<-peer.Done()
 	slog.Info("the connection to the main computer has ended")
 	h.endAll(func(j *job) bool { return j.peer == peer })
@@ -395,14 +398,84 @@ func (h *helper) finish(ctx context.Context, _ *link.Peer, in attemptID) (none, 
 	return none{}, err
 }
 
-func (h *helper) doing(_ context.Context, from *link.Peer, now doing) (none, error) {
+func (h *helper) doing(ctx context.Context, from *link.Peer, now doing) (none, error) {
+	h.shows.Lock()
+	defer h.shows.Unlock()
 	h.c.mu.Lock()
-	if from != h.by || now.Number > h.shown.Number {
+	fresh := from != h.by || now.Number > h.shown.Number
+	if fresh {
 		h.shown, h.by = now, from
 	}
 	h.c.mu.Unlock()
 	h.c.update()
+	if fresh {
+		if err := h.writeLogs(ctx, now.Logs); err != nil {
+			slog.Warn("could not turn the debug logs on or off", "error", err)
+		}
+	}
 	return none{}, nil
+}
+
+// writeLogs has this computer write debug logs while its main one does. That is
+// saved, so that they also have what the app does here before it is connected.
+func (h *helper) writeLogs(ctx context.Context, on bool) error {
+	settings, err := h.c.store.Settings(ctx)
+	if err == nil && settings.DebugLogs != on {
+		_, err = h.c.store.UpdateSettingsWithCatalog(ctx, store.SettingsPatch{DebugLogs: &on}, nil)
+	}
+	return errors.Join(err, debug.Turn(on))
+}
+
+// sendLogs keeps the main computer's copies of the debug logs here up to date
+// during a conversation, also of those from before it. Only one piece is on its
+// way at a time, so that what the agents say never waits long.
+func (h *helper) sendLogs(peer *link.Peer) {
+	sent := map[string]int64{} // where the copies end
+	for {
+		wait := measureEvery
+		if err := h.sendNew(peer, sent); err != nil && !errors.Is(err, bench.ErrAway) {
+			slog.Warn("could not send the debug logs to the main computer", "error", err)
+			wait = time.Minute
+		}
+		select {
+		case <-peer.Done():
+			return
+		case <-time.After(wait):
+		}
+	}
+}
+
+func (h *helper) sendNew(peer *link.Peer, sent map[string]int64) error {
+	for _, one := range debug.Logs() {
+		name := one.Name()
+		at, known := sent[name]
+		for !known || at < one.Size() {
+			var more []byte
+			if known { // or it asks first
+				var err error
+				if more, err = part(filepath.Join(debug.Folder(), name), at); err != nil {
+					return err
+				}
+			}
+			// It ends with the conversation, which is after the app begins to end.
+			end, err := ask[int64](context.Background(), peer, "log", log{name, at, more}, nil)
+			if err != nil {
+				return err
+			}
+			at, known, sent[name] = end, true, end
+		}
+	}
+	return nil
+}
+
+// part reads a piece of a file.
+func part(path string, at int64) ([]byte, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	return io.ReadAll(io.NewSectionReader(file, at, 256<<10))
 }
 
 func (h *helper) removed(context.Context, *link.Peer, none) (none, error) {

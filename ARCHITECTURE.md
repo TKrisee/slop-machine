@@ -54,7 +54,9 @@ To read what a Claude worker did, for example:
 jq -r 'select(.from.type?=="assistant") | .at + " " + (.from.message.content[] | .text // .thinking // (.name + " " + (.input|tostring)))' debug/*-worker-*.jsonl
 ```
 
-What is older than three days goes when the app starts or an agent does. The files hold the project's content, so keep them to yourself. Keys and the account's email address are left out. New code logs with `slog.Debug`, or `defer debug.Took(…)(&err)` for a step.
+The main computer also has the logs of the others, each computer's in `debug/<its name>-<its ID's first letters>/`. A helping computer writes them while the main one does, which it hears with every `doing` and saves as its own setting, so that its next start is in them too. Every five seconds it sends what is new (`sendLogs` in `internal/remote/helper.go`), one small piece at a time between the agents' messages. In each conversation it first asks where the main computer's copy of a log ends, so what was written during a break or a restart follows. While the main computer's disk is too full, the logs wait.
+
+What is older than three days goes when the app starts or an agent does, on every computer. The files hold the project's content, so keep them to yourself. Keys and the account's email address are left out. New code logs with `slog.Debug`, or `defer debug.Took(…)(&err)` for a step.
 
 ### The data folder
 
@@ -609,7 +611,7 @@ One installation is the main one, with the projects, and others can belong to it
 - An attempt is one part's folder there. `Worktree.On` and the name in `Worktree.GitDir` find it again after either app was started anew, so nothing else is saved. When its work is over, the helper removes it (`drop`), and tries again with growing pauses while a program there still holds it. After each check and turn the work comes over and stays on an archive ref here (`workspace.LastWork`). A turn ends here only once its work has come, unless it was stopped, and what was packed for the customer comes with the check.
 - When the connection is gone for longer than `link` bridges, everything ends with `bench.ErrAway`, also in the engine's calls, and the agents there stop. That is also so five seconds after the app begins to end, so that it doesn't wait for a computer that has just gone away. `Resume` takes the folder up again, and the other computer hears which submodules the part may write in now. `Save` has it send what a stopped turn kept back. `bench.ErrGone` means it isn't there, and a new one anywhere goes on from the last commit (`Job.Commit`).
 
-What comes from another computer counts only for the attempts it was given, and is checked, cut and shown as plain text.
+What comes from another computer counts only for the attempts it was given, and is checked, cut and shown as plain text. Its debug logs only go into its own folder of them, under the names that `debug.create` gives, and nothing reads them.
 
 The app doesn't wait for the connection when it starts, because the system may ask the operator first whether it can read its key. Until then the others count as away.
 

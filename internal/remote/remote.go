@@ -33,6 +33,7 @@ import (
 
 	"github.com/TKrisee/slop-machine/internal/bench"
 	"github.com/TKrisee/slop-machine/internal/credential"
+	"github.com/TKrisee/slop-machine/internal/debug"
 	"github.com/TKrisee/slop-machine/internal/link"
 	"github.com/TKrisee/slop-machine/internal/store"
 	"github.com/TKrisee/slop-machine/internal/transfer"
@@ -204,7 +205,7 @@ func (c *Computers) listening(ctx context.Context) (*link.Main, error) {
 	if main, _ := c.ends(); main != nil {
 		return main, nil
 	}
-	own, err := c.link(ctx, map[string]link.Handler{"about": handler(c.hear), "work": handler(c.arrived), "tool": handler(c.tool), "offers": handler(c.offers), "left": handler(c.left)}, c.begin)
+	own, err := c.link(ctx, map[string]link.Handler{"about": handler(c.hear), "work": handler(c.arrived), "tool": handler(c.tool), "offers": handler(c.offers), "left": handler(c.left), "log": handler(c.collect)}, c.begin)
 	if err != nil {
 		return nil, err
 	}
@@ -492,8 +493,11 @@ func (c *Computers) update() {
 		c.listed = make(chan struct{})
 	}
 	for id, there := range c.others {
-		if work := c.workOn(id); there.peer != nil && !reflect.DeepEqual(there.told.Work, work) {
-			there.told = doing{there.told.Number + 1, work}
+		told := there.told
+		told.Work, told.Logs = c.workOn(id), debug.On()
+		if there.peer != nil && (told.Number == 0 || !reflect.DeepEqual(there.told, told)) {
+			told.Number++
+			there.told = told
 			go func(peer *link.Peer, told doing) { _, _ = ask[none](c.ctx, peer, "doing", told, nil) }(there.peer, there.told)
 		}
 	}

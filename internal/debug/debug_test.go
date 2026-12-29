@@ -114,3 +114,46 @@ func TestTheFlagKeepsTheLogsOnAndOldOnesGo(t *testing.T) {
 		t.Fatalf("an old log stayed (%v), or the switch beat the flag: %v", err, logged(t, "*-app.log"))
 	}
 }
+
+func TestAnotherComputersLogsHaveTheirOwnFolder(t *testing.T) {
+	folder := openIn(t, true)
+	const name = "20261229-192452.170-worker-3.jsonl"
+	collect := func(at int64, more string, want int64) {
+		t.Helper()
+		if end, err := Collect("Studio-0a1b2c", name, at, []byte(more)); err != nil || end != want {
+			t.Fatalf("the copy ends at %d, not %d: %v", end, want, err)
+		}
+	}
+	collect(0, "", 0)
+	collect(0, "one\n", 4)
+	collect(0, "one\ntwo\n", 4) // what is here doesn't come twice
+	collect(4, "two\n", 8)
+	copied := filepath.Join(folder, "Studio-0a1b2c", name)
+	if data, err := os.ReadFile(copied); err != nil || string(data) != "one\ntwo\n" {
+		t.Fatalf("the copy: %q, %v", data, err)
+	}
+	for _, name := range []string{"../" + name, name + "/../x", "x/" + name, `..\` + name, "notes.txt", ""} {
+		if _, err := Collect("Studio-0a1b2c", name, 0, []byte("x")); err == nil {
+			t.Errorf("%q was taken", name)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(folder, "notes.txt"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// The computer was asleep for days: the log goes on after that.
+	if err := os.Chtimes(app.Load().Name(), time.Time{}, time.Now().Add(-kept-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if own := Logs(); len(own) != 1 || !strings.HasSuffix(own[0].Name(), "-app.log") {
+		t.Fatalf("own logs: %v", own)
+	}
+	for _, old := range []string{copied, filepath.Dir(copied)} {
+		if err := os.Chtimes(old, time.Time{}, time.Now().Add(-kept-time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		Logs()
+		if _, err := os.Stat(old); err == nil {
+			t.Fatalf("%s stayed after three days", old)
+		}
+	}
+}

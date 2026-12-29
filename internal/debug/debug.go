@@ -6,6 +6,7 @@ package debug
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -59,7 +60,7 @@ func Open(data, appVersion string, flag bool) error {
 	level.Set(nothing)
 	slog.SetDefault(slog.New(slog.NewMultiHandler(slog.NewTextHandler(os.Stderr, nil),
 		slog.NewTextHandler(appLog{}, &slog.HandlerOptions{Level: &level}))))
-	tidy()
+	tidy(folder)
 	return Turn(false)
 }
 
@@ -75,7 +76,7 @@ func Turn(on bool) error {
 	case !on:
 		level.Set(nothing)
 		app.Store(nil)
-		return log.Close()
+		return finish(log)
 	}
 	if err := os.MkdirAll(folder, 0o700); err != nil {
 		return err
@@ -89,6 +90,9 @@ func Turn(on bool) error {
 	slog.Debug("the debug logs are on", "version", version, "system", runtime.GOOS+"/"+runtime.GOARCH)
 	return nil
 }
+
+// On says whether the logs are being written.
+func On() bool { return app.Load() != nil }
 
 // Flagged says whether this run was started with --debug.
 func Flagged() bool { return flagged }
@@ -107,17 +111,82 @@ func (appLog) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
+// inUse has the paths of the logs that are open. They stay however old they
+// are: a computer can be asleep for days and then go on.
+var inUse sync.Map
+
 func create(name string) (*os.File, error) {
-	return os.OpenFile(filepath.Join(folder, time.Now().Format(stamp)+"-"+name), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	path := filepath.Join(folder, time.Now().Format(stamp)+"-"+name)
+	inUse.Store(path, true)
+	return os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 }
 
-func tidy() {
+func finish(log *os.File) error {
+	inUse.Delete(log.Name())
+	return log.Close()
+}
+
+func tidy(folder string) {
 	files, _ := os.ReadDir(folder)
 	for _, file := range files {
-		if info, err := file.Info(); err == nil && time.Since(info.ModTime()) > kept {
-			_ = os.Remove(filepath.Join(folder, file.Name()))
+		path := filepath.Join(folder, file.Name())
+		if file.IsDir() { // another computer's: it goes once it is empty
+			tidy(path)
+		}
+		_, open := inUse.Load(path)
+		if info, err := file.Info(); err == nil && !open && time.Since(info.ModTime()) > kept {
+			_ = os.Remove(path)
 		}
 	}
+}
+
+// created is what create calls a log.
+var created = regexp.MustCompile(`^\d{8}-\d{6}\.\d{3}-[a-z0-9-]+\.(log|jsonl)$`)
+
+// Logs lists the logs that this computer wrote.
+func Logs() (logs []os.FileInfo) {
+	tidy(folder)
+	files, _ := os.ReadDir(folder)
+	for _, file := range files {
+		if created.MatchString(file.Name()) {
+			// What Windows lists of a file that is being written is old.
+			if info, err := os.Stat(filepath.Join(folder, file.Name())); err == nil {
+				logs = append(logs, info)
+			}
+		}
+	}
+	return logs
+}
+
+var collecting sync.Mutex
+
+// Collect adds what another computer wrote in one of its logs, from at on, to
+// the copy in that computer's folder here, unless the copy ends elsewhere. It
+// returns where the copy ends now.
+func Collect(computer, name string, at int64, more []byte) (int64, error) {
+	if !created.MatchString(name) {
+		return 0, errors.New("that isn't the name of a log")
+	}
+	collecting.Lock()
+	defer collecting.Unlock()
+	path := filepath.Join(folder, computer, name)
+	if _, err := os.Stat(path); err != nil {
+		tidy(folder)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return 0, err
+	}
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		return 0, err
+	}
+	defer file.Close()
+	end, err := file.Seek(0, io.SeekEnd)
+	if err != nil || end != at {
+		return end, err
+	}
+	added, err := file.Write(more)
+	return end + int64(added), err
 }
 
 // Took logs a step once it is over, with its error:
@@ -172,7 +241,7 @@ type Transcript struct {
 
 // NewTranscript is the transcript of one process, with what it is about.
 func NewTranscript(name string, about any) *Transcript {
-	tidy()
+	tidy(folder)
 	t := &Transcript{name: fmt.Sprintf("%s-%d.jsonl", name, count.Add(1))}
 	t.out, t.errs = side{t: t, name: "from"}, side{t: t, name: "error"}
 	t.about, _ = json.Marshal(about)
@@ -190,7 +259,7 @@ func (t *Transcript) open() {
 		return
 	}
 	if t.log = log; t.file != nil {
-		_ = t.file.Close()
+		_ = finish(t.file)
 		t.file = nil
 	}
 	if log == nil {
@@ -279,7 +348,7 @@ func (t *Transcript) Close(err error) {
 	}
 	if t.file != nil {
 		slog.Debug("agent process ended", "transcript", t.file.Name(), "error", err)
-		_ = t.file.Close()
+		_ = finish(t.file)
 		t.file = nil
 	}
 }
