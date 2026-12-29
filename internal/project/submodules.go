@@ -2,7 +2,6 @@ package project
 
 import (
 	"fmt"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -43,15 +42,6 @@ func validateSubmodulePart(repo workspace.Project, part partSpec) error {
 
 func selectedSubmodules(part partSpec) []string {
 	return append(slices.Clone(part.Submodules), part.ReadSubmodules...)
-}
-
-func submoduleReviewContext(delivery workspace.Delivery) string {
-	out := ""
-	for _, child := range delivery.Children {
-		out += fmt.Sprintf("\nSubmodule %s: pointer %s -> %s. Review its changed files under %s.",
-			child.Path, child.Parent, child.Candidate, filepath.Join(delivery.Worktree.Path, child.Path))
-	}
-	return out
 }
 
 // workerSubmoduleContext names the project's submodules and what the part may

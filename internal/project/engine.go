@@ -546,7 +546,9 @@ func (e *Engine) Run(stop context.Context) (runErr error) {
 				e.activeMu.Unlock()
 				if handed {
 					delete(failed, state.ProjectID)
-					start(key, state.ProjectID, true, func(jobCtx context.Context) error { return e.applyHanded(jobCtx, state) })
+					start(key, state.ProjectID, true, func(jobCtx context.Context) error {
+						return e.dropElsewhere(jobCtx, state, e.applyHanded(jobCtx, state))
+					})
 					continue
 				}
 				// A milestone's parts go on beside the Lead's answers, also after a

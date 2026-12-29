@@ -1888,7 +1888,7 @@ func TestAPartElsewhereGoesOnAfterAStopAndARestart(t *testing.T) {
 // there. A computer that is away removes it later by itself.
 func TestFoldersElsewhereGoWithThePartAndTheProject(t *testing.T) {
 	t.Parallel()
-	for _, how := range []string{"plan", "remove", "remove while it is away"} {
+	for _, how := range []string{"plan", "plan after a stop", "remove", "remove while it is away"} {
 		t.Run(how, func(t *testing.T) {
 			t.Parallel()
 			began := make(chan struct{}, 2)
@@ -1903,7 +1903,11 @@ func TestFoldersElsewhereGoWithThePartAndTheProject(t *testing.T) {
 			runEngine(t, p.engine)
 			next(t, began)
 			want := 1
-			if how == "plan" {
+			if strings.HasPrefix(how, "plan") {
+				if how != "plan" { // nobody is at work then
+					press(t, p.engine, p.state.ProjectID, "stop")
+					waitFor(t, "the stop", func() bool { return loadState(t, p.engine, p.state.ChannelID).Control == "stop" })
+				}
 				p.engine.hand(p.state.ChannelID, func(ctx context.Context, s *projectState) error {
 					next := s.Plan
 					part := next.Parts[0]
@@ -1912,8 +1916,10 @@ func TestFoldersElsewhereGoWithThePartAndTheProject(t *testing.T) {
 					applyRevision(s, next)
 					return p.engine.projectPlan(ctx, s)
 				})
-				waitFor(t, "the new part", func() bool { return loadState(t, p.engine, p.state.ChannelID).Completed["p-new"].ID != "" })
-				want = 2
+				if how == "plan" {
+					waitFor(t, "the new part", func() bool { return loadState(t, p.engine, p.state.ChannelID).Completed["p-new"].ID != "" })
+					want = 2
+				}
 			} else {
 				if how != "remove" {
 					pc.leave(0)

@@ -43,10 +43,23 @@ func (e *Engine) reconcileCleanup(ctx context.Context) error {
 // delivery or check uses any more. Git lists them, and a worker's unsaved
 // work is saved on an archive ref first.
 func (e *Engine) flushCleanup(ctx context.Context, s *projectState) error {
+	_ = e.dropElsewhere(ctx, s, nil)
 	if e.testing(s.ProjectID) {
 		return nil // the state doesn't name the Tester's folders; a later cleanup catches up
 	}
 	return e.cleanCopies(ctx, s, s.liveCopies())
+}
+
+// dropElsewhere removes what a new plan has no use for any more on other
+// computers, where Git here doesn't list it: once nobody works, and only when
+// saving the plan went well.
+func (e *Engine) dropElsewhere(ctx context.Context, s *projectState, saved error) error {
+	for _, old := range s.left {
+		if saved == nil && old.Attempt.On != "" {
+			e.dropCopy(ctx, s, old.Attempt)
+		}
+	}
+	return saved
 }
 
 // cleanCopies removes every folder of the project's that live doesn't name.

@@ -237,5 +237,6 @@ func (e *Engine) repairWorkFailure(ctx context.Context, s *projectState, cause e
 	if err != nil {
 		return true, err
 	}
-	return true, e.applyLead(ctx, s, output, leadSource{key: fmt.Sprintf("repair:%d:%d", s.Plan.Revision, s.Repairs), messages: at.heard})
+	err = e.applyLead(ctx, s, output, leadSource{key: fmt.Sprintf("repair:%d:%d", s.Plan.Revision, s.Repairs), messages: at.heard})
+	return true, e.dropElsewhere(ctx, s, err)
 }
