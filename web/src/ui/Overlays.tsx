@@ -97,10 +97,10 @@ export function Viewer({ items: opened, index, list, onClose, onJump }: {
   useEffect(() => {
     setText(null); setZoom(false);
     if (!a || (a.kind !== 'text' && a.kind !== 'csv' && a.kind !== 'code')) return;
-    // A response for a file the viewer has moved away from is dropped, and its request cancelled.
+    // Only the beginning of a large file. A response for one the viewer has moved away from is dropped, and its request cancelled.
     let current = true;
     const abort = new AbortController();
-    fetch(a.url, { signal: abort.signal }).then(r => r.text())
+    fetch(a.url, { signal: abort.signal, headers: { Range: 'bytes=0-799999' } }).then(r => r.text())
       .then(t => { if (current) setText(t.slice(0, 200_000)); })
       .catch(() => { if (current) setText('Could not load the file.'); });
     return () => { current = false; abort.abort(); };

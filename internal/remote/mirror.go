@@ -2,6 +2,8 @@ package remote
 
 import (
 	"cmp"
+	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io/fs"
@@ -18,16 +20,19 @@ import (
 )
 
 // mirror gives agents on another computer the files that texts for them name by
-// their paths on this one: the project's context packet and what came with chat
-// messages. No other file goes over for being named, as a text can have that
-// computer's own words in it. Skills do for the session they were picked for.
+// their paths on this one: the project's context packet, what came with chat
+// messages, and what the operator wrote about there. No other file goes over for
+// being named, as a text can have that computer's own words in it. Skills do for the session they were picked for.
 // A file goes over again when it has changed. In the texts its path there takes
 // the place of the one here.
 type mirror struct {
 	here  string // the project's folder for its agents
 	there string // the one on the other computer, with / on every system, as JSON and the shell take it
+	// written lists the files that the operator wrote about (store.WrittenPaths).
+	written func(context.Context) ([]string, error)
 
 	mu    sync.Mutex
+	big   []string                // what written said last
 	files map[string]mirroredFile // by name there, with /
 	paths *strings.Replacer       // from the paths here to those there
 }
@@ -42,15 +47,20 @@ var named = []string{"context.json", "files"}
 const largestText = 16 << 20
 
 // tell makes a text one for the other computer.
-func (m *mirror) tell(text string) (told, error) {
-	said, _, err := m.give(text, nil)
+func (m *mirror) tell(ctx context.Context, text string) (told, error) {
+	said, _, err := m.give(ctx, text, nil)
 	return said, err
 }
 
 // give does so with skills, and returns them with their paths there.
-func (m *mirror) give(text string, picks []skills.Skill) (said told, given []skill, err error) {
+func (m *mirror) give(ctx context.Context, text string, picks []skills.Skill) (said told, given []skill, err error) {
+	written, err := m.written(ctx)
+	if err != nil {
+		return said, nil, err
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.big = written
 	next := map[string]mirroredFile{}
 	for name, file := range m.files { // an agent may open one again that an earlier text named
 		if err := m.add(next, name, file.path); err != nil {
@@ -87,6 +97,17 @@ func (m *mirror) find(files map[string]mirroredFile, text string) error {
 		_, rest, found := strings.Cut(text, here)
 		for ; found; _, rest, found = strings.Cut(rest, here) {
 			if err := m.follow(files, "", rest); err != nil {
+				return err
+			}
+		}
+	}
+	for _, file := range m.big {
+		if !strings.Contains(text, file) && !strings.Contains(text, inJSON(file)) {
+			continue
+		}
+		if opened, err := os.Open(file); err == nil { // else no agent here could use it either
+			_ = opened.Close()
+			if err := m.add(files, fmt.Sprintf("written/%x/%s", sha256.Sum256([]byte(file)), nameThere(filepath.Dir(file), file)), file); err != nil {
 				return err
 			}
 		}

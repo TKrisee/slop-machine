@@ -419,6 +419,51 @@ func fileIn(t *testing.T, path ...string) string {
 	return string(data)
 }
 
+// A file that the operator wrote about goes over when a text names it, and no
+// other one does.
+func TestAWrittenFileGoesOver(t *testing.T) {
+	t.Parallel()
+	o := newOffice(t)
+	folder := t.TempDir()
+	gittest.Write(t, folder, "My film.mov", "a film")
+	gittest.Write(t, folder, "private.txt", "private")
+	gittest.Write(t, folder, "gone.txt", "gone")
+	film, private, gone := filepath.Join(folder, "My film.mov"), filepath.Join(folder, "private.txt"), filepath.Join(folder, "gone.txt")
+	if sent, err := o.main.bench.Store.Send(t.Context(), store.SendInput{ClientID: "film", ChannelID: o.chat, Text: film + "\n" + gone, Typed: true}); err != nil || len(sent.Attachments) != 2 {
+		t.Fatalf("%+v %v", sent, err)
+	}
+	if err := os.Remove(gone); err != nil {
+		t.Fatal(err)
+	}
+	sound := filepath.Join(folder, "door.wav") // only the context packet names it
+	gittest.Write(t, folder, "door.wav", "a door")
+	if _, err := o.main.bench.Store.Send(t.Context(), store.SendInput{ClientID: "sound", ChannelID: o.chat, Text: sound, Typed: true}); err != nil {
+		t.Fatal(err)
+	}
+	files := o.main.bench.Store.ProjectDir(o.project)
+	packet, _ := json.Marshal([]string{sound})
+	gittest.Write(t, files, "context.json", string(packet))
+	o.helper.agent = func(a *agent) (any, string) {
+		paths := strings.Split(a.input, "\n")
+		var named []string
+		if err := json.Unmarshal([]byte(fileIn(t, paths[len(paths)-1])), &named); err != nil || len(named) != 1 || named[0] == sound || fileIn(t, named[0]) != "a door" {
+			t.Errorf("the packet there names %q %v", named, err)
+		}
+		if len(paths) != 4 || paths[0] == film || !strings.HasSuffix(paths[0], "/My film.mov") || fileIn(t, paths[0]) != "a film" || paths[1] != private || paths[2] != gone {
+			t.Errorf("the agent there reads %q", a.input)
+		}
+		return "done", runner.OutcomeCompleted
+	}
+	there, tree := o.part()
+	if _, err := o.ask(t.Context(), o.sit(there, tree), bench.Seat{}, film+"\n"+private+"\n"+gone+"\n"+filepath.Join(files, "context.json"), nil); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(film)
+	if err != nil || string(data) != "a film" {
+		t.Fatalf("%q %v", data, err)
+	}
+}
+
 func TestAPartOnAnotherComputer(t *testing.T) {
 	t.Parallel()
 	o := newOffice(t)
@@ -1577,7 +1622,7 @@ func TestAHostileComputer(t *testing.T) {
 	if said, err := ask[told](t.Context(), peer, "tool", call{attemptID{mine}, session.(*channel).session, 1, "echo", words}, nil); err != nil || len(said.Files) != 0 {
 		t.Errorf("%+v %v", said, err)
 	}
-	if said, err := there.mirror.tell(string(words)); err != nil || len(said.Files) != 0 {
+	if said, err := there.mirror.tell(t.Context(), string(words)); err != nil || len(said.Files) != 0 {
 		t.Errorf("%+v %v", said, err)
 	}
 	for _, path := range []string{"notes/" + mine + "/picked-skills/drawing/SKILL.md", "attempt/" + theirs + "/finished", "notes/" + theirs + "/context.json", "notes/" + mine + "/secret.txt", "notes/" + mine + "/../../store.sqlite3", "", "attempt", "attempt/" + mine + "/git/../../x"} {

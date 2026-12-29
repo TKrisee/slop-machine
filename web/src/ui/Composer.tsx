@@ -123,7 +123,7 @@ export function Composer({ engine, channelId, projectId, members, placeholder, r
     for (const file of incoming.slice(0, Math.max(0, room))) {
       const key = crypto.randomUUID();
       if (file.size > UPLOAD_MAX_BYTES) {
-        setFiles(f => [...f, { key, name: file.name, size: file.size, progress: 0, error: 'Over 50 MB' }]);
+        setFiles(f => [...f, { key, name: file.name, size: file.size, progress: 0, error: 'Over 50 MB. Write in the message where it is instead.' }]);
         continue;
       }
       setFiles(f => [...f, { key, name: file.name, size: file.size, progress: 0 }]);

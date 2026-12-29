@@ -1,12 +1,15 @@
 package store
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
 	"errors"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -24,6 +27,16 @@ type Attachment struct {
 	Size int    `json:"size"`
 	Kind string `json:"kind"`
 	URL  string `json:"url"`
+	// Path is where a file is that the operator wrote about instead of sending
+	// it. It stays there, and the database has the whole path for its name.
+	Path string `json:"path,omitempty"`
+}
+
+// place splits the name that the database has.
+func (a *Attachment) place() {
+	if filepath.IsAbs(a.Name) {
+		a.Path, a.Name = a.Name, filepath.Base(a.Name)
+	}
 }
 
 type AttachmentEntry struct {
@@ -44,6 +57,10 @@ func (s *Store) SaveAttachment(ctx context.Context, channel, name, mime, kind st
 	if name == "." || name == ".." || strings.TrimSpace(name) == "" || len(name) > 240 || strings.ContainsAny(name, "\r\n\x00") || len(data) > MaxAttachmentBytes {
 		return Attachment{}, ErrInvalid
 	}
+	return s.saveAttachment(ctx, channel, Attachment{Name: name, MIME: mime, Kind: kind, Size: len(data)}, data)
+}
+
+func (s *Store) saveAttachment(ctx context.Context, channel string, a Attachment, data []byte) (Attachment, error) {
 	return writeValue(ctx, s, func(tx *sql.Tx) (Attachment, error) {
 		c, err := lookupChannel(ctx, tx, channel)
 		if err != nil {
@@ -55,13 +72,16 @@ func (s *Store) SaveAttachment(ctx context.Context, channel, name, mime, kind st
 				return Attachment{}, err
 			}
 		}
-		a := Attachment{ID: "attachment-" + rand.Text(), Name: name, MIME: mime, Kind: kind, Size: len(data)}
-		a.URL = "/api/attachments/" + a.ID
-		if _, err := tx.ExecContext(ctx, "INSERT INTO attachments(id,channel_id,name,mime,kind,size,data) VALUES(?,?,?,?,?,?,?)", a.ID, c.ID, a.Name, a.MIME, a.Kind, a.Size, data); err != nil {
-			return Attachment{}, err
-		}
-		return a, nil
+		return insertAttachment(ctx, tx, c.ID, a, data, nil, nil)
 	})
+}
+
+func insertAttachment(ctx context.Context, tx *sql.Tx, channel string, a Attachment, data []byte, message, position any) (Attachment, error) {
+	a.ID = "attachment-" + rand.Text()
+	a.URL = "/api/attachments/" + a.ID
+	_, err := tx.ExecContext(ctx, "INSERT INTO attachments(id,channel_id,name,mime,kind,size,data,message_id,position) VALUES(?,?,?,?,?,?,?,?,?)",
+		a.ID, channel, cmp.Or(a.Path, a.Name), a.MIME, a.Kind, a.Size, data, message, position)
+	return a, err
 }
 
 func claimAttachment(ctx context.Context, tx *sql.Tx, channel, messageID, id string, position int) (Attachment, error) {
@@ -71,6 +91,7 @@ UPDATE attachments SET message_id=?,position=? WHERE id=? AND channel_id=? AND m
 RETURNING id,name,mime,size,kind`, messageID, position, id, channel).
 		Scan(&a.ID, &a.Name, &a.MIME, &a.Size, &a.Kind)
 	a.URL = "/api/attachments/" + a.ID
+	a.place()
 	return a, recordError(err)
 }
 
@@ -82,40 +103,68 @@ func (s *Store) ProjectDir(projectID string) string {
 
 // AttachmentPath is where a file from a project's chat is once its agents have it.
 func (s *Store) AttachmentPath(projectID string, a Attachment) string {
-	return filepath.Join(s.ProjectDir(projectID), "files", a.ID, a.Name)
+	return cmp.Or(a.Path, filepath.Join(s.ProjectDir(projectID), "files", a.ID, a.Name))
 }
 
-// AttachmentContent reads a file from the database, or from where
-// GiveAttachment put it.
+// AttachmentContent reads all of a file.
 func (s *Store) AttachmentContent(ctx context.Context, id string) (Attachment, []byte, error) {
-	var a Attachment
+	a, content, err := s.OpenAttachment(ctx, id)
+	if err != nil {
+		return a, nil, err
+	}
+	defer content.Close()
+	data, err := io.ReadAll(content)
+	return a, data, err
+}
+
+// OpenAttachment opens a file from the database, or where GiveAttachment put it
+// or the operator has it. One that isn't there any more is ErrNotFound.
+func (s *Store) OpenAttachment(ctx context.Context, id string) (a Attachment, content io.ReadSeekCloser, err error) {
 	var data []byte
 	var project string
-	err := s.db.QueryRowContext(ctx, `
+	err = s.db.QueryRowContext(ctx, `
 SELECT a.id,a.name,a.mime,a.size,a.kind,a.data,coalesce(c.project_id,'')
 FROM attachments a JOIN channels c ON c.id=a.channel_id LEFT JOIN messages m ON m.id=a.message_id
 WHERE a.id=? AND (m.id IS NULL OR NOT m.deleted)`, id).
 		Scan(&a.ID, &a.Name, &a.MIME, &a.Size, &a.Kind, &data, &project)
 	a.URL = "/api/attachments/" + a.ID
-	if err == nil && len(data) < a.Size {
-		data, err = os.ReadFile(s.AttachmentPath(project, a))
+	if err != nil {
+		return a, nil, recordError(err)
 	}
-	return a, data, recordError(err)
+	if a.place(); a.Path == "" && len(data) == a.Size {
+		return a, inMemory{bytes.NewReader(data)}, nil
+	}
+	file, err := os.Open(s.AttachmentPath(project, a))
+	if errors.Is(err, os.ErrNotExist) {
+		return a, nil, ErrNotFound
+	}
+	return a, file, err
 }
 
+type inMemory struct{ *bytes.Reader }
+
+func (inMemory) Close() error { return nil }
+
 // CopyAttachment puts a file from another chat into this one, for a message there.
-func (s *Store) CopyAttachment(ctx context.Context, channel, id string) (Attachment, error) {
-	a, data, err := s.AttachmentContent(ctx, id)
+func (s *Store) CopyAttachment(ctx context.Context, channel string, a Attachment) (Attachment, error) {
+	if a.Path != "" {
+		return s.saveAttachment(ctx, channel, a, []byte{})
+	}
+	a, data, err := s.AttachmentContent(ctx, a.ID)
 	if err != nil {
 		return a, err
 	}
-	return s.SaveAttachment(ctx, channel, a.Name, a.MIME, a.Kind, data)
+	return s.saveAttachment(ctx, channel, a, data)
 }
 
 // GiveAttachment puts a file's content at AttachmentPath, for the project's
 // agents to open. When it came with a message in the project's own chat it
-// leaves the database, so that it is stored once.
+// leaves the database, so that it is stored once. One that the operator only
+// wrote about stays where it is.
 func (s *Store) GiveAttachment(ctx context.Context, projectID string, a Attachment) error {
+	if a.Path != "" {
+		return nil
+	}
 	s.filesMu.Lock()
 	defer s.filesMu.Unlock()
 	var data []byte
@@ -161,6 +210,7 @@ WHERE c.project_id=? AND NOT m.deleted AND (a.kind='image')=?`
 		if err := row.Scan(&a.ID, &a.Name, &a.MIME, &a.Size, &a.Kind, &a.URL, &a.MessageID, &a.ChannelID, &date, &a.AuthorName); err != nil {
 			return a, err
 		}
+		a.place()
 		var err error
 		a.At, err = time.Parse(time.RFC3339Nano, date)
 		return a, err

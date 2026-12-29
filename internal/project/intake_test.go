@@ -238,6 +238,31 @@ func TestNewProjectKeepsTheFilesOfItsRequest(t *testing.T) {
 	}
 }
 
+// One that the customer only wrote about is read where it is, also when they
+// wrote it in the answer to a question of the Shop's.
+func TestNewProjectFindsAFileTheCustomerWroteAbout(t *testing.T) {
+	t.Parallel()
+	e, agents, root := shop(t)
+	gittest.Write(t, root, "big scene.psd", "layers")
+	agents.answers["intake"] = []any{
+		goesTo(destination{Route: "ask", Question: &shopQuestion{Text: "Where is it?"}}),
+		newProject("Poster"),
+	}
+	if err := e.intake(t.Context(), say(t, e, store.ShopID, "Make a poster from my picture."), nil); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(root, "big scene.psd")
+	if err := e.intake(t.Context(), replyOnCard(t, e, openCard(t, e, store.ShopID), "It is "+path+", thanks", ""), nil); err != nil {
+		t.Fatal(err)
+	}
+	if request := onlyState(t, e).Request; !strings.Contains(request, "[attached: "+path+"]") {
+		t.Fatalf("the Lead reads %q", request)
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != "layers" {
+		t.Fatalf("%q %v", data, err)
+	}
+}
+
 // No agent guesses a folder: one the customer didn't write is refused, and
 // the Shop asks. The folder they then choose is used, whatever part of the
 // repository it names.

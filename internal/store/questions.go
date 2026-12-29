@@ -136,10 +136,11 @@ func (s *Store) QueueAnswer(ctx context.Context, questionID, clientID, text, opt
 	if card.toolCall() {
 		return s.answerCall(ctx, questionID, optionID)
 	}
-	if chosen := option(card.QuestionCard, optionID); chosen != nil {
+	chosen := option(card.QuestionCard, optionID)
+	if chosen != nil {
 		text = chosen.Label
 	}
-	return s.Send(ctx, SendInput{ChannelID: channelID, ClientID: clientID, Text: text, ReplyTo: questionID,
+	return s.Send(ctx, SendInput{ChannelID: channelID, ClientID: clientID, Text: text, ReplyTo: questionID, Typed: chosen == nil,
 		action: &ProjectAction{Kind: "answer", SourceMessageID: questionID, OptionID: optionID}})
 }
 

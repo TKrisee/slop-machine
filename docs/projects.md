@@ -116,7 +116,7 @@ Type `/` in the message box. Without the slash, a word such as "stop" is an ordi
 
 ### Messages
 
-You can attach up to 10 files of up to 50 MB each (paste them, use **+**, or drop them anywhere in the window), which the message box shows before you send them and the agents can open, reply to a message with or without a ping, edit or delete your own messages, react, pin, mark as unread and copy a link to a message. Desktop notifications for mentions and deliveries appear while the tab is in the background. Turn them off in **Settings** > **General**.
+You can attach up to 10 files of up to 50 MB each (paste them, use **+**, or drop them anywhere in the window), which the message box shows before you send them and the agents can open, reply to a message with or without a ping, edit or delete your own messages, react, pin, mark as unread and copy a link to a message. For a larger file, or one you don't want to copy, write its whole path in the message, such as `/Users/you/Movies/intro.mov`. It then shows on the message like an attached one and stays where it is: the agents read it there, also when it changes later, and an agent on [another computer](computers.md) gets a copy. The project's own files need no path, because the agents have them. Desktop notifications for mentions and deliveries appear while the tab is in the background. Turn them off in **Settings** > **General**.
 
 ### Pictures and videos to pass on
 

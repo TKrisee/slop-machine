@@ -155,6 +155,7 @@ func (e *Engine) shopRequest(ctx context.Context, message store.Message) (store.
 	}
 	request, err := e.shopRequest(ctx, source)
 	request.Text += fmt.Sprintf("\nWe asked: %s\nThe customer answered: %s", card.Card.Question, message.Text)
+	request.Attachments = append(request.Attachments, message.Attachments...)
 	return request, err
 }
 
@@ -219,7 +220,7 @@ func sameRepository(states map[string]*projectState, repo workspace.Project) *pr
 func (e *Engine) forwardIntake(ctx context.Context, message store.Message, n int, state *projectState, request store.Message) error {
 	var ids []string
 	for _, file := range request.Attachments {
-		copied, err := e.cfg.Store.CopyAttachment(ctx, state.ChannelID, file.ID)
+		copied, err := e.cfg.Store.CopyAttachment(ctx, state.ChannelID, file)
 		if err != nil {
 			return err
 		}

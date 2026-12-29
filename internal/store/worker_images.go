@@ -3,7 +3,6 @@ package store
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
 	"database/sql"
 	"errors"
 	"image"
@@ -155,11 +154,8 @@ func insertWorkerMessage(ctx context.Context, tx *sql.Tx, channel string, messag
 			return Message{}, ErrInvalid
 		}
 		remaining -= len(file.data)
-		a := Attachment{ID: "attachment-" + rand.Text(), Name: file.name, MIME: file.mime, Kind: file.kind, Size: len(file.data)}
-		a.URL = "/api/attachments/" + a.ID
-		if _, err := tx.ExecContext(ctx, `
-INSERT INTO attachments(id,channel_id,name,mime,kind,size,data,message_id,position)
-VALUES(?,?,?,?,?,?,?,?,?)`, a.ID, channel, a.Name, a.MIME, a.Kind, a.Size, file.data, message.ID, position); err != nil {
+		a, err := insertAttachment(ctx, tx, channel, Attachment{Name: file.name, MIME: file.mime, Kind: file.kind, Size: len(file.data)}, file.data, message.ID, position)
+		if err != nil {
 			return Message{}, err
 		}
 		message.Attachments = append(message.Attachments, a)

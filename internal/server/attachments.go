@@ -2,7 +2,6 @@ package server
 
 import (
 	"archive/zip"
-	"bytes"
 	"cmp"
 	"context"
 	"errors"
@@ -21,11 +20,16 @@ import (
 )
 
 func (s *Server) attachment(w http.ResponseWriter, r *http.Request) {
-	a, data, err := s.Store.AttachmentContent(r.Context(), r.PathValue("id"))
+	a, content, err := s.Store.OpenAttachment(r.Context(), r.PathValue("id"))
+	if a.Path != "" && errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "This file isn't there any more. It was moved or deleted.")
+		return
+	}
 	if err != nil {
 		s.writeStoreError(w, err)
 		return
 	}
+	defer content.Close()
 	disposition := "inline"
 	if r.URL.Query().Get("download") == "1" || a.MIME == "application/octet-stream" {
 		disposition = "attachment"
@@ -33,7 +37,7 @@ func (s *Server) attachment(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", a.MIME)
 	w.Header().Set("Content-Disposition", mime.FormatMediaType(disposition, map[string]string{"filename": a.Name}))
 	w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'; frame-ancestors 'self'")
-	http.ServeContent(w, r, a.Name, time.Time{}, bytes.NewReader(data))
+	http.ServeContent(w, r, a.Name, time.Time{}, content)
 }
 
 // openFolder shows the folder that a message has a button for.
@@ -80,7 +84,7 @@ func (s *Server) collection(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": "Collection " + message.At.Local().Format("2006-01-02 15.04") + ".zip"}))
 	archive := zip.NewWriter(w)
 	for i, file := range message.Collection {
-		_, data, err := s.Store.AttachmentContent(r.Context(), file.ID)
+		_, content, err := s.Store.OpenAttachment(r.Context(), file.ID)
 		if errors.Is(err, store.ErrNotFound) {
 			continue // its message was deleted
 		}
@@ -89,7 +93,8 @@ func (s *Server) collection(w http.ResponseWriter, r *http.Request) {
 			part, err = archive.CreateHeader(&zip.FileHeader{Name: fmt.Sprintf("%02d %s", i+1, file.Name), Method: zip.Store, Modified: message.At})
 		}
 		if err == nil {
-			_, err = part.Write(data)
+			_, err = io.Copy(part, content)
+			_ = content.Close()
 		}
 		if err != nil {
 			s.Logger.Error("could not send a collection of files", "error", err)

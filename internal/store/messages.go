@@ -44,6 +44,9 @@ func scanMessage(row scanner) (Message, error) {
 	if err != nil {
 		return Message{}, err
 	}
+	for i := range message.Attachments {
+		message.Attachments[i].place()
+	}
 	message.Reactions = make([]Reaction, len(reactions))
 	for i, reaction := range reactions {
 		message.Reactions[i].Emoji, message.Reactions[i].By, _ = strings.Cut(reaction, " ")
@@ -123,6 +126,13 @@ func (s *Store) Send(ctx context.Context, input SendInput) (Message, error) {
 	if strings.TrimSpace(input.ClientID) == "" || input.ChannelID == "" {
 		return Message{}, ErrInvalid
 	}
+	var written []Attachment
+	if input.Typed {
+		var err error
+		if written, err = s.writtenFiles(ctx, input.Text); err != nil {
+			return Message{}, err
+		}
+	}
 	return writeValue(ctx, s, func(tx *sql.Tx) (Message, error) {
 		channel, err := lookupChannel(ctx, tx, input.ChannelID)
 		if err != nil {
@@ -184,7 +194,7 @@ func (s *Store) Send(ctx context.Context, input SendInput) (Message, error) {
 		if err == nil && answers != nil {
 			err = answerAgentQuestion(ctx, tx, *answers, message)
 		}
-		if err != nil || len(input.AttachmentIDs) == 0 {
+		if err != nil || len(input.AttachmentIDs)+len(written) == 0 {
 			return message, err
 		}
 		for position, id := range input.AttachmentIDs {
@@ -193,6 +203,15 @@ func (s *Store) Send(ctx context.Context, input SendInput) (Message, error) {
 				return Message{}, err
 			}
 			message.Attachments = append(message.Attachments, attachment)
+		}
+		for _, file := range written {
+			if len(message.Attachments) == MaxAttachments || slices.ContainsFunc(message.Attachments, func(a Attachment) bool { return a.Path == file.Path }) {
+				continue
+			}
+			if file, err = insertAttachment(ctx, tx, input.ChannelID, file, []byte{}, message.ID, len(message.Attachments)); err != nil {
+				return Message{}, err
+			}
+			message.Attachments = append(message.Attachments, file)
 		}
 		return message, writeEvent(ctx, tx, message.Seq, message)
 	})

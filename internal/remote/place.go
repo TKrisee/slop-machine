@@ -36,7 +36,7 @@ func (p *place) Open(ctx context.Context, seat bench.Seat) (runner.Channel, erro
 	// Skills are this computer's, so they go over like the other files.
 	library := p.c.cfg.Bench.Skills
 	picks, _ := library.Pick(seat.Skills)
-	chat, given, err := p.mirror.give(seat.Chat, picks)
+	chat, given, err := p.mirror.give(ctx, seat.Chat, picks)
 	if err != nil {
 		return nil, err
 	}
@@ -194,7 +194,7 @@ func (s *channel) Close(ctx context.Context) error {
 }
 
 func (s *channel) Start(ctx context.Context, options runner.TurnOptions) (*runner.Turn, error) {
-	input, err := s.mirror.tell(options.Input)
+	input, err := s.mirror.tell(ctx, options.Input)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", runner.ErrTurnNotDispatched, err)
 	}
@@ -205,7 +205,7 @@ func (s *channel) Start(ctx context.Context, options runner.TurnOptions) (*runne
 	run := &running{ctx: ctx, began: make(chan error, 1), over: make(chan struct{}), steps: map[int]func(){}, active: map[string]bool{}, waits: s.at.waits.Open(ctx)}
 	var turn *runner.Turn
 	turn, run.send = runner.NewTurn(func(ctx context.Context, input string) error {
-		more, err := s.mirror.tell(input)
+		more, err := s.mirror.tell(ctx, input)
 		if err != nil {
 			return err
 		}
