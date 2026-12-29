@@ -95,7 +95,7 @@ export function McpSection({ engine, everywhere = false }: {
     try { await engine.removeMcpServer(s.id); await load(); } catch (e) { setProblem(e instanceof Error ? e.message : 'Could not remove'); }
   };
   return <section class="sectionbox mcp"><h2>MCP servers</h2>
-    <p>{everywhere ? 'Extra tools for the agents, in every project that runs here. You can leave this empty.' : 'Tools agents can use. Switch each one on in a project\'s Settings.'}</p>
+    <p>{everywhere ? 'Extra tools for the agents, in every project that runs here. You can leave this empty.' : 'Tools agents can use. Switch each one on in a project’s Settings.'}</p>
     {servers === null ? <p class="d">{problem || 'Loading…'}</p> : <>
       {servers.length === 0 && <p class="d">No MCP servers yet.</p>}
       {servers.map(s => <div class="setting mcp-row">
@@ -125,7 +125,7 @@ export function McpSection({ engine, everywhere = false }: {
         <h2>{editing ? `Edit ${servers.find(s => s.id === editing)?.name ?? 'server'}` : 'Add servers'}</h2>
         <p class="d">{editing
           ? `Secrets you leave out stay as they are; null removes one. A new command or address needs every secret again${everywhere ? '' : ' and switches the server off in every project'}.`
-          : 'Paste the mcpServers text from the tool\'s own instructions. Secrets go only in env or headers. If it needs a sign-in, a button appears here.'}</p>
+          : 'Paste the mcpServers text from the tool’s own instructions. Secrets go only in env or headers. If it needs a sign-in, a button appears here.'}</p>
         <textarea class="field mcp-json" rows={editing ? Math.min(24, Math.max(12, text.split('\n').length + 2)) : 7} spellcheck={false} placeholder={EXAMPLE} value={text} onInput={e => setText((e.target as HTMLTextAreaElement).value)} />
         {text.trim() && !config && <p class="send-error">That isn’t an {'{ "mcpServers": { … } }'} object with at least one server.</p>}
         <div class="btnrow">{editing && <button type="button" class="bt" onClick={() => { setEditing(null); setText(''); }}>Cancel</button>}
@@ -187,9 +187,9 @@ export function ProjectMcp({ engine, project, tools }: { engine: Engine; project
     engine.decideTool(project.id, tool, allow).then(() => setNote('Saved.')).catch(e => setNote(e instanceof Error ? e.message : 'Could not save'));
   if (servers === null) return null;
   return <section class="sectionbox">
-    <div class="mcp-head"><h2>MCP servers</h2>{servers.length > 0 && <><span>Lead</span><span>Workers</span></>}</div>
-    {servers.length === 0 ? <p>None yet. Add them in the MCP servers section first.</p>
-      : <p>With <b>Ask first</b>, a card asks you when an agent wants to use a tool you haven’t decided about.</p>}
+    <div class="mcp-head"><h2>MCP servers</h2>{servers.length > 0 && <><span>Lead</span><span>Workers</span></>}
+      <p>{servers.length === 0 ? 'None yet. Add them in the MCP servers section first.'
+        : <>With <b>Ask first</b>, a card asks you when an agent wants to use a tool you haven’t decided about.</>}</p></div>
     {servers.map(s => {
       const decided = tools.filter(t => t.server === s.id);
       return <Fragment key={s.id}><div class="mcp-switches">

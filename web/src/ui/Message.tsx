@@ -68,7 +68,7 @@ function StartCardView({ c, start, project, onChannel, onAnswer, onChooseFolder,
   onChannel: (s: string) => void; onAnswer: (optionId?: string) => void | Promise<unknown>; onChooseFolder?: () => void;
 }) {
   const open = !c.answered;
-  return <div class={`card start-card ${open ? 'men' : c.answerMessageId ? 'ok' : 'old'}`}><div class="ct">Here's what I understood</div>
+  return <div class={`card start-card ${open ? 'men' : c.answerMessageId ? 'ok' : 'old'}`}><div class="ct">Here’s what I understood</div>
     <p>{fmt(c.question, onChannel)}</p>
     {startLines(start).map(line => <p key={line.label}><b>{line.label}:</b> {fmt(line.text, onChannel)}</p>)}
     {open && project && <p><b>{project.createdFolder ? 'Where it goes' : 'Where it is'}:</b> <code>{project.folders.map(f => f.path).join(', ')}</code>

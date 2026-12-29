@@ -47,9 +47,10 @@ pre.check-output{max-height:220px;overflow:auto;white-space:pre-wrap;overflow-wr
 .saved{font-size:12px;color:var(--ok);margin-left:8px}
 .tbl{width:100%;border-collapse:collapse;font-size:13px;margin-top:8px}
 .tbl th{text-align:left;color:var(--tx3);font-weight:550;font-size:12px;padding:6px 8px;border-bottom:1px solid var(--line)}
-.tbl td{padding:6px 8px;border-bottom:1px solid var(--line);color:var(--tx1);vertical-align:top}
+.tbl td{padding:6px 8px;border-bottom:1px solid var(--line);color:var(--tx1);vertical-align:middle}
 .tbl td b{color:var(--tx0)}
 .tbl .d{color:var(--tx3);font-size:12px}
+@container (max-width:340px){.tbl th,.tbl td{padding-inline:4px}.tbl .bt{padding-inline:6px}}
 .tabs2{display:flex;flex-wrap:wrap;gap:6px;margin:14px 0 4px;align-items:center}
 .tabs2 button:not(.dd){padding:5px 11px;border-radius:7px;background:var(--bg2);color:var(--tx2);font:inherit;font-size:13px;border:0;cursor:pointer}
 .tabs2 button.on{background:var(--bg4);color:var(--tx0)}
@@ -103,7 +104,7 @@ pre.check-output{max-height:220px;overflow:auto;white-space:pre-wrap;overflow-wr
 .note.waiting{color:var(--tx3)}
 .att-btn{padding:0;cursor:pointer;max-width:420px}
 .att-btn img{display:block;max-width:420px;max-height:320px;object-fit:contain}
-.link-btn{background:transparent;border:0;padding:0;font:inherit;cursor:pointer;text-align:left}
+.link-btn{background:transparent;border:0;padding:0;color:inherit;font:inherit;cursor:pointer;text-align:left}
 .att-meta{min-width:0}
 .box textarea{flex:1;background:transparent;border:0;outline:0;color:var(--tx0);font:inherit;font-size:14px;resize:none;min-width:0;line-height:20px;max-height:200px;padding:7px 0}
 /* In narrow panels (part threads) the hint is cut short and the field stays usable. */
@@ -274,7 +275,7 @@ button.now-row:hover{background:var(--bg2)}
 /* Inline skill reader */
 .skill-group td{background:var(--bg2);padding:7px 8px}
 .skill-group-hd{display:flex;align-items:center;gap:10px;min-width:0}
-.skill-name{color:var(--tx1);display:inline-flex;gap:4px;align-items:baseline}
+.skill-name{display:inline-flex;gap:4px;align-items:baseline}
 .skill-name:hover b{color:var(--acc)}
 .tbl tr.reading td{background:var(--bg2)}
 .skill-reader-row>td{padding:0 0 12px;background:var(--bg2)}
@@ -314,7 +315,7 @@ ul.seg-help{list-style:none;padding:0;display:grid;gap:6px;max-width:72ch;color:
 .seg-help .on,.seg-help .on b{color:var(--tx0)}
 .table-wrap{overflow-x:auto;container-type:inline-size}
 .profile-table{table-layout:fixed;font-size:12.5px}
-.profile-table th,.profile-table td{padding:6px 8px;text-align:center;vertical-align:middle}
+.profile-table th,.profile-table td{padding:6px 8px;text-align:center}
 .profile-table th:first-child,.profile-table td:first-child{width:180px;text-align:left;color:var(--tx1)}
 .profile-table th.on,.profile-table td.on{background:var(--acc-bg)}
 .profile-table tr.sep td{border-top:1px solid var(--line2);padding-top:10px}
@@ -473,7 +474,7 @@ ul.seg-help{list-style:none;padding:0;display:grid;gap:6px;max-width:72ch;color:
 .sectionbox>p+.setting{margin-top:10px}
 .sectionbox>.remove-confirm{margin:2px 0 12px}
 .sectionbox>.remove-confirm:last-child{margin-bottom:0}
-.mcp-head h2,.mcp-paste h2{margin:0}
+.mcp-head h2,.mcp-paste h2{margin:0} .mcp-head p{grid-column:1/-1}
 .sectionbox h2,.sectionbox code{overflow-wrap:anywhere}
 .sectionbox>.setting>.look{width:250px;flex:none}
 .mcp-device{margin-top:10px;padding:10px 12px;border:1px solid var(--line2);border-radius:8px;background:var(--bg3)}
@@ -521,5 +522,6 @@ ul.seg-help{list-style:none;padding:0;display:grid;gap:6px;max-width:72ch;color:
   .join-code{grid-template-columns:minmax(0,1fr)}
   .mcp-head,.mcp-switches{grid-template-columns:1fr 1fr}
   .mcp-head h2,.mcp-switches>span{grid-column:1/-1}
+  .mcp-head span{order:1}
   .join-code .mcp-code{font-size:18px;letter-spacing:1px}
 }
