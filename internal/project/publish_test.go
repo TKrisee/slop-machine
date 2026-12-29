@@ -419,6 +419,27 @@ func TestWhatCannotBeMergedIsSaidOnceAndTriedAgain(t *testing.T) {
 	}
 }
 
+// A connection that fails once is nothing to write about: the note would stay
+// as the last word on work that the app looks at again soon.
+func TestAConnectionThatFailsOnceIsNotSaid(t *testing.T) {
+	t.Parallel()
+	p := newOnlineProject(t, onGitHub, "p-one")
+	p.github.checks = githubpr.ChecksFailed // which isn't a connection that failed
+	p.run(t)
+	for i, look := range []struct {
+		unread error
+		said   int
+	}{{githubpr.ErrRefused, 0}, {nil, 0}, {githubpr.ErrRefused, 0}, {githubpr.ErrRefused, 1}} {
+		p.github.mu.Lock()
+		p.github.unread = look.unread
+		p.github.mu.Unlock()
+		p.engine.publish(t.Context(), p.state, func(step func() error) error { return step() })
+		if said := p.said(t, "couldn't read GitHub's checks"); len(said) != look.said {
+			t.Fatalf("look %d: said %+v", i+1, said)
+		}
+	}
+}
+
 // While GitHub's checks run on a part, the next one waits: on the same branch
 // it would start them again, and nothing would ever be merged.
 func TestPartsWaitForTheChecksOfTheOneBefore(t *testing.T) {

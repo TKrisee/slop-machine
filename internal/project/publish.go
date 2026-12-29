@@ -140,11 +140,12 @@ func (e *Engine) join(ctx context.Context, s *projectState, repo workspace.Proje
 }
 
 // notOnline is why finished work can't go online now, in words for the chat.
-// The Lead acts on what an agent can fix, the customer on the rest.
+// The Lead acts on what an agent can fix, the customer on the rest. What may
+// pass by itself is said only when the next look fails too.
 type notOnline struct {
-	text    string
-	forLead bool
-	cause   error
+	text             string
+	forLead, passing bool
+	cause            error
 }
 
 func (n *notOnline) Error() string { return n.text + " " + n.cause.Error() }
@@ -177,8 +178,8 @@ func (e *Engine) publish(ctx context.Context, s *projectState, turn inTurn) {
 		}
 		if err != nil {
 			wait = publishRetry
-			e.sayNotOnline(ctx, s, member, number, err)
 		}
+		e.sayNotOnline(ctx, s, member, number, err)
 		if wait != 0 && (again == 0 || wait < again) {
 			again = wait
 		}
@@ -233,7 +234,7 @@ func (e *Engine) publishFolder(ctx context.Context, s *projectState, member memb
 		}
 		pubs, err := git.Publications(ctx, repo, tip, branch)
 		if err != nil {
-			return 0, &notOnline{text: "The app couldn't look at the project online. It tries again by itself.", cause: err}
+			return 0, &notOnline{text: "The app couldn't look at the project online. It tries again by itself.", passing: true, cause: err}
 		}
 		own := pubs[len(pubs)-1]
 		if err := e.sayNews(ctx, s, member, own, link); err != nil {
@@ -346,7 +347,7 @@ func (e *Engine) upload(ctx context.Context, s *projectState, pub workspace.Publ
 		return false, errPushingOff
 	}
 	if moved, err = e.cfg.Workspaces.Push(ctx, pub, branch); err != nil {
-		return false, &notOnline{text: "The app couldn't upload the finished tasks. It tries again by itself.", cause: err}
+		return false, &notOnline{text: "The app couldn't upload the finished tasks. It tries again by itself.", passing: true, cause: err}
 	}
 	return moved, nil
 }
@@ -374,7 +375,7 @@ func (e *Engine) mergePull(ctx context.Context, s *projectState, pub workspace.P
 	case errors.Is(err, githubpr.ErrSignedOut):
 		return "", 0, &notOnline{text: "The finished tasks are uploaded, but the app can't merge them because it isn't signed in to GitHub. Open the app's settings with the gear at the bottom left, then MCP servers, and sign in to GitHub. " + triesAgain, cause: err}
 	case err != nil && !errors.Is(err, githubpr.ErrNotAllowed):
-		return "", 0, &notOnline{text: "The app couldn't open a pull request for the finished tasks on GitHub. It tries again by itself.", cause: err}
+		return "", 0, &notOnline{text: "The app couldn't open a pull request for the finished tasks on GitHub. It tries again by itself.", passing: true, cause: err}
 	case err != nil:
 		return "", 0, &notOnline{text: fmt.Sprintf("The finished tasks are uploaded, but GitHub didn't let the app open a pull request in %s/%s. ", pub.Owner, pub.Repo) + allowOnGitHub, cause: err}
 	}
@@ -392,7 +393,7 @@ func (e *Engine) mergePull(ctx context.Context, s *projectState, pub workspace.P
 	if errors.Is(err, githubpr.ErrNotAllowed) {
 		return "", 0, &notOnline{text: "GitHub doesn't let the app read the checks of pull request " + at + ", so it isn't merged yet. " + allowOnGitHub, cause: err}
 	} else if err != nil {
-		return "", 0, &notOnline{text: "The app couldn't read GitHub's checks of pull request " + at + ", so it isn't merged yet. The app tries again by itself.", cause: err}
+		return "", 0, &notOnline{text: "The app couldn't read GitHub's checks of pull request " + at + ", so it isn't merged yet. The app tries again by itself.", passing: true, cause: err}
 	}
 	switch checks {
 	case githubpr.ChecksPending:
@@ -420,11 +421,19 @@ func (e *Engine) refusedOnline(ctx context.Context, repo githubpr.Repository, pr
 	return &notOnline{text: text, forLead: true, cause: cause}
 }
 
-// sayNotOnline says why finished work isn't online, each reason once per milestone.
+// sayNotOnline says why finished work isn't online, each reason once per
+// milestone. Without an error it only notes that the look went well.
 func (e *Engine) sayNotOnline(ctx context.Context, s *projectState, member memberState, number int, err error) {
-	why, to := (*notOnline)(nil), ""
-	if !errors.As(err, &why) {
-		why = &notOnline{text: "The app couldn't bring the finished tasks online. It tries again by itself.", cause: err}
+	why, to, folder := &notOnline{}, "", s.ProjectID+"/"+member.ID
+	if err != nil && !errors.As(err, &why) {
+		why = &notOnline{text: "The app couldn't bring the finished tasks online. It tries again by itself.", passing: true, cause: err}
+	}
+	e.activeMu.Lock()
+	before := e.offline[folder]
+	e.offline[folder] = why.passing
+	e.activeMu.Unlock()
+	if err == nil || why.passing && !before {
+		return
 	}
 	if why.forLead {
 		to = leadID(s.ProjectID)
