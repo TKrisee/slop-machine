@@ -66,7 +66,7 @@ func TestBrowserSessionSurvivesRestartWithoutReusingBootstrap(t *testing.T) {
 	if again := do(server, "POST", "/api/session", page.SessionKey, nil, 200).Result().Cookies()[0]; again.String() != second.String() {
 		t.Fatalf("got %v back for %v", again, second)
 	}
-	expired := &http.Cookie{Name: sessionCookie, Value: strings.Repeat("a", 64)}
+	expired := &http.Cookie{Name: "agentchat_session_47800", Value: strings.Repeat("a", 64)}
 	if err := db.SaveBrowserSession(t.Context(), sha256.Sum256([]byte(expired.Value)), time.Now().Add(-time.Hour)); err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +96,7 @@ func TestUseKeepsTheBrowserSignedIn(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer database.Close()
-		cookie := &http.Cookie{Name: sessionCookie, Value: name}
+		cookie := &http.Cookie{Name: "agentchat_session_47800", Value: name}
 		verifier := sha256.Sum256([]byte(cookie.Value))
 		if err := database.SaveBrowserSession(t.Context(), verifier, time.Now().Add(time.Minute)); err != nil {
 			t.Fatal(err)

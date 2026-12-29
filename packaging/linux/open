@@ -17,4 +17,13 @@ Categories=Development;
 END
 # The menu's PATH can lack the operator's programs, such as codex and claude.
 path=$("${SHELL:-/bin/sh}" -lic env 2>/dev/null </dev/null | sed -n 's/^PATH=//p' | tail -n 1)
-PATH=${path:-$PATH} nohup "$here/slop-machine" "$@" >>"$logs/slop-machine.log" 2>&1 </dev/null &
+export PATH="${path:-$PATH}"
+log=$logs/slop-machine.log
+if [ -n "$SSH_CONNECTION" ] || [ -z "$DISPLAY$WAYLAND_DISPLAY" ]; then
+	# Nobody sits at a screen of this computer. The program says where its page
+	# is, and grep ends once it has.
+	{ nohup "$here/slop-machine" --no-browser "$@" 2>>"$log" </dev/null & } | grep . ||
+		echo "Slop Machine didn't start. $log says why."
+else
+	nohup "$here/slop-machine" "$@" >>"$log" 2>&1 </dev/null &
+fi

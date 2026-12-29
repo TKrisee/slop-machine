@@ -36,7 +36,7 @@ import (
 
 func main() {
 	dataDirectory := flag.String("data-dir", "", "data directory (default: user configuration directory/SlopMachine)")
-	noBrowser := flag.Bool("no-browser", false, "at start, print the one-use launch URL instead of opening a browser")
+	noBrowser := flag.Bool("no-browser", false, "print a one-use link to the page instead of opening a browser")
 	enableAgentRuns := flag.Bool("enable-agent-runs", fullApp, "run agents on project requests in this app data directory")
 	loginLaunch := flag.Bool("login-launch", false, "resume saved projects without opening a browser at login")
 
@@ -111,11 +111,14 @@ func runWithOptions(ctx context.Context, dataDirectory string, noBrowser, enable
 		if loginLaunch || updated.port != 0 {
 			return nil
 		}
+		var token, proof, address string
 		if noBrowser {
-			fmt.Println("Slop Machine is already running. Start it without --no-browser to open it in your browser.")
-			return nil
+			token, proof = server.NewLaunchToken()
 		}
-		if lock, err = takeOver(ctx, dataDirectory, build()); err != nil || lock == nil {
+		if lock, address, err = takeOver(ctx, dataDirectory, build(), proof); err != nil || lock == nil {
+			if address != "" {
+				printLink(address + server.LaunchFragment + token)
+			}
 			if err == nil && debugLogs {
 				fmt.Fprintln(os.Stderr, "Slop Machine was already running, so --debug changed nothing. Stop it first, or switch Debug logs on in Settings > App & storage.")
 			}
@@ -163,7 +166,7 @@ func runWithOptions(ctx context.Context, dataDirectory string, noBrowser, enable
 	defer listener.Close()
 	address := listener.Addr().String()
 	port = listener.Addr().(*net.TCPAddr).Port
-	oauth := server.NewMCPOAuth(database, "http://"+address)
+	oauth := server.NewMCPOAuth(database)
 	defer oauth.Close()
 	proxy := mcpproxy.New(mcpproxy.Config{SignedIn: oauth.Send})
 	defer proxy.Close()
@@ -315,7 +318,12 @@ func runWithOptions(ctx context.Context, dataDirectory string, noBrowser, enable
 	launcherDone := make(chan struct{})
 	go func() {
 		defer close(launcherDone)
-		serveLauncher(serviceContext, localLauncher, dataDirectory, build(), open, quit)
+		serveLauncher(serviceContext, localLauncher, dataDirectory, build(), func(proof string) (string, error) {
+			if proof != "" {
+				return handler.Expect(proof), nil
+			}
+			return "", open()
+		}, quit)
 	}()
 	defer func() {
 		_ = localLauncher.Close()
@@ -343,10 +351,13 @@ func runWithOptions(ctx context.Context, dataDirectory string, noBrowser, enable
 	if updated.port != port && (updated.port != 0 || !loginLaunch) {
 		url := handler.LaunchURL()
 		if noBrowser {
-			fmt.Println(url)
+			printLink(url)
+			// packaging/linux/open waits for this.
+			_ = os.Stdout.Close()
+			os.Stdout, _ = os.OpenFile(os.DevNull, os.O_WRONLY, 0)
 		} else if err := openOnScreen(ctx, url); err != nil {
-			fmt.Fprintln(os.Stderr, "Could not open a browser. Open this one-use launch URL:")
-			fmt.Println(url)
+			slog.Warn("could not open a browser", "error", err)
+			printLink(url)
 		}
 	}
 
@@ -371,6 +382,10 @@ func runWithOptions(ctx context.Context, dataDirectory string, noBrowser, enable
 		return fmt.Errorf("project engine stopped: %w", agentError)
 	}
 	return nil
+}
+
+func printLink(link string) {
+	fmt.Println(linkText(link, os.Getenv("USER"), os.Getenv("SSH_CONNECTION")))
 }
 
 // reportAgentStartupProblem tells the operator that agent work is paused and

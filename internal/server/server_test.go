@@ -123,7 +123,7 @@ func TestBootstrapIsSingleUseAndCookieOnly(t *testing.T) {
 	readBody(t, request(t, client, "POST", host.URL+"/api/send", "", "", `{"clientId":"probe"}`, cookies[0]), 403)
 	readBody(t, request(t, client, "GET", host.URL+"/api/snapshot", "", "", "", cookies[0]), 200)
 	for _, forged := range []string{"not-a-session", strings.Repeat("0", 64), cookies[0].Value + "0"} {
-		readBody(t, request(t, client, "GET", host.URL+"/api/snapshot", "", "", "", &http.Cookie{Name: sessionCookie, Value: forged}), 401)
+		readBody(t, request(t, client, "GET", host.URL+"/api/snapshot", "", "", "", &http.Cookie{Name: cookies[0].Name, Value: forged}), 401)
 	}
 
 	fresh := strings.TrimPrefix(launchURL(t, handler).Fragment, "t=")
@@ -152,6 +152,57 @@ func TestBootstrapIsSingleUseAndCookieOnly(t *testing.T) {
 	}
 }
 
+// The page of a computer without a screen comes through a tunnel, on any port.
+func TestThePageWorksThroughATunnel(t *testing.T) {
+	handler := newHandler(t, openStore(t, nil), "127.0.0.1:47800")
+	call := func(method, host, path, origin, token string, cookie *http.Cookie) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, "http://"+host+path, nil)
+		if origin != "" {
+			r.Header.Set("Origin", origin)
+		}
+		if token != "" {
+			r.Header.Set("Authorization", "Bearer "+token)
+		}
+		if cookie != nil {
+			r.AddCookie(cookie)
+		}
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		return w
+	}
+	signIn := func(host string) *http.Cookie {
+		t.Helper()
+		token, proof := NewLaunchToken()
+		handler.Expect(proof)
+		if w := call("POST", host, "/api/session", "http://"+host, proof, nil); w.Code != http.StatusUnauthorized {
+			t.Fatalf("the proof signs in: %d", w.Code)
+		}
+		w := call("POST", host, "/api/session", "http://"+host, token, nil)
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s: %d %s", host, w.Code, w.Body)
+		}
+		return w.Result().Cookies()[0]
+	}
+	cookie := signIn("127.0.0.1:47801")
+	if own := signIn("127.0.0.1:47800"); own.Name == cookie.Name {
+		t.Error("the tunnel's sign-in replaces that to the app on this computer")
+	}
+	signIn("localhost:9000")
+	if w := call("GET", "127.0.0.1:47801", "/api/snapshot", "", "", cookie); w.Code != http.StatusOK {
+		t.Errorf("signed in, %d", w.Code)
+	}
+	for _, other := range []string{"http://127.0.0.1:47800", "http://localhost:47801", "https://127.0.0.1:47801", "http://example.com"} {
+		if w := call("POST", "127.0.0.1:47801", "/api/read", other, "", cookie); w.Code != http.StatusForbidden {
+			t.Errorf("a page of %s got %d", other, w.Code)
+		}
+	}
+	for _, name := range []string{"example.com:47801", "127.0.0.1.example.com:47801", "192.0.2.2:47800"} {
+		if w := call("GET", name, "/", "", "", nil); w.Code != http.StatusForbidden {
+			t.Errorf("as %s: %d", name, w.Code)
+		}
+	}
+}
+
 func launchURL(t *testing.T, handler *Server) *url.URL {
 	t.Helper()
 	launch, err := url.Parse(handler.LaunchURL())
@@ -167,7 +218,7 @@ func testConfig(t *testing.T, db *store.Store, host string) Config {
 	t.Helper()
 	launches := launch.New()
 	t.Cleanup(launches.Close)
-	oauth := NewMCPOAuth(db, "http://"+host)
+	oauth := NewMCPOAuth(db)
 	t.Cleanup(oauth.Close)
 	_, port, _ := net.SplitHostPort(host)
 	startPort, _ := strconv.Atoi(port)
@@ -201,8 +252,8 @@ func openStore(t *testing.T, vault *credential.Vault) *store.Store {
 // status.
 func apiCall(t *testing.T, handler *Server, cookie *http.Cookie, method, path, body string, status int) *httptest.ResponseRecorder {
 	t.Helper()
-	req := httptest.NewRequest(method, handler.origin+path, strings.NewReader(body))
-	req.Header.Set("Origin", handler.origin)
+	req := httptest.NewRequest(method, "http://"+handler.Host+path, strings.NewReader(body))
+	req.Header.Set("Origin", "http://"+handler.Host)
 	if body != "" {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -227,8 +278,8 @@ func newHandler(t *testing.T, db *store.Store, host string) *Server {
 // the launch URL does, and returns the session cookie.
 func signIn(t *testing.T, handler *Server) *http.Cookie {
 	t.Helper()
-	req := httptest.NewRequest(http.MethodPost, handler.origin+"/api/session", nil)
-	req.Header.Set("Origin", handler.origin)
+	req := httptest.NewRequest(http.MethodPost, "http://"+handler.Host+"/api/session", nil)
+	req.Header.Set("Origin", "http://"+handler.Host)
 	req.Header.Set("Authorization", "Bearer "+strings.TrimPrefix(launchURL(t, handler).Fragment, "t="))
 	out := httptest.NewRecorder()
 	handler.ServeHTTP(out, req)

@@ -21,7 +21,7 @@ chmod +x npm/bin/xdg-open
 touch opened
 
 log=.local/state/slop-machine.log
-desktop() { env -i HOME="$HOME" SHELL=/bin/bash PATH=/usr/bin:/bin "$@"; }
+desktop() { env -i HOME="$HOME" SHELL=/bin/bash PATH=/usr/bin:/bin DISPLAY=:0 "$@"; }
 until_true() {
 	timeout 60 bash -c "until $1; do sleep 0.2; done" >/dev/null && return
 	echo "not in a minute: $1"
@@ -50,6 +50,14 @@ until_true "grep '#t=' $log"
 sign_in "$(grep '#t=' "$log")"
 desktop "Art & Tools/slop-machine/open" --data-dir "$HOME/data"
 opened 1
+quit
+
+echo "== over SSH, for the first and a second time"
+for _ in 1 2; do
+	desktop env DISPLAY= SSH_CONNECTION='192.0.2.1 50000 192.0.2.2 22' "Art & Tools/slop-machine/open" --data-dir "$HOME/data" >said
+	grep "ssh .* -p 22 -L 127.0.0.1:47801:127.0.0.1:47800 .*@192.0.2.2" said
+	sign_in "$(grep '#t=' said | sed 's/:47801/:47800/')"
+done
 quit
 
 echo "== from the menu"

@@ -182,12 +182,14 @@ func open(t *testing.T, program string) *opened {
 	if err != nil {
 		t.Fatal(err)
 	}
-	link, err := bufio.NewReader(out).ReadString('\n')
-	if err != nil {
-		t.Fatalf("the app gave no link: %v", err)
+	said := bufio.NewScanner(out)
+	for said.Scan() && !strings.Contains(said.Text(), "/#t=") {
 	}
 	go func() { _, _ = io.Copy(io.Discard, out) }()
-	address, token, _ := strings.Cut(strings.TrimSpace(link), "/#t=")
+	address, token, _ := strings.Cut(said.Text(), "/#t=")
+	if token == "" {
+		t.Fatalf("the app gave no link: %v", said.Err())
+	}
 	o := &opened{t: t, address: address}
 	o.client.Jar, _ = cookiejar.New(nil)
 	request, _ := http.NewRequest("POST", address+"/api/session", nil)

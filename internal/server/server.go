@@ -33,8 +33,7 @@ import (
 )
 
 const (
-	sessionCookie = "agentchat_session"
-	bootstrapTTL  = 2 * time.Minute
+	bootstrapTTL = 2 * time.Minute
 	// sessionIdle is how long a browser stays signed in without any use.
 	sessionIdle = 30 * 24 * time.Hour
 )
@@ -95,19 +94,18 @@ type Server struct {
 	Config
 	ActivePort      int
 	projectLaunchMu sync.Mutex
-	origin          string
 	assets          http.Handler
 	api             *http.ServeMux
 
 	mu        sync.Mutex
-	bootstrap map[string]time.Time
+	bootstrap map[string]time.Time // by the hash of a launch link's token, see Expect
 }
 
 func New(cfg Config) *Server {
 	_, portText, _ := net.SplitHostPort(cfg.Host)
 	activePort, _ := strconv.Atoi(portText)
 	s := &Server{
-		Config: cfg, ActivePort: activePort, origin: "http://" + cfg.Host,
+		Config: cfg, ActivePort: activePort,
 		assets: http.FileServer(http.FS(cfg.Assets)), bootstrap: make(map[string]time.Time),
 	}
 	s.api = s.routes()
@@ -134,13 +132,34 @@ func randomToken() string {
 }
 
 func (s *Server) LaunchURL() string {
-	token := randomToken()
+	token, proof := NewLaunchToken()
+	return s.Expect(proof) + LaunchFragment + token
+}
+
+// LaunchFragment is between the page's address and a launch link's token.
+const LaunchFragment = "/#t="
+
+// NewLaunchToken makes the token of a launch link, and the proof by which the
+// app knows it.
+func NewLaunchToken() (token, proof string) {
+	token = randomToken()
+	return token, launchProof(token)
+}
+
+func launchProof(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
+}
+
+// Expect lets the link with this token's proof sign in once, for bootstrapTTL,
+// and returns the page's address.
+func (s *Server) Expect(proof string) (address string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := time.Now()
 	maps.DeleteFunc(s.bootstrap, func(_ string, expiry time.Time) bool { return !expiry.After(now) })
-	s.bootstrap[token] = now.Add(bootstrapTTL)
-	return s.origin + "/#t=" + token
+	s.bootstrap[proof] = now.Add(bootstrapTTL)
+	return "http://" + s.Host
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -152,7 +171,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.MCPProxy.ServeHTTP(w, r)
 		return
 	}
-	if r.Host != s.Host || !s.originAllowed(r) {
+	if !local(r) || !originAllowed(r) {
 		writeError(w, http.StatusForbidden, "Request origin is not allowed")
 		return
 	}
@@ -330,10 +349,20 @@ func page(query url.Values, limit int) (int64, int, error) {
 	return before, limit, nil
 }
 
-func (s *Server) originAllowed(r *http.Request) bool {
+// local reports whether the browser has the page from an address of its own
+// computer. The port is another one when the page comes through a tunnel, such
+// as from a computer without a screen.
+func local(r *http.Request) bool {
+	name, _, _ := strings.Cut(r.Host, ":")
+	return name == "127.0.0.1" || name == "localhost"
+}
+
+// originAllowed refuses what a page from anywhere else asks for, also from
+// another port of the browser's computer.
+func originAllowed(r *http.Request) bool {
 	origins := r.Header.Values("Origin")
 	if len(origins) != 0 {
-		return len(origins) == 1 && origins[0] == s.origin
+		return len(origins) == 1 && origins[0] == "http://"+r.Host
 	}
 	return r.Method == http.MethodGet || r.Method == http.MethodHead
 }
@@ -343,15 +372,16 @@ func (s *Server) originAllowed(r *http.Request) bool {
 func (s *Server) startSession(w http.ResponseWriter, r *http.Request) {
 	token, supplied := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	if supplied && s.signedIn(r.Context(), token) {
-		setSessionCookie(w, token)
+		setSessionCookie(w, r, token)
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 		return
 	}
+	proof := launchProof(token)
 	s.mu.Lock()
-	expires, found := s.bootstrap[token]
+	expires, found := s.bootstrap[proof]
 	accepted := supplied && found && expires.After(time.Now())
 	if supplied && found {
-		delete(s.bootstrap, token)
+		delete(s.bootstrap, proof)
 	}
 	s.mu.Unlock()
 	if !accepted {
@@ -365,21 +395,29 @@ func (s *Server) startSession(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusInternalServerError, "Could not start the browser session")
 			return
 		}
-		setSessionCookie(w, value)
+		setSessionCookie(w, r, value)
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
+// sessionCookie has the port in its name, because a browser keeps the cookies
+// of all ports together: a tunnel to another computer's app would replace the
+// sign-in to this one's.
+func sessionCookie(r *http.Request) string {
+	_, port, _ := strings.Cut(r.Host, ":")
+	return "agentchat_session_" + port
+}
+
 // setSessionCookie gives the cookie no end date, because the browser would
 // keep it on disk then, where an agent's command could read it.
-func setSessionCookie(w http.ResponseWriter, value string) {
+func setSessionCookie(w http.ResponseWriter, r *http.Request, value string) {
 	http.SetCookie(w, &http.Cookie{
-		Name: sessionCookie, Value: value, Path: "/api", HttpOnly: true, SameSite: http.SameSiteStrictMode,
+		Name: sessionCookie(r), Value: value, Path: "/api", HttpOnly: true, SameSite: http.SameSiteStrictMode,
 	})
 }
 
 func (s *Server) authenticated(r *http.Request) bool {
-	cookie, err := r.Cookie(sessionCookie)
+	cookie, err := r.Cookie(sessionCookie(r))
 	return err == nil && s.signedIn(r.Context(), cookie.Value)
 }
 
@@ -404,7 +442,7 @@ func (s *Server) snapshot(w http.ResponseWriter, r *http.Request) {
 		s.applyLive(r.Context(), &snapshot.Projects[i])
 	}
 	var key string
-	if session, err := r.Cookie(sessionCookie); err == nil {
+	if session, err := r.Cookie(sessionCookie(r)); err == nil {
 		key = session.Value
 	}
 	writeJSON(w, http.StatusOK, struct {

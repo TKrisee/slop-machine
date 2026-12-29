@@ -9,6 +9,7 @@ The user may not be a programmer. Tell them in plain words what you are about to
 Read **Requirements** in [docs/install.md](docs/install.md), and **On Linux** on a Linux computer. It has the versions this app needs. Skip Git LFS and `gh` unless the user needs them. In WSL, set everything up in Windows itself. Then check:
 
 - The system: a Mac with an Apple chip, Windows on Intel or AMD, or Linux on Intel, AMD or ARM. There is no download for others: say so and stop.
+- On Linux, whether there is a desktop: `ls /usr/share/xsessions /usr/share/wayland-sessions`. If neither folder has anything in it, such as on a server or a small Raspberry Pi, read [Linux without a desktop](#linux-without-a-desktop) first. You may be on that computer, or work on it over SSH from another one of the user's.
 - `git --version`
 - `codex --version`. Codex has to be installed even if Claude does all the work, because the app uses its sandbox. `codex login status` only matters if the user wants Codex agents.
 - `claude --version` and `claude auth status`, if the user wants Claude agents.
@@ -44,10 +45,19 @@ Don't open it yourself: the app would run with the settings of your session, and
 
 - **Mac:** double-click **Slop Machine** in Applications.
 - **Windows:** double-click **Slop Machine.exe** in the folder you opened. The program isn't signed, so Windows may warn. **More info** > **Run anyway** opens it, if they want to.
-- **Linux:** in the `slop-machine` folder, right-click **open** and choose **Run as a Program**. From then on it is in the applications menu.
+- **Linux:** in the `slop-machine` folder, right-click **open** and choose **Run as a Program**. From then on it is in the applications menu. Without a desktop, see [below](#linux-without-a-desktop).
 
 The app opens in their browser. It has no window of its own, and it starts by itself when they log in. If they close the page, opening the app again brings it back.
 
 The first page asks whether this is their main computer. With only one computer, it is. After that they write in the **Shop** what they want built. Nothing is built before they say yes to the card that comes back.
 
 Don't answer the app's questions or change its settings for them.
+
+## Linux without a desktop
+
+All of the above counts there too. This is different:
+
+- **Packages.** `sudo` asks for the user's password, which only they type, in their own terminal. Give them the line, such as `sudo apt install git bubblewrap socat`, and look at `git --version` afterwards: some systems have one that is too old. If you work over SSH, they first sign in to that computer the way you do.
+- **Sign-ins.** Also in the user's own terminal on that computer, one line at a time. `codex login --device-auth` shows a link and a code to type in there. `claude auth login` shows a link, and the page behind it gives them a code to paste into the terminal. The links open on any of their computers or phones.
+- **Opening it.** The user types `./open` in the `slop-machine` folder. It prints a link that works once, for two minutes. Over SSH it also prints an `ssh` line that brings the page to the computer they sit at. They run that one there, in a second terminal, leave it open, and then open the link in their browser. Another `./open` gives a new link. The link signs in to the app, so don't ask for it.
+- **The first page.** Such a computer usually works along with a main one. Then they choose that, and type in the address and the code that **Settings** > **Computers** > **Add a computer** shows on the main computer. Both have to be in the same network, with the same version of Slop Machine and the same Codex and Claude accounts.

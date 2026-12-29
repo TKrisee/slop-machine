@@ -35,7 +35,7 @@ func TestFolderEndpointListsOnlyVisibleRealDirectories(t *testing.T) {
 		t.Fatal("could not create fixture symlink")
 	}
 	server := newHandler(t, openStore(t, nil), "127.0.0.1:61000")
-	origin := server.origin
+	origin := "http://" + server.Host
 	cookie := signIn(t, server)
 	fetch := func(path, requestOrigin, site string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(http.MethodGet, origin+"/api/folders?path="+url.QueryEscape(path), nil)

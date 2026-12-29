@@ -34,7 +34,7 @@ On Windows, `make app` builds `bin/Slop Machine.exe`, one file that you can put 
 
 Options:
 
-- `--no-browser` prints the one-time link instead of opening a browser. If Slop Machine is already running, it only says so: for a new link, start it without `--no-browser`, or restart the running copy.
+- `--no-browser` prints a one-time link instead of opening a browser, also when Slop Machine is already running.
 - `--enable-agent-runs=false` opens the chat without starting agents.
 - `--data-dir /absolute/path` keeps a separate profile. On macOS, `open -n -a "Slop Machine" --args --data-dir /absolute/path` starts it beside a running one.
 - `--computers-at 127.0.0.1:47811` is for trying out [several computers](computers.md#several-computers) with two profiles on one: the main one then answers only there, and only to copies of the app on the same computer. The default is port 47810 in your local network.
@@ -58,3 +58,9 @@ sudo apt install bubblewrap socat apparmor-profiles
 sudo install -m 0644 /usr/share/apparmor/extra-profiles/bwrap-userns-restrict /etc/apparmor.d/
 sudo apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict
 ```
+
+### Without a desktop
+
+On a Linux computer without a desktop, such as a small Raspberry Pi or a server that you use through SSH, `./open` prints a link instead of opening a browser. The page answers only on that computer itself, so `./open` also prints an `ssh` command that brings it to the computer you sit at. Run that one there, with what else you use to sign in, such as `-i`, and leave it open. Then open the link in your browser. It works once, for two minutes, and `./open` gives you a new one at any time. If the command says that port 47801 is already in use, put another number for it, there and in the link.
+
+On the page you choose whether this is your main computer or [works along with another one](computers.md#several-computers), and find this computer's own settings.

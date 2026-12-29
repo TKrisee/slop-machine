@@ -22,7 +22,7 @@ func TestGitHubDeviceSignInStoresTokenAndRefreshes(t *testing.T) {
 	if err != nil || len(rows) != 1 {
 		t.Fatalf("set registry: %v", err)
 	}
-	o := NewMCPOAuth(db, "http://127.0.0.1:8412")
+	o := NewMCPOAuth(db)
 	defer o.Close()
 	tokens := 0
 	var refusal func(*http.Request) (*http.Response, error)
@@ -50,7 +50,7 @@ func TestGitHubDeviceSignInStoresTokenAndRefreshes(t *testing.T) {
 		}
 		return &http.Response{StatusCode: code, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
 	})}
-	start, err := o.signIn(ctx, rows[0].ID)
+	start, err := o.signIn(ctx, "http://127.0.0.1:8412", rows[0].ID)
 	if err != nil || start.UserCode != "ABCD-1234" || start.VerificationURI != "https://github.com/login/device" || start.FlowID == "" ||
 		start.ExpiresAt == nil || start.InstallURL != githubMCPInstallURL {
 		t.Fatalf("device code not shown: %+v %v", start, err)

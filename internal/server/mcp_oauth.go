@@ -40,7 +40,6 @@ type mcpSignInStart struct {
 // refreshes the stored token for agent sessions.
 type MCPOAuth struct {
 	database    *store.Store
-	origin      string
 	client      *http.Client
 	flowsMu     sync.Mutex
 	flows       map[string]mcpOAuthFlow
@@ -49,8 +48,8 @@ type MCPOAuth struct {
 	devices     map[string]*mcpDeviceFlow
 }
 
-func NewMCPOAuth(database *store.Store, origin string) *MCPOAuth {
-	return &MCPOAuth{database: database, origin: strings.TrimRight(origin, "/"), client: http.DefaultClient,
+func NewMCPOAuth(database *store.Store) *MCPOAuth {
+	return &MCPOAuth{database: database, client: http.DefaultClient,
 		flows: map[string]mcpOAuthFlow{}, devices: map[string]*mcpDeviceFlow{}}
 }
 
@@ -67,7 +66,7 @@ func (s *Server) mcpOAuthSignIn(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &input) {
 		return
 	}
-	start, err := s.MCPOAuth.signIn(r.Context(), input.ID)
+	start, err := s.MCPOAuth.signIn(r.Context(), "http://"+r.Host, input.ID)
 	if errors.Is(err, store.ErrMCPCredentialsLocked) {
 		s.writeStoreError(w, err)
 		return
@@ -89,8 +88,8 @@ func (s *Server) mcpOAuthCallback(w http.ResponseWriter, r *http.Request) {
 
 // signIn asks the server for its OAuth challenge and starts the SDK's flow.
 // It returns the authorization URL for the browser; the flow finishes when
-// the callback delivers the code.
-func (o *MCPOAuth) signIn(request context.Context, id string) (mcpSignInStart, error) {
+// the callback delivers the code to the page's origin.
+func (o *MCPOAuth) signIn(request context.Context, origin, id string) (mcpSignInStart, error) {
 	target, _, err := o.database.MCPServerForOAuth(request, id)
 	if err != nil {
 		return mcpSignInStart{}, err
@@ -118,7 +117,7 @@ func (o *MCPOAuth) signIn(request context.Context, id string) (mcpSignInStart, e
 	flowCtx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	start := make(chan string, 1)
 	done := make(chan error, 1)
-	redirect := o.origin + oauthCallbackPath
+	redirect := origin + oauthCallbackPath
 	handler, err := auth.NewAuthorizationCodeHandler(&auth.AuthorizationCodeHandlerConfig{
 		RedirectURL: redirect, Client: o.client, RequestRefreshToken: true,
 		DynamicClientRegistrationConfig: &auth.DynamicClientRegistrationConfig{Metadata: &oauthex.ClientRegistrationMetadata{

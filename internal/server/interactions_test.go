@@ -84,8 +84,8 @@ func TestProjectInteractionHTTP(t *testing.T) {
 	if err := form.Close(); err != nil {
 		t.Fatal(err)
 	}
-	uploadRequest := httptest.NewRequest(http.MethodPost, handler.origin+"/api/attachments", &upload)
-	uploadRequest.Header.Set("Origin", handler.origin)
+	uploadRequest := httptest.NewRequest(http.MethodPost, "http://"+handler.Host+"/api/attachments", &upload)
+	uploadRequest.Header.Set("Origin", "http://"+handler.Host)
 	uploadRequest.Header.Set("Content-Type", form.FormDataContentType())
 	uploadRequest.AddCookie(cookie)
 	uploaded := httptest.NewRecorder()

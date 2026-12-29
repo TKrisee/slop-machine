@@ -30,7 +30,7 @@ func TestMCPOAuthSettingsFlowBindsStateResourceAndRotates(t *testing.T) {
 	if err != nil || len(rows) != 1 {
 		t.Fatalf("set registry: %v", err)
 	}
-	o := NewMCPOAuth(db, origin)
+	o := NewMCPOAuth(db)
 	tokenRequests := 0
 	o.client = &http.Client{Transport: oauthTransportFunc(func(req *http.Request) (*http.Response, error) {
 		code, body := 200, ""
@@ -63,7 +63,7 @@ func TestMCPOAuthSettingsFlowBindsStateResourceAndRotates(t *testing.T) {
 		}
 		return &http.Response{StatusCode: code, Header: header, Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
 	})}
-	next, err := o.signIn(ctx, rows[0].ID)
+	next, err := o.signIn(ctx, origin, rows[0].ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,6 +73,9 @@ func TestMCPOAuthSettingsFlowBindsStateResourceAndRotates(t *testing.T) {
 	}
 	if authorization.Query().Get("code_challenge_method") != "S256" || authorization.Query().Get("resource") != resource {
 		t.Fatal("authorization URL lacks proof binding")
+	}
+	if back := authorization.Query().Get("redirect_uri"); back != origin+oauthCallbackPath {
+		t.Fatalf("the sign-in comes back to %q", back)
 	}
 	query := url.Values{"state": {authorization.Query().Get("state")}, "code": {"one-use-code"}}
 	callback := func(host string) bool {
@@ -107,7 +110,7 @@ func TestMCPKnownOAuthServerDoesNotFallbackToAnonymous(t *testing.T) {
 		t.Fatalf("fixture registration: %v", err)
 	}
 	id := rows[0].ID
-	oauth := NewMCPOAuth(db, "http://127.0.0.1:8412")
+	oauth := NewMCPOAuth(db)
 	client := &http.Client{Transport: oauthTransportFunc(func(req *http.Request) (*http.Response, error) {
 		return oauth.Send(req, mcpproxy.Upstream{ID: id, URL: resource})
 	})}
