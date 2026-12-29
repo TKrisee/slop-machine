@@ -186,10 +186,7 @@ func (e *Engine) begin(ctx context.Context, s *projectState, card string, answer
 		e.cfg.Programs.Allow(strings.Fields(programs)...)
 	}
 	s.goOn(answer)
-	s.mu.Lock()
-	s.Starting = false
-	err = e.saveLocked(ctx, s, append(handled, answer.ID)...)
-	s.mu.Unlock()
+	err = e.change(ctx, s, func() { s.Starting = false }, append(handled, answer.ID)...)
 	return errors.Join(err, e.progress(ctx, s, "running", "Starting"))
 }
 

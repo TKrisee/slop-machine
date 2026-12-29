@@ -1,12 +1,14 @@
 package project
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"strings"
 
 	"github.com/TKrisee/slop-machine/internal/mcpproxy"
+	"github.com/TKrisee/slop-machine/internal/store"
 )
 
 // historyTool lets an agent look into the project's history. Only the app
@@ -28,9 +30,9 @@ func (e *Engine) historyTool(projectID string) mcpproxy.Internal {
 			if err := json.Unmarshal(args, &in); err != nil {
 				return "", errors.New("commit, other, path and folder are texts")
 			}
-			s, err := e.stateOf(ctx, projectID) // as it is now: a Lead's session lasts longer than a milestone
-			if err != nil {
-				return "", err
+			s, err := e.copyOf(ctx, projectID) // as it is now: a Lead's session lasts longer than a milestone
+			if s == nil {
+				return "", cmp.Or(err, store.ErrNotFound)
 			}
 			member, err := s.member(in.Folder)
 			if err != nil {

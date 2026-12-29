@@ -88,15 +88,18 @@ func (e *Engine) talk(ctx context.Context, at *seat) error {
 	return nil
 }
 
-// copyOf reads a project's state for work beside its job. Nothing that is
-// changed in it is saved. It is nil when the project is gone.
-func (e *Engine) copyOf(ctx context.Context, channelID string) (*projectState, error) {
+// copyOf reads the state of the project with this ID or channel, for work
+// beside its job. Nothing that is changed in it is saved. It is nil when the
+// project is gone.
+func (e *Engine) copyOf(ctx context.Context, id string) (*projectState, error) {
 	states, err := e.load(ctx)
-	s := states[channelID]
-	if s != nil {
-		s.copied = true
+	for _, s := range states {
+		if s.ChannelID == id || s.ProjectID == id {
+			s.copied = true
+			return s, err
+		}
 	}
-	return s, err
+	return nil, err
 }
 
 // restStatus shows how a project rests once its last question is settled. One

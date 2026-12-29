@@ -170,11 +170,10 @@ func (e *Engine) publish(ctx context.Context, s *projectState, turn inTurn) {
 	var folders []memberState
 	var mode onlineMode
 	if turn(func() error {
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		s.BranchMode.Branch = cmp.Or(s.BranchMode.Branch, s.BranchMode.Number)
-		folders, mode = slices.Clone(s.Members), *s.BranchMode
-		return e.saveLocked(ctx, s)
+		return e.change(ctx, s, func() {
+			s.BranchMode.Branch = cmp.Or(s.BranchMode.Branch, s.BranchMode.Number)
+			folders, mode = slices.Clone(s.Members), *s.BranchMode
+		})
 	}) != nil {
 		return
 	}
@@ -195,12 +194,11 @@ func (e *Engine) publish(ctx context.Context, s *projectState, turn inTurn) {
 	e.publishAgain(s, again)
 	_ = turn(func() error {
 		e.noteFolders(ctx, s)
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		if s.BranchMode.Left = again != 0; !s.BranchMode.Left {
-			s.BranchMode.Branch = 0
-		}
-		return e.saveLocked(ctx, s)
+		return e.change(ctx, s, func() {
+			if s.BranchMode.Left = again != 0; !s.BranchMode.Left {
+				s.BranchMode.Branch = 0
+			}
+		})
 	})
 }
 
@@ -292,11 +290,7 @@ func (e *Engine) takeIn(ctx context.Context, s *projectState, member memberState
 		if now.start() == tip && before == tip {
 			return nil
 		}
-		s.mu.Lock()
-		now.Carried, s.BranchMode.Left = tip, true
-		err = e.saveLocked(ctx, s)
-		s.mu.Unlock()
-		if err != nil {
+		if err := e.change(ctx, s, func() { now.Carried, s.BranchMode.Left = tip, true }); err != nil {
 			return err
 		}
 		return git.Advance(ctx, repo, before, tip)
@@ -456,10 +450,7 @@ func (e *Engine) sayNotOnline(ctx context.Context, s *projectState, member membe
 const onlineNote = "online:"
 
 func (e *Engine) sayOnce(ctx context.Context, s *projectState, number int, to, text, detail string) error {
-	_, err := e.cfg.Store.SendAppMessage(ctx, store.AppMessageInput{ChannelID: s.ChannelID, TargetMemberID: to, Text: text, Detail: detail,
-		ClientID: fmt.Sprintf(onlineNote+"%d:%s", number, safeID(text+detail)), MentionOperator: to == ""})
-	e.Wake()
-	return err
+	return e.sayNew(ctx, s, fmt.Sprintf(onlineNote+"%d:%s", number, safeID(text+detail)), to, text, detail, to == "")
 }
 
 // sayNews says what is new online since the last look: the finished parts
@@ -494,13 +485,13 @@ func (e *Engine) sayNews(ctx context.Context, s *projectState, member memberStat
 			if link != "" {
 				text += ", " + link
 			}
-			if err := e.sayNew(ctx, s, "merged:"+pub.Main, "", text+".", details); err != nil {
+			if err := e.sayNew(ctx, s, "merged:"+pub.Main, "", text+".", details, false); err != nil {
 				return err
 			}
 		}
 		if len(others) != 0 {
 			if err := e.sayNew(ctx, s, "others:"+pub.Main, leadID(s.ProjectID),
-				fmt.Sprintf("Others changed %s online. The agents work with that from now on, and the Lead looks at what it means.", where), listed(others)); err != nil {
+				fmt.Sprintf("Others changed %s online. The agents work with that from now on, and the Lead looks at what it means.", where), listed(others), false); err != nil {
 				return err
 			}
 		}
@@ -508,8 +499,8 @@ func (e *Engine) sayNews(ctx context.Context, s *projectState, member memberStat
 	return git.See(ctx, repo, pub.Main)
 }
 
-func (e *Engine) sayNew(ctx context.Context, s *projectState, id, to, text, detail string) error {
-	_, err := e.cfg.Store.SendAppMessage(ctx, store.AppMessageInput{ChannelID: s.ChannelID, ClientID: id, TargetMemberID: to, Text: text, Detail: detail})
+func (e *Engine) sayNew(ctx context.Context, s *projectState, id, to, text, detail string, mention bool) error {
+	_, err := e.cfg.Store.SendAppMessage(ctx, store.AppMessageInput{ChannelID: s.ChannelID, ClientID: id, TargetMemberID: to, Text: text, Detail: detail, MentionOperator: mention})
 	e.Wake()
 	return err
 }

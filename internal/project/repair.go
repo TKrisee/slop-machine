@@ -98,10 +98,7 @@ func (e *Engine) partStopped(ctx context.Context, s *projectState, r partResult)
 		if s.Failures >= 2 || errors.Is(r.err, errAllowance) {
 			return e.pauseOnFailure(ctx, s, r.err)
 		}
-		s.mu.Lock()
-		s.Failures++
-		err = e.saveLocked(ctx, s)
-		s.mu.Unlock()
+		err = e.change(ctx, s, func() { s.Failures++ })
 	}
 	_, sendErr := e.cfg.Store.SendAppMessage(ctx, store.AppMessageInput{ChannelID: s.ChannelID, ClientID: note + rand.Text(), TargetMemberID: leadID(s.ProjectID),
 		Text: "The work on “" + r.part.Title + "” can't go on yet. The Lead looks at it.", Detail: "Part " + r.part.ID + ": " + learningTail(r.err.Error())})
@@ -229,11 +226,7 @@ func (e *Engine) repairWorkFailure(ctx context.Context, s *projectState, cause e
 	}
 	defer e.leave(at)
 	e.cfg.Gate.Admit(ctx)
-	s.mu.Lock()
-	s.Repairs++
-	err = e.saveLocked(ctx, s)
-	s.mu.Unlock()
-	if err != nil {
+	if err := e.change(ctx, s, func() { s.Repairs++ }); err != nil {
 		return true, err
 	}
 	prompt := fmt.Sprintf("The milestone's work failed. Project context: %s. Failure: %s. Return a revised plan for this milestone, or a blocking question.", packet, learningTail(cause.Error()))

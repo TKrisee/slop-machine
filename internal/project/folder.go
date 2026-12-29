@@ -1,6 +1,7 @@
 package project
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -21,9 +22,9 @@ const asideForUpdate = "Slop Machine: put aside to update the folder"
 // puts the files that the customer has seen named aside for the update and back
 // after it. Note says what came of it.
 func (e *Engine) UpdateFolder(ctx context.Context, projectID string, anyway bool, seen []string) (store.FolderUpdate, error) {
-	s, err := e.stateOf(ctx, projectID)
-	if err != nil {
-		return store.FolderUpdate{}, err
+	s, err := e.copyOf(ctx, projectID)
+	if s == nil {
+		return store.FolderUpdate{}, cmp.Or(err, store.ErrNotFound)
 	}
 	note := func(text string) (store.FolderUpdate, error) { return store.FolderUpdate{Note: text}, nil }
 	if s.Delivery != nil {
@@ -124,21 +125,6 @@ func loadAgain(programs []string) string {
 		return ""
 	}
 	return fmt.Sprintf(" The project was open in %s. If it asks about changed files, have them loaded again. If you have something there that isn't saved yet, save it under another name first.", strings.Join(programs, ", "))
-}
-
-// stateOf reads a project's state beside its job.
-func (e *Engine) stateOf(ctx context.Context, projectID string) (*projectState, error) {
-	states, err := e.load(ctx)
-	if err != nil {
-		return nil, err
-	}
-	for _, s := range states {
-		if s.ProjectID == projectID {
-			s.copied = true
-			return s, nil
-		}
-	}
-	return nil, store.ErrNotFound
 }
 
 // FolderBehind is how many finished parts and changes of others the customer's

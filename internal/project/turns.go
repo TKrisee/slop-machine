@@ -121,10 +121,7 @@ func (e *Engine) ask(ctx context.Context, channel runner.Channel, state *project
 		report.runID, report.paused = runID, paused
 	}
 	if charged && (paused || errors.Is(err, bench.ErrAway) || errors.Is(err, runner.ErrTurnNotDispatched)) { // it has to be done again
-		state.mu.Lock()
-		state.Turns = max(0, state.Turns-1)
-		err = errors.Join(err, e.saveLocked(ctx, state))
-		state.mu.Unlock()
+		err = errors.Join(err, e.change(ctx, state, func() { state.Turns = max(0, state.Turns-1) }))
 	}
 	return err
 }

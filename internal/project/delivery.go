@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"iter"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -60,15 +61,22 @@ func (intent *deliveryIntent) member(id string) *memberDelivery {
 	return nil
 }
 
-// describe names each folder's candidate for the Lead.
-func (intent *deliveryIntent) describe(s *projectState) string {
-	var details []string
-	for _, m := range intent.Members {
-		name := m.ID
-		if member, err := s.member(m.ID); err == nil {
-			name = member.Name
+// delivering are the folders that the delivery changes, with their candidates.
+func (s *projectState) delivering() iter.Seq2[memberState, *memberDelivery] {
+	return func(yield func(memberState, *memberDelivery) bool) {
+		for _, member := range s.Members {
+			if m := s.Delivery.member(member.ID); m != nil && !yield(member, m) {
+				return
+			}
 		}
-		details = append(details, fmt.Sprintf("%s at %s (commit %s)%s", name, m.Candidate.Worktree.Path, m.Candidate.Candidate, submoduleReviewContext(m.Candidate)))
+	}
+}
+
+// candidates names each folder's candidate for the Lead.
+func (s *projectState) candidates() string {
+	var details []string
+	for member, m := range s.delivering() {
+		details = append(details, fmt.Sprintf("%s at %s (commit %s)%s", member.Name, m.Candidate.Worktree.Path, m.Candidate.Candidate, submoduleReviewContext(m.Candidate)))
 	}
 	return strings.Join(details, "; ")
 }
@@ -278,13 +286,8 @@ func (e *Engine) proof(ctx context.Context, s *projectState, commits map[string]
 // them: only the operator puts those online.
 func (e *Engine) joinFolders(ctx context.Context, s *projectState) error {
 	moved := false
-	for i := range s.Delivery.Members {
-		d := &s.Delivery.Members[i].Candidate
-		member, err := s.member(s.Delivery.Members[i].ID)
-		if err != nil {
-			return err
-		}
-		repo := member.Repository
+	for member, m := range s.delivering() {
+		repo, d := member.Repository, &m.Candidate
 		state, err := e.cfg.Workspaces.DeliveryState(ctx, repo, *d)
 		if err != nil {
 			return err
@@ -412,7 +415,7 @@ func (e *Engine) reviewDelivery(ctx context.Context, s *projectState) error {
 		goal = "\nIt's done when: " + done
 	}
 	prompt := fmt.Sprintf("Review milestone %d revision %d against the candidate: %s. Context: %s.%s\n%s\nReturn review with the exact current revision. On acceptance include launch when the project can be tried: kind open with the path of a file to open, also a finished one, or kind run with the start command as argv (run in the project folder) and the local http://127.0.0.1:PORT URL it serves, and the folder it is in. Otherwise set launch to null. On accept and remaining milestones, return the very next plan with revision+1 and current based_on_revision. Its parts that are planned already go on by themselves, so write only those that are missing. To change one, write it again with the same id; to drop one, put it in changes.cancel. On final success use done=true and plan=null. On rework return a new revision of the same milestone.",
-		s.Plan.Milestone.Number, s.Plan.Revision, intent.describe(s), packet, goal, evidence)
+		s.Plan.Milestone.Number, s.Plan.Revision, s.candidates(), packet, goal, evidence)
 	var output leadTurn
 	key := fmt.Sprintf("review:%d:%s", s.Plan.Revision, intent.Members[0].Candidate.Candidate)
 	if err := e.askLead(ctx, channel, s, at, "Reviewing milestone", prompt, &output, func() error {
@@ -483,19 +486,17 @@ func (s *projectState) validateLaunch(intent *deliveryIntent, review *review) er
 // already. A started delivery finishes before new chat is handled, so all
 // folders change or none.
 func (e *Engine) deliveryStarted(ctx context.Context, s *projectState) bool {
-	return s.Delivery != nil && s.Delivery.Review.Review != nil && slices.ContainsFunc(s.Delivery.Members, func(m memberDelivery) bool {
-		return m.Candidate.Tip != m.Candidate.Anchor && e.delivered(ctx, s, m)
-	})
-}
-
-// delivered reports whether Git shows the candidate in the folder.
-func (e *Engine) delivered(ctx context.Context, s *projectState, m memberDelivery) bool {
-	member, err := s.member(m.ID)
-	if err != nil {
+	if s.Delivery == nil || s.Delivery.Review.Review == nil {
 		return false
 	}
-	state, err := e.cfg.Workspaces.DeliveryState(ctx, member.Repository, m.Candidate)
-	return err == nil && state == workspace.Delivered
+	for member, m := range s.delivering() {
+		if m.Candidate.Tip != m.Candidate.Anchor {
+			if state, err := e.cfg.Workspaces.DeliveryState(ctx, member.Repository, m.Candidate); err == nil && state == workspace.Delivered {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // deliver brings the reviewed milestone into every folder it changes, all
@@ -516,13 +517,8 @@ func (e *Engine) deliver(ctx context.Context, s *projectState) error {
 	}
 	// Git's own dry run in every folder before the first write.
 	refused := &workspace.DeliveryRefusedError{}
-	for i := range intent.Members {
-		m := &intent.Members[i]
-		member, err := s.member(m.ID)
-		if err != nil {
-			return err
-		}
-		err = e.cfg.Workspaces.CheckDelivery(ctx, member.Repository, m.Candidate)
+	for member, m := range s.delivering() {
+		err := e.cfg.Workspaces.CheckDelivery(ctx, member.Repository, m.Candidate)
 		var folder *workspace.DeliveryRefusedError
 		switch {
 		case errors.As(err, &folder) && len(s.Members) > 1:
@@ -549,11 +545,7 @@ func (e *Engine) deliver(ctx context.Context, s *projectState) error {
 		}
 	}
 	programs := e.programsIn(ctx, s)
-	for _, m := range intent.Members {
-		member, err := s.member(m.ID)
-		if err != nil {
-			return err
-		}
+	for member, m := range s.delivering() {
 		if err := e.cfg.Workspaces.Deliver(ctx, member.Repository, m.Candidate); err != nil {
 			return fmt.Errorf("%s: %w", member.Name, err)
 		}
@@ -574,12 +566,7 @@ func (e *Engine) finishDelivery(ctx context.Context, s *projectState, programs [
 	var files []string
 	var folders []store.DeliveryFolder // a one-folder delivery lists none
 	submodules := false
-	for i := range intent.Members {
-		m := &intent.Members[i]
-		member, err := s.member(m.ID)
-		if err != nil {
-			return err
-		}
+	for member, m := range s.delivering() {
 		submodules = submodules || !s.online() && slices.ContainsFunc(m.Candidate.Children, func(c workspace.ChildDelivery) bool { return c.Parent != c.Candidate })
 		changed, err := e.cfg.Workspaces.ChangedFiles(ctx, member.Repository, m.Candidate.Anchor, m.Candidate.Tip)
 		if err != nil {
@@ -598,7 +585,7 @@ func (e *Engine) finishDelivery(ctx context.Context, s *projectState, programs [
 			files = changed
 			continue
 		}
-		if m.Candidate.Candidate == m.Candidate.Anchor && !s.gaveFiles(*member) {
+		if m.Candidate.Candidate == m.Candidate.Anchor && !s.gaveFiles(member) {
 			continue // nothing came of it but the Lead's summary
 		}
 		folders = append(folders, store.DeliveryFolder{ID: member.ID, Name: member.Name, Path: member.Repository.Folder, Commit: m.Candidate.Candidate})

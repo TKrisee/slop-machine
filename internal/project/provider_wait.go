@@ -104,12 +104,7 @@ func (e *Engine) wakeEarly(ctx context.Context, resting map[string]*leadRests) e
 	states, err := e.load(ctx)
 	for channel, s := range states {
 		if s.Control == "" && s.Wait != nil && slices.ContainsFunc(s.Wait.Payload.Providers, back) {
-			e.hand(channel, func(ctx context.Context, s *projectState) error {
-				s.mu.Lock()
-				s.resume()
-				s.mu.Unlock()
-				return e.save(ctx, s)
-			})
+			e.hand(channel, func(ctx context.Context, s *projectState) error { return e.change(ctx, s, s.resume) })
 		}
 	}
 	return err

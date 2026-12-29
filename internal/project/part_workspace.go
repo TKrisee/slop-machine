@@ -50,10 +50,7 @@ func (e *Engine) preparePartAttempt(ctx context.Context, s *projectState, part p
 	if err != nil {
 		return tree, err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.Attempts[part.ID] = tree
-	return tree, e.saveLocked(ctx, s)
+	return tree, e.change(ctx, s, func() { s.Attempts[part.ID] = tree })
 }
 
 // partFolder makes a folder of the project a part changes, with the part's
@@ -212,8 +209,5 @@ func (e *Engine) checkAgain(ctx context.Context, s *projectState, part partSpec,
 	if err == nil && result.Passed {
 		receipt.Check, receipt.CheckedOn = result, commits
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.Completed[part.ID] = receipt
-	return result, errors.Join(err, e.saveLocked(ctx, s))
+	return result, errors.Join(err, e.change(ctx, s, func() { s.Completed[part.ID] = receipt }))
 }

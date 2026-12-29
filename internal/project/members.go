@@ -60,8 +60,8 @@ func (s *projectState) validateMemberPlan(next *plan) error {
 // FolderRemoved has the project let go of a folder at once that the customer
 // took out in its settings. One they added comes in with the next work.
 func (e *Engine) FolderRemoved(ctx context.Context, projectID string) {
-	s, err := e.stateOf(ctx, projectID)
-	if err != nil {
+	s, err := e.copyOf(ctx, projectID)
+	if s == nil {
 		slog.Warn("The project keeps a removed folder until its next work", "project", projectID, "error", err)
 		return
 	}

@@ -8,6 +8,15 @@ import (
 	"github.com/TKrisee/slop-machine/internal/store"
 )
 
+// change does this to the project's state and saves it. The messages in inputs
+// count as handled with it.
+func (e *Engine) change(ctx context.Context, s *projectState, do func(), inputs ...string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	do()
+	return e.saveLocked(ctx, s, inputs...)
+}
+
 // leadSource names what a Lead turn answered: the key its questions and
 // replies are saved under, and the chat messages it read.
 type leadSource struct {

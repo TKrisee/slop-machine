@@ -27,15 +27,19 @@ func submoduleViews(repo workspace.Project) []submoduleView {
 }
 
 func validateSubmodulePart(repo workspace.Project, part partSpec) error {
-	if err := validateSubmodulePaths(repo, selectedSubmodules(part)); err != nil {
-		return err
+	writable := make(map[string]bool, len(repo.Submodules))
+	for _, child := range repo.Submodules {
+		writable[child.Path] = child.Repository.TargetRef != ""
 	}
-	for _, path := range part.Submodules {
-		for _, child := range repo.Submodules {
-			if child.Path == path && child.Repository.TargetRef == "" {
-				return fmt.Errorf("check out a branch in submodule %q before assigning edits", child.Path)
-			}
+	for i, path := range selectedSubmodules(part) {
+		edits, known := writable[path]
+		if !known {
+			return fmt.Errorf("unknown or repeated submodule %q; name an initialized path from the project context", path)
 		}
+		if i < len(part.Submodules) && !edits {
+			return fmt.Errorf("check out a branch in submodule %q before assigning edits", path)
+		}
+		delete(writable, path)
 	}
 	seen := make(map[string]bool)
 	for _, path := range part.SeedFolders {
@@ -43,20 +47,6 @@ func validateSubmodulePart(repo workspace.Project, part partSpec) error {
 			return fmt.Errorf("select distinct relative ignored seed folders inside the part repository")
 		}
 		seen[path] = true
-	}
-	return nil
-}
-
-func validateSubmodulePaths(repo workspace.Project, paths []string) error {
-	known := make(map[string]bool, len(repo.Submodules))
-	for _, child := range repo.Submodules {
-		known[child.Path] = true
-	}
-	for _, path := range paths {
-		if !known[path] {
-			return fmt.Errorf("unknown or repeated submodule %q; name an initialized path from the project context", path)
-		}
-		delete(known, path)
 	}
 	return nil
 }
