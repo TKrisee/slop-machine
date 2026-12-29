@@ -43,6 +43,7 @@ type trial struct {
 	on                   bench.Computer
 	projectID, channelID string
 	members              []memberState // the main folder first
+	programs             []string      // that the app installs there first
 	about                string
 	key                  string
 }
@@ -72,14 +73,19 @@ func (e *Engine) newTrials(ctx context.Context, s *projectState, busy map[string
 		}
 		run := trial{on: c, projectID: s.ProjectID, channelID: s.ChannelID, members: slices.Clone(s.Members), key: key,
 			about: "What the customer asked for, also to see which language they write:\n" + s.Request + "\n\nAbout the project:\n" + s.Brief}
-		planned := ""
+		planned, fits := "", []partSpec(nil)
 		for _, part := range s.Plan.Parts { // one that can't go there says nothing about the project
-			if d := s.demand(part); !d.Installs && d.Lacks(fit[i+1]) == "" {
+			if _, waits, _ := e.programs(ctx, part); len(waits) == 0 && s.demand(part).Lacks(fit[i+1]) == "" {
+				fits = append(fits, part)
 				planned += fmt.Sprintf("\n- %s: %s Its check on the main computer: `%s`", part.Title, part.Goal, part.Check.Command)
 			}
 		}
 		if planned != "" {
+			run.programs, _, _ = e.programs(ctx, fits...)
 			run.about += "\n\nWhat is being built now:" + planned
+			if len(run.programs) != 0 {
+				run.about += "\nThe app installs these before each task that needs them, so when one isn't there yet, go by the rest: " + strings.Join(run.programs, ", ")
+			}
 		}
 		trials = append(trials, run)
 	}
@@ -97,7 +103,7 @@ func (e *Engine) askThere(ctx context.Context, t trial) (report readyReport, err
 		}
 		folders = append(folders, wholeCopy(member.Repository, tip))
 	}
-	err = e.visit(ctx, t.on, t.projectID, folders, readyLimit, bench.Seat{Role: "ready"}, func(ctx context.Context, place bench.Place, channel runner.Channel) (bool, error) {
+	err = e.visit(ctx, t.on, t.projectID, folders, t.programs, readyLimit, bench.Seat{Role: "ready"}, func(ctx context.Context, place bench.Place, channel runner.Channel) (bool, error) {
 		input := "Find out whether agents can work on the project in " + place.Tree().Path + " on this computer."
 		if roots := place.Tree().SiblingFolders(); len(roots) != 0 {
 			input += " Its other folders, read-only: " + strings.Join(roots, ", ") + "."

@@ -6,6 +6,7 @@ package tools
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -47,7 +48,7 @@ type Tools struct {
 	dir     string
 	busy    chan struct{} // one change to the folder at a time
 	mu      sync.Mutex
-	allowed map[string]bool // by the customer, since the app started
+	allowed map[string]string // what the customer said yes to, and the version that all of their computers get of it, "" until one needs it
 }
 
 // Open puts what the app installed before on its PATH.
@@ -60,7 +61,10 @@ func Open(ctx context.Context, dir string) (*Tools, error) {
 		return nil, err
 	}
 	_ = os.RemoveAll(filepath.Join(dir, "tmp"))
-	t := &Tools{dir: dir, busy: make(chan struct{}, 1), allowed: map[string]bool{}}
+	t := &Tools{dir: dir, busy: make(chan struct{}, 1), allowed: map[string]string{}}
+	if data, err := os.ReadFile(t.yes()); err == nil {
+		_ = json.Unmarshal(data, &t.allowed) // else the app asks again
+	}
 	if _, err := os.Stat(t.mise()); err != nil {
 		return t, nil // nothing was installed yet
 	}
@@ -94,23 +98,63 @@ func (t *Tools) Find(ctx context.Context, name string) (string, error) {
 // installed it, and the customer hasn't allowed that.
 func (t *Tools) Missing(ctx context.Context, name string) bool {
 	t.mu.Lock()
-	allowed := t.allowed[name]
+	_, allowed := t.allowed[name]
 	t.mu.Unlock()
 	return !allowed && !t.installed(ctx, name)
 }
 
-// Allow notes the customer's yes. After a restart before the program is
-// installed, the app asks again.
+// Allow notes the customer's yes, for all of their computers.
 func (t *Tools) Allow(names ...string) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
 	for _, name := range names {
-		t.allowed[name] = true
+		t.note(name, "")
 	}
 }
 
-// Install installs a program, or goes back to a version it installed before.
+func (t *Tools) yes() string { return filepath.Join(t.dir, "allowed.json") }
+
+func (t *Tools) note(name, version string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.allowed[name] = cmp.Or(version, t.allowed[name])
+	data, err := json.Marshal(t.allowed)
+	if err = errors.Join(err, platform.Replace(t.yes(), data)); err != nil {
+		slog.Warn("the app will ask again for a program", "program", name, "error", err)
+	}
+}
+
+// Exact is a program's name with the one version that all of the customer's
+// computers get: the one that is here, or else the newest when it is first
+// needed.
+func (t *Tools) Exact(ctx context.Context, name string) (string, error) {
+	t.mu.Lock()
+	version, allowed := t.allowed[name]
+	t.mu.Unlock()
+	if version == "" {
+		if err := t.ready(ctx); err != nil {
+			return "", err
+		}
+		if where, err := t.run(ctx, "where", name); err == nil {
+			version = filepath.Base(where)
+		} else if version, err = t.run(ctx, "latest", name); err != nil {
+			return "", err
+		}
+		if version == "" {
+			return "", fmt.Errorf("there is no %s", name)
+		}
+		if allowed {
+			t.note(name, version)
+		}
+	}
+	command, _, _ := strings.Cut(name, "@")
+	return command + "@" + version, nil
+}
+
+// Install installs a program in the version that its name says (Exact), or goes
+// back to that one.
 func (t *Tools) Install(ctx context.Context, name string) error {
+	if !plain.MatchString(name) { // it can come from the customer's main computer
+		return fmt.Errorf("%q isn't a program's name", name)
+	}
 	if err := t.ready(ctx); err != nil {
 		return err
 	}
@@ -119,8 +163,8 @@ func (t *Tools) Install(ctx context.Context, name string) error {
 		return err
 	}
 	defer free()
-	where, err := t.run(ctx, "where", name)
-	if err == nil && slices.ContainsFunc(filepath.SplitList(os.Getenv("PATH")), func(dir string) bool { return platform.Inside(where, dir) }) {
+	where, err := t.run(ctx, "where", name) // for 1.7 it can be 1.7.1
+	if err == nil && strings.HasSuffix(name, "@"+filepath.Base(where)) && slices.ContainsFunc(filepath.SplitList(os.Getenv("PATH")), func(dir string) bool { return platform.Inside(where, dir) }) {
 		return nil
 	}
 	if _, err = t.run(ctx, "use", "--global", "--pin", name); err != nil {

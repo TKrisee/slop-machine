@@ -5,26 +5,18 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 
+	"github.com/TKrisee/slop-machine/internal/bench"
 	"github.com/TKrisee/slop-machine/internal/mcpproxy"
+	"github.com/TKrisee/slop-machine/internal/workspace"
 )
-
-// Programs installs what a project needs and the computer doesn't have, such
-// as Node.js or a game engine. The Lead names it on the part that needs it.
-// The start card says so and Start allows it; later the access card asks. The
-// app then installs it, never an agent, just before the part starts.
-type Programs interface {
-	Find(ctx context.Context, name string) (string, error) // the error says why the app can't install it
-	Missing(ctx context.Context, name string) bool
-	Allow(names ...string)
-	Install(ctx context.Context, name string) error
-}
 
 func (e *Engine) programTool() mcpproxy.Internal {
 	return mcpproxy.Internal{
-		Name: "find_programs", Description: "Look which programs are on this computer, in which version, and which the app can install. One that is too old, or that only says it isn't really installed, counts as missing.",
+		Name: "find_programs", Description: "Look which programs are on this computer, in which version, and which the app can install, here and on the customer's other computers. One that is too old, or that only says it isn't really installed, counts as missing.",
 		InputSchema: map[string]any{
 			"type": "object", "additionalProperties": false, "required": []string{"names"},
 			"properties": map[string]any{"names": map[string]any{"type": "array", "minItems": 1, "maxItems": 10, "items": map[string]any{"type": "string"},
@@ -71,39 +63,47 @@ func (e *Engine) validatePrograms(ctx context.Context, next *plan) error {
 	return nil
 }
 
-// missingPrograms are the programs the unfinished parts need that the
-// customer has yet to allow: their names, and what they are in plain words.
-func (e *Engine) missingPrograms(ctx context.Context, s *projectState) (names []string, what string) {
-	var needs []accessRequest
-	s.mu.Lock()
-	for _, part := range s.Plan.Parts {
-		if _, done := s.Completed[part.ID]; !done {
-			needs = append(needs, part.AccessNeeds...)
+// programs are those that parts need and the app installs: the ones it may
+// install, and the ones the customer has yet to allow, by name and in words.
+func (e *Engine) programs(ctx context.Context, parts ...partSpec) (allowed, missing []string, what string) {
+	var each []string
+	for _, part := range parts {
+		for _, need := range part.AccessNeeds {
+			switch {
+			case need.Program == "" || slices.Contains(allowed, need.Program) || slices.Contains(missing, need.Program):
+			case e.cfg.Programs.Missing(ctx, need.Program):
+				missing, each = append(missing, need.Program), append(each, need.What+" ("+need.Program+")")
+			default:
+				allowed = append(allowed, need.Program)
+			}
 		}
 	}
-	s.mu.Unlock()
-	var each, asked []string
-	for _, need := range needs {
-		if need.Program == "" || slices.Contains(asked, need.Program) {
-			continue
-		}
-		asked = append(asked, need.Program)
-		if e.cfg.Programs.Missing(ctx, need.Program) {
-			names, each = append(names, need.Program), append(each, need.What+" ("+need.Program+")")
-		}
-	}
-	return names, strings.Join(each, ", and ")
+	return allowed, missing, strings.Join(each, ", and ")
 }
 
-// installPrograms installs what a part needs, once the customer allowed it.
-func (e *Engine) installPrograms(ctx context.Context, s *projectState, part partSpec) error {
+// tryInstall installs what it can of these.
+func tryInstall(ctx context.Context, at bench.Bench, tree workspace.Worktree, programs []string) {
+	for _, name := range programs {
+		if err := at.Install(ctx, tree, name); err != nil {
+			slog.Warn("A program couldn't be installed", "program", name, "folder", tree.Path, "error", err)
+		}
+	}
+}
+
+// installPrograms installs what a part needs on a computer, once the customer
+// allowed it.
+func (e *Engine) installPrograms(ctx context.Context, s *projectState, part partSpec, at bench.Bench, tree workspace.Worktree) error {
 	for _, need := range part.AccessNeeds {
 		if need.Program == "" {
 			continue
 		}
 		doing, clear := e.activity(ctx, "", "Installing "+need.What, s.ChannelID, "thread:"+s.partID(part))
-		err := e.cfg.Programs.Install(doing, need.Program)
+		setComputer(doing, tree.On)
+		err := at.Install(doing, tree, need.Program)
 		clear()
+		if err != nil && tree.On != "" { // the part then goes to another computer
+			err = errors.Join(err, &accessNeed{access: need.Access, what: need.What})
+		}
 		if err != nil {
 			return fmt.Errorf("the app couldn't install %s: %w", need.Program, err)
 		}

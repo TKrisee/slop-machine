@@ -23,10 +23,9 @@ const (
 type Demand struct {
 	System          string // a GOOS, or "" for any
 	Access          store.Access
-	Servers         []string // names of MCP servers
-	Provider, Avoid string   // whose model it is, and whose it can't be. "" is anyone
-	Installs        bool     // a program that the app installs, which it does only on the main computer
-	Not             []string // the computers that turned out not to be able to do it
+	Servers         []string          // names of MCP servers
+	Provider, Avoid string            // whose model it is, and whose it can't be. "" is anyone
+	Not             map[string]string // why a computer turned out not to be able to do it, by its ID
 }
 
 // Allocation is what Choose knows besides the computers themselves.
@@ -74,8 +73,6 @@ func Choose(list []Computer, d Demand, a Allocation, now time.Time) (c Chosen) {
 		case only >= 0 && i != only:
 			why = "the project doesn't run there"
 		case why != "" || i == 0 || only == i:
-		case d.Installs:
-			why = "the app installs the program only on the main computer"
 		case tried && !found.Ready:
 			why = found.Missing
 		case !tried && (d.System == "" || d.System == list[0].System):
@@ -100,7 +97,7 @@ func Choose(list []Computer, d Demand, a Allocation, now time.Time) (c Chosen) {
 		there, until := computer, GivenUp(computer, a.Since)
 		there.Reachable = true
 		found, tried := a.Ready[computer.ID]
-		if only < 0 && !d.Installs && (d.Lacks(there) == "" || computer.Seen.IsZero() && cmp.Or(d.System, computer.System) == computer.System) && found.Ready == tried && until.After(now) && until.After(c.Until) {
+		if only < 0 && (d.Lacks(there) == "" || computer.Seen.IsZero() && cmp.Or(d.System, computer.System) == computer.System) && found.Ready == tried && until.After(now) && until.After(c.Until) {
 			c.Awaited, c.Until = computer, until
 		}
 	}
@@ -135,8 +132,8 @@ func (d Demand) Lacks(c Computer) string {
 		return "it has no connection to " + d.Servers[missing]
 	case !c.Reachable:
 		return "it can't be reached"
-	case slices.Contains(d.Not, c.ID):
-		return "it couldn't do this before"
+	case d.Not[c.ID] != "":
+		return "it couldn't do this before: " + d.Not[c.ID]
 	case !slices.ContainsFunc(c.Providers, func(name string) bool { return name != d.Avoid && (d.Provider == "" || d.Provider == name) }):
 		return "nobody is signed in there who could do it"
 	case !c.Disk:

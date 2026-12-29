@@ -3,6 +3,7 @@ package project
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -34,6 +35,7 @@ type elsewhere struct {
 	there   workspace.Project // its own repository
 	main    workspace.Project
 	*computerList
+	programs *fakePrograms
 
 	mu    sync.Mutex
 	off   chan struct{}                 // closes when it gets out of reach
@@ -98,8 +100,9 @@ func (l *computerList) add(t *testing.T, e *Engine, s *projectState, id, name st
 		t.Fatal(err)
 	}
 	cfg := e.cfg.Config
-	cfg.Workspaces, cfg.KeepWarm = ws, true
-	pc := &elsewhere{Local: bench.New(&cfg), id: id, computerList: l, t: t, e: e, project: s.ProjectID, there: attachRepo(t, ws, folder), main: s.Repository,
+	programs := &fakePrograms{}
+	cfg.Workspaces, cfg.KeepWarm, cfg.Programs = ws, true, programs
+	pc := &elsewhere{Local: bench.New(&cfg), programs: programs, id: id, computerList: l, t: t, e: e, project: s.ProjectID, there: attachRepo(t, ws, folder), main: s.Repository,
 		off: make(chan struct{}), mine: map[string]workspace.Worktree{}}
 	l.mu.Lock()
 	l.list = append(l.list, bench.Computer{ID: id, Name: name, System: runtime.GOOS, Bench: pc, Reachable: true, Seen: time.Now(), Access: store.AccessLow, Providers: []string{"codex"}, Room: 1, Disk: true})
@@ -219,6 +222,14 @@ func (pc *elsewhere) Resume(ctx context.Context, tree workspace.Worktree) error 
 		return err
 	}
 	return pc.Local.Resume(ctx, tree)
+}
+
+func (pc *elsewhere) Install(ctx context.Context, tree workspace.Worktree, program string) error {
+	tree, err := pc.own(tree)
+	if err != nil {
+		return err
+	}
+	return pc.Local.Install(ctx, tree, program)
 }
 
 func (pc *elsewhere) Save(ctx context.Context, _ bench.Job, tree workspace.Worktree) (workspace.Worktree, error) {
@@ -695,9 +706,9 @@ func TestAPartThatWaitsForItsTurnGoesToAFreerComputer(t *testing.T) {
 		t.Fatal("there is no other computer")
 	}
 	pc := withPC(t, w.engine, w.state)
-	parts[3].AccessNeeds = []accessRequest{{Access: "program", What: "a game engine", Program: "engine"}}
+	parts[3].AccessNeeds = []accessRequest{{Access: "full_access", What: "a game engine"}}
 	if w.moves(3, errBlocked) {
-		t.Fatal("the app installs its program only here")
+		t.Fatal("the other computer doesn't allow what it needs")
 	}
 	if w.moves(1, errors.New("its servers may still run")) {
 		t.Fatal("a failure is lost")
@@ -832,7 +843,7 @@ func TestAnotherChoiceTakesABlockedPartAlong(t *testing.T) {
 	}
 	runsOn("pc")
 	b := start("pc")
-	item := startedPart{result: partResult{part: part, tree: b.tree, workerName: "Ada", err: &accessNeed{access: "program", what: "a game engine"}}, on: "pc"}
+	item := startedPart{result: partResult{part: part, tree: b.tree, err: e.installPrograms(ctx, s, needing(part, "nosuch", "a game engine"), pc, b.tree)}, on: "pc"}
 	if moved, err := e.notThere(ctx, s, &item); err != nil || moved || !errors.Is(item.result.err, errBlocked) {
 		t.Fatalf("the Lead doesn't hear of it: %v, %v, %v", moved, err, item.result.err)
 	}
@@ -1088,7 +1099,9 @@ func TestARevisedPartForgetsWhatItLacked(t *testing.T) {
 	p := pausableParts(t, 1, nil, "p-one", "p-two")
 	s := p.state
 	for _, id := range []string{"p-one", "p-two"} {
-		s.known(id, func(f *partFacts) { f.not, f.lacked = []string{"pc"}, []accessRequest{{Access: "home_folder"}} })
+		s.known(id, func(f *partFacts) {
+			f.not, f.lacked = map[string]string{"pc": "no engine"}, []accessRequest{{Access: "home_folder"}}
+		})
 	}
 	next := s.Plan
 	next.Changes = planChanges{Keep: []string{"p-two"}, Cancel: []string{"p-one"}}
@@ -1124,24 +1137,100 @@ func TestAWorkersAnswerStays(t *testing.T) {
 
 // A connection of the Lead's is asked for on the main computer, wherever the
 // part goes.
-func TestAPartElsewhereAsksForTheLeadsConnection(t *testing.T) {
+// The Lead's connection and the yes to a program are asked for on the main
+// computer, also for a part that is elsewhere.
+func TestAPartElsewhereAsksForWhatTheMainComputerAllows(t *testing.T) {
 	t.Parallel()
-	p, _ := sharedParts(t, 1, func(context.Context, at) (*workerReport, error) {
-		return nil, errors.New("it began without the connection")
-	}, "p-one")
-	if _, err := p.db.SaveMCPServers(t.Context(), "", map[string]store.MCPEdit{"docs": {Command: "never-launch-this-command"}}); err != nil {
-		t.Fatal(err)
+	for access, change := range map[string]func(*partSpec){
+		"mcp":     func(part *partSpec) { part.Needs = []connectorNeed{{Server: "docs", Role: "lead"}} },
+		"program": func(part *partSpec) { *part = needing(*part, "godot", "Godot, a free game engine") },
+	} {
+		t.Run(access, func(t *testing.T) {
+			t.Parallel()
+			p, pc := sharedParts(t, 1, func(context.Context, at) (*workerReport, error) {
+				return nil, errors.New("it began without the yes")
+			}, "p-one")
+			if _, err := p.db.SaveMCPServers(t.Context(), "", map[string]store.MCPEdit{"docs": {Command: "never-launch-this-command"}}); err != nil {
+				t.Fatal(err)
+			}
+			p.engine.cfg.Programs = &fakePrograms{}
+			part := p.state.Plan.Parts[0]
+			change(&part)
+			p.state.Plan.Parts[0] = part
+			item := began(t, p, part)
+			var need *accessNeed
+			if !errors.As(item.result.err, &need) || need.access != access || item.result.tree.On != "pc" || item.on != "" || len(pc.programs.has()) != 0 {
+				t.Fatalf("no card: on %q, %v, %v, installed %q", item.result.tree.On, item.result.err, item.setup, pc.programs.has())
+			}
+		})
 	}
-	part := p.state.Plan.Parts[0]
-	part.Needs = []connectorNeed{{Server: "docs", Role: "lead"}}
+}
+
+func began(t *testing.T, p anyRemoteProject, part partSpec) startedPart {
+	t.Helper()
 	at, err := p.engine.getInLine(t.Context(), p.state.ProjectID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	item := p.engine.startPart(t.Context(), p.state, part, "", at)
-	var need *accessNeed
-	if !errors.As(item.result.err, &need) || need.role != "lead" || item.result.tree.On != "pc" || item.on != "" {
-		t.Fatalf("no card: on %q, %v, %v", item.result.tree.On, item.result.err, item.setup)
+	defer at.leave()
+	return p.engine.startPart(t.Context(), p.state, part, "", at)
+}
+
+// The app installs a program on the computer that gets the part, and by the
+// delivery on the main one too. A part whose program can't be installed there
+// goes to another computer, once, and the project stays there.
+func TestAProgramIsInstalledWhereThePartRuns(t *testing.T) {
+	t.Parallel()
+	for name, there := range map[string]bool{"godot": true, "nosuch": false} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var pc *elsewhere
+			var p anyRemoteProject
+			main := &fakePrograms{allowed: []string{name}}
+			p, pc = sharedParts(t, 1, func(_ context.Context, w at) (*workerReport, error) {
+				if w.there != there || len(pc.programs.has()) != 1 {
+					return nil, fmt.Errorf("it is there: %v, with %q", w.there, pc.programs.has())
+				}
+				return nil, nil
+			}, "p-one")
+			p.engine.cfg.Programs = main
+			p.state.Plan.Parts[0] = needing(p.state.Plan.Parts[0], name, "An engine")
+			if !there { // here it is made for this computer
+				p.engine.cfg.Programs = installsAll{main}
+			}
+			if err := p.engine.save(t.Context(), p.state); err != nil {
+				t.Fatal(err)
+			}
+			ctx := runEngine(t, p.engine)
+			delivered(t, p)
+			if found, err := p.db.ProjectReadiness(ctx, p.state.ProjectID); err != nil || !found["pc"].Ready || !slices.Equal(pc.programs.has(), []string{name}) || !slices.Contains(main.has(), name) {
+				t.Fatalf("installed there %q and here %q, and the settings say %+v, %v", pc.programs.has(), main.has(), found, err)
+			}
+		})
+	}
+}
+
+type installsAll struct{ *fakePrograms }
+
+func (f installsAll) Install(ctx context.Context, name string) error {
+	_ = f.fakePrograms.Install(ctx, name)
+	return nil
+}
+
+// When no other computer can take the part, the Lead hears why this one can't.
+func TestTheLeadHearsWhyAProgramIsMissing(t *testing.T) {
+	t.Parallel()
+	p, pc := sharedParts(t, 1, nil, "p-one")
+	pc.change(func(c *bench.Computer) { c.System = "plan9" })
+	p.engine.cfg.Programs = &fakePrograms{allowed: []string{"nosuch"}}
+	part := needing(p.state.Plan.Parts[0], "nosuch", "An engine")
+	part.System = "plan9"
+	item := began(t, p, part)
+	if settled, err := p.engine.notThere(t.Context(), p.state, &item); err != nil || !settled {
+		t.Fatalf("it isn't settled: %v, %v", item.result.err, err)
+	}
+	if again := began(t, p, part); !errors.Is(again.setup, errBlocked) && !errors.Is(again.result.err, errBlocked) || !strings.Contains(fmt.Sprint(again.setup, again.result.err), "nosuch isn't made for this computer") {
+		t.Fatalf("the Lead reads %v, %v", again.setup, again.result.err)
 	}
 }
 
@@ -1235,7 +1324,15 @@ func TestAProjectIsTriedOnAnotherComputer(t *testing.T) {
 				}
 				return nil, nil
 			}, "p-one", "p-two after p-one")
+			p.engine.cfg.Programs = installsAll{&fakePrograms{allowed: []string{"godot", "nosuch"}}}
+			p.state.Plan.Parts[0].AccessNeeds = []accessRequest{{Access: "program", Program: "godot", What: "An engine"}, {Access: "program", Program: "nosuch", What: "A tool"}}
+			if err := p.engine.save(t.Context(), p.state); err != nil {
+				t.Fatal(err)
+			}
 			pc.try = func(folder string) readyReport {
+				if has := pc.programs.has(); !slices.Equal(has, []string{"godot", "nosuch"}) {
+					t.Errorf("it is tried with %q", has)
+				}
 				asked <- folder
 				<-tell
 				if answer == "" {
@@ -1296,7 +1393,7 @@ func TestAProjectsWebServersCountOnEveryComputer(t *testing.T) {
 		t.Fatal(err)
 	}
 	for server, there := range map[string]bool{"docs": true, "design": true, "Design": false, "plans": false, "editor": false} {
-		c, err := p.engine.chooseFor(ctx, p.state.ProjectID, bench.Demand{Servers: []string{server}, Not: []string{store.MainComputer}}, nil, false)
+		c, err := p.engine.chooseFor(ctx, p.state.ProjectID, bench.Demand{Servers: []string{server}, Not: map[string]string{store.MainComputer: "no server"}}, nil, false)
 		if err != nil || (c.ID == "pc") != there {
 			t.Errorf("a part that needs %s went to %q: %v %q", server, c.ID, err, c.Why)
 		}
@@ -1410,18 +1507,27 @@ func TestATrialIsAboutWorkThatCanGoThere(t *testing.T) {
 	parts[1].Needs = []connectorNeed{{Server: "docs", Role: "worker"}}
 	parts[2].AccessNeeds = []accessRequest{{Access: "home_folder"}}
 	parts[3].AccessNeeds = []accessRequest{{Access: "program", Program: "blender"}}
+	programs := &fakePrograms{}
+	p.engine.cfg.Programs = programs
 	about := func() string {
 		t.Helper()
 		trials := p.engine.newTrials(t.Context(), p.state, nil, nil)
 		if len(trials) != 1 {
 			t.Fatalf("%d trials", len(trials))
 		}
+		if !slices.Equal(trials[0].programs, programs.allowed) {
+			t.Errorf("the app installs %q first", trials[0].programs)
+		}
 		return trials[0].about
 	}
 	if text := about(); !strings.Contains(text, "Make p-any") || strings.Contains(text, "p-docs") || strings.Contains(text, "p-files") || strings.Contains(text, "p-program") {
 		t.Errorf("it is asked about %s", text)
 	}
-	p.state.Plan.Parts = parts[1:]
+	programs.Allow("blender")
+	if text := about(); !strings.Contains(text, "p-program") {
+		t.Errorf("it isn't asked about work whose program the app installs: %s", text)
+	}
+	programs.allowed, p.state.Plan.Parts = nil, parts[1:]
 	if text := about(); strings.Contains(text, "being built now") {
 		t.Errorf("nothing of it can go there, and it is asked about %s", text)
 	}

@@ -96,7 +96,7 @@ func openAgentRuns(ctx context.Context, providers *providerRuntime, platformRunt
 	}
 	here := bench.Config{
 		MCPProxy: binding.proxy, MCPProxyURL: binding.url, Store: database, Runner: providers, Checks: executor, Workspaces: workspaces,
-		Schemas: schemas.Files, Prompts: prompts.Files, Skills: library, CostPolicy: providers.costPolicy,
+		Schemas: schemas.Files, Prompts: prompts.Files, Skills: library, CostPolicy: providers.costPolicy, Programs: programs,
 	}
 	others.Data, others.Bench, others.Accounts, others.Disk = dataDirectory, &here, providers.accounts, admit
 	computers, err := remote.New(ctx, others)
@@ -106,7 +106,7 @@ func openAgentRuns(ctx context.Context, providers *providerRuntime, platformRunt
 	engine := project.New(project.Config{
 		Config: here, Computers: computers,
 		PullRequests: binding.pulls, ProgramsWriting: platform.ProgramsWriting, ProjectsDir: projects, CostUsage: providers.usageView,
-		WorkActivity: platformRuntime.WorkActivity, Programs: programs, AdmitWork: admit, Gate: gate,
+		WorkActivity: platformRuntime.WorkActivity, AdmitWork: admit, Gate: gate,
 	})
 	keepProviders = true
 	return &agentRuns{engine: engine, workspaces: workspaces, computers: computers}, nil

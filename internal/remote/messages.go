@@ -22,7 +22,9 @@ import (
 )
 
 // These are all the messages between the two computers. None of them names a
-// command, a program or a path for the other one to run. A message about a part
+// command, a program or a path for the other one to run. The one that names a
+// program has the app there install it as it does here: from the installer's own
+// list, into the app's own folder. A message about a part
 // names its attempt, and counts only in the conversation in which the attempt's
 // folder was made or taken up.
 
@@ -57,6 +59,10 @@ type (
 	resume struct {
 		attemptID
 		Writable []string // submodules
+	}
+	install struct {
+		attemptID
+		Program string
 	}
 	sit struct {
 		attemptID

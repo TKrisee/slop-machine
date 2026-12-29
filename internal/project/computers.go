@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"runtime"
 	"slices"
 	"strings"
@@ -42,7 +43,6 @@ func (s *projectState) demand(part partSpec) bench.Demand {
 	}
 	for _, need := range part.AccessNeeds {
 		d.Access = max(d.Access, map[string]store.Access{"outside_sandbox": store.AccessMedium, "home_folder": store.AccessHigh, "full_access": store.AccessFull}[need.Access])
-		d.Installs = d.Installs || need.Program != ""
 	}
 	for _, need := range part.Needs {
 		if need.Role == "worker" {
@@ -60,7 +60,7 @@ func (s *projectState) demand(part partSpec) bench.Demand {
 // partFacts is what turned out about a part, or a computer, since the app started.
 type partFacts struct {
 	limited  *modelOutcomeError // its usage limit, for its next attempt only
-	not      []string           // the computers that couldn't do it
+	not      map[string]string  // why a computer couldn't do it, by its ID
 	lacked   []accessRequest    // what it needs, as it turned out there
 	lost     int                // how often in a row its computer went away, or parts couldn't go on there
 	gone     string             // the path of its folder that isn't there any more
@@ -272,7 +272,7 @@ func (e *Engine) stays(ctx context.Context, s *projectState, part partSpec, tree
 	on, _ := e.computer(tree.On)
 	known := s.known(part.ID)
 	return tree.Path != "" && tree.Path != known.gone && (part.System == "" || part.System == on.System) &&
-		(settings.ProjectComputers[s.ProjectID] == on.ID || !slices.Contains(known.not, on.ID)), nil
+		(settings.ProjectComputers[s.ProjectID] == on.ID || known.not[on.ID] == ""), nil
 }
 
 // freer is the computer where a part goes on that only waits for its turn, if
@@ -301,10 +301,10 @@ func (e *Engine) freer(ctx context.Context, s *projectState, part partSpec) (ben
 // one.
 func (e *Engine) other(ctx context.Context, s *projectState, part partSpec, suits func(bench.Computer) bool) (bench.Computer, error) {
 	d := s.demand(part)
-	d.Not = slices.Clone(d.Not)
+	d.Not = maps.Collect(maps.All(d.Not))
 	for _, c := range e.computers() {
 		if !suits(c) {
-			d.Not = append(d.Not, c.ID)
+			d.Not[c.ID] = "it doesn't suit"
 		}
 	}
 	c, err := e.chooseFor(ctx, s.ProjectID, d, nil, false)
@@ -389,7 +389,8 @@ func (e *Engine) notThere(ctx context.Context, s *projectState, item *startedPar
 		return false, settingsErr
 	}
 	s.known(r.part.ID, func(f *partFacts) {
-		f.not, f.lost = append(f.not, item.on), 0
+		f.not, f.lost = maps.Collect(maps.All(f.not)), 0
+		f.not[item.on] = err.Error()
 		if need != nil && need.access != "program" {
 			f.lacked = append(f.lacked, accessRequest{Access: need.access, What: need.what})
 		}

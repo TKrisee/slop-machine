@@ -115,6 +115,12 @@ func (s *projectState) setStart(id, base, carried string) {
 // or takes the parts' own commits when they go online, and saves them as one
 // draft, which the Lead then reviews. They hold the files the workers checked.
 func (e *Engine) prepareDelivery(ctx context.Context, s *projectState) error {
+	// Checks may run again here, and the customer opens the result here.
+	if programs, _, _ := e.programs(ctx, s.Plan.current().Parts...); len(programs) != 0 {
+		doing, clear := e.activity(ctx, "App", "The app is getting the programs ready that the milestone needs", s.ChannelID)
+		tryInstall(doing, e.local, workspace.Worktree{}, programs)
+		clear()
+	}
 	intent := &deliveryIntent{}
 	var folders []workspace.Checkout
 	var built []memberState

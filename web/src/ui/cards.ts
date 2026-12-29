@@ -21,7 +21,7 @@ export function startLines({ existing, adding, goal, first, assuming, installs }
     { label: "It's done when", text: goal ?? '' },
     { label: "You'll get first", text: first },
     { label: "I'm assuming", text: assuming },
-    { label: 'The app installs', text: installs ? `${installs}. It goes in the app's own folder, so nothing else on your computer changes.` : '' },
+    { label: 'The app installs', text: installs ? `${installs}. It goes in the app's own folder on each computer that does the work, so nothing else there changes.` : '' },
   ].filter(line => line.text);
 }
 

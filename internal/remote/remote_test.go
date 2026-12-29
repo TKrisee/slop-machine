@@ -54,6 +54,8 @@ type computer struct {
 	agent  func(*agent) (answer any, outcome string)
 	refuse error // what opening a session fails with
 	check  func(checks.Request) checks.Result
+	// install is what the app's installer does.
+	install func(ctx context.Context, program string) error
 
 	mu    sync.Mutex
 	opens []runner.SessionOptions
@@ -92,7 +94,7 @@ func newComputer(t *testing.T) *computer {
 		choice, _ := costprofile.ChoiceOf(ctx)
 		return costprofile.New(choice.Name, projectID, choice.Choices, models), nil
 	}
-	c.bench = &bench.Config{Store: db, Workspaces: git, Skills: library, Runner: provider{c}, Checks: c, CostPolicy: cost, MCPProxy: proxy, MCPProxyURL: served.URL}
+	c.bench = &bench.Config{Store: db, Workspaces: git, Skills: library, Runner: provider{c}, Checks: c, Programs: programs{c: c}, CostPolicy: cost, MCPProxy: proxy, MCPProxyURL: served.URL}
 	c.uses("owner@example.com")
 	c.cfg = Config{Vault: vault, Version: "1.0.0", Data: data, Listen: "127.0.0.1:0", Bench: c.bench, Grace: grace,
 		Accounts: func(bool) map[string]link.Account { return *c.accounts.Load() }, Disk: func(string) error { return nil }}
@@ -135,6 +137,16 @@ func (c *computer) Run(_ context.Context, request checks.Request) (checks.Result
 func (c *computer) RunWorkerCommand(ctx context.Context, request checks.Request) (checks.Result, error) {
 	return c.Run(ctx, request)
 }
+
+// programs is the installer of a made-up computer.
+type programs struct {
+	bench.Programs
+	c *computer
+}
+
+func (programs) Exact(_ context.Context, name string) (string, error) { return name + "@1.2", nil }
+
+func (p programs) Install(ctx context.Context, name string) error { return p.c.install(ctx, name) }
 
 // madeUp is a session of an agent that does what the test says.
 type madeUp struct {
@@ -854,6 +866,45 @@ func saved(t *testing.T, tree workspace.Worktree) (after workspace.Worktree) {
 		t.Fatal(err)
 	}
 	return after
+}
+
+// The app there installs what the main computer names, in the main one's
+// version. That ends with a stop, and with a break that is too long.
+func TestAProgramIsInstalledThere(t *testing.T) {
+	t.Parallel()
+	o := newOffice(t)
+	there, tree := o.part()
+	o.helper.install = func(_ context.Context, name string) error {
+		if name != "engine@1.2" {
+			t.Errorf("installs %s", name)
+		}
+		return nil
+	}
+	if err := there.Install(t.Context(), tree, "engine"); err != nil {
+		t.Fatal(err)
+	}
+	o.helper.install = func(context.Context, string) error { return errors.New("not made for this computer") }
+	if err := there.Install(t.Context(), tree, "engine"); err == nil || err.Error() != "not made for this computer" {
+		t.Fatalf("it fails with %v", err)
+	}
+	loads, ended := make(chan bool), make(chan bool)
+	o.helper.install = func(ctx context.Context, _ string) error {
+		loads <- true
+		<-ctx.Done()
+		ended <- true
+		return ctx.Err()
+	}
+	fails := func(ctx context.Context, end func(), want error) {
+		t.Helper()
+		go func() { <-loads; end() }()
+		if err := there.Install(ctx, tree, "engine"); !errors.Is(err, want) {
+			t.Errorf("%v instead of %v", err, want)
+		}
+		<-ended
+	}
+	ctx, stop := context.WithCancel(t.Context())
+	fails(ctx, stop, context.Canceled)
+	fails(t.Context(), func() { o.cable.set(true) }, bench.ErrAway)
 }
 
 func TestBreaksAndRestarts(t *testing.T) {

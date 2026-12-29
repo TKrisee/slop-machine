@@ -5,13 +5,18 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/TKrisee/slop-machine/internal/store"
+	"github.com/TKrisee/slop-machine/internal/workspace"
 )
 
 // fakePrograms can install everything but nosuch.
-type fakePrograms struct{ allowed, installed []string }
+type fakePrograms struct {
+	mu                 sync.Mutex
+	allowed, installed []string
+}
 
 func (f *fakePrograms) Find(_ context.Context, name string) (string, error) {
 	if name == "nosuch" {
@@ -20,12 +25,29 @@ func (f *fakePrograms) Find(_ context.Context, name string) (string, error) {
 	return name + " isn't on this computer. The app can install it.", nil
 }
 func (f *fakePrograms) Missing(_ context.Context, name string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	return !slices.Contains(f.allowed, name)
 }
-func (f *fakePrograms) Allow(names ...string) { f.allowed = append(f.allowed, names...) }
+func (f *fakePrograms) Allow(names ...string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.allowed = append(f.allowed, names...)
+}
+func (f *fakePrograms) Exact(_ context.Context, name string) (string, error) { return name, nil }
 func (f *fakePrograms) Install(_ context.Context, name string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.installed = append(f.installed, name)
+	if name == "nosuch" {
+		return errors.New("nosuch isn't made for this computer")
+	}
 	return nil
+}
+func (f *fakePrograms) has() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.installed)
 }
 
 func needing(part partSpec, name, what string) partSpec {
@@ -78,7 +100,7 @@ func TestALaterMilestoneAsksOnceForItsPrograms(t *testing.T) {
 	handled(t, e.answerCard(ctx, s, replyOnCard(t, e, card, "", "allow_permission")))
 	for _, part := range parts[:2] {
 		handled(t, e.partAccess(ctx, s, part))
-		handled(t, e.installPrograms(ctx, s, part))
+		handled(t, e.installPrograms(ctx, s, part, e.local, workspace.Worktree{}))
 	}
 	if !slices.Equal(programs.installed, []string{"godot", "node@22"}) {
 		t.Fatalf("installed %v", programs.installed)

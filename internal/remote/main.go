@@ -487,6 +487,18 @@ func (b *away) Resume(ctx context.Context, tree workspace.Worktree) error {
 	return nil
 }
 
+func (b *away) Install(ctx context.Context, tree workspace.Worktree, program string) error {
+	a, err := b.attempt(ctx, tree)
+	if err != nil {
+		return err
+	}
+	program, err = b.c.cfg.Bench.Programs.Exact(ctx, program)
+	if err == nil {
+		_, err = ask[none](ctx, a.talk(), "install", install{attemptID{a.name}, program}, nil)
+	}
+	return err
+}
+
 // Save returns the folder with the base that its work has now: the connection
 // may have broken before the engine heard of an Update.
 func (b *away) Save(ctx context.Context, _ bench.Job, tree workspace.Worktree) (workspace.Worktree, error) {

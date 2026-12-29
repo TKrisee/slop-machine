@@ -189,10 +189,10 @@ func (e *Engine) runPart(ctx context.Context, s *projectState, part partSpec, be
 			result.err = err
 			return
 		}
-		if err := e.installPrograms(ctx, s, part); err != nil {
-			result.err = err
-			return
-		}
+	}
+	if err := e.installPrograms(ctx, s, part, at, tree); err != nil {
+		result.err = err
+		return
 	}
 	partID := s.partID(part)
 	member := workerID(partID)
@@ -514,7 +514,7 @@ func (e *Engine) finishPart(ctx context.Context, s *projectState, item partRecei
 		err = at.Finish(ctx, item.Attempt)
 	}
 	s.known(item.Attempt.On, func(f *partFacts) { f.lost = 0 })
-	if on := item.Attempt.On; err == nil && slices.Contains(s.known(item.ID).not, on) { // what it lacked there was there after all
+	if on := item.Attempt.On; err == nil && s.known(item.ID).not[on] != "" { // what it lacked there was there after all
 		err = e.cfg.Store.SaveReadiness(ctx, s.ProjectID, on, store.Readiness{Ready: true, At: time.Now()})
 	}
 	if err != nil && item.Attempt.On == "" { // elsewhere there is only a folder left, which goes below

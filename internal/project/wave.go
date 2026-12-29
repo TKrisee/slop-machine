@@ -249,9 +249,10 @@ func (e *Engine) startPart(ctx context.Context, s *projectState, part partSpec, 
 	if err != nil || ctx.Err() != nil {
 		return startedPart{result: partResult{part: part, tree: begins.tree, err: ctx.Err()}, setup: err, on: begins.on}
 	}
-	if begins.on != "" { // the Lead's connections are the main computer's
+	if begins.on != "" { // the Lead's connections and the yes to a program are the main computer's
 		needs := slices.DeleteFunc(slices.Clone(part.Needs), func(need connectorNeed) bool { return need.Role != "lead" })
-		if err := e.partAccess(ctx, s, partSpec{Needs: needs}); err != nil {
+		programs := slices.DeleteFunc(slices.Clone(part.AccessNeeds), func(need accessRequest) bool { return need.Program == "" })
+		if err := e.partAccess(ctx, s, partSpec{Needs: needs, AccessNeeds: programs}); err != nil {
 			return startedPart{result: partResult{part: part, tree: begins.tree, err: err}}
 		}
 	}

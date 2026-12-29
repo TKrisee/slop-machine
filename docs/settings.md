@@ -26,9 +26,9 @@ The same kind of card asks before an agent uses one of your own skills: "An agen
 
 ## Missing programs
 
-When a project needs a program that isn't on your computer, or only an old one, Slop Machine installs it. The start card lists such programs, and **Start** allows them. When a later milestone needs another, a card asks with **Allow** and **Deny**. After **Deny** the work goes on without it, and the lead says what is missing.
+When a project needs a program that isn't on your computer, or only an old one, Slop Machine installs it. The start card lists such programs, and **Start** allows them. When a later milestone needs another, a card asks with **Allow** and **Deny**. When [several computers](computers.md) share the work, your yes counts for all of them: each one that gets a task with this program installs the same version of it. After **Deny** the work goes on without it, and the lead says what is missing.
 
-The programs go in a folder of the app's own, without a password, and nothing else on your computer changes. Only agents and the app use them, and they come before a program of yours with the same name. The app uses [mise](https://mise.jdx.dev) for this, a free tool that knows about a thousand programs, and downloads it (about 80 MB) when a project first needs one. PHP comes without its MySQL and GD extensions.
+The programs go in a folder of the app's own, without a password, and nothing else on the computer changes. Only agents and the app use them, and they come before a program of yours with the same name. The app uses [mise](https://mise.jdx.dev) for this, a free tool that knows about a thousand programs, and downloads it (about 80 MB) when a project first needs one. PHP comes without its MySQL and GD extensions.
 
 What can't be installed this way, such as a program with a licence, the lead explains step by step in the chat.
 

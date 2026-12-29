@@ -127,7 +127,7 @@ func (c *Computers) connect(ctx context.Context, main store.Computer) error {
 	own, err := c.link(ctx, map[string]link.Handler{
 		"begin": handler(h.begin), "folder": handler(h.folder), "resume": handler(h.resume), "drop": handler(h.drop),
 		"finish": handler(h.finish), "doing": handler(h.doing), "removed": handler(h.removed),
-		"save": of(h, h.saveWork), "sit": of(h, h.sit), "open": of(h, h.openSeat), "close": of(h, h.closeSeat),
+		"save": of(h, h.saveWork), "install": of(h, h.install), "sit": of(h, h.sit), "open": of(h, h.openSeat), "close": of(h, h.closeSeat),
 		"turn": of(h, h.turn), "steer": of(h, h.steer), "interrupt": of(h, h.interrupt), "read": of(h, h.read),
 		"checked": in(h, h.checked), "takeup": in(h, h.takeUp), "update": in(h, h.update),
 		"look":     in(h, func(ctx context.Context, j *job, _ attemptID) (none, error) { return none{}, j.place.Look(ctx) }),
@@ -498,6 +498,10 @@ func (h *helper) saveWork(ctx context.Context, j *job, _ attemptID, _ func(any) 
 		err = h.send(ctx, j, commit)
 	}
 	return none{}, err
+}
+
+func (h *helper) install(ctx context.Context, j *job, in install, _ func(any) error) (none, error) {
+	return none{}, h.bench.Install(ctx, j.tree(), in.Program)
 }
 
 // take begins a job.

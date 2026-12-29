@@ -189,7 +189,7 @@ func (e *Engine) testOn(ctx context.Context, run *testRun, on bench.Computer) (s
 	e.activeMu.Lock()
 	run.found = found
 	e.activeMu.Unlock()
-	err := e.visit(ctx, on, run.projectID, run.folders, tryLimit, bench.Seat{Role: "tester", Member: testerID(run.projectID), Tools: []mcpproxy.Internal{found.tool()}}, func(ctx context.Context, place bench.Place, channel runner.Channel) (bool, error) {
+	err := e.visit(ctx, on, run.projectID, run.folders, nil, tryLimit, bench.Seat{Role: "tester", Member: testerID(run.projectID), Tools: []mcpproxy.Internal{found.tool()}}, func(ctx context.Context, place bench.Place, channel runner.Channel) (bool, error) {
 		setComputer(ctx, on.ID)
 		run.provider, run.model, run.effort = bench.Choice(channel, "")
 		if run.computer = ""; on.ID != store.MainComputer {
@@ -221,7 +221,7 @@ func (e *Engine) testOn(ctx context.Context, run *testRun, on bench.Computer) (s
 // visit has an agent do one thing on a computer, in folders of the project
 // that go with everything in them, except for the warm folders there when do
 // returns true (bench.Finish). Closing the channel ends what it started.
-func (e *Engine) visit(ctx context.Context, on bench.Computer, projectID string, folders []workspace.Checkout, limit time.Duration, seat bench.Seat,
+func (e *Engine) visit(ctx context.Context, on bench.Computer, projectID string, folders []workspace.Checkout, programs []string, limit time.Duration, seat bench.Seat,
 	do func(context.Context, bench.Place, runner.Channel) (keep bool, err error)) error {
 	if on.ID == store.MainComputer {
 		if err := e.cfg.AdmitWork(folders[0].Project.Folder); err != nil {
@@ -243,6 +243,7 @@ func (e *Engine) visit(ctx context.Context, on bench.Computer, projectID string,
 			slog.Warn("Slop Machine couldn't clear away a copy of a project that was only tried out", "project", projectID, "computer", on.Name, "error", err)
 		}
 	}()
+	tryInstall(ctx, on.Bench, tree, programs)
 	place, err := on.Bench.Sit(ctx, job, tree)
 	if err != nil {
 		return err

@@ -27,7 +27,6 @@ type Config struct {
 	PullRequests    githubpr.Service
 	ProgramsWriting func(ctx context.Context, folders []string) []string // names the programs that have files there open
 	ProjectsDir     string
-	Programs        Programs
 	WorkActivity    func(bool)
 	AdmitWork       func(path string) error
 	CostUsage       func(context.Context) []store.ProviderUsage

@@ -110,12 +110,15 @@ func (e *Engine) accessWait(ctx context.Context, s *projectState, need *accessNe
 		grant.Kind = "fullAccess"
 		card.Assumption = "Allow sets this project's access level to Full, the highest: nothing protects your files from the agents any more, and a mistake can change or delete any of them. Allow it only on a computer that holds nothing you would miss."
 	case "program":
-		names, all := e.missingPrograms(ctx, s) // one card for all of them
+		s.mu.Lock()
+		parts := slices.Clone(s.Plan.Parts)
+		s.mu.Unlock()
+		_, names, all := e.programs(ctx, parts...) // one card for all of them
 		if len(names) == 0 {
 			return nil, nil
 		}
 		what, grant.Kind, grant.Programs = all, "program", strings.Join(names, " ")
-		card.Assumption = "The app installs " + strings.Join(names, " and ") + " in its own folder. Nothing else on your computer changes."
+		card.Assumption = "The app installs " + strings.Join(names, " and ") + " in its own folder on each computer that does the work. Nothing else there changes."
 	case "protected_folders":
 		grant.Kind, grant.Folders = "folders", what
 		names := strings.ReplaceAll("`"+strings.ReplaceAll(what, "\n", "`, `")+"`", "`.`", "the project folder itself")

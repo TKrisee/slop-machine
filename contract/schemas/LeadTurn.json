@@ -556,7 +556,7 @@
                   },
                   "system": {
                     "enum": ["darwin", "windows", "linux", null],
-                    "description": "Only when one system alone can do the part, and only one that a computer in the project's state file has: darwin is macOS. Otherwise null."
+                    "description": "Only for what one system alone can produce or show, such as its own packed version, and only one that a computer in the project's state file has: darwin is macOS. Otherwise null, also when the check, a script or a path fits only one system."
                   },
                   "milestone": {
                     "type": ["integer", "null"],

@@ -38,6 +38,9 @@ type Bench interface {
 	// a restart. It is ErrGone when the folder isn't there any more: then a new
 	// one goes on from the last commit (Job.Commit).
 	Resume(ctx context.Context, tree workspace.Worktree) error
+	// Install has a program there for the agents and checks that start after it,
+	// in the version that all computers get.
+	Install(ctx context.Context, tree workspace.Worktree, program string) error
 	// Save brings all of the folder's work here, for a new folder that goes on
 	// with it (Job.Commit), and returns the folder as it is now. The error is
 	// workspace.ErrUnsafe when something in it can't be committed, and else as
@@ -142,6 +145,18 @@ type CheckExecutor interface {
 	RunWorkerCommand(context.Context, checks.Request) (checks.Result, error)
 }
 
+// Programs installs what a project needs and a computer doesn't have, such as
+// Node.js or a game engine. The Lead names it on the part that needs it. The
+// start card says so and Start allows it; later the access card asks. The app
+// then installs it, never an agent, just before the part starts.
+type Programs interface {
+	Find(ctx context.Context, name string) (string, error) // the error says why the app can't install it
+	Missing(ctx context.Context, name string) bool
+	Allow(names ...string)
+	Exact(ctx context.Context, name string) (string, error) // with the version that all of the customer's computers get
+	Install(ctx context.Context, name string) error
+}
+
 type Config struct {
 	MCPProxy         *mcpproxy.Proxy
 	MCPProxyURL      string
@@ -152,6 +167,7 @@ type Config struct {
 	Schemas, Prompts fs.FS
 	Skills           *skills.Library
 	CostPolicy       func(context.Context, string) (costprofile.Policy, error)
+	Programs         Programs
 	// Helps is for a computer that helps another one. What agents may use there
 	// is the same for every project of that one's, which the store doesn't know.
 	// And the worker says its check's command: the job's was written for another
@@ -220,6 +236,17 @@ func (l *Local) Resume(ctx context.Context, tree workspace.Worktree) error {
 		return ErrGone
 	}
 	return l.cfg.Workspaces.UndoCheck(ctx, tree)
+}
+
+func (l *Local) Install(ctx context.Context, _ workspace.Worktree, program string) error {
+	if !l.cfg.Helps { // else the main computer has said which version
+		exact, err := l.cfg.Programs.Exact(ctx, program)
+		if err != nil {
+			return err
+		}
+		program = exact
+	}
+	return l.cfg.Programs.Install(ctx, program)
 }
 
 func (l *Local) Save(ctx context.Context, job Job, tree workspace.Worktree) (workspace.Worktree, error) {
