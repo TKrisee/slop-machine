@@ -75,10 +75,11 @@
       </figure>
       <figure>
         <picture>
-          <source media="(max-width: 700px)" srcset="app-delivery-phone.webp" width="1006" height="1568">
-          <img src="app-delivery.webp" width="1736" height="1486" loading="lazy" alt="The end of a milestone in the chat. Worker 3 shows a picture of a night bus map. Under it, the app says what to try and has the button Open the app.">
+          <source media="(max-width: 700px)" srcset="app-delivery-phone.webp" width="1006" height="842">
+          <img src="app-delivery.webp" width="1736" height="760" loading="lazy" alt="The end of a milestone in the chat. The app says that all night buses are on one map now and what to try, and has the button Open the app.">
         </picture>
-        <figcaption><b>A finished milestone</b> You read what is new and how to try it. If it can be opened, there is a button for that.</figcaption>
+        <img class="opened" src="app-opened.webp" width="1800" height="1254" loading="lazy" alt="What the button opens: a map with three night bus lines, and in a corner the next two buses from Market Hall.">
+        <figcaption><b>A finished milestone</b> You read what is new and how to try it. If it can be opened, press <b>Open the app</b>. Here that shows a map of the night buses.</figcaption>
       </figure>
     </div>
     <div class="shots turned">
@@ -111,18 +112,20 @@
 
   <section class="facts" id="why">
     <h2>Why not just use subagents?</h2>
-    <div>
-      <p>Codex and Claude Code can start helpers of their own, and with some setup they can do parts of this too. For a quick job, use them: there is less to install. Slop Machine is for things you keep building on. There, all of this happens without you asking for it.</p>
-      <dl>
-        <div><dt>Somebody tries it out</dt><dd>After anything bigger than a small edit, another agent uses the result as a visitor would and sends back what goes wrong. If you have both, Codex tries what Claude built, and Claude what Codex built.</dd></div>
-        <div><dt>Done means checked</dt><dd>Every task has a check, and the app runs it itself. As long as it fails, the task isn't done, whatever the agent says.</dd></div>
-        <div><dt>Nothing to connect</dt><dd>To use Codex and Claude Code together by hand, you write scripts, make exceptions in their sandboxes and stop reviews that go round in circles, as <a href="https://stevekinney.com/courses/agentic-engineering-playbook/claude-code-and-codex-together">Steve Kinney's guide</a> shows. Here the app starts both and passes the work between them, and a review has two rounds at most.</dd></div>
-        <div><dt>They fill in for each other</dt><dd>If you have both and your Codex allowance is used up, Claude takes over the unfinished tasks, and the other way round.</dd></div>
-        <div><dt>Every computer helps</dt><dd>Connect a second computer in your network, set up like the first, and new tasks go to the one with the most room. If one drops out, another goes on with its tasks.</dd></div>
-        <div><dt>It survives a restart</dt><dd>Close the app or restart the computer. The work goes on once the app is open again.</dd></div>
-        <div><dt>Your folder stays whole</dt><dd>Agents work in copies of your project, several at a time. Your own folder gets their work after it has passed its checks.</dd></div>
-      </dl>
-    </div>
+    <p>Codex and Claude Code can start helpers of their own, and with some setup they can do parts of this too. For a quick job, use them: there is less to install. Slop Machine is for things you keep building on. There, all of this happens without you asking for it.</p>
+    <figure>
+      <img src="app-tried.webp" width="1006" height="1260" loading="lazy" alt="The Reviewer writes to Worker 2 in the chat: I ordered a cake for yesterday, and the page thanked me for it. A picture shows the page saying thank you. Worker 2 answers that it is fixed, with a picture in which past days can't be picked.">
+      <figcaption>The bakery’s cake order, tried out before you get it.</figcaption>
+    </figure>
+    <dl>
+      <div><dt>Somebody tries it out</dt><dd>After anything bigger than a small edit, another agent uses the result as a visitor would and sends back what goes wrong. If you have both, Codex tries what Claude built, and Claude what Codex built.</dd></div>
+      <div><dt>Done means checked</dt><dd>Every task has a check, and the app runs it itself. As long as it fails, the task isn't done, whatever the agent says.</dd></div>
+      <div><dt>Nothing to connect</dt><dd>To use Codex and Claude Code together by hand, you write scripts, make exceptions in their sandboxes and stop reviews that go round in circles, as <a href="https://stevekinney.com/courses/agentic-engineering-playbook/claude-code-and-codex-together">Steve Kinney's guide</a> shows. Here the app starts both and passes the work between them, and a review has two rounds at most.</dd></div>
+      <div><dt>They fill in for each other</dt><dd>If you have both and your Codex allowance is used up, Claude takes over the unfinished tasks, and the other way round.</dd></div>
+      <div><dt>Every computer helps</dt><dd>Connect a second computer in your network, set up like the first, and new tasks go to the one with the most room. If one drops out, another goes on with its tasks.</dd></div>
+      <div><dt>It survives a restart</dt><dd>Close the app or restart the computer. The work goes on once the app is open again.</dd></div>
+      <div><dt>Your folder stays whole</dt><dd>Agents work in copies of your project, several at a time. Your own folder gets their work after it has passed its checks.</dd></div>
+    </dl>
   </section>
 
   <section class="facts" id="need">

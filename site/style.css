@@ -56,13 +56,16 @@ section, footer { padding: 72px var(--side) 0; }
 .shots div > figure + figure { margin-top: 48px; }
 .shots img { border-radius: 12px; }
 .shots figcaption { max-width: 40em; margin-top: 14px; }
-.shots b { display: block; font-size: 18px; }
+.shots b:first-child { display: block; font-size: 18px; }
+.shots .opened { position: relative; width: 68%; margin: -20% 0 0 auto; box-shadow: 0 0 0 8px #fff; } /* over the first picture, beside its button */
 .facts ul { padding: 0 0 0 1.1em; }
 .facts li + li { margin-top: .5em; }
 .facts ul, .facts p, dd { max-width: 40em; }
 dl div { display: grid; grid-template-columns: 7em 1fr; }
 dl div + div { margin-top: 32px; }
-#why dl { margin-top: 32px; }
+#why { row-gap: 32px; }
+#why img { border-radius: 12px; }
+#why figcaption { margin-top: 14px; }
 #why dl div { grid-template-columns: 11em 1fr; column-gap: 1.2em; }
 #why dl div + div { margin-top: 20px; }
 dt { font-weight: 700; }
@@ -73,6 +76,7 @@ footer { padding-bottom: 72px; }
   .start, .facts { display: block; }
   .start p { max-width: 40em; margin: 14px 0 26px; }
   .start img { max-width: 760px; }
+  #why figure { max-width: 503px; margin: 32px 0; }
   .facts h2 { margin-bottom: 20px; }
 }
 
@@ -92,6 +96,7 @@ footer { padding-bottom: 72px; }
   .app figcaption { padding-top: 12px; }
   .look > p { font-size: 19px; }
   .shots { display: block; margin-top: 36px; }
+  .shots .opened { width: 86%; margin-top: -26%; }
   .all { display: none; } /* the first picture has them */
   .shots figure + figure, .shots div + figure, .shots div > figure + figure { margin-top: 40px; }
   section, footer { padding-top: 56px; }
