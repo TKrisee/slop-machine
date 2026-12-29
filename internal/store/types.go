@@ -517,10 +517,22 @@ type Settings struct {
 	// ProjectTools is what the operator decided for good about tools of MCP
 	// servers, by project.
 	ProjectTools map[string][]ToolDecision `json:"projectTools"`
+	Backup       Backup                    `json:"backup"`
 	// FromBackup is when the backup was made that this data comes from. No
 	// agent works until the operator has said that the computer it was made on
 	// doesn't go on.
 	FromBackup string `json:"fromBackup,omitempty"`
+}
+
+// Backup is what is known of the daily backups.
+type Backup struct {
+	ID      string `json:"id,omitempty"`      // whose they are, because several apps can share a folder
+	Folder  string `json:"folder"`            // that the operator chose, "" for none
+	New     bool   `json:"new,omitempty"`     // it was just chosen, so the place for backups may have to be made
+	Made    string `json:"made,omitempty"`    // when the last one in that folder was begun
+	Since   string `json:"since,omitempty"`   // when the last complete one was, or else the folder was chosen
+	Problem string `json:"problem,omitempty"` // what keeps the last one from being complete
+	Running bool   `json:"running,omitempty"`
 }
 
 // WorkersAtOnce is how many workers of a project can work at once: its own

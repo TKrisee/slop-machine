@@ -1,7 +1,9 @@
 package store
 
 import (
+	"cmp"
 	"context"
+	"crypto/rand"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -10,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 )
 
 // AbsoluteFolder reads a folder the operator typed: an absolute path or one
@@ -60,6 +63,7 @@ type SettingsPatch struct {
 	KeepAwake            *bool                      `json:"keepAwake"`
 	DebugLogs            *bool                      `json:"debugLogs"`
 	CheckUpdates         *bool                      `json:"checkUpdates"`
+	BackupFolder         *string                    `json:"backupFolder"` // "" ends the daily backups
 }
 
 func readSettings(ctx context.Context, q querier) (Settings, error) {
@@ -81,6 +85,13 @@ func setPreference[T any](dst *T, src *T) {
 // changes to the cost profiles against the provider catalog
 // (costprofile.Merge); a change without any may pass nil.
 func (s *Store) UpdateSettingsWithCatalog(ctx context.Context, patch SettingsPatch, costs func(*Settings) error) (Settings, error) {
+	if patch.BackupFolder != nil {
+		folder, err := s.backupFolder(ctx, strings.TrimSpace(*patch.BackupFolder))
+		if err != nil {
+			return Settings{}, err
+		}
+		patch.BackupFolder = &folder
+	}
 	settings, err := writeValue(ctx, s, func(tx *sql.Tx) (Settings, error) {
 		settings, err := readSettings(ctx, tx)
 		if err != nil {
@@ -135,6 +146,12 @@ func (s *Store) UpdateSettingsWithCatalog(ctx context.Context, patch SettingsPat
 		pushChanged := patch.AllowPush != nil && settings.AllowPush != *patch.AllowPush
 		setPreference(&settings.AllowPush, patch.AllowPush)
 		setPreference(&settings.CheckUpdates, patch.CheckUpdates)
+		if folder := patch.BackupFolder; folder != nil {
+			if *folder != settings.Backup.Folder {
+				settings.Backup = Backup{ID: cmp.Or(settings.Backup.ID, rand.Text()), Folder: *folder, Since: time.Now().UTC().Format(time.RFC3339)}
+			}
+			settings.Backup.New = true
+		}
 		if !validProfileName(settings.Profile) || settings.WorkerLimit < 1 || settings.WorkerLimit > 64 ||
 			settings.Port < 1024 || settings.Port > 65535 || !slices.Contains([]string{"chatty", "brief"}, settings.Chatter) ||
 			(settings.Notifications != "mentions_deliveries" && settings.Notifications != "off") {

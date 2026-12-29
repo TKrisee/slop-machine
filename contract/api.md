@@ -107,6 +107,7 @@ The launch link carries a one-time token in the `#t=` fragment. The app opens it
 | `allowPush`, `debugLogs` | boolean (false) |
 | `port` | 1024–65535 (47800), used from the next start |
 | `projectsDir` | folder (`~/Slop Machine Projects`) |
+| `backupFolder` | the folder for daily backups, or an empty one for none (none) |
 | `freeFloorGB` | `null` (automatic), 10, 20 or 50 |
 | `profile` | `budget`, `balanced`, `all_in` (`balanced`) |
 | `profiles` | per profile: `models`, `maxEffort`, `leadEffort`, `leadModel`, `cheapModel` |
@@ -114,6 +115,8 @@ The launch link carries a one-time token in the `#t=` fragment. The app opens it
 - Model IDs are `provider:model`. In `profiles`, an empty `leadModel` or `cheapModel` is automatic. A patch that removes the selected lead model from `models` returns `400` "Switch the Lead model before removing it from the profile.".
 - The limits in `projectWorkers` never add up to more than `workerLimit`. A patch after which they would, also one that lowers `workerLimit`, returns `400` "The projects' own worker limits can't add up to more than the limit for all projects.". Projects without one share what is left, and always get at least one place when one is free. A changed limit holds for the next worker that starts.
 - If `startOnLogin` is saved but the system refuses the login entry, the response is `503` "Preference saved. The system change could not be applied.".
+- A `backupFolder` is in `settings.backup` as `folder`, and choosing one, also the same one again, makes a backup at once. A folder that isn't there, or is in a project or in the app's own data, returns `400`. The rest of `backup` is read-only: `made`, when the last one in that folder was begun, `since`, when the last complete one was or else when the folder was chosen, `problem`, what keeps the last one from being complete, and `running`. `settings.updated` tells about each change.
+- `POST /api/backup` makes a backup now, if there is a folder for it and the agents run. It answers `{ok}` before the backup is made.
 - `POST /api/returned` says that the operator is back at the page, so finished work that isn't online yet is tried again at once. It answers `{ok}`.
 - `POST /api/quit` answers `{ok}` and ends the app. The agents' work goes on at the next start.
 - A computer with projects, or that others belong to, can't become a `helper`, and one that belongs to another can't become `main`: `400` with the reason.

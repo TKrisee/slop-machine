@@ -84,6 +84,7 @@ func runWithOptions(ctx context.Context, dataDirectory string, noBrowser, enable
 	}
 	var updates *update.Installer
 	var config server.Config
+	var chosen func() // tells that there is another folder for backups
 	port := 0
 	defer func() { // after everything below has ended
 		if updates != nil && updates.Replaced() {
@@ -204,6 +205,9 @@ func runWithOptions(ctx context.Context, dataDirectory string, noBrowser, enable
 			if patch.StartOnLogin != nil {
 				login = platformRuntime.SetLoginPreference(settings.StartOnLogin)
 			}
+			if patch.BackupFolder != nil && chosen != nil {
+				chosen()
+			}
 			return errors.Join(logs, login)
 		},
 	}
@@ -231,12 +235,17 @@ func runWithOptions(ctx context.Context, dataDirectory string, noBrowser, enable
 			config.OnTheWay = agents.engine.OnTheWay
 			config.Returned = agents.engine.LookOnline
 			config.Computers = agents.computers
+			config.BackUp, chosen = agents.backups.Now, agents.backups.Chosen
 			config.InspectFolder = func(inspectCtx context.Context, path string) (string, string, error) {
 				repo, err := agents.workspaces.InspectExisting(inspectCtx, path)
 				return repo.Folder, repo.CommonDir, err
 			}
-			runtimeDone := make(chan struct{})
+			runtimeDone, backupsDone := make(chan struct{}), make(chan struct{})
 			go func() { defer close(runtimeDone); providers.monitor(serviceContext) }()
+			go func() {
+				defer close(backupsDone)
+				agents.backups.Run(serviceContext)
+			}()
 			updates.Main = func() (string, bool) { return mainVersion(agents.computers, updates.Current) }
 			go keepUp(serviceContext, agents.computers, updates)
 
@@ -248,6 +257,7 @@ func runWithOptions(ctx context.Context, dataDirectory string, noBrowser, enable
 				<-done
 				agents.computers.Close()
 				<-runtimeDone
+				<-backupsDone
 				_ = providers.Close()
 			}()
 		}

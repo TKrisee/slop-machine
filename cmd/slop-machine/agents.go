@@ -9,6 +9,7 @@ import (
 	"slices"
 
 	"github.com/TKrisee/slop-machine/contract/schemas"
+	"github.com/TKrisee/slop-machine/internal/backup"
 	"github.com/TKrisee/slop-machine/internal/bench"
 	"github.com/TKrisee/slop-machine/internal/checks"
 	"github.com/TKrisee/slop-machine/internal/checkscratch"
@@ -29,6 +30,7 @@ type agentRuns struct {
 	engine     *project.Engine
 	workspaces *workspace.Manager
 	computers  *remote.Computers
+	backups    *backup.Daily
 }
 
 type mcpBinding struct {
@@ -109,5 +111,6 @@ func openAgentRuns(ctx context.Context, providers *providerRuntime, platformRunt
 		WorkActivity: platformRuntime.WorkActivity, AdmitWork: admit, Gate: gate,
 	})
 	keepProviders = true
-	return &agentRuns{engine: engine, workspaces: workspaces, computers: computers}, nil
+	backups := backup.NewDaily(backup.Source{Store: database, Workspaces: workspaces, Data: dataDirectory}, programs.Install)
+	return &agentRuns{engine: engine, workspaces: workspaces, computers: computers, backups: backups}, nil
 }

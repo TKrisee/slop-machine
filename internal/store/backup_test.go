@@ -2,6 +2,7 @@ package store
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,7 +14,11 @@ import (
 // names the folders where they are now, and no folder in what people wrote.
 func TestACopiedDatabaseNamesTheFoldersWhereTheyAreNow(t *testing.T) {
 	t.Parallel()
-	ctx, root := t.Context(), t.TempDir()
+	ctx := t.Context()
+	root, err := filepath.EvalSymlinks(t.TempDir()) // as Git names the projects' folders
+	if err != nil {
+		t.Fatal(err)
+	}
 	was, now := filepath.Join(root, "old", "data"), filepath.Join(root, "new", "data")
 	shop, core := filepath.Join(root, "old", "shop"), filepath.Join(root, "old", "shop-core")
 	if err := os.MkdirAll(was, 0o700); err != nil {
@@ -54,6 +59,20 @@ func TestACopiedDatabaseNamesTheFoldersWhereTheyAreNow(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	backups := filepath.Join(root, "backups")
+	if err := errors.Join(os.Mkdir(backups, 0o700), os.MkdirAll(filepath.Join(shop, "Finished"), 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	for _, folder := range []string{filepath.Join(shop, "Finished"), was, filepath.Join(root, "nowhere"), "backups"} {
+		if _, err := db.UpdateSettingsWithCatalog(ctx, SettingsPatch{BackupFolder: &folder}, nil); !errors.Is(err, ErrBackupFolder) {
+			t.Errorf("backups could be in %s: %v", folder, err)
+		}
+	}
+	chosen, err := db.UpdateSettingsWithCatalog(ctx, SettingsPatch{BackupFolder: &backups}, nil)
+	if err != nil || chosen.Backup.Folder != backups || chosen.Backup.ID == "" {
+		t.Fatalf("%+v, %v", chosen.Backup, err)
+	}
+
 	file := filepath.Join(root, "copy.sqlite3")
 	if err := db.CopyTo(ctx, file); err != nil {
 		t.Fatal(err)
@@ -69,6 +88,9 @@ func TestACopiedDatabaseNamesTheFoldersWhereTheyAreNow(t *testing.T) {
 	settings, err := moved.Settings(ctx)
 	if made, timeErr := time.Parse(time.RFC3339, settings.FromBackup); err != nil || timeErr != nil || time.Since(made) > time.Minute {
 		t.Errorf("it isn't marked as a backup of now: %q, %v, %v", settings.FromBackup, err, timeErr)
+	}
+	if settings.Backup != (Backup{}) {
+		t.Errorf("the copy would go on with the backups: %+v", settings.Backup)
 	}
 	if len(settings.Computers) != 0 || settings.ProjectsDir != placed {
 		t.Errorf("the settings are still those of the other computer: %+v, %s", settings.Computers, settings.ProjectsDir)

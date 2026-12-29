@@ -13,6 +13,7 @@
 - MCP servers, a higher access level and pushing stay off per project until you allow them. A server at **Ask first** asks you about each of its tools. What you set up on the [page of another computer](computers.md#the-page-on-the-other-computer) counts for every project that runs there.
 - Below the access level Full, commands outside the sandbox can write only in the copy and their own folders. Your operating system enforces it.
 - Checks run in the worker's copy with a private home folder and their own temporary folder.
+- A [daily backup](settings.md#daily-backup) goes into a folder you choose, once you have chosen one. It has no password: anyone who can open the folder can read your chats and projects. The sign-ins and keys that the app keeps aren't in it.
 - Remove saves an added folder's state on a backup branch before resetting it.
 
 ## Commands outside the sandbox

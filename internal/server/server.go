@@ -71,6 +71,8 @@ type Config struct {
 	// online.
 	UpdateFolder func(ctx context.Context, projectID string, anyway bool, seen []string) (store.FolderUpdate, error)
 	OnTheWay     func(projectID string) (behind int, notOnline string)
+	// BackUp makes a backup now, in the folder in the settings.
+	BackUp func()
 	// Returned hears that the operator is back at the page.
 	Returned func()
 	// ServerTools lists what an MCP server has for a project's agents.
@@ -183,7 +185,8 @@ func (s *Server) routes() *http.ServeMux {
 		"GET /api/folders":                  s.folders,
 		"GET /api/update":                   func(w http.ResponseWriter, r *http.Request) { s.updateStatus(w, r, nil) },
 		"POST /api/quit":                    s.quit,
-		"POST /api/returned":                s.returned,
+		"POST /api/returned":                s.tell(s.Returned),
+		"POST /api/backup":                  s.tell(s.BackUp),
 		"POST /api/update/check": func(w http.ResponseWriter, r *http.Request) {
 			s.updateStatus(w, r, func() { s.Updates.Check(r.Context()) })
 		},
@@ -259,11 +262,14 @@ func (s *Server) quit(w http.ResponseWriter, _ *http.Request) {
 	s.Quit()
 }
 
-func (s *Server) returned(w http.ResponseWriter, _ *http.Request) {
-	if s.Returned != nil {
-		s.Returned()
+// tell has the app do something of its own, which is nil without agents.
+func (s *Server) tell(do func()) http.HandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request) {
+		if do != nil {
+			do()
+		}
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 	}
-	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
 // jsonErrors turns the mux's plain-text 404 and 405 into API errors.
@@ -479,6 +485,8 @@ func (s *Server) writeStoreError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, "Sign in to this server first, in the MCP servers section.")
 	case errors.Is(err, store.ErrMCPCredentialsLocked):
 		writeError(w, http.StatusServiceUnavailable, mcpCredentialsLocked)
+	case errors.Is(err, store.ErrBackupFolder):
+		writeError(w, http.StatusBadRequest, "Choose a folder that is there, and that isn't in a project or in the app's own data.")
 	case errors.Is(err, store.ErrWorkerLimits):
 		writeError(w, http.StatusBadRequest, "The projects' own worker limits can't add up to more than the limit for all projects.")
 	case errors.Is(err, store.ErrInvalid):

@@ -9,9 +9,12 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/TKrisee/slop-machine/internal/platform"
 )
 
 // CopyTo writes the database as it is at this moment to a new file, while
@@ -35,12 +38,52 @@ func (s *Store) CopyTo(ctx context.Context, file string) error {
 		without := defaultSettings()
 		settings.Computers, settings.MainComputer = without.Computers, nil
 		settings.ProjectComputers, settings.ProjectReadiness = without.ProjectComputers, without.ProjectReadiness
+		settings.Backup = Backup{} // with an ID of its own later, because this app may go on too
 		settings.FromBackup = time.Now().UTC().Format(time.RFC3339)
 		if err := writeSettings(ctx, tx, settings); err != nil {
 			return err
 		}
 		_, err = tx.ExecContext(ctx, "DELETE FROM browser_session")
 		return err
+	})
+}
+
+// ErrBackupFolder is a folder that backups can't be in.
+var ErrBackupFolder = fmt.Errorf("%w: backups can't be in this folder", ErrInvalid)
+
+// backupFolder checks a folder that was chosen for backups. One in a project or
+// in the app's own data can be cleared away, and the backups with it.
+func (s *Store) backupFolder(ctx context.Context, folder string) (string, error) {
+	if folder == "" {
+		return "", nil
+	}
+	if path, err := AbsoluteFolder(folder); err == nil { // else it can be a whole drive
+		folder = path
+	}
+	real, err := filepath.EvalSymlinks(folder)
+	if err != nil || !filepath.IsAbs(folder) {
+		return "", ErrBackupFolder
+	}
+	own, err := filepath.EvalSymlinks(filepath.Dir(s.path))
+	if err != nil {
+		return "", err
+	}
+	projects, err := queryAll(ctx, s.db, scanValue[string], "SELECT folder FROM projects UNION ALL SELECT path FROM project_folders")
+	if slices.ContainsFunc(append(projects, own), func(root string) bool { return platform.Inside(root, real) }) {
+		return "", ErrBackupFolder
+	}
+	return folder, err
+}
+
+// NoteBackup changes what is known of the daily backups.
+func (s *Store) NoteBackup(ctx context.Context, change func(*Backup)) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		settings, err := readSettings(ctx, tx)
+		if err != nil {
+			return err
+		}
+		change(&settings.Backup)
+		return errors.Join(writeSettings(ctx, tx, settings), addEvent(ctx, tx, ShopID, "settings.updated", settings))
 	})
 }
 

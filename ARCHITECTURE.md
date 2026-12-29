@@ -66,6 +66,7 @@ The data folder is `<user config dir>/SlopMachine`, or the folder `--data-dir` n
 - `checks/`: the scratch folder of each check run;
 - `skills/`: the skill library, one folder per skill;
 - `tools/`: mise and the programs it installed;
+- `backup/`: restic's cache and, while a daily backup is made, its picture of the moment;
 - `debug/`: the debug logs, once they have been on.
 
 Each run and each agent turn gets its own temporary folder, `/tmp/ac-<hash of data folder>-…` (`internal/checkscratch`).
@@ -351,6 +352,14 @@ Each project then carries on from its saved state:
 - put-aside files are popped back first.
 
 Lead and worker channels don't survive a restart. They reopen fresh.
+
+### Backups
+
+`backup.Daily` makes a backup once a day in the folder from the settings, without stopping anything. Another folder ends the one that is being made. `backup.Take` takes a picture of one moment into `backup/now`: a copy of the database, and for each of a project's folders its refs, with the last commit in each worker's copy (`workspace.Picture`). A ref that moved while the database was copied would make the two tell different stories, so `Take` reads the refs before and after and tries again until nothing moved. The objects need no picture: Git only adds them, so they are copied afterwards from the operator's own repositories, with those of Git LFS. When Git tidied up during that, it is all done once more. A repository that borrows objects from another one, or has part of them only online, can't be copied by itself. It is left out, as one that can't be reached is, and the page says so.
+
+`backup.Keeper` has restic keep them: each has everything, what didn't change is there once, and an interrupted one harms no other. A new backup is tagged `making` until it is whole and a seventh of all kept data was read back. Only then do older ones go, seven days each of the complete ones and of those without some project, and only this installation's (`Backup.ID`), because several can share a folder. The place for backups is made only after the folder was chosen (`Backup.New`). Later a missing one means that a disk isn't connected, and a backup must not end up in the empty folder where it was.
+
+`backup.Restore` is the way back: it makes each repository in a new folder, and `store.Relocate` puts the new paths in the app's own data, never in the chat. The app then goes on as after a restart. Nothing in it calls `Restore` yet.
 
 ### The app reads only what it writes
 

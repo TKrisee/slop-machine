@@ -9,6 +9,7 @@ import { usageWindowNotes, windowName } from './when';
 import { RELEASES, updateWords, updating } from './update-words';
 import type { UpdateState } from './useUpdate';
 import { TAB_KEY, initialSettingsTab, settingsTabs, type SettingsTab } from './settings-tabs';
+import { BackupSection } from './Backup';
 import { ComputersSection, ThisComputer } from './Computers';
 import { McpSection } from './Mcp';
 import { ProjectList, ProjectPage } from './ProjectSettings';
@@ -119,7 +120,7 @@ export function SettingsView({ s, engine, update, projectId, openProject, go }: 
   const providerRows = [...st.providers].sort((a, b) => byProviderName(a.provider, b.provider)).map(provider);
   const providerAlert = st.providers.some(p => !p.installed || p.signInState === 'signed_out')
     || s.usage.some(u => u.atReserve);
-  const alerts: Partial<Record<SettingsTab, boolean>> = { providers: providerAlert, app: st.storage.atFreeFloor, about: update.status?.state === 'available' || Boolean(update.status?.install),
+  const alerts: Partial<Record<SettingsTab, boolean>> = { providers: providerAlert, app: st.storage.atFreeFloor || !helper && Boolean(st.backup.problem), about: update.status?.state === 'available' || Boolean(update.status?.install),
     computers: s.computers?.computers.some(c => c.state === 'outdated' || c.state === 'account') || s.computers?.main?.state === 'account' };
   const u = update.status;
   const failed = u?.install?.step === 'failed';
@@ -203,6 +204,7 @@ export function SettingsView({ s, engine, update, projectId, openProject, go }: 
         <div class="setting"><div><h2>Stop Slop Machine</h2><p>{quit ? 'Slop Machine has stopped. You can close this page.' : 'Agents stop too. Their work goes on when you open the app again.'}</p></div>
           <button type="button" class="bt" disabled={quit} onClick={() => void engine.quit().then(() => setQuit(true), () => setProblem('Could not stop'))}>Stop</button></div>
       </section>
+      {!helper && <BackupSection backup={st.backup} agents={Boolean(s.agentRuns)} engine={engine} save={save} />}
       <section class="sectionbox"><h2>Storage</h2>
         <div class="setting"><div><h2>App data</h2><p>Project context, uploads, skills, database</p></div><span class="pill">{st.storage.appDataGB ? `${st.storage.appDataGB.toFixed(1)} GB` : 'Measuring…'}</span></div>
         <div class="setting"><div><h2>Free space floor <span class={`pill ${st.storage.atFreeFloor ? 'bad' : 'ok'}`} style="margin-left:8px">{st.storage.atFreeFloor ? 'Low' : 'OK'}</span></h2>

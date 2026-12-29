@@ -66,3 +66,20 @@ The models and their efforts are the ones your CLIs offer. The lead model **Auto
 - **Keep the computer awake while working** (default on) keeps the computer from idle sleep while agents work, using the system's own tool: `caffeinate` on macOS, `systemd-inhibit` on Linux, the power request on Windows. Closing the lid still sleeps.
 - **Debug logs** (default off) write down everything the app and its agents do, for finding a fault: see [Debugging](../ARCHITECTURE.md#debugging). The switch works at once. The files are in the `debug` folder of the app's data, which **Open the folder** shows, and each goes after three days. They hold your projects' content, so send them only to someone you trust. A long day of many agents can fill a gigabyte.
 - **Settings** > **App & storage** sets the port (default 47800, used from the next start; another free port is used when it's taken). It shows how much space app data uses and sets the free-space floor (automatic by default). When free space falls below the floor, new work waits and the Shop shows "Waiting for free disk space".
+
+## Daily backup
+
+In **Settings** > **App & storage** you can choose a folder for backups, best on another disk or on your network storage. It can't be in a project. On a Mac those are in `/Volumes`, where **Browse…** begins. On Windows, type the drive, such as `Z:\`. The app makes a backup there at once, then one each day while the agents go on working, and **Back up now** makes one when you like. The first takes a while; after that only what is new is copied. The last seven days are kept, in the folder `Slop Machine backups`. Several computers can use the same folder, because each keeps its own there.
+
+In a backup are your chats with their files, your projects with their plan and history, the `Finished` folders, rules, settings and skills, and the agents' work up to what they last saved. These don't come back from it:
+
+- sign-ins and keys that the app keeps, such as those for GitHub and MCP servers;
+- files that Git ignores, such as `.env`;
+- your own changes in a project that aren't committed yet;
+- the work of other computers that they haven't sent back yet.
+
+**Anyone who can open the folder can read your chats and your projects.** The backups have no password, so none can get lost.
+
+A backup that doesn't work is tried again each hour, and the page says why it failed. When a project can't be read, for example because its disk isn't connected, the others are still backed up. After three days without a complete backup the Shop tells you.
+
+The backups are made with [restic](https://restic.net), which the app gets by itself. Until the app can begin from a backup by itself, `restic restore` gets the files out of one.

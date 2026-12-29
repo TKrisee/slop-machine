@@ -77,7 +77,7 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
 		s.writeStoreError(w, err)
 		return
 	}
-	if s.SettingsChanged != nil && (input.StartOnLogin != nil || input.KeepAwake != nil || input.DebugLogs != nil) {
+	if s.SettingsChanged != nil && (input.StartOnLogin != nil || input.KeepAwake != nil || input.DebugLogs != nil || input.BackupFolder != nil) {
 		if err := s.SettingsChanged(r.Context(), input, settings); err != nil {
 			s.Logger.Error("could not apply app preference", "error", err)
 			writeError(w, http.StatusServiceUnavailable, "Preference saved. The system change could not be applied.")

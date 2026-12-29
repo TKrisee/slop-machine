@@ -191,6 +191,8 @@ export interface Settings {
   /** How much the lead and workers talk in project chats (default chatty). */
   chatter: Chatter;
   providers: ProviderStatus[];
+  /** The daily backups: the folder they go in ('' for none), when the last one there was begun, and what keeps it from being complete. */
+  backup: { folder: string; made?: string; problem?: string; running?: boolean };
   storage: { appDataGB: number; freeGB: number; freeFloorGB?: number; atFreeFloor?: boolean };
   /** What this computer is: the one with the projects, or one that belongs to it. Absent until the operator has chosen; one with projects is a main one. */
   role?: ComputerRole;
@@ -238,8 +240,8 @@ export interface ProviderStatus {
   models?: { id: string; label: string; isDefault?: boolean; efforts?: string[] }[];
 }
 export type EditableSettings = Pick<Settings, 'switchWorkersOnLimit' | 'reservePct' | 'workerLimit' | 'projectWorkers' | 'notifications' | 'startOnLogin' | 'keepAwake' | 'debugLogs' | 'projectsDir' | 'profile' | 'freeFloorGB' | 'port' | 'chatter' | 'checkUpdates' | 'allowPush' | 'role' | 'workAccess' | 'projectComputers'>;
-/** In `projectWorkers`, 0 takes a project's own limit away. In `projectComputers`, an empty one lets the app choose. In `profiles`, an empty cheapModel or leadModel is automatic; an omitted field is kept. */
-export type SettingsPatch = Partial<Omit<EditableSettings, 'reservePct'>> & { reservePct?: Partial<Record<Provider, number>>; profiles?: Partial<Record<ProfileName, Partial<CostProfile>>> };
+/** An empty `backupFolder` ends the daily backups. In `projectWorkers`, 0 takes a project's own limit away. In `projectComputers`, an empty one lets the app choose. In `profiles`, an empty cheapModel or leadModel is automatic; an omitted field is kept. */
+export type SettingsPatch = Partial<Omit<EditableSettings, 'reservePct'>> & { backupFolder?: string; reservePct?: Partial<Record<Provider, number>>; profiles?: Partial<Record<ProfileName, Partial<CostProfile>>> };
 export interface SearchHit {
   messageId: string; channelId: string; projectId?: string; threadOf?: string; kind: MessageKind | 'file' | 'commit';
   at: string; snippet: string; file?: string; commit?: string;

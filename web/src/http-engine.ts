@@ -150,6 +150,7 @@ export function httpEngine() {
     },
     /** Tells the app that the operator is back at the page, so it sees at once what they did elsewhere. */
     returned: () => command('/api/returned'),
+    backUp: () => command('/api/backup'),
     async send(command: SendCommand) {
       return (await post<{ message: Message }>('/api/send', command)).message;
     },

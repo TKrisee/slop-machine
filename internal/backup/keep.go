@@ -80,7 +80,7 @@ func (k Keeper) run(ctx context.Context, args ...string) (out []byte, err error)
 	}
 	if err != nil {
 		text, _ := stderr.Text()
-		return stdout.Bytes(), fmt.Errorf("%w: %s", err, reason(text))
+		return stdout.Bytes(), fmt.Errorf("%s (%w)", reason(text), err)
 	}
 	return stdout.Bytes(), nil
 }
@@ -98,6 +98,7 @@ func reason(text string) string {
 		if json.Unmarshal([]byte(line), &message) == nil {
 			line = cmp.Or(message.Error.Message, message.Message)
 		}
+		line = strings.ReplaceAll(line, "Fatal: ", "")
 		said = cmp.Or(strings.TrimSpace(line), said)
 	}
 	return said
@@ -105,6 +106,9 @@ func reason(text string) string {
 
 // Begin makes the place for backups in the chosen folder, unless it is there.
 func (k Keeper) Begin(ctx context.Context) error {
+	if _, err := os.Stat(k.Place); err != nil { // restic would make it, also where a disk isn't connected
+		return fmt.Errorf("%s isn't there", k.Place)
+	}
 	if _, err := os.Stat(filepath.Join(k.folder(), "config")); !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
