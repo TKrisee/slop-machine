@@ -78,8 +78,9 @@ func apply(cmd *exec.Cmd, roots []string) error {
 	if err != nil {
 		return err
 	}
+	taken := regexp.MustCompile("^" + browsers + "$")
 	for _, entry := range others {
-		if regexp.MustCompile("^" + browsers + "$").MatchString(entry.Name()) {
+		if taken.MatchString(entry.Name()) {
 			theirs.WriteString("(deny file-write* file-write-unlink" + subpath(filepath.Join(temp, entry.Name())) + ")\n")
 		}
 	}

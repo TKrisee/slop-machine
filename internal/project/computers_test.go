@@ -1348,22 +1348,22 @@ func TestAWorkerFindsAProgramMissing(t *testing.T) {
 func TestAWorkerFindsAConnectionMissing(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {
-		server      store.MCPEdit
+		broken      bool   // it doesn't start on the other computer
 		planned     bool   // the Lead named it
 		on          bool   // for the project's workers already
 		chosen      string // the computer that the operator chose for the project
 		there, then bool   // where it is before and after
 	}{
-		"off":                           {server: store.MCPEdit{Command: "board-tool"}, chosen: store.MainComputer},
-		"off, only on the main one":     {server: store.MCPEdit{Command: "board-tool"}, there: true},
-		"off, on another computer":      {server: store.MCPEdit{URL: "https://board.example.com"}, there: true, then: true},
-		"off, planned for it":           {server: store.MCPEdit{URL: "https://board.example.com"}, planned: true, chosen: "pc", there: true, then: true},
-		"only the main computer has it": {server: store.MCPEdit{Command: "board-tool"}, on: true, there: true},
+		"off":                                 {chosen: store.MainComputer},
+		"off, only starts on the main one":    {broken: true, there: true},
+		"off, on another computer":            {there: true, then: true},
+		"off, planned for it":                 {planned: true, chosen: "pc", there: true, then: true},
+		"it only starts on the main computer": {broken: true, on: true, there: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			turns, asked := make(chan at, 4), false
-			p, _ := sharedParts(t, 1, func(_ context.Context, w at) (*workerReport, error) {
+			p, pc := sharedParts(t, 1, func(_ context.Context, w at) (*workerReport, error) {
 				turns <- w
 				if w.id != "p-film" || asked {
 					return nil, nil
@@ -1378,14 +1378,17 @@ func TestAWorkerFindsAConnectionMissing(t *testing.T) {
 				}
 				return &workerReport{Status: "blocked", Summary: "Half of it.", Blocker: blocker{Access: "mcp", Server: "board"}}, nil
 			}, "p-film", "p-end after p-film")
-			if _, err := p.db.SaveMCPServers(t.Context(), "", map[string]store.MCPEdit{"board": c.server}); err != nil {
+			if _, err := p.db.SaveMCPServers(t.Context(), "", map[string]store.MCPEdit{"board": {URL: "https://board.example.com"}}); err != nil {
 				t.Fatal(err)
 			}
+			servers, err := p.db.MCPPermissionServers(t.Context(), p.state.ProjectID)
+			if err != nil || len(servers) != 1 {
+				t.Fatalf("%d servers, %v", len(servers), err)
+			}
+			if c.broken {
+				pc.change(func(c *bench.Computer) { c.Broken = []string{servers[0].Revision} })
+			}
 			if c.on {
-				servers, err := p.db.MCPPermissionServers(t.Context(), p.state.ProjectID)
-				if err != nil || len(servers) != 1 {
-					t.Fatalf("%d servers, %v", len(servers), err)
-				}
 				if _, err := p.db.UpdateProjectSettings(t.Context(), p.state.ProjectID, nil, map[string]store.MCPRoles{servers[0].ID: {Worker: store.MCPAll}}, nil, nil); err != nil {
 					t.Fatal(err)
 				}
@@ -1692,6 +1695,53 @@ func TestTheYesAddsAServerThatAnAgentNamed(t *testing.T) {
 
 // A part whose server doesn't start on the main computer goes to one where it may.
 // When there is none, the Lead hears why.
+// Parts that need a server which another computer doesn't have go elsewhere, one
+// after the other. That computer stays good for the rest of the project, also
+// when it is the only one that the operator chose.
+func TestAServerThatIsntThereDoesntCountAgainstTheComputer(t *testing.T) {
+	t.Parallel()
+	p, _ := sharedParts(t, 1, nil, "p-one", "p-two", "p-three", "p-four")
+	servers, err := p.db.SaveMCPServers(t.Context(), "", map[string]store.MCPEdit{"modeler": {Command: "/only/here"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.db.UpdateProjectSettings(t.Context(), p.state.ProjectID, nil, map[string]store.MCPRoles{servers[0].ID: {Worker: store.MCPAll}}, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	stopped := func(part partSpec) *startedPart {
+		return &startedPart{on: "pc", result: partResult{part: part, err: &accessNeed{access: "mcp", what: "the connection to modeler", server: "modeler", role: "worker"}}}
+	}
+	still := func(when string) {
+		t.Helper()
+		if found, err := p.db.ProjectReadiness(t.Context(), p.state.ProjectID); err != nil || !found["pc"].Ready {
+			t.Errorf("%s the computer isn't good for the project any more: %+v %v", when, found["pc"], err)
+		}
+	}
+	for _, part := range p.state.Plan.Parts {
+		if again, err := p.engine.notThere(t.Context(), p.state, stopped(part)); err != nil || !again {
+			t.Fatalf("%s: %t %v", part.ID, again, err)
+		}
+		if c, err := p.engine.partComputer(t.Context(), p.state, part, false); err != nil || c.ID != store.MainComputer {
+			t.Errorf("%s goes on on %q: %v", part.ID, c.ID, err)
+		}
+	}
+	still("after four such parts")
+	item := stopped(p.state.Plan.Parts[0]) // the first part in a row that lacks something of the computer's own
+	item.result.err = &accessNeed{access: "outside_sandbox", what: "a game engine"}
+	if _, err := p.engine.notThere(t.Context(), p.state, item); err != nil {
+		t.Fatal(err)
+	}
+	still("after a first other need")
+	if _, err := p.db.UpdateSettingsWithCatalog(t.Context(), store.SettingsPatch{ProjectComputers: map[string]string{p.state.ProjectID: "pc"}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	item = stopped(p.state.Plan.Parts[1])
+	if again, err := p.engine.notThere(t.Context(), p.state, item); err != nil || again || !errors.Is(item.result.err, errBlocked) {
+		t.Errorf("the Lead doesn't hear of it: %t %v %v", again, err, item.result.err)
+	}
+	still("as the chosen one")
+}
+
 func TestAServerThatDoesntStartOnTheMainComputer(t *testing.T) {
 	t.Parallel()
 	p, pc := sharedParts(t, 1, nil, "p-model")

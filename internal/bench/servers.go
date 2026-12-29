@@ -50,7 +50,7 @@ func (c *Config) ProgramFor(ctx context.Context, command string) (string, error)
 // provide installs what a server's command needs, unless that is here. Whoever
 // gives up on it finds it installed later.
 func (c *Config) provide(ctx context.Context, command string, exact func(context.Context, string) (string, error)) error {
-	if _, err := exec.LookPath(command); err == nil || exact == nil || strings.ContainsAny(command, `/\`) {
+	if _, err := exec.LookPath(command); err == nil || exact == nil || c.Programs == nil || strings.ContainsAny(command, `/\`) {
 		return nil
 	}
 	over := make(chan error, 1)

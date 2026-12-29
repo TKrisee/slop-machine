@@ -437,8 +437,9 @@ func (e *Engine) notThere(ctx context.Context, s *projectState, item *startedPar
 	case need != nil:
 		s.alsoNeeds(r.part.ID, need)
 		missing = "The work there needs " + cmp.Or(need.what, "something that isn't there") + "."
-		// One part's tool says nothing about the project, but the third part in a row does.
-		if s.known(item.on, func(f *partFacts) { f.lost++ }).lost >= mostLost || settings.ProjectComputers[s.ProjectID] == item.on {
+		// One part's tool says nothing about the project, but the third part in a row
+		// does. A connection never does: parts that need none go on there.
+		if need.access != "mcp" && (s.known(item.on, func(f *partFacts) { f.lost++ }).lost >= mostLost || settings.ProjectComputers[s.ProjectID] == item.on) {
 			_ = e.cfg.Store.SaveReadiness(ctx, s.ProjectID, item.on, store.Readiness{Missing: missing, At: time.Now()}) // the computer may have been removed
 		}
 	case len(limited) != 0: // all have the same accounts, so only another provider helps

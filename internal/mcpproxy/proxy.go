@@ -50,6 +50,8 @@ type Upstream struct {
 	// Program names what to install for a command that isn't there.
 	Program func(ctx context.Context, command string) (string, error)
 	Fenced  bool // it may do no more than the agent's own commands
+	// Failed hears that a command server didn't start, and not only too slowly.
+	Failed func(context.Context)
 }
 
 type Scope struct {
@@ -592,7 +594,7 @@ func (s *Session) internalHandler(tool Internal) mcp.ToolHandler {
 	}
 }
 
-func (u *upstream) connect(ctx context.Context, s *Session) (*mcp.ClientSession, error) {
+func (u *upstream) connect(ctx context.Context, s *Session) (session *mcp.ClientSession, err error) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	if u.client != nil || s.ctx.Err() != nil {
@@ -611,6 +613,11 @@ func (u *upstream) connect(ctx context.Context, s *Session) (*mcp.ClientSession,
 			}
 		}
 	}
+	defer func() {
+		if err != nil && ctx.Err() == nil && s.ctx.Err() == nil && u.spec.Failed != nil {
+			u.spec.Failed(ctx)
+		}
+	}()
 	var transport mcp.Transport
 	says := func() string { return "" } // why a command server didn't start
 	if spec.URL != "" {

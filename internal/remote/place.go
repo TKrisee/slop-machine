@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -42,14 +41,14 @@ func (p *place) Open(ctx context.Context, seat bench.Seat) (runner.Channel, erro
 	if err != nil {
 		return nil, err
 	}
-	at := &desk{tools: seat.Tools}
+	at := &desk{on: p.on, tools: seat.Tools}
 	var servers []string
 	if at.web, servers, at.commands, err = p.c.cfg.Bench.ServersElsewhere(ctx, p.project, seat.Member, &at.waits); err != nil {
 		return nil, err
 	}
 	asked := open{attemptID: attemptID{p.name}, Session: int(p.numbers.Add(1)), Role: seat.Role, Model: seat.Model, Effort: seat.Effort,
 		Avoid: seat.Avoid, Tries: seat.Tries, Image: seat.Image, Chat: chat, Skills: given, Tools: seat.Tools, Servers: servers,
-		Commands: slices.Sorted(maps.Keys(at.commands.Servers)), Needs: seat.Needs}
+		Commands: p.c.commands(at, seat.Needs), Needs: seat.Needs}
 	p.mu.Lock()
 	at.open, at.close = context.WithCancel(p.c.ctx)
 	if at.web != nil {
@@ -60,8 +59,8 @@ func (p *place) Open(ctx context.Context, seat bench.Seat) (runner.Channel, erro
 	on, err := ask[opened](ctx, p.talk(), "open", asked, nil)
 	if err != nil {
 		p.forget(asked.Session)
-		if start := (*mcpproxy.StartError)(nil); errors.As(err, &start) {
-			p.c.broke(p.on, start.Server, at.commands.Servers[start.Server].Revision)
+		if start := (*mcpproxy.StartError)(nil); errors.As(err, &start) { // also one that took too long
+			_, _ = p.c.broke(ctx, at, server{Name: start.Server})
 		}
 		if ctx.Err() != nil { // it may have opened all the same
 			go func() {

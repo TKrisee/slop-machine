@@ -727,6 +727,9 @@ func (h *helper) openSeat(ctx context.Context, j *job, in open, _ func(any) erro
 				Program: func(ctx context.Context, _ string) (string, error) {
 					return ask[string](ctx, j.peer, "program", server{turnOf: this, Name: name}, nil)
 				},
+				Failed: func(ctx context.Context) {
+					_, _ = ask[none](ctx, j.peer, "nostart", server{turnOf: this, Name: name}, nil)
+				},
 			}
 		}
 	}

@@ -127,15 +127,16 @@ func TestAProjectsCommandServerRunsBesideTheAgent(t *testing.T) {
 func TestAServerThatDoesntStartOnAnotherComputer(t *testing.T) {
 	t.Parallel()
 	o := newOffice(t)
-	o.helper.starts("helper")
+	started := o.helper.starts("helper")
 	var installed []string
 	o.helper.install = func(_ context.Context, program string) error {
 		installed = append(installed, program)
 		return errors.New("there is none for this computer")
 	}
 	path := filepath.Join(t.TempDir(), "only-on-the-main-one")
-	ids := o.main.use(map[string]store.MCPEdit{"packaged": commandServer("no-such-program"), "own": commandServer(path)})
-	o.allow(map[string]store.MCPRoles{ids["packaged"]: {Worker: store.MCPAll}, ids["own"]: {Worker: store.MCPAll}})
+	ids := o.main.use(map[string]store.MCPEdit{"packaged": commandServer("no-such-program"), "own": commandServer(path),
+		"quits": {Command: os.Args[0], Args: []string{"-test.run=^TestCommandServer$"}}})
+	o.allow(map[string]store.MCPRoles{ids["packaged"]: {Worker: store.MCPAll}, ids["own"]: {Worker: store.MCPAll}, ids["quits"]: {Worker: store.MCPAll}})
 	eventually(t, "it is back", func() bool { return o.main.List()[1].Reachable })
 	there, tree := o.part()
 	place := o.sit(there, tree)
@@ -148,8 +149,38 @@ func TestAServerThatDoesntStartOnAnotherComputer(t *testing.T) {
 	if !slices.Equal(installed, []string{"no-such-program@1.2"}) {
 		t.Errorf("it installed %q", installed)
 	}
-	if now := o.main.View().Computers[1].NoServers; !slices.Equal(now, []string{"own", "packaged"}) || len(o.main.List()[1].Broken) != 2 {
+	if now := o.main.View().Computers[1].NoServers; !slices.Equal(now, []string{"own", "packaged"}) || len(o.main.List()[1].Broken) != 2 || !slices.IsSorted(o.main.List()[1].Broken) {
 		t.Errorf("the page says %q", now)
+	}
+	// An agent that can do without them doesn't try them again. One that didn't
+	// start for the first of these agents isn't tried for the next.
+	*started, installed = nil, nil
+	o.helper.agent = func(a *agent) (any, string) {
+		if names := a.tools(); len(names) != 0 {
+			t.Errorf("the agent has %q", names)
+		}
+		return nil, runner.OutcomeCompleted
+	}
+	for range 2 {
+		if _, err := o.ask(t.Context(), place, bench.Seat{Member: "worker:3"}, "Begin", nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	next, err := place.Open(t.Context(), bench.Seat{Role: "worker", Member: "worker:3"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := o.main.commands(next.(*channel).at, nil); len(got) != 0 {
+		t.Errorf("the next agent's session tries %q again", got)
+	}
+	if err := bench.Close(next); err != nil {
+		t.Fatal(err)
+	}
+	if len(*started) != 1 || installed != nil || !slices.Contains(o.main.View().Computers[1].NoServers, "quits") {
+		t.Errorf("it started %+v and installed %q; the page says %q", *started, installed, o.main.View().Computers[1].NoServers)
+	}
+	if _, err := place.Open(t.Context(), bench.Seat{Role: "worker", Needs: []string{"own"}}); !errors.As(err, new(*mcpproxy.StartError)) || !strings.Contains(err.Error(), "a short while ago") {
+		t.Errorf("an agent that can't do without it: %v", err)
 	}
 	level := store.AccessHigh
 	if _, err := o.helper.bench.Store.UpdateSettingsWithCatalog(t.Context(), store.SettingsPatch{WorkAccess: &level}, nil); err != nil {

@@ -171,8 +171,9 @@ type (
 		Args          json.RawMessage
 	}
 	// server asks what counts now for a command server of the session's ("rules"),
-	// how to start it ("server"), which only that answer says, with its keys, or
-	// what to install because its command isn't there ("program").
+	// how to start it ("server"), which only that answer says, with its keys,
+	// what to install because its command isn't there ("program"), or says that it
+	// didn't start ("nostart").
 	server struct {
 		turnOf
 		Name string

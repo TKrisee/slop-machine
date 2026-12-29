@@ -63,6 +63,7 @@ const mostRead = 2 << 30
 // the project's web servers, nil without any, and what counts for its command
 // servers, which run there. A call may wait in a turn until the operator allows it.
 type desk struct {
+	on       string // the computer
 	tools    []mcpproxy.Internal
 	web      *mcpproxy.Session
 	commands mcpproxy.Scope
@@ -313,11 +314,31 @@ func (c *Computers) mayCall(ctx context.Context, at *desk, asked mayCall) (store
 	return at.commands.MayCall(ctx, asked.Call, asked.Args)
 }
 
-// start gives the other computer a server's command with its keys.
+// commands are the session's command servers for the other computer, without
+// those that don't start there: every session would try them again and again. One
+// that it can't do without stays, so that it hears why.
+func (c *Computers) commands(at *desk, needs []string) []string {
+	c.mu.Lock()
+	broken, _ := c.lacks(at.on)
+	c.mu.Unlock()
+	names := slices.Sorted(maps.Keys(at.commands.Servers))
+	return slices.DeleteFunc(names, func(name string) bool {
+		return slices.Contains(broken, at.commands.Servers[name].Revision) && !slices.ContainsFunc(needs, func(need string) bool { return strings.EqualFold(need, name) })
+	})
+}
+
+// start gives the other computer a server's command with its keys, unless it
+// didn't start there a short while ago.
 func (c *Computers) start(ctx context.Context, at *desk, asked server) (start, error) {
 	one, its := at.commands.Servers[asked.Name]
 	if !its {
 		return start{}, errNoServer
+	}
+	c.mu.Lock()
+	broken, _ := c.lacks(at.on)
+	c.mu.Unlock()
+	if slices.Contains(broken, one.Revision) {
+		return start{}, errors.New("it didn't start on this computer a short while ago")
 	}
 	how, err := one.Resolve(ctx)
 	return start{Command: how.Command, Args: how.Args, Env: how.Env}, err
@@ -332,20 +353,30 @@ func (c *Computers) program(ctx context.Context, at *desk, asked server) (string
 	return c.cfg.Bench.ProgramFor(ctx, how.Command)
 }
 
-// noStart is how long a computer isn't asked again for a server that didn't
-// start there.
+// noStart is how long a server that didn't start on a computer isn't tried
+// there again.
 const noStart = time.Hour
 
-// broke notes that a server doesn't start on a computer.
-func (c *Computers) broke(computer, server, revision string) {
-	slog.Info("an MCP server doesn't start on another computer", "server", server, "computer", computer)
-	c.mu.Lock()
-	if c.broken[computer] == nil {
-		c.broken[computer] = map[string]noServer{}
+// broke notes that a server doesn't start on the other computer.
+func (c *Computers) broke(_ context.Context, at *desk, asked server) (none, error) {
+	one, its := at.commands.Servers[asked.Name]
+	if !its {
+		return none{}, errNoServer
 	}
-	c.broken[computer][revision] = noServer{server, time.Now()}
+	c.mu.Lock()
+	known, _ := c.lacks(at.on)
+	if slices.Contains(known, one.Revision) {
+		c.mu.Unlock()
+		return none{}, nil
+	}
+	if c.broken[at.on] == nil {
+		c.broken[at.on] = map[string]noServer{}
+	}
+	c.broken[at.on][one.Revision] = noServer{asked.Name, time.Now()}
 	c.mu.Unlock()
+	slog.Info("an MCP server doesn't start on another computer", "server", asked.Name, "computer", at.on)
 	c.update()
+	return none{}, nil
 }
 
 // noServer is one that didn't start.
@@ -362,6 +393,7 @@ func (c *Computers) lacks(computer string) (revisions, names []string) {
 			revisions, names = append(revisions, revision), append(names, one.name)
 		}
 	}
+	slices.Sort(revisions) // the list must not look new each time
 	slices.Sort(names)
 	return revisions, slices.Compact(names)
 }

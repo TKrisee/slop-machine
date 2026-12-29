@@ -52,6 +52,10 @@ func TestHowAServerStarts(t *testing.T) {
 	if cmd, _ := start("worker", mcpproxy.Upstream{}, "npm"); cmd != nil {
 		t.Error("a program with the name of a list counts as a package")
 	}
+	idle := &Config{}
+	if err := idle.provide(t.Context(), "no-such-program", idle.ProgramFor); err != nil {
+		t.Errorf("without agents a server of the operator's own starts as it is: %v", err)
+	}
 	if cmd, _ := start("worker", mcpproxy.Upstream{Fenced: true}, "/their/own"); cmd == nil || !slices.Equal(started, []string{"/their/own", "--flag"}) || limits.Worktree != folder {
 		t.Errorf("another computer's server: %q in %q", started, limits.Worktree)
 	}

@@ -206,7 +206,7 @@ func (c *Computers) listening(ctx context.Context) (*link.Main, error) {
 	if main, _ := c.ends(); main != nil {
 		return main, nil
 	}
-	own, err := c.link(ctx, map[string]link.Handler{"about": handler(c.hear), "work": handler(c.arrived), "tool": handler(c.tool), "offers": onDesk(c, c.offers), "rules": onDesk(c, c.rules), "maycall": onDesk(c, c.mayCall), "server": onDesk(c, c.start), "program": onDesk(c, c.program), "left": handler(c.left), "log": handler(c.collect)}, c.begin)
+	own, err := c.link(ctx, map[string]link.Handler{"about": handler(c.hear), "work": handler(c.arrived), "tool": handler(c.tool), "offers": onDesk(c, c.offers), "rules": onDesk(c, c.rules), "maycall": onDesk(c, c.mayCall), "server": onDesk(c, c.start), "program": onDesk(c, c.program), "nostart": onDesk(c, c.broke), "left": handler(c.left), "log": handler(c.collect)}, c.begin)
 	if err != nil {
 		return nil, err
 	}

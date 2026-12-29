@@ -182,13 +182,13 @@ func (e *Executor) launch(ctx context.Context, timeout time.Duration, command, t
 	// administrator's setup, so there a sandboxed run gets the fence instead.
 	sandboxed := run.sandbox != nil && runtime.GOOS != "windows"
 	fenced := !sandboxed && !run.unfenced
-	ctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
 	own, err := e.furnish(run, fenced)
 	if err != nil {
 		return result, err
 	}
 	defer own.clear()
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
 	argv := run.argv
 	if sandboxed {
 		codexHome := filepath.Join(own.scratch, "codex")
