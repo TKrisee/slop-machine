@@ -318,7 +318,7 @@ func (e *Engine) askLead(ctx context.Context, channel runner.Channel, s *project
 				if err := e.validatePrograms(ctx, out.Plan); err != nil {
 					return err
 				}
-				if err := e.validateSystems(s, out.Plan); err != nil {
+				if err := e.validateComputers(s, out.Plan); err != nil {
 					return err
 				}
 				if out.Plan.Workspace != nil {

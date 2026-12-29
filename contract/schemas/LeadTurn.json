@@ -436,6 +436,7 @@
                   "needs",
                   "access_needs",
                   "system",
+                  "computer",
                   "milestone"
                 ],
                 "properties": {
@@ -557,6 +558,10 @@
                   "system": {
                     "enum": ["darwin", "windows", "linux", null],
                     "description": "Only for what one system alone can produce or show, such as its own packed version, and only one that a computer in the project's state file has: darwin is macOS. Otherwise null, also when the check, a script or a path fits only one system."
+                  },
+                  "computer": {
+                    "type": ["string", "null"],
+                    "description": "Only when the customer asked in the chat for this work to be done on a certain computer: its name from the project's state file. Otherwise null, because the app chooses."
                   },
                   "milestone": {
                     "type": ["integer", "null"],

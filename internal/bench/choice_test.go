@@ -65,6 +65,9 @@ func TestWhoGetsWork(t *testing.T) {
 		{name: "the main one chosen", only: "main", want: "main"},
 		{name: "the choice is away", only: "pc", change: func(l []Computer) { l[1].Reachable = false }, awaited: "pc"},
 		{name: "the choice is away for long", only: "pc", change: func(l []Computer) { l[1].Reachable, l[1].Seen = false, now.Add(-time.Hour) }, want: "main"},
+		{name: "asked for in the chat", demand: Demand{Asked: "box"}, only: "pc", given: map[string]int{"box": 9}, ready: map[string]store.Readiness{"box": no}, want: "box"},
+		{name: "one asked for that was removed", demand: Demand{Asked: "Laptop"}, only: "box", want: "box"},
+		{name: "one asked for that is away", demand: Demand{Asked: "PC"}, change: func(l []Computer) { l[1].Reachable = false }, awaited: "pc"},
 		{name: "the choice can't", only: "pc", demand: Demand{Servers: []string{"docs"}}},
 	} {
 		list := fresh()

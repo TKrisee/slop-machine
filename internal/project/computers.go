@@ -34,7 +34,7 @@ const (
 
 // demand is what a part needs of its computer.
 func (s *projectState) demand(part partSpec) bench.Demand {
-	d := bench.Demand{System: part.System}
+	d := bench.Demand{System: part.System, Asked: part.Computer}
 	if part.Model != nil {
 		d.Provider, _ = bench.SplitModel(*part.Model)
 	}
@@ -115,12 +115,13 @@ type computerView struct {
 	Name        string   `json:"name"`
 	System      string   `json:"system"`
 	Connections []string `json:"connections,omitempty"`
-	Away        bool     `json:"away,omitempty"`  // it can't be reached now
-	Parts       []string `json:"parts,omitempty"` // begun there, not finished
+	Away        bool     `json:"away,omitempty"`            // it can't be reached now
+	Parts       []string `json:"parts,omitempty"`           // begun there, not finished
+	OnlyAsked   bool     `json:"only_when_asked,omitempty"` // the customer chose another one for all of the project's work
 }
 
-// computerViews lists those that can do the project's work, or nothing when
-// only this one can.
+// computerViews lists the computers that share the work, or nothing when there
+// is only this one.
 func (e *Engine) computerViews(ctx context.Context, s *projectState, settings store.Settings) (views []computerView, err error) {
 	list := e.computers()
 	if len(list) == 1 {
@@ -136,18 +137,21 @@ func (e *Engine) computerViews(ctx context.Context, s *projectState, settings st
 	}
 	s.mu.Unlock()
 	for _, c := range list {
-		if only := settings.ProjectComputers[s.ProjectID]; only == "" || only == c.ID {
-			views = append(views, computerView{c.Name, c.System, c.Servers, !c.Reachable, slices.Sorted(slices.Values(begun[c.ID]))})
-		}
+		only := settings.ProjectComputers[s.ProjectID]
+		views = append(views, computerView{c.Name, c.System, c.Servers, !c.Reachable, slices.Sorted(slices.Values(begun[c.ID])), only != "" && only != c.ID})
 	}
 	return views, nil
 }
 
-// validateSystems refuses an unfinished part for a system that no computer has.
-func (e *Engine) validateSystems(s *projectState, next *plan) error {
+// validateComputers refuses an unfinished part for a computer or a system that
+// there isn't.
+func (e *Engine) validateComputers(s *projectState, next *plan) error {
 	for _, part := range next.Parts {
-		if _, done := s.Completed[part.ID]; !(done && slices.Contains(next.Changes.Keep, part.ID)) && part.System != "" && !slices.ContainsFunc(e.computers(), func(c bench.Computer) bool { return c.System == part.System }) {
-			return fmt.Errorf("part %s: none of the customer's computers has the system %s, so leave system null", part.ID, part.System)
+		_, done := s.Completed[part.ID]
+		if !(done && slices.Contains(next.Changes.Keep, part.ID)) && !slices.ContainsFunc(e.computers(), func(c bench.Computer) bool {
+			return (part.System == "" || part.System == c.System) && (part.Computer == "" || strings.EqualFold(part.Computer, c.Name))
+		}) {
+			return fmt.Errorf("part %s: the customer has no computer with system %q and computer %q. The project's state file lists what they have; null is any", part.ID, part.System, part.Computer)
 		}
 	}
 	return nil
@@ -262,16 +266,30 @@ func (e *Engine) awaited(ctx context.Context, s *projectState, part partSpec) (b
 }
 
 // stays reports whether a part can go on in its folder. What couldn't be done
-// on the computer that the operator chose may be possible there by now.
+// on the computer that the operator chose may be possible there by now. The one
+// they asked for in the chat gets it as soon as that is there.
 func (e *Engine) stays(ctx context.Context, s *projectState, part partSpec, tree workspace.Worktree) (bool, error) {
 	settings, err := e.cfg.Store.Settings(ctx)
 	if err != nil {
 		return false, err
 	}
 	on, _ := e.computer(tree.On)
-	known := s.known(part.ID)
+	known, chosen := s.known(part.ID), e.chosen(settings, s, part)
+	if part.Computer != "" && strings.EqualFold(part.Computer, chosen.Name) && chosen.ID != on.ID && (chosen.Reachable || bench.GivenUp(chosen, e.since).After(time.Now())) {
+		return false, nil
+	}
 	return tree.Path != "" && tree.Path != known.gone && (part.System == "" || part.System == on.System) &&
-		(settings.ProjectComputers[s.ProjectID] == on.ID || known.not[on.ID] == ""), nil
+		(chosen.ID == on.ID || known.not[on.ID] == ""), nil
+}
+
+// chosen is the computer that the customer chose for a part, in the chat or for
+// all of the project's work, if they did.
+func (e *Engine) chosen(settings store.Settings, s *projectState, part partSpec) (c bench.Computer) {
+	list := e.computers()
+	if i := bench.Only(list, part.Computer, settings.ProjectComputers[s.ProjectID]); i >= 0 {
+		c = list[i]
+	}
+	return c
 }
 
 // freer is the computer where a part goes on that only waits for its turn, if
@@ -380,7 +398,7 @@ func (e *Engine) notThere(ctx context.Context, s *projectState, item *startedPar
 	}
 	c, _ := e.computer(item.on)
 	settings, settingsErr := e.cfg.Store.Settings(ctx)
-	only := settings.ProjectComputers[s.ProjectID] == item.on
+	only := e.chosen(settings, s, r.part).ID == item.on
 	limited, missing := limitedProviders(err), "" // missing is for the settings or the Lead
 	switch {
 	case errors.Is(err, bench.ErrAway) || errors.Is(err, bench.ErrGone) || !c.Reachable && !errors.Is(err, errBlocked):
@@ -392,7 +410,7 @@ func (e *Engine) notThere(ctx context.Context, s *projectState, item *startedPar
 		s.alsoNeeds(r.part.ID, need)
 		missing = "The work there needs " + cmp.Or(need.what, "something that isn't there") + "."
 		// One part's tool says nothing about the project, but the third part in a row does.
-		if s.known(item.on, func(f *partFacts) { f.lost++ }).lost >= mostLost || only {
+		if s.known(item.on, func(f *partFacts) { f.lost++ }).lost >= mostLost || settings.ProjectComputers[s.ProjectID] == item.on {
 			_ = e.cfg.Store.SaveReadiness(ctx, s.ProjectID, item.on, store.Readiness{Missing: missing, At: time.Now()}) // the computer may have been removed
 		}
 	case len(limited) != 0: // all have the same accounts, so only another provider helps
@@ -413,7 +431,7 @@ func (e *Engine) notThere(ctx context.Context, s *projectState, item *startedPar
 		f.not[item.on] = err.Error()
 	})
 	if only { // no card on the main computer can change that
-		r.err = fmt.Errorf("%w on %s, the computer the customer chose for all of the project's work. %s They can change that computer, or in the project's settings which one does the work", errBlocked, c.Name, missing)
+		r.err = fmt.Errorf("%w on %s, the computer the customer chose for this. %s They can change that computer, or choose another one: in the chat when they asked for it there, else in the project's settings", errBlocked, c.Name, missing)
 		return false, e.save(ctx, s)
 	}
 	slog.Warn("A part goes to another computer", "project", s.ProjectID, "part", r.part.ID, "from", c.Name, "error", err)

@@ -3,6 +3,7 @@ package bench
 import (
 	"cmp"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/TKrisee/slop-machine/internal/store"
@@ -19,6 +20,7 @@ const (
 // Demand is what a part or the Tester needs of the computer that does it.
 type Demand struct {
 	System          string // a GOOS, or "" for any
+	Asked           string // the name of the computer that the operator asked for in the chat, or ""
 	Access          store.Access
 	Servers         []string          // names of MCP servers
 	Provider, Avoid string            // whose model it is, and whose it can't be. "" is anyone
@@ -43,8 +45,18 @@ type Chosen struct {
 	Why     []string
 }
 
+// Only is the index of the computer that the operator chose for work, or -1: the
+// one asked for in the chat, by its name, before the project's own, by its ID.
+func Only(list []Computer, asked, project string) int {
+	i := slices.IndexFunc(list, func(c Computer) bool { return asked != "" && strings.EqualFold(c.Name, asked) })
+	if i < 0 {
+		i = slices.IndexFunc(list, func(c Computer) bool { return c.ID == project })
+	}
+	return i
+}
+
 // Choose is the one rule for who gets work. The operator may have chosen a
-// computer for the project; when that can't be reached for a while, the main
+// computer for it (Only); when that can't be reached for a while, the main
 // one does the work until it is back. Otherwise everyone who can do it counts,
 // the main computer too, and the one with the most room gets it, however full
 // they are. What only one can do that is away, or where an agent still tries
@@ -52,7 +64,7 @@ type Chosen struct {
 // main computer, where a card asks the operator for what is missing, unless it
 // needs another system.
 func Choose(list []Computer, d Demand, a Allocation, now time.Time) (c Chosen) {
-	only := slices.IndexFunc(list, func(c Computer) bool { return c.ID == a.Only })
+	only := Only(list, d.Asked, a.Only)
 	if only > 0 && !list[only].Reachable {
 		if until := GivenUp(list[only], a.Since); until.After(now) {
 			return Chosen{Awaited: list[only], Until: until}
@@ -68,7 +80,7 @@ func Choose(list []Computer, d Demand, a Allocation, now time.Time) (c Chosen) {
 		why := d.Lacks(computer)
 		switch {
 		case only >= 0 && i != only:
-			why = "the project doesn't run there"
+			why = "the customer chose another computer"
 		case why != "" || i == 0 || only == i:
 		case tried && !found.Ready:
 			why = found.Missing

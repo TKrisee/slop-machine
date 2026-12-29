@@ -77,6 +77,7 @@ type partSpec struct {
 	Narrow         bool            `json:"narrow"`
 	Image          bool            `json:"image,omitempty"`
 	System         string          `json:"system,omitempty"`    // the GOOS of the only computers that can do it
+	Computer       string          `json:"computer,omitempty"`  // the name of the one the customer asked for
 	Milestone      int             `json:"milestone,omitempty"` // the next one's number for a part that begins early, else 0
 	waited         string          // for its worker: what it waited for and has now
 }

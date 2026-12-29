@@ -484,15 +484,15 @@ func TestAFinishedPartNeedsNoComputer(t *testing.T) {
 	next := f.state.before(2)
 	next.Changes = planChanges{Keep: []string{"p-there"}}
 	applyRevision(f.state, next)
-	if f.validateSystems(f.state, &next) == nil {
+	if f.validateComputers(f.state, &next) == nil {
 		t.Error("it needs no computer")
 	}
 	f.state.Completed["p-there"] = partReceipt{ID: "p-there"}
-	if err := f.validateSystems(f.state, &next); err != nil {
+	if err := f.validateComputers(f.state, &next); err != nil {
 		t.Errorf("a finished part needs a computer: %v", err)
 	}
 	next.Changes = planChanges{}
-	if f.validateSystems(f.state, &next) == nil {
+	if f.validateComputers(f.state, &next) == nil {
 		t.Error("a new part with the ID of a finished one needs none")
 	}
 }

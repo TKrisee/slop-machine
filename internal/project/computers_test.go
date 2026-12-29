@@ -855,6 +855,50 @@ func TestAnotherChoiceTakesABlockedPartAlong(t *testing.T) {
 	waitFor(t, "the folder there to go", func() bool { _, dropped := pc.folders(); return dropped == 1 })
 }
 
+// A part goes to the computer that the customer asked for in the chat, also when
+// it was begun on another one and the project's work is done elsewhere. While that
+// one is away for long, the part stays where it is.
+func TestAPartGoesToTheComputerTheCustomerAskedFor(t *testing.T) {
+	t.Parallel()
+	p := pausableParts(t, 1, nil, "p-one")
+	ctx, e, s := t.Context(), p.engine, p.state
+	pc := withPC(t, e, s)
+	if _, err := p.db.UpdateSettingsWithCatalog(ctx, store.SettingsPatch{ProjectComputers: map[string]string{s.ProjectID: store.MainComputer}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	start := func(on string) beginning {
+		t.Helper()
+		b, err := e.prepareWavePart(ctx, s, s.Plan.Parts[0])
+		if err != nil || b.on != on {
+			t.Fatalf("it went to %q: %v", b.on, err)
+		}
+		return b
+	}
+	begun := start("")
+	next := s.Plan
+	next.Parts = slices.Clone(next.Parts)
+	for name, there := range map[string]bool{"Laptop": false, "studio pc": true} {
+		if next.Parts[0].Computer = name; (e.validateComputers(s, &next) == nil) != there {
+			t.Errorf("a part for %q", name)
+		}
+	}
+	s.Plan.Parts[0].Computer = "studio pc"
+	pc.leave(time.Hour)
+	if b := start(""); !sameFolder(b.tree, begun.tree) {
+		t.Fatal("it left its folder for a computer that is away")
+	}
+	pc.comeBack()
+	b := start("pc")
+	item := startedPart{result: partResult{part: s.Plan.Parts[0], tree: b.tree, err: &accessNeed{access: "outside_sandbox", what: "a game engine"}}, on: "pc"}
+	if moved, err := e.notThere(ctx, s, &item); err != nil || moved || !errors.Is(item.result.err, errBlocked) {
+		t.Fatalf("the Lead doesn't hear that it can't be done there: %v, %v, %v", moved, err, item.result.err)
+	}
+	if settings, err := p.db.Settings(ctx); err != nil || !settings.ProjectReadiness[s.ProjectID]["pc"].Ready {
+		t.Fatalf("one part's tool counts against that computer for all of the project: %+v, %v", settings.ProjectReadiness, err)
+	}
+	start("pc")
+}
+
 // What a part said it lacks on the chosen computer was there after all when it
 // is finished there. The settings don't go on saying that it isn't.
 func TestAPartFinishedThereLackedNothing(t *testing.T) {
@@ -2002,10 +2046,16 @@ func TestTheLeadKnowsTheComputers(t *testing.T) {
 	if text := packet(); !strings.Contains(text, `"Studio PC"`) || !strings.Contains(text, `"docs"`) || !strings.Contains(text, `"Mac"`) || !regexp.MustCompile(`"parts": \[\s*"p-one"`).MatchString(text) {
 		t.Fatalf("the Lead reads %s", text)
 	}
+	if _, err := p.db.UpdateSettingsWithCatalog(t.Context(), store.SettingsPatch{ProjectComputers: map[string]string{p.state.ProjectID: "pc"}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if text := packet(); !regexp.MustCompile(`"Mac"[^}]*"only_when_asked": true`).MatchString(text) || strings.Count(text, "only_when_asked") != 1 {
+		t.Fatalf("the Lead doesn't see which computer the customer keeps out: %s", text)
+	}
 	next := p.state.Plan
 	next.Parts = slices.Clone(next.Parts)
 	for system, fits := range map[string]bool{"": true, "plan9": true, "beos": false} {
-		if next.Parts[0].System = system; (p.engine.validateSystems(p.state, &next) == nil) != fits {
+		if next.Parts[0].System = system; (p.engine.validateComputers(p.state, &next) == nil) != fits {
 			t.Errorf("a part for %q", system)
 		}
 	}

@@ -26,6 +26,12 @@ The main computer works only with computers that use the same Codex and Claude a
 
 Both computers' pages then say which account each of them uses and what to do. On the other computer, open a terminal and sign out and in again: `codex logout`, then `codex login`, or `claude auth logout`, then `claude auth login`. Slop Machine notices the new sign-in within a minute or two, without a restart, and the computer gets tasks again. **Settings** > **Computers** always shows the account of every computer, so you can see it before anything goes wrong. With an API key the app can't tell whether both computers have the same one, so it says that instead.
 
+## Say which computer does something
+
+You can ask for a computer in the project's chat, such as "do this on the Studio PC", with the name it has in **Settings** > **Computers**. The lead then has that work done there, also when it was begun on another computer. Without such a wish the app chooses. When that computer is away for more than ten minutes, the main computer does the work, and when it can't do it, the lead tells you why.
+
+To have all of a project's work done on one computer, choose that one under **Runs on** in the project's [settings](settings.md#access-cards-and-project-settings). What you ask for in the chat goes before it.
+
 ## The page on the other computer
 
 The other computer has no Shop and no projects. Its page shows which computer it belongs to, what it does now and how busy it is. There you set:
