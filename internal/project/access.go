@@ -118,11 +118,8 @@ func (e *Engine) accessWait(ctx context.Context, s *projectState, need *accessNe
 		card.Assumption = "The app installs " + strings.Join(names, " and ") + " in its own folder. Nothing else on your computer changes."
 	case "protected_folders":
 		grant.Kind, grant.Folders = "folders", what
-		names := strings.Split(what, "\n")
-		if names[0] == "." {
-			names[0] = "the project folder itself"
-		}
-		card.Question = "Finished work has to go where your project is protected against changes: " + strings.Join(names, ", ") + ". Allow it?"
+		names := strings.ReplaceAll("`"+strings.ReplaceAll(what, "\n", "`, `")+"`", "`.`", "the project folder itself")
+		card.Question = "Finished work has to go where your project is protected against changes: " + names + ". Allow it?"
 		card.Assumption = "Allow turns the protection off for a moment, puts the work there and turns it on again. Deny leaves these folders as they are, and the lead looks for another way."
 	case "skill":
 		grant.Kind, grant.SkillName = "skillImport", need.server
