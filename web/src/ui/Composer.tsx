@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { type Attachment, type ControlAction, type Engine, type Member, type Message as M, type SendCommand, UPLOAD_MAX_BYTES, UPLOAD_MAX_FILES } from '../contract';
+import { type Attachment, type Author, type ControlAction, type Engine, type Member, type Message as M, type SendCommand, UPLOAD_MAX_BYTES, UPLOAD_MAX_FILES } from '../contract';
 import { BUILTIN, parseSkillCommand } from './skillCommand';
 import { isGrant } from './Message';
 import { bytes } from './format';
 import { draftId, type DraftId } from './draft';
+import { answersWorker } from './reaches';
 
 interface Pending { key: string; name: string; size: number; progress: number; attachment?: Attachment; error?: string }
 
@@ -14,22 +15,19 @@ function loadSkills(engine: Engine) {
   return engine.skills().then(skills => skills.filter(s => !s.archived).map(s => ({ name: s.name, description: s.description, menu: s.command })))
     .catch(() => []);
 }
-/** When a message to this agent reaches it. */
-function reaches(m: Member) {
-  if (m.kind !== 'lead' && m.state === 'offline') return 'has finished, so the Lead answers';
-  return m.kind !== 'lead' && m.state === 'waiting' ? 'gets it when it starts' : 'gets it right away';
-}
 
 // Questions already offered as the reply target, for the whole session, so a
 // closed reply bar stays closed when the operator comes back to the chat.
 const offeredReplies = new Set<string>();
 
-export function Composer({ engine, channelId, projectId, members, placeholder, replyTo, setReplyTo, offerReplyTo, target, setTarget, onLocal, focusKey, unsent, keepUnsent }: {
+export function Composer({ engine, channelId, projectId, members, placeholder, replyTo, setReplyTo, offerReplyTo, target, setTarget, reaches, onLocal, focusKey, unsent, keepUnsent }: {
   engine: Engine; channelId: string; projectId?: string; members: Member[]; placeholder: string;
   replyTo: M | null; setReplyTo: (m: M | null) => void;
   /** A current question a typed answer should go to. Offered once, only into an empty composer; closing the reply bar sends a new message instead. */
   offerReplyTo?: M;
   target: Member | null; setTarget: (m: Member | null) => void;
+  /** What becomes of a message to an agent, in words that follow its name. */
+  reaches?: (who: Author | Member, question?: M, skill?: string) => string;
   onLocal?: (command: 'model' | 'open') => void; focusKey?: unknown;
   /** What was being written here before, and where to keep it from now on. Nothing is kept while it is being sent. */
   unsent?: Unsent; keepUnsent?: (unsent?: Unsent) => void;
@@ -65,6 +63,10 @@ export function Composer({ engine, channelId, projectId, members, placeholder, r
   const recipient = target ?? addressed?.member;
   const skillText = addressed?.rest ?? trimmed;
   const skillCommand = parseSkillCommand(skillText, skills);
+  // Who gets a reply: the one that wrote the message, or the Lead with the @ off. A tag or a skill says it itself.
+  const asked = replyTo && answersWorker(replyTo) && !skillCommand ? replyTo : undefined;
+  const replyGoes = !replyTo || recipient || skillCommand || !reaches ? undefined
+    : asked || replyTo.author.kind === 'lead' || ping && replyTo.author.kind !== 'operator' && replyTo.author.kind !== 'app' ? reaches(replyTo.author, asked) : 'the Lead gets it';
 
   const keep = (written: string) => keepUnsent?.(sending ? undefined : { text: written, files: files.filter(f => f.attachment), replyTo, target, ping });
   useLayoutEffect(() => keep(text), [text, files, replyTo, target, ping, sending]);
@@ -200,10 +202,10 @@ export function Composer({ engine, channelId, projectId, members, placeholder, r
           <button type="button" role="option" aria-selected={i === suggest} title={o.help} class={`sg${i === suggest ? ' sel' : ''}`} onMouseDown={e => { e.preventDefault(); pick(o); }}>
             <b>{o.label}</b><span>{o.help}</span></button></>)}
       </div>}
-      {replyTo && <div class="replybar">Replying to <b>{replyTo.author.name}</b>
-        <button type="button" class={`ping${ping ? '' : ' off'}`} onClick={() => setPing(!ping)}>@ {ping ? 'ON' : 'OFF'}</button>
+      {replyTo && <div class="replybar"><span>Replying to <b>{replyTo.author.name}</b></span>{replyGoes && <span class="muted">{replyGoes}</span>}
+        {!asked && <button type="button" class={`ping${ping ? '' : ' off'}`} onClick={() => setPing(!ping)}>@ {ping ? 'ON' : 'OFF'}</button>}
         <button type="button" class="x" aria-label="Cancel reply" onClick={() => setReplyTo(null)}>✕</button></div>}
-      {target && <div class={`replybar${replyTo ? ' stacked' : ''}`}>To <b>{target.name}</b><span class="muted">{reaches(target)}</span>
+      {target && <div class={`replybar${replyTo ? ' stacked' : ''}`}>To <b>{target.name}</b>{reaches && <span class="muted">{reaches(target, asked?.author.id === target.id ? asked : undefined, skillCommand?.skill)}</span>}
         <button type="button" class="x" aria-label="Cancel direct message" onClick={() => setTarget(null)}>✕</button></div>}
       {skillCommand && <div class="skillbar">Runs skill <b>/{skillCommand.skill}</b> for <b>{recipient ? recipient.name : projectId ? 'the lead' : 'Shop'}</b>
         {!recipient && projectId && <span class="muted">. Type @ to send it to a specific agent.</span>}</div>}

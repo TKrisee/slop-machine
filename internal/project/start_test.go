@@ -373,7 +373,7 @@ func TestAQuestionHoldsOnlyTheWorkThatDependsOnIt(t *testing.T) {
 		t.Fatal("a question may name a part that isn't in the plan")
 	}
 	handled(t, e.saveQuestions(ctx, s, []question{{Text: "Which colour?", Blocking: true, Parts: []string{"p-main"}}}, leadSource{key: "test"}))
-	if held, all := e.heldParts(ctx, s); all || !slices.Equal(held, []string{"p-main"}) || e.parked(ctx, s) {
+	if held, all := e.heldParts(ctx, s); all || len(held) != 1 || held["p-main"] == "" || e.parked(ctx, s) {
 		t.Fatalf("the question holds more than its part: %v %v", held, all)
 	}
 	s.Completed["p-tests"] = partReceipt{ID: "p-tests"}

@@ -11,6 +11,7 @@ import type { Focus } from './Chat';
 import { newestSeq } from './older';
 import { useOlder } from './useOlder';
 import { usePlace } from './usePlace';
+import { leadAnswers, reaches } from './reaches';
 
 /** A part's conversation, shown in the main chat area; its details sit in the side panel (PartInfo). */
 export function PartThread({ channel, part, s, engine, onClose, onChannel, actions, focus }: {
@@ -47,12 +48,13 @@ export function PartThread({ channel, part, s, engine, onClose, onChannel, actio
       {messages.filter(hasRow).map(message => <MessageView key={message.id} m={message} me={s.me.initials}
         onChannel={onChannel} onJump={id => void jump(id, loadOlder)}
         actions={{ ...actions, onReply: setReplyTo }} replying={replyTo?.id === message.id}
-        recipientName={members.find(m => m.id === message.targetMemberId)?.name} />)}
+        recipientName={members.find(m => m.id === message.targetMemberId)?.name} instead={leadAnswers(message, messages, members)} />)}
       </div>
     </div>
     <div class="typing typing-out" role="status">{channel && s.activity[channel.id] && <><i></i><i></i><i></i><Doing activity={s.activity[channel.id]} /></>}</div>
     {owner && <Composer engine={engine} channelId={owner.id} projectId={part.projectId} members={members.filter(m => m.kind === 'lead' || m === worker)}
-      placeholder={`Message ${worker?.name ?? 'the Lead'}`} replyTo={replyTo} setReplyTo={setReplyTo} target={target ?? worker} setTarget={setTarget} focusKey={part.id} />}
+      placeholder={`Message ${worker?.name ?? 'the Lead'}`} replyTo={replyTo} setReplyTo={setReplyTo} target={target ?? worker} setTarget={setTarget} focusKey={part.id}
+      reaches={(who, question, skill) => reaches(who, members, s.projects.find(p => p.id === part.projectId), s.messages[owner.id] ?? [], question, skill)} />}
   </main>;
 }
 

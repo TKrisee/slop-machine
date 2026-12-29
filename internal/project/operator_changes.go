@@ -173,7 +173,7 @@ func (e *Engine) judgeChanges(ctx context.Context, s *projectState, changes []wo
 	}
 	if len(out.Commit) > 0 {
 		if _, err := e.saveOperatorChanges(turnCtx, s, "commit", out.Commit, out.CommitMessage); err != nil {
-			question := "I couldn't commit some of your files: " + gitReason(err) + " What should happen to them?"
+			question := "I couldn't commit some of your files: " + workspace.Reason(err) + " What should happen to them?"
 			out.Ask, out.Question = append(out.Ask, out.Commit...), &question
 		}
 	}
@@ -306,7 +306,7 @@ func (e *Engine) acceptOperatorChangesAnswer(ctx context.Context, s *projectStat
 		_, err = e.saveOperatorChanges(ctx, s, action, files, message)
 	}
 	if err != nil {
-		note = "That didn't work: " + gitReason(err) + " I'll ask again."
+		note = "That didn't work: " + workspace.Reason(err) + " I'll ask again."
 	}
 	if note != "" {
 		if err := e.post(ctx, s, note); err != nil {
@@ -326,20 +326,9 @@ func (e *Engine) acceptOperatorChangesAnswer(ctx context.Context, s *projectStat
 func (e *Engine) carryOperatorChanges(ctx context.Context, s *projectState, repo workspace.Project, name, base string) (carried string, misfit, err error) {
 	carried, err = e.cfg.Workspaces.CarryOperatorCommits(ctx, repo, base, s.operatorChangeTrailer())
 	if errors.Is(err, workspace.ErrConflict) {
-		return base, fmt.Errorf("the operator's commit for milestone %d in %s doesn't apply where the agents start (%s); they start without it, so plan how its change is carried", s.Plan.Milestone.Number, name, gitReason(err)), nil
+		return base, fmt.Errorf("the operator's commit for milestone %d in %s doesn't apply where the agents start (%s); they start without it, so plan how its change is carried", s.Plan.Milestone.Number, name, workspace.Reason(err)), nil
 	}
 	return carried, nil, err
-}
-
-func gitReason(err error) string {
-	text := err.Error()
-	if _, detail, ok := strings.Cut(text, ": exit status "); ok {
-		if _, rest, ok := strings.Cut(detail, ": "); ok && strings.TrimSpace(rest) != "" {
-			text = rest
-		}
-	}
-	line, _, _ := strings.Cut(strings.TrimSpace(text), "\n")
-	return strings.TrimSuffix(line, ".") + "."
 }
 
 // settleRefusedDelivery does what a developer does when `git merge --ff-only`

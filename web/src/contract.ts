@@ -119,6 +119,8 @@ export interface Message {
   card?: Card; edited?: { at: string; consumedBefore: boolean };
   deleted?: boolean; reactions: Reaction[];
   targetMemberId?: string; pinned?: boolean;
+  /** Why the Lead answers the operator's message and not the agent it is for, in words that follow that agent's name. */
+  instead?: string;
   /** A library skill the operator sent as `/skill` (applied by the target, or the lead when untagged). */
   skill?: string;
   /** The operator's message isn't handled yet: no agent has read it, or the app is still at the press. */

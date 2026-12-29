@@ -150,13 +150,15 @@ type Message struct {
 	// Collection are files of other messages that this one gives as one download.
 	Collection []Attachment `json:"collection,omitempty"`
 	// Folder is one on this computer that the message has a button for.
-	Folder           string         `json:"folder,omitempty"`
-	Reactions        []Reaction     `json:"reactions"`
-	Card             *MessageCard   `json:"card,omitempty"`
-	ProjectChannelID string         `json:"projectChannelId,omitempty"`
-	ThreadOf         string         `json:"threadOf,omitempty"`
-	TargetMemberID   string         `json:"targetMemberId,omitempty"`
-	Action           *ProjectAction `json:"action,omitempty"`
+	Folder           string       `json:"folder,omitempty"`
+	Reactions        []Reaction   `json:"reactions"`
+	Card             *MessageCard `json:"card,omitempty"`
+	ProjectChannelID string       `json:"projectChannelId,omitempty"`
+	ThreadOf         string       `json:"threadOf,omitempty"`
+	TargetMemberID   string       `json:"targetMemberId,omitempty"`
+	// Instead is why the Lead answers and not the target, in words that follow its name.
+	Instead string         `json:"instead,omitempty"`
+	Action  *ProjectAction `json:"action,omitempty"`
 	// Waiting is an operator message or press in a project chat that isn't handled yet.
 	Waiting bool         `json:"waiting,omitempty"`
 	Pinned  bool         `json:"pinned,omitempty"`

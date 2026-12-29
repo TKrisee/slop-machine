@@ -59,7 +59,7 @@ func (s *projectState) milestoneDone() bool {
 // run now.
 func (s *projectState) building() bool {
 	return s.BranchMode != nil && s.BranchMode.Number == s.Plan.Milestone.Number && s.Delivery == nil &&
-		slices.ContainsFunc(s.ready(), func(part partSpec) bool { return !slices.Contains(s.held, part.ID) })
+		slices.ContainsFunc(s.ready(), func(part partSpec) bool { return s.held[part.ID] == "" })
 }
 
 // subject is the message of the part's commit.

@@ -391,7 +391,7 @@ func (e *Engine) workerChat(ctx context.Context, projectID, member string) (stri
 			}
 			asked += "\n" + request
 		}
-		if err := e.cfg.Store.MarkProjectInput(ctx, message.ID); err != nil {
+		if err := errors.Join(e.cfg.Store.AnsweredInstead(ctx, message, ""), e.cfg.Store.MarkProjectInput(ctx, message.ID)); err != nil {
 			return "", err
 		}
 	}

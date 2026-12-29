@@ -49,6 +49,15 @@ func (e *Engine) answerOnce(ctx context.Context, s *projectState, message store.
 		return err
 	}
 	unheard := !isNonWorkInput(message)
+	if !unheard && strings.HasPrefix(message.TargetMemberID, workerID("")) { // a /status also when the worker has no turn now, and one that starts meanwhile doesn't get it
+		e.activeMu.Lock()
+		e.given[message.ID] = true
+		e.activeMu.Unlock()
+		defer e.letGo(message)
+		if err := e.cfg.Store.AnsweredInstead(ctx, message, cmp.Or(s.instead(message), "isn't at work right now")); err != nil {
+			return err
+		}
+	}
 	if unheard {
 		defer func() {
 			e.activeMu.Lock()

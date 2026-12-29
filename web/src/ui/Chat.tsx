@@ -10,6 +10,7 @@ import { searchKeys } from './format';
 import { answeredSince, receivedAnswers, together, unanswered } from './cards';
 import { Composer, type Unsent } from './Composer';
 import { milestoneOf } from './plan';
+import { leadAnswers, reaches } from './reaches';
 import { Doing } from './Doing';
 import { FolderBrowser } from './FolderBrowser';
 import { Icon } from './icons';
@@ -172,7 +173,7 @@ export function Chat({ s, engine, channelId, onChannel, onOpenChannel, onOpenPar
             onOpenPart={openPart} onJump={id => void goTo(id)}
             replying={replyTo?.id === m.id} actions={m.id === latestDelivery ? actions : olderActions}
             agentMemberId={m.author.kind === 'lead' || m.author.kind === 'worker' ? memberFor(m) : undefined}
-            recipientName={[m, ...copies].map(x => members.find(member => member.id === x.targetMemberId)?.name).filter(Boolean).join(', ') || undefined} />
+            recipientName={[m, ...copies].map(x => members.find(member => member.id === x.targetMemberId)?.name).filter(Boolean).join(', ') || undefined} instead={leadAnswers(m, msgs, members)} />
           </Fragment>;
         })}
         </div>
@@ -192,6 +193,7 @@ export function Chat({ s, engine, channelId, onChannel, onOpenChannel, onOpenPar
       <Composer engine={engine} channelId={channelId} projectId={project?.id} members={current}
         placeholder={isShop ? 'Tell the Shop what you want built…' : `Message ${project?.name ?? ''}`}
         replyTo={replyTo} setReplyTo={setReplyTo} offerReplyTo={currentFolderQuestion} target={target} setTarget={setTarget}
+        reaches={project && ((who, question, skill) => reaches(who, members, project, msgs, question, skill))}
         onLocal={cmd => cmd === 'open' ? launch() : onSettings(project!.id)} focusKey={channelId}
         unsent={kept} keepUnsent={now => unsent.set(channelId, now)} />
     </main>

@@ -93,7 +93,7 @@ func (e *Engine) partStopped(ctx context.Context, s *projectState, r partResult)
 	if before, err := e.cfg.Store.AppNotesSince(ctx, s.ChannelID, note); err != nil || before >= 2 {
 		held, _ := e.heldParts(ctx, s)
 		for _, other := range readyParts(s.Plan, s.Completed) {
-			if errors.Is(r.err, errBlocked) && r.workerName != "" && other.ID != r.part.ID && other.Milestone == 0 && !slices.Contains(append(held, s.stopped(pending)...), other.ID) {
+			if errors.Is(r.err, errBlocked) && r.workerName != "" && other.ID != r.part.ID && other.Milestone == 0 && held[other.ID] == "" && !slices.Contains(s.stopped(pending), other.ID) {
 				return errors.Join(err, e.rest(ctx, s, r.part.ID, other.ID))
 			}
 		}
@@ -153,7 +153,7 @@ func (e *Engine) settled(ctx context.Context, s *projectState, out leadTurn, hea
 			}
 			continue
 		}
-		if memberErr == nil && !slices.Contains(held, id) &&
+		if memberErr == nil && held[id] == "" &&
 			!slices.ContainsFunc(out.Questions, func(q question) bool { return q.Blocking && (len(q.Parts) == 0 || slices.Contains(q.Parts, id)) }) &&
 			!writes(worker.Name) &&
 			!slices.ContainsFunc(pending, func(m store.Message) bool { return m.TargetMemberID == worker.ID && !isNonWorkInput(m) }) {

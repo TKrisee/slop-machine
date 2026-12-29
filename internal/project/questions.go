@@ -43,18 +43,19 @@ func (e *Engine) hasOpenQuestion(ctx context.Context, s *projectState) bool {
 	if all || len(held) == 0 || s.milestoneDone() { // then what is left belongs to the next one
 		return all
 	}
-	return !slices.ContainsFunc(s.ready(), func(part partSpec) bool { return !slices.Contains(held, part.ID) })
+	return !slices.ContainsFunc(s.ready(), func(part partSpec) bool { return held[part.ID] == "" })
 }
 
-// heldParts lists the unfinished parts that wait for another part, or for the
-// answer to an open question or access card. all means that one holds the
-// whole project.
+// heldParts says of the unfinished parts that wait for another part, or for the
+// answer to an open question or access card, what their worker does, as the chat
+// shows it. all means that one holds the whole project.
 // Questions are read from the store, their only record; an access card holds
 // something only while it is the project's wait.
-func (e *Engine) heldParts(ctx context.Context, s *projectState) (held []string, all bool) {
+func (e *Engine) heldParts(ctx context.Context, s *projectState) (held map[string]string, all bool) {
+	held = map[string]string{}
 	cards, err := e.cfg.Store.OpenQuestions(ctx, s.ChannelID)
 	if err != nil {
-		return nil, true
+		return held, true
 	}
 	var waiting [][]string
 	if s.Wait.asks() {
@@ -70,21 +71,27 @@ func (e *Engine) heldParts(ctx context.Context, s *projectState) (held []string,
 	}
 	for _, parts := range waiting {
 		if len(parts) == 0 || slices.Contains(parts, "") {
-			return nil, true
+			return held, true
 		}
 		for _, part := range s.Plan.Parts {
 			if _, done := s.Completed[part.ID]; !done && slices.Contains(parts, part.ID) {
-				held = append(held, part.ID)
+				held[part.ID] = "waits for your answer"
 			}
 		}
 	}
 	waits, err := e.waits(ctx, s)
 	if err != nil {
-		return nil, true
+		return held, true
 	}
-	for id := range waits {
-		if s.canWait(waits, id, cards) {
-			held = append(held, id)
+	for id, on := range waits {
+		switch {
+		case held[id] != "" || !s.canWait(waits, id, cards):
+		case on == store.MilestoneID(s.ProjectID, s.Plan.part(id).Milestone):
+			held[id] = "waits for the next milestone"
+		case s.Plan.part(on).ID != "":
+			held[id] = "waits for another task"
+		default:
+			held[id] = "waits for your answer"
 		}
 	}
 	return held, false

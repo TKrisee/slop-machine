@@ -308,10 +308,12 @@ export function PinnedMessage({ m, me, actions, onChannel, onOpenPart, onJump }:
   </article>;
 }
 
-export function MessageView({ m, me, onChannel, onOpenChannel, linkedKind, onOpenPart, onJump, replying, actions, agentMemberId, recipientName }: {
+export function MessageView({ m, me, onChannel, onOpenChannel, linkedKind, onOpenPart, onJump, replying, actions, agentMemberId, recipientName, instead }: {
   m: M; me: string; onChannel: (s: string) => void; onOpenChannel?: (id: string) => void; linkedKind?: ChannelKind;
   onOpenPart?: (partId: string) => (() => void) | undefined; onJump: (id: string) => void;
   replying?: boolean; actions: MessageActions; agentMemberId?: string; recipientName?: string;
+  /** Why the Lead answers and not the agent it is for. */
+  instead?: string;
 }) {
   const [menu, setMenu] = useState<DOMRect | null>(null);
   const [picker, setPicker] = useState<DOMRect | null>(null);
@@ -373,7 +375,8 @@ export function MessageView({ m, me, onChannel, onOpenChannel, linkedKind, onOpe
           : <MessageText m={m} onChannel={onChannel} />}
         {m.edited?.consumedBefore && editing === null && <div class="note">The agent had already read the original. Your edit goes to its next turn. Anything already done stays done.</div>}
         <Enclosed m={m} actions={actions} onChannel={onChannel} onOpenPart={onOpenPart} />
-        {m.waiting && <div class="note waiting">Waiting for {recipientName ?? 'the Lead'}</div>}
+        {instead ? <div class="note waiting">{instead}</div>
+          : m.waiting && <div class="note waiting">Waiting for {recipientName ?? 'the Lead'}</div>}
         {m.reactions.length > 0 && <div class="reacts">{[...new Set(m.reactions.map(r => r.emoji))].map(emoji => {
           const by = new Set(m.reactions.filter(r => r.emoji === emoji).map(r => r.by ?? 'You'));
           const who = `Reacted by ${new Intl.ListFormat('en').format([...by].map(name => name === 'You' ? 'you' : name))}`;

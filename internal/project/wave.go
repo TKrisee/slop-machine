@@ -197,9 +197,9 @@ func (e *Engine) nextParts(ctx context.Context, s *projectState, running map[str
 		return nil, awaited, err
 	}
 	held, _ := e.heldParts(ctx, s)
-	held = append(held, s.stopped(pending)...)
+	stopped := s.stopped(pending)
 	ready = slices.DeleteFunc(s.ready(), func(part partSpec) bool {
-		return running[part.ID] != nil || slices.Contains(held, part.ID)
+		return running[part.ID] != nil || held[part.ID] != "" || slices.Contains(stopped, part.ID)
 	})
 	// This milestone's first.
 	slices.SortStableFunc(ready, func(a, b partSpec) int { return cmp.Compare(a.Milestone, b.Milestone) })

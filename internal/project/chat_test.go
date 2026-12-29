@@ -1000,7 +1000,7 @@ func TestADenyHoldsOnlyThePartThatAsked(t *testing.T) {
 	if asked, err := f.pauseForPermission(ctx, f.state, &accessNeed{access: "outside_sandbox", role: "worker"}, other); err != nil || !asked {
 		t.Fatalf("the other part doesn't wait: %v", err)
 	}
-	if held, _ := f.heldParts(ctx, f.state); !slices.Equal(held, []string{part, other}) {
+	if held, _ := f.heldParts(ctx, f.state); len(held) != 2 || held[part] == "" || held[other] == "" {
 		t.Fatalf("held %v while the card is open", held)
 	}
 	answer, err := f.cfg.Store.QueueAnswer(ctx, f.state.Wait.CardID, "deny", "", "decline_permission")
@@ -1143,6 +1143,126 @@ func TestAReplyGoesToWhoWroteTheMessage(t *testing.T) {
 	skill, err := f.cfg.Store.Send(t.Context(), store.SendInput{ClientID: "skill", ChannelID: f.state.ChannelID, Skill: "correct", ReplyTo: shown.ID, Ping: true})
 	if err != nil || f.state.addressee(skill) != leadID(f.state.ProjectID) {
 		t.Errorf("a skill goes to %s: %v", f.state.addressee(skill), err)
+	}
+}
+
+// When the Lead answers in place of the agent a message is for, the message says
+// why, for good. One that the agent gets says nothing, whatever comes later.
+func TestAMessageSaysWhyTheLeadAnswersIt(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	f := newChatFixture(t)
+	worker, other := f.worker("p-main"), f.worker("p-tests")
+	looks := func() { // as the engine does whenever something has changed
+		t.Helper()
+		handled(t, f.save(ctx, f.state))
+		f.handOver(ctx, loadState(t, f.Engine, f.state.ChannelID), f.waiting())
+	}
+	says := func(message store.Message, want string) {
+		t.Helper()
+		if now, err := f.cfg.Store.Message(ctx, message.ID); err != nil || now.Instead != want {
+			t.Errorf("%q says %q instead of %q: %v", message.Text, now.Instead, want, err)
+		}
+	}
+	early := f.send("Make the door wider.", worker)
+	looks()
+	says(early, "")
+	f.state.Control = "pause"
+	looks()
+	says(early, "is paused")
+	f.state.Control = "" // before the Lead has read it, so the worker gets it after all
+	looks()
+	says(early, "")
+	f.state.Control = "pause"
+	looks()
+	f.state.Control = "" // and here it even starts before the next look
+	handled(t, f.save(ctx, f.state))
+	chat, err := f.workerChat(ctx, f.state.ProjectID, worker)
+	if err != nil || !strings.Contains(chat, "Make the door wider.") {
+		t.Fatalf("the worker starts with %s, %v", chat, err)
+	}
+	says(early, "")
+
+	handled(t, f.saveQuestions(ctx, f.state, []question{{Text: "Which colour?", Blocking: true, Parts: []string{"p-tests"}}}, leadSource{key: "test"}))
+	asked := f.send("What are you doing?", other)
+	looks()
+	says(asked, "waits for your answer")
+	f.state.Completed["p-main"] = partReceipt{ID: "p-main"}
+	late := f.send("Make it red.", worker)
+	how := f.send("How does it open?", "")
+	handled(t, f.save(ctx, f.state))
+
+	// The Lead reads them, and then it stays.
+	at := f.takeLead(f.state)
+	handled(t, f.forLead(ctx, loadState(t, f.Engine, f.state.ChannelID), at))
+	says(late, "has finished")
+	says(how, "")
+	f.state.Control = "stop"
+	looks()
+	says(asked, "waits for your answer")
+	says(late, "has finished")
+	handled(t, f.cfg.Store.MarkProjectInput(ctx, messageIDs(at.heard)...))
+	f.leave(at)
+	f.state.Control, f.state.Done = "", true
+	looks()
+	says(asked, "waits for your answer")
+	says(early, "")
+}
+
+// The Reviewer can't get a message, and a command that explains is the Lead's.
+func TestTheLeadAnswersForWhoCannot(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	f := newChatFixture(t)
+	f.cfg.Skills = seedSkills(t)
+	handled(t, f.cfg.Store.UpdateMember(ctx, store.Member{ID: reviewerID(f.state.ProjectID), ProjectID: f.state.ProjectID, Name: "Reviewer", Kind: "reviewer", State: "offline"}))
+	found, _, err := f.say(ctx, store.ChatPost{ProjectID: f.state.ProjectID, From: reviewerID(f.state.ProjectID), To: f.worker("p-main"), Text: "The door sticks."})
+	handled(t, err)
+	reply, err := f.cfg.Store.Send(ctx, store.SendInput{ClientID: "reply", ChannelID: f.state.ChannelID, Text: "Show me.", ReplyTo: found.ID, Ping: true})
+	handled(t, err)
+	f.handOver(ctx, loadState(t, f.Engine, f.state.ChannelID), f.waiting())
+	if reply, err = f.cfg.Store.Message(ctx, reply.ID); err != nil || reply.Instead != "doesn't read messages" {
+		t.Errorf("a reply to the Reviewer says %q, %v", reply.Instead, err)
+	}
+	for skill, want := range map[string]string{"why": "doesn't answer /why", "status": "isn't at work right now"} {
+		for to, want := range map[string]string{f.worker("p-main"): want, leadID(f.state.ProjectID): "", "": ""} {
+			message, err := f.cfg.Store.Send(ctx, store.SendInput{ClientID: skill + to, ChannelID: f.state.ChannelID, Skill: skill, TargetMemberID: to})
+			handled(t, err)
+			s := loadState(t, f.Engine, f.state.ChannelID)
+			if !f.aside(s, message) {
+				t.Fatalf("/%s isn't answered at once", skill)
+			}
+			handled(t, f.answerOnce(ctx, s, message))
+			if message, err = f.cfg.Store.Message(ctx, message.ID); err != nil || message.Instead != want {
+				t.Errorf("/%s to %q says %q instead of %q: %v", skill, to, message.Instead, want, err)
+			}
+		}
+	}
+}
+
+// A /status that the Lead is answering doesn't go to the worker too when that
+// one starts meanwhile.
+func TestAStatusIsAnsweredOnce(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	f := newChatFixture(t)
+	worker := f.worker("p-main")
+	message, err := f.cfg.Store.Send(ctx, store.SendInput{ClientID: "status", ChannelID: f.state.ChannelID, Skill: "status", TargetMemberID: worker})
+	handled(t, err)
+	f.cfg.Skills = seedSkills(t)
+	turn, answers := &recordedSteer{}, 0
+	f.cfg.Runner = &testRouter{Providers: map[string]runner.Runner{"codex": scriptedRunner(func(context.Context, runner.SessionOptions) (runner.Channel, error) {
+		return scriptedChannel(func(ctx context.Context, _ runner.TurnOptions) (*runner.Turn, error) {
+			answers++
+			leave := f.listen(&seat{member: worker, name: "Worker 1", channelID: f.state.ChannelID}, turn)
+			f.handOver(ctx, loadState(t, f.Engine, f.state.ChannelID), f.waiting())
+			leave()
+			return jsonTurn(map[string]string{"answer": "It begins with the door."})
+		}), nil
+	})}}
+	handled(t, f.answerOnce(ctx, loadState(t, f.Engine, f.state.ChannelID), message))
+	if message, err = f.cfg.Store.Message(ctx, message.ID); err != nil || answers != 1 || len(turn.inputs) != 0 || message.Instead != "isn't at work right now" || message.Waiting {
+		t.Fatalf("the worker heard %q, and the message says %q, %v", turn.inputs, message.Instead, err)
 	}
 }
 
@@ -1602,7 +1722,7 @@ func TestAPartThatStopsAgainAndAgainReachesTheCustomer(t *testing.T) {
 	t.Parallel()
 	f := newChatFixture(t)
 	ctx, s := t.Context(), f.state
-	rests := func() bool { held, _ := f.heldParts(ctx, s); return slices.Contains(held, s.Plan.Parts[0].ID) }
+	rests := func() bool { held, _ := f.heldParts(ctx, s); return held[s.Plan.Parts[0].ID] != "" }
 	for stop := range 5 {
 		if stop == 4 { // the other part waited for this one, until it got the answer
 			if err := f.rest(ctx, s, s.Plan.Parts[1].ID, s.Plan.Parts[0].ID); err != nil {
@@ -1675,7 +1795,7 @@ func TestAPartRestsUntilAnotherWorkerIsReady(t *testing.T) {
 	}
 	rests := func(part partSpec) bool {
 		held, _ := f.heldParts(ctx, s)
-		return slices.Contains(held, part.ID)
+		return held[part.ID] != ""
 	}
 	for range 4 {
 		stops(main, tests)

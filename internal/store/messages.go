@@ -62,7 +62,7 @@ func scanMessage(row scanner) (Message, error) {
 		message.Text = ""
 	}
 	message.TargetMemberID, message.Action = interaction.TargetMemberID, interaction.Action
-	message.Skill, message.Folder = interaction.Skill, interaction.Folder
+	message.Skill, message.Folder, message.Instead = interaction.Skill, interaction.Folder, interaction.Instead
 	if !message.Deleted {
 		message.Collection = interaction.Collection
 	}
@@ -167,7 +167,7 @@ func (s *Store) Send(ctx context.Context, input SendInput) (Message, error) {
 				return Message{}, err
 			}
 			message.ReplyTo = replyTo(reply)
-			if input.Ping && input.Skill == "" && channel.Kind == "project" && reply.Author.Kind == "worker" { // the page says that a skill goes to the Lead
+			if input.Ping && input.Skill == "" && channel.Kind == "project" && slices.Contains([]string{"worker", "reviewer", "tester"}, reply.Author.Kind) { // the page says that a skill goes to the Lead
 				message.TargetMemberID = cmp.Or(input.TargetMemberID, reply.Author.ID)
 			}
 			if input.action != nil {
@@ -276,7 +276,7 @@ func insertMessage(ctx context.Context, tx *sql.Tx, message Message) (Message, e
 		card = asJSON{message.Card}
 	}
 	if message.TargetMemberID != "" || message.Action != nil || message.Skill != "" || len(message.Collection) != 0 || message.Folder != "" {
-		interaction = asJSON{messageInteraction{Skill: message.Skill, TargetMemberID: message.TargetMemberID, Action: message.Action, Collection: message.Collection, Folder: message.Folder}}
+		interaction = asJSON{messageInteraction{Skill: message.Skill, TargetMemberID: message.TargetMemberID, Action: message.Action, Collection: message.Collection, Folder: message.Folder, Instead: message.Instead}}
 	}
 	if _, err := tx.ExecContext(ctx, `
 INSERT INTO messages(id,seq,channel_id,client_id,author_kind,author_id,author_name,created_at,kind,body,reply_to,ping,mentions_me,card,linked_channel_id,author_provider,author_model,interaction,pinned,detail)

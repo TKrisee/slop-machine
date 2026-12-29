@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -99,22 +100,39 @@ func (e *Engine) letGo(messages ...store.Message) {
 	}
 }
 
-// addressee is the member who gets a message: the worker it names while that
-// worker's part is unfinished, and otherwise the Lead. The Lead also gets the
-// customer's messages to a worker who can't go on: the work is stopped or
-// paused, or the part waits for an answer.
+// addressee is the member who gets a message: the worker it names, or the Lead.
 func (s *projectState) addressee(message store.Message) string {
-	byCustomer := message.Author.Kind == "operator"
-	if byCustomer && (s.Control != "" || s.paused() || s.allHeld) {
+	if message.TargetMemberID == "" || s.instead(message) != "" {
 		return leadID(s.ProjectID)
 	}
-	for _, part := range s.Plan.Parts {
-		id := workerID(s.storedID(part))
-		if _, done := s.Completed[part.ID]; id == message.TargetMemberID && !done && !s.Done && !(byCustomer && slices.Contains(s.held, part.ID)) {
-			return id
-		}
+	return message.TargetMemberID
+}
+
+// instead says why the Lead gets a message and not the agent it names, in words
+// that follow that agent's name in the chat. It is empty when that agent gets it:
+// a worker whose part is unfinished and who, when it is the customer's, can go on.
+func (s *projectState) instead(message store.Message) string {
+	at := slices.IndexFunc(s.Plan.Parts, func(part partSpec) bool {
+		_, done := s.Completed[part.ID]
+		return !done && workerID(s.storedID(part)) == message.TargetMemberID
+	})
+	switch {
+	case message.TargetMemberID == leadID(s.ProjectID):
+		return ""
+	case !strings.HasPrefix(message.TargetMemberID, workerID("")):
+		return "doesn't read messages"
+	case at < 0 || s.Done:
+		return "has finished"
+	case message.Author.Kind != "operator":
+		return ""
+	case isNonWorkInput(message) && message.Skill != "status":
+		return "doesn't answer /" + message.Skill
+	case s.Control != "" || s.paused():
+		return "is paused"
+	case s.allHeld:
+		return "waits for your answer"
 	}
-	return leadID(s.ProjectID)
+	return s.held[s.Plan.Parts[at].ID]
 }
 
 // handOver gives a project's waiting messages to the turns that run, and
@@ -124,12 +142,12 @@ func (e *Engine) handOver(ctx context.Context, s *projectState, messages []store
 	for _, message := range messages {
 		member := s.addressee(message)
 		e.activeMu.Lock()
-		live := e.live[member]
+		live, given := e.live[member], e.given[message.ID]
 		if member == lead && (message.Skill != "" || message.Author.Kind == "app") {
 			live = nil // a turn that opens with the skill, or with the server the app names
 		}
 		switch {
-		case e.given[message.ID]:
+		case given:
 		case live == nil && member == lead:
 			talk = true
 		case live == nil:
@@ -140,6 +158,9 @@ func (e *Engine) handOver(ctx context.Context, s *projectState, messages []store
 			live.giving.Go(func() { e.give(ctx, s, live, message) })
 		}
 		e.activeMu.Unlock()
+		if !given {
+			_ = e.cfg.Store.AnsweredInstead(ctx, message, s.instead(message)) // or the next look does it
+		}
 	}
 	return talk
 }
@@ -250,8 +271,8 @@ func (e *Engine) forLead(ctx context.Context, s *projectState, at *seat) error {
 	if err != nil {
 		return err
 	}
+	before := len(at.heard)
 	e.activeMu.Lock()
-	defer e.activeMu.Unlock()
 	for _, message := range pending {
 		if message.ChannelID != s.ChannelID || !message.ForAgent() || isNonWorkInput(message) || e.given[message.ID] ||
 			s.addressee(message) != at.member || message.Skill != "" && len(at.heard) != 0 {
@@ -263,7 +284,11 @@ func (e *Engine) forLead(ctx context.Context, s *projectState, at *seat) error {
 			break
 		}
 	}
-	return nil
+	e.activeMu.Unlock()
+	for _, message := range at.heard[before:] {
+		err = errors.Join(err, e.cfg.Store.AnsweredInstead(ctx, message, s.instead(message)))
+	}
+	return err
 }
 
 // inputQueued returns errInputPending while a message or a decision waits

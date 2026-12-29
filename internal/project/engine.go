@@ -90,7 +90,7 @@ type projectState struct {
 	Repairs              int                  // failures of the milestone as a whole
 	Failures             int                  // parts that failed since the last one finished
 	facts                map[string]partFacts // what turned out about each part, see known
-	held                 []string             // the parts that waited for an answer or the Lead when this was loaded
+	held                 map[string]string    // the parts that waited when this was loaded, and for what: see heldParts
 	allHeld              bool                 // all of them did
 	left                 []partReceipt        // whose folders the plan has no use for any more
 	dropping             sync.RWMutex         // read-locked while a folder is being removed
@@ -603,7 +603,9 @@ func (e *Engine) load(ctx context.Context) (map[string]*projectState, error) {
 			return nil, fmt.Errorf("read durable project state: %w", err)
 		}
 		state.held, state.allHeld = e.heldParts(ctx, state)
-		state.held = append(state.held, state.stopped(pending)...)
+		for _, id := range state.stopped(pending) {
+			state.held[id] = "waits for the Lead"
+		}
 		states[state.ChannelID] = state
 	}
 	return states, nil
