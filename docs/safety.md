@@ -28,7 +28,13 @@ From the access level Medium on, checks and agents' commands run outside the CLI
 - on macOS, two things in your account's own temporary folder: `TemporaryItems`, where apps keep a file while they save it, and the files and folders `mktemp` makes;
 - on Linux, the shared memory in `/dev/shm`.
 
-Every other write is refused. That includes the rest of your home folder, also with the access level High: tools can read their licences and sign-ins there, but can't save anything. When a command ends, everything it started ends too, except on macOS and Linux a program that detaches itself on purpose, as a background service does. That one keeps the same limits. If your computer can't enforce this, the command doesn't start. Linux needs version 6.2 or newer with Landlock on.
+Every other write is refused. That includes the rest of your home folder, also with the access level High: tools can read their licences and sign-ins there, but can't save anything. When a command ends, everything it started ends too, except on macOS and Linux a program that detaches itself on purpose, as a background service does. That one keeps the same limits. If your computer can't enforce this, the command doesn't start.
+
+On Linux, Landlock does this, a part of the kernel from version 6.2 on. Some systems don't have it, such as Raspberry Pi OS. There `bubblewrap` does it, with a few differences:
+
+- a command can also remove and move what was already in `/tmp`;
+- a command sees only its own programs, and a background service it starts ends with it;
+- `ssh` may refuse to start because of the files in `/etc/ssh/ssh_config.d`. `ssh -F ~/.ssh/config` leaves them out, or `ssh -F none` when you have no such file.
 
 This limits writing only:
 

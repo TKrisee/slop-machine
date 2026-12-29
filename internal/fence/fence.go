@@ -1,7 +1,7 @@
 // Package fence limits where a command, and everything it starts, can write.
-// The operating system enforces it: Seatbelt on macOS, Landlock on Linux and
-// a low integrity level on Windows. Reads, the network, other programs and
-// system services stay as they are.
+// The operating system enforces it: Seatbelt on macOS, Landlock or bubblewrap
+// on Linux and a low integrity level on Windows. Reads, the network, other
+// programs and system services stay as they are.
 package fence
 
 import (
@@ -29,8 +29,8 @@ func Folder(path string) (string, error) {
 
 // Apply changes cmd so that it can write only in the writable folders and
 // the computer's shared /tmp, where it can't remove or move what was there
-// before. It returns an error when this computer can't enforce that; the
-// caller must then not run cmd.
+// before, except on a Linux without Landlock. It returns an error when this
+// computer can't enforce that; the caller must then not run cmd.
 func Apply(cmd *exec.Cmd, writable ...string) error {
 	if cmd.Err != nil {
 		return cmd.Err

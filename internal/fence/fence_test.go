@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -214,6 +215,13 @@ func files(t *testing.T, root string) string {
 // nowhere else. In the shared /tmp it can add files, but what was there
 // stays. Its own folder may be in /tmp too.
 func TestAFencedCommandWritesOnlyInItsFolders(t *testing.T) {
+	writesOnlyInItsFolders(t, Apply, keepsTemp)
+}
+
+// keepsTemp is whether what was in the shared /tmp stays there.
+var keepsTemp = true
+
+func writesOnlyInItsFolders(t *testing.T, apply func(*exec.Cmd, ...string) error, keepsTemp bool) {
 	outside, err := os.UserCacheDir() // in no temp folder
 	if err != nil {
 		t.Fatal(err)
@@ -253,7 +261,7 @@ func TestAFencedCommandWritesOnlyInItsFolders(t *testing.T) {
 			was := files(t, out)
 			cmd := exec.Command(self(t), in, out, old)
 			cmd.Dir, cmd.Env = in, append(os.Environ(), actEnv+"="+who)
-			if err := Apply(cmd, in); err != nil {
+			if err := apply(cmd, in); err != nil {
 				t.Fatal(err)
 			}
 			output, err := cmd.Output()
@@ -272,14 +280,18 @@ func TestAFencedCommandWritesOnlyInItsFolders(t *testing.T) {
 				if what == "out: through a link" && !linked {
 					continue
 				}
-				if inside := what[:3] == "in:"; inside != (problem == "") {
+				inside := what[:3] == "in:"
+				if !keepsTemp && !inside && strings.HasSuffix(what, "the shared temp") {
+					continue
+				}
+				if inside != (problem == "") {
 					t.Errorf("%s: %q", what, problem)
 				}
 			}
 			if now := files(t, out); now != was {
 				t.Errorf("outside changed from %s to %s", was, now)
 			}
-			if old != "" {
+			if old != "" && keepsTemp {
 				if data, err := os.ReadFile(filepath.Join(old, "old")); err != nil || string(data) != "before" {
 					t.Errorf("the shared temp's own file changed: %q %v", data, err)
 				}

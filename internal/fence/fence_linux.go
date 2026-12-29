@@ -59,10 +59,16 @@ func become(args []string) error {
 	return syscall.Exec(args[split+1], args[split+1:], os.Environ())
 }
 
+// landlocked reports whether Landlock can refuse every write: truncating a file
+// from version 3 on.
+func landlocked() bool {
+	abi, err := ll.LandlockGetABIVersion()
+	return err == nil && abi >= 3
+}
+
 func apply(cmd *exec.Cmd, roots []string) error {
-	// Truncating a file can be refused from version 3 on.
-	if abi, err := ll.LandlockGetABIVersion(); err != nil || abi < 3 {
-		return errors.New("it needs Linux 6.2 or newer with Landlock on")
+	if !landlocked() {
+		return enclose(cmd, roots)
 	}
 	self, err := os.Executable()
 	if err != nil {
@@ -71,6 +77,31 @@ func apply(cmd *exec.Cmd, roots []string) error {
 	args := append([]string{self, helperArg}, roots...)
 	cmd.Args = append(append(args, "--", cmd.Path), cmd.Args[1:]...)
 	cmd.Path = self
+	return nil
+}
+
+// enclose is for a kernel without Landlock. Bubblewrap, which the agents'
+// sandboxes need too, starts the command with a disk that is read-only outside
+// the folders and /tmp, and among processes of its own, which end with it.
+func enclose(cmd *exec.Cmd, roots []string) error {
+	bwrap, err := exec.LookPath("bwrap")
+	if err != nil {
+		return errors.New("it needs bubblewrap, or Linux 6.2 or newer with Landlock on")
+	}
+	args := []string{bwrap, "--die-with-parent", "--unshare-pid", "--ro-bind", "/", "/", "--dev-bind", "/dev", "/dev", "--proc", "/proc"}
+	for _, dir := range append([]string{"/tmp"}, roots...) {
+		args = append(args, "--bind", dir, dir)
+	}
+	cmd.Args = append(append(args, "--", cmd.Path), cmd.Args[1:]...)
+	cmd.Path = bwrap
+	// A drive that is plugged in meanwhile would come along, and not read-only.
+	// Go closes what it unshares to that.
+	if cmd.SysProcAttr == nil {
+		cmd.SysProcAttr = &syscall.SysProcAttr{}
+	}
+	cmd.SysProcAttr.Unshareflags |= syscall.CLONE_NEWUSER | syscall.CLONE_NEWNS
+	cmd.SysProcAttr.UidMappings = []syscall.SysProcIDMap{{ContainerID: os.Getuid(), HostID: os.Getuid(), Size: 1}}
+	cmd.SysProcAttr.GidMappings = []syscall.SysProcIDMap{{ContainerID: os.Getgid(), HostID: os.Getgid(), Size: 1}}
 	return nil
 }
 
