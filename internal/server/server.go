@@ -25,6 +25,7 @@ import (
 
 	"github.com/TKrisee/slop-machine/internal/backup"
 	"github.com/TKrisee/slop-machine/internal/costprofile"
+	"github.com/TKrisee/slop-machine/internal/credential"
 	"github.com/TKrisee/slop-machine/internal/debug"
 	"github.com/TKrisee/slop-machine/internal/mcpproxy"
 	"github.com/TKrisee/slop-machine/internal/skills"
@@ -491,6 +492,9 @@ func (s *Server) writeStoreError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, "Sign in to this server first, in the MCP servers section.")
 	case errors.Is(err, store.ErrMCPCredentialsLocked):
 		writeError(w, http.StatusServiceUnavailable, mcpCredentialsLocked)
+	case errors.Is(err, credential.ErrUnavailable):
+		s.Logger.Error("could not use this computer's key", "error", err)
+		writeError(w, http.StatusServiceUnavailable, "Slop Machine can't read or save this computer's key. Unlock your system's credential store, such as your keychain or wallet, and try again.")
 	case errors.Is(err, store.ErrBackupFolder):
 		writeError(w, http.StatusBadRequest, "Choose a folder that is there, and that isn't in a project or in the app's own data.")
 	case errors.Is(err, store.ErrWorkerLimits):

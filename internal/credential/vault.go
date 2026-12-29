@@ -45,6 +45,9 @@ type Vault struct {
 
 // New scopes credential accounts to the canonical app data directory.
 func New(backend Backend, profile string) *Vault {
+	if apart, ok := backend.(interface{ In(folder string) Backend }); ok {
+		backend = apart.In(profile)
+	}
 	sum := sha256.Sum256([]byte(profile))
 	return &Vault{backend: backend, scope: hex.EncodeToString(sum[:]), cache: map[string][]byte{}}
 }

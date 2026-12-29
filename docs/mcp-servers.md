@@ -37,7 +37,7 @@ Switching a server off, changing it or removing it also reaches the agents that 
 
 A server that doesn't answer within 15 seconds when an agent starts is left out for that agent, which works on with its other tools.
 
-Slop Machine is the only MCP server agents talk to. It calls your servers for them and keeps the secrets and sign-ins itself, in your system's credential store (the macOS Keychain, the Linux Secret Service or the Windows Credential Manager). A tool whose description or answer contains a stored secret is withheld. Where no credential store is available, the app refuses to save secrets. When it can't read the store, the servers show as locked.
+Slop Machine is the only MCP server agents talk to. It calls your servers for them and keeps the secrets and sign-ins itself, in your system's credential store (the macOS Keychain, the Linux Secret Service or the Windows Credential Manager). A tool whose description or answer contains a stored secret is withheld. A Linux computer that has none, as most without a desktop, keeps them in the file `secrets.json` in the app's data folder. When the app can't read the store, the servers show as locked.
 
 On macOS only Slop Machine itself can read what it saved. When any other program tries, an agent's command too, macOS asks you for your password first. If it asks whether another program, such as `security`, may use "Slop Machine" from your keychain, choose **Deny**. If you built Slop Machine yourself without signing it, macOS takes each new build for another program and asks about `slop-machine`; then choose **Always Allow**. At the access level Full nothing stops a command from changing your other programs and settings, so there it could still find a way around this.
 

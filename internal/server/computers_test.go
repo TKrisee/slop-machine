@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/TKrisee/slop-machine/internal/credential"
 	"github.com/TKrisee/slop-machine/internal/store"
 )
 
@@ -64,6 +65,9 @@ func (c *someComputers) Join(_ context.Context, address, code string) error {
 	if address != "192.168.1.20" {
 		return store.ErrNobodyThere
 	}
+	if code == "LOCKED" {
+		return fmt.Errorf("load the key: %w", credential.ErrUnavailable)
+	}
 	if code != "ABCD" {
 		return store.ErrWrongCode
 	}
@@ -109,6 +113,10 @@ func TestComputersThroughTheAPI(t *testing.T) {
 	wrong := apiCall(t, handler, cookie, http.MethodPost, "/api/computers/join", `{"address":"192.168.1.20","code":"X"}`, http.StatusBadRequest)
 	if !strings.Contains(wrong.Body.String(), "This isn't the code that the main computer shows.") {
 		t.Fatalf("a wrong code gave %s", wrong.Body.String())
+	}
+	locked := apiCall(t, handler, cookie, http.MethodPost, "/api/computers/join", `{"address":"192.168.1.20","code":"LOCKED"}`, http.StatusServiceUnavailable)
+	if !strings.Contains(locked.Body.String(), "Unlock your system's credential store") {
+		t.Fatalf("a locked credential store gave %s", locked.Body.String())
 	}
 	if view := call("join", `{"address":"192.168.1.20","code":"ABCD"}`); view.Main == nil {
 		t.Fatalf("not joined: %+v", view)

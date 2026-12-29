@@ -33,7 +33,7 @@ Every other write is refused. That includes the rest of your home folder, also w
 This limits writing only:
 
 - Commands can read every file you can, and use the network.
-- On Linux and Windows, commands may be able to read the MCP secrets and sign-ins Slop Machine saved, because the credential stores there usually answer every program you run. On macOS they can't.
+- On Linux and Windows, commands may be able to read the MCP secrets and sign-ins Slop Machine saved, because the credential stores there usually answer every program you run. A Linux computer without a credential store, as most without a desktop, keeps them in the file `secrets.json` in the app's data folder, unencrypted. Only your account can read that file, but the agents' commands run in your account. On macOS they can't read them.
 - A command-line MCP server gets its secrets as environment variables. While it runs, a command can read them there.
 - Agents are told never to run Git. A command can't commit or change your repository, and its `git push` to a server fails.
 - A command can ask a program that is already running, such as Docker or systemd, to do something for it.
@@ -49,4 +49,4 @@ For Unity, set the access level to High on macOS and Linux. The editor then find
 
 ## Credentials
 
-Slop Machine never handles your provider logins: Codex and Claude use their own CLI sign-ins. Git uses your own SSH agent and credential helpers. MCP secrets and sign-ins, including the GitHub sign-in, live in your system's credential store and are never given to agents. What an agent's command could still find out is under [Commands outside the sandbox](#commands-outside-the-sandbox).
+Slop Machine never handles your provider logins: Codex and Claude use their own CLI sign-ins. Git uses your own SSH agent and credential helpers. MCP secrets and sign-ins, including the GitHub sign-in, live in your system's credential store, or in a file on a Linux computer that has none, and are never given to agents. What an agent's command could still find out is under [Commands outside the sandbox](#commands-outside-the-sandbox).

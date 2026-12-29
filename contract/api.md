@@ -135,7 +135,7 @@ The launch link carries a one-time token in the `#t=` fragment. The app opens it
 | `POST /api/computers/stop` | `{}`. Takes the code away | `{ok}` |
 | `POST /api/computers/remove` | `id` | `{ok}` |
 | `POST /api/computers/check` | `projectId`, `computerId`. An agent there looks again whether it can work on the project | `{ok}` |
-| `POST /api/computers/join` | `address`, `code`. This computer then belongs to the one at the address | `{ok}` |
+| `POST /api/computers/join` | `address`, `code`. This computer then belongs to the one at the address | `{ok}`, or `503` when this computer's key can't be read or saved, like `add` |
 | `POST /api/computers/leave` | `{}`. The main computer takes this one off its list, when it can be reached | `{ok}` |
 
 - What a change did arrives as a `computers` event, and what is saved of it also as `settings.updated`.
