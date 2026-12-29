@@ -14,6 +14,7 @@ import (
 
 	"github.com/TKrisee/slop-machine/internal/backup"
 	"github.com/TKrisee/slop-machine/internal/gittest"
+	"github.com/TKrisee/slop-machine/internal/platform"
 	"github.com/TKrisee/slop-machine/internal/runner"
 	"github.com/TKrisee/slop-machine/internal/store"
 	"github.com/TKrisee/slop-machine/internal/workspace"
@@ -174,7 +175,7 @@ func TestAProjectGoesOnFromABackupOfAnyMoment(t *testing.T) {
 	cancel()
 	<-ended
 	away := root + "-away"
-	if err := os.Rename(root, away); err != nil { // so that nothing can use it any more
+	if err := errors.Join(f.cfg.Store.Close(), platform.Rename(t.Context(), root, away)); err != nil { // so that nothing can use it any more
 		t.Fatal(err)
 	}
 	defer func() { _ = os.Rename(away, root) }()
