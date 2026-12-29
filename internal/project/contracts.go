@@ -2,6 +2,7 @@ package project
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -196,6 +197,7 @@ type blocker struct {
 	Detail   string `json:"detail"`
 	Access   string `json:"access,omitempty"`
 	What     string `json:"what,omitempty"`
+	Program  string `json:"program,omitempty"`   // that the app can install
 	WaitsFor string `json:"waits_for,omitempty"` // another worker's name
 	TurnHere bool   `json:"turn_here,omitempty"` // it waits for what others use on this computer
 }
@@ -509,12 +511,16 @@ func validateCheck(check checkSpec) error {
 
 // validateReport checks that the status carries what the engine acts on.
 // untried refuses that nothing can be done.
-func validateReport(report workerReport, untried func() error) error {
+func (e *Engine) validateReport(ctx context.Context, report workerReport, untried func() error) error {
 	switch {
 	case report.Status == "done" && report.Blocker == nil, report.paused:
 		return nil
 	case report.Status == "blocked" && report.Blocker != nil:
-		return untried()
+		if err := untried(); err != nil || report.Blocker.Program == "" {
+			return err
+		}
+		_, err := e.cfg.Programs.Find(ctx, report.Blocker.Program)
+		return err
 	}
 	return fmt.Errorf("worker status %q disagrees with blocker", report.Status)
 }

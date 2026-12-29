@@ -72,7 +72,7 @@ func TestMCPProjectSessionIsRoleScopedAndRevokedOnQuietRestart(t *testing.T) {
 	e := New(Config{Config: bench.Config{Skills: noSkills(t), Store: db, Runner: backend, MCPProxy: proxy, MCPProxyURL: endpoint}})
 	defer e.closeLeads()
 	s := &projectState{ProjectID: p.ID, ChannelID: ch.ID, Repository: workspace.Project{Folder: folder}}
-	lead, at, err := e.lead(ctx, s, folder)
+	lead, err := e.leadSession(ctx, s, folder, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,14 +100,12 @@ func TestMCPProjectSessionIsRoleScopedAndRevokedOnQuietRestart(t *testing.T) {
 		t.Fatal("routing received MCP outside its authorization")
 	}
 
-	e.leave(at)
-	reused, at, err := e.lead(ctx, s, folder)
+	reused, err := e.leadSession(ctx, s, folder, nil)
 	if err != nil || reused != lead {
 		t.Fatalf("stable grants did not reuse the lead: %v", err)
 	}
 	use(store.MCPRoles{Worker: store.MCPAll})
-	e.leave(at)
-	next, at, err := e.lead(ctx, s, folder)
+	next, err := e.leadSession(ctx, s, folder, nil)
 	if err != nil || next == lead || strings.Contains(backend.opens[len(backend.opens)-1].DeveloperInstructions, "role: fixture") {
 		t.Fatalf("quiet lead restart did not apply revoked grants: reused=%v, err=%v", next == lead, err)
 	}
@@ -121,8 +119,7 @@ func TestMCPProjectSessionIsRoleScopedAndRevokedOnQuietRestart(t *testing.T) {
 	if _, err := db.UpdateProjectSettings(ctx, p.ID, &profile, nil, nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	e.leave(at)
-	if cheap, _, err := e.lead(ctx, s, folder); err != nil || cheap == next {
+	if cheap, err := e.leadSession(ctx, s, folder, nil); err != nil || cheap == next {
 		t.Fatalf("the Lead works on by the cost profile that was changed: %v", err)
 	}
 }

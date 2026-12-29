@@ -61,7 +61,6 @@ func (s *projectState) demand(part partSpec) bench.Demand {
 type partFacts struct {
 	limited  *modelOutcomeError // its usage limit, for its next attempt only
 	not      map[string]string  // why a computer couldn't do it, by its ID
-	lacked   []accessRequest    // what it needs, as it turned out there
 	lost     int                // how often in a row its computer went away, or parts couldn't go on there
 	gone     string             // the path of its folder that isn't there any more
 	to       string             // the ID of the computer it is on its way to, until its folder is there
@@ -345,6 +344,20 @@ func (e *Engine) withoutAwaited(ctx context.Context, s *projectState, ready []pa
 	return now, next, nil
 }
 
+// alsoNeeds adds to the plan what a part turned out to need, and reports
+// whether that is new.
+func (s *projectState) alsoNeeds(part string, need *accessNeed) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	i := slices.IndexFunc(s.Plan.Parts, func(planned partSpec) bool { return planned.ID == part })
+	also := accessRequest{Access: need.access, What: need.what, Program: need.program}
+	if i < 0 || (also.Access == "program") != (also.Program != "") || slices.ContainsFunc(s.Plan.Parts[i].AccessNeeds, func(known accessRequest) bool { return known.Access == also.Access && known.Program == also.Program }) {
+		return false
+	}
+	s.Plan.Parts[i].AccessNeeds = append(slices.Clone(s.Plan.Parts[i].AccessNeeds), also)
+	return true
+}
+
 // notThere settles a part that stopped because of its computer and not
 // because of the work, and reports whether it did. The part then starts again
 // by itself: there, once the computer is back, or on another one. It is no
@@ -352,24 +365,31 @@ func (e *Engine) withoutAwaited(ctx context.Context, s *projectState, ready []pa
 func (e *Engine) notThere(ctx context.Context, s *projectState, item *startedPart) (bool, error) {
 	r := &item.result
 	err := errors.Join(r.err, item.setup)
-	if item.on == "" || err == nil {
+	again := func() (bool, error) {
+		return true, errors.Join(e.save(ctx, s), e.partProgress(ctx, s, r.part, "queued", "", r.tree, r.provider, r.model))
+	}
+	var need *accessNeed
+	card := errors.As(err, &need) && (need.access == "mcp" || need.program != "" && e.cfg.Programs.Missing(ctx, need.program))
+	// The app installs a program where the part is. The yes to one that was
+	// known may just have come.
+	if need != nil && need.program != "" && (s.alsoNeeds(r.part.ID, need) || r.workerName == "") && !card {
+		return again()
+	}
+	if item.on == "" || err == nil || card {
 		return false, nil
 	}
 	c, _ := e.computer(item.on)
-	again := func() (bool, error) {
-		return true, e.partProgress(ctx, s, r.part, "queued", "", r.tree, r.provider, r.model)
-	}
 	settings, settingsErr := e.cfg.Store.Settings(ctx)
 	only := settings.ProjectComputers[s.ProjectID] == item.on
 	limited, missing := limitedProviders(err), "" // missing is for the settings or the Lead
-	var need *accessNeed
 	switch {
 	case errors.Is(err, bench.ErrAway) || errors.Is(err, bench.ErrGone) || !c.Reachable && !errors.Is(err, errBlocked):
 		if s.known(r.part.ID, func(f *partFacts) { f.lost++ }).lost < mostLost {
 			return again()
 		}
 		missing = "It went away again and again during this work."
-	case errors.As(err, &need):
+	case need != nil:
+		s.alsoNeeds(r.part.ID, need)
 		missing = "The work there needs " + cmp.Or(need.what, "something that isn't there") + "."
 		// One part's tool says nothing about the project, but the third part in a row does.
 		if s.known(item.on, func(f *partFacts) { f.lost++ }).lost >= mostLost || only {
@@ -391,13 +411,10 @@ func (e *Engine) notThere(ctx context.Context, s *projectState, item *startedPar
 	s.known(r.part.ID, func(f *partFacts) {
 		f.not, f.lost = maps.Collect(maps.All(f.not)), 0
 		f.not[item.on] = err.Error()
-		if need != nil && need.access != "program" {
-			f.lacked = append(f.lacked, accessRequest{Access: need.access, What: need.what})
-		}
 	})
 	if only { // no card on the main computer can change that
 		r.err = fmt.Errorf("%w on %s, the computer the customer chose for all of the project's work. %s They can change that computer, or in the project's settings which one does the work", errBlocked, c.Name, missing)
-		return false, nil
+		return false, e.save(ctx, s)
 	}
 	slog.Warn("A part goes to another computer", "project", s.ProjectID, "part", r.part.ID, "from", c.Name, "error", err)
 	return again()

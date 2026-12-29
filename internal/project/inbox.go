@@ -29,6 +29,7 @@ type steerer interface {
 // what came of them is saved.
 type seat struct {
 	member, name, channelID string
+	packet                  string          // the file with the project's state, for the Lead's work
 	early                   bool            // it is at work on the next milestone
 	heard                   []store.Message // guarded by activeMu while a turn runs
 	giving                  sync.WaitGroup

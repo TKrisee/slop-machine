@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -210,6 +211,9 @@ func applyRevision(s *projectState, next plan) {
 	// An unfinished part that is listed again goes on with its work, whatever
 	// it needs now (prepareWavePart, bringIn).
 	for i, part := range next.Parts {
+		if slices.Contains(next.Changes.Keep, part.ID) { // they may have changed while the Lead wrote
+			next.Parts[i].AccessNeeds = s.Plan.part(part.ID).AccessNeeds
+		}
 		tree, unfinished := s.Attempts[part.ID]
 		if !unfinished {
 			continue
@@ -368,15 +372,17 @@ func (s *projectState) milestoneSummary() *store.MilestoneSummary {
 
 // lead opens the Lead's own session for a turn of the project's work, and
 // takes its seat until the caller leaves it.
-func (e *Engine) lead(ctx context.Context, s *projectState, path string, readRoots ...string) (runner.Channel, *seat, error) {
-	if err := e.inputQueued(ctx, s); err != nil {
+func (e *Engine) lead(ctx context.Context, s *projectState, readRoots ...string) (runner.Channel, *seat, error) {
+	packet, err := e.contextPacket(ctx, s)
+	if err = errors.Join(err, e.inputQueued(ctx, s)); err != nil {
 		return nil, nil, err
 	}
 	at := e.takeLead(s)
 	if at == nil {
 		return nil, nil, errInputPending
 	}
-	channel, err := e.leadSession(ctx, s, path, readRoots)
+	at.packet = packet
+	channel, err := e.leadSession(ctx, s, filepath.Dir(packet), readRoots)
 	if err != nil {
 		e.leave(at)
 		return nil, nil, err

@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -221,12 +220,8 @@ func (e *Engine) repairWorkFailure(ctx context.Context, s *projectState, cause e
 	if !errors.As(cause, &failure) || s.Repairs >= 2 || s.Control != "" || s.Delivery != nil {
 		return false, nil
 	}
-	packet, err := e.contextPacket(ctx, s)
-	if err != nil {
-		return true, err
-	}
 	// A waiting message reaches the Lead first; the failure is retried after it.
-	channel, at, err := e.lead(ctx, s, filepath.Dir(packet))
+	channel, at, err := e.lead(ctx, s)
 	if err != nil {
 		return true, err
 	}
@@ -235,7 +230,7 @@ func (e *Engine) repairWorkFailure(ctx context.Context, s *projectState, cause e
 	if err := e.change(ctx, s, func() { s.Repairs++ }); err != nil {
 		return true, err
 	}
-	prompt := fmt.Sprintf("The milestone's work failed. Project context: %s. Failure: %s. Return a revised plan for this milestone, or a blocking question.", packet, learningTail(cause.Error()))
+	prompt := fmt.Sprintf("The milestone's work failed. Project context: %s. Failure: %s. Return a revised plan for this milestone, or a blocking question.", at.packet, learningTail(cause.Error()))
 	var output leadTurn
 	err = e.askLead(ctx, channel, s, at, "Adapting after a failed check", prompt, &output, func() error {
 		if output.Review != nil || output.Done {

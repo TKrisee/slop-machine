@@ -166,7 +166,7 @@ func TestAccessCardOnlyForConcreteNeeds(t *testing.T) {
 	part := state.Plan.Parts[0]
 	part.AccessNeeds = []accessRequest{{Access: "outside_sandbox"}, {Access: "home_folder"}}
 	var first *accessNeed
-	if err := e.partAccess(ctx, state, part); !errors.As(err, &first) || first.access != "home_folder" {
+	if err := e.partAccess(ctx, state, part, ""); !errors.As(err, &first) || first.access != "home_folder" {
 		t.Fatalf("a part that needs two levels didn't ask for the higher one: %v", err)
 	}
 	need := &accessNeed{access: "mcp", role: "worker"}

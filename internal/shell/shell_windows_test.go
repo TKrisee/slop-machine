@@ -26,7 +26,7 @@ func TestShOptions(t *testing.T) {
 		`cd /c/Windows/System32 && cd .. && echo "at $(pwd -W)"`:             "at C:/Windows",
 		`d=$(mktemp -d "$TMP/x.XXXXXX") && echo kept > "$d/f" && cat "$d/f"`: "kept",
 		`f=$(mktemp "$TMP/x.XXXXXX") && test -f "$f" && case "$f" in "$TMP"*x.*X*) ;; "$TMP"*x.*) echo made;; esac`: "made",
-		`mkdir "$TMP/XXX" && d=$(mktemp -d -p "$TMP/XXX" x.XXXXXX) && case "$d" in *XXX*x.*) echo x.;; esac`:                    "x.",
+		`mkdir "$TMP/XXX" && d=$(mktemp -d -p "$TMP/XXX" x.XXXXXX) && case "$d" in *XXX*x.*) echo x.;; esac`:        "x.",
 		`cd "$TMP" && mkdir sub && cd sub && mktemp -d ../x.XXXXXX > ../name && test -d "$(cat ../name)" && ls`:     "",
 	} {
 		argv, err := Argv(line)

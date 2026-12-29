@@ -53,6 +53,7 @@
             "detail",
             "access",
             "what",
+            "program",
             "waits_for",
             "turn_here"
           ],
@@ -67,6 +68,10 @@
             "what": {
               "type": ["string", "null"],
               "description": "With access: what the customer allows, in plain words that complete \"This project needs …\", such as \"Unity on your computer\""
+            },
+            "program": {
+              "type": ["string", "null"],
+              "description": "With access program: the name of the one program that isn't there, such as node@22. The app installs it on this computer, and you go on where you stopped. null when the app can't install it, and with any other access."
             },
             "waits_for": {
               "type": ["string", "null"],

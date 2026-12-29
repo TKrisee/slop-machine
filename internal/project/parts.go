@@ -184,14 +184,10 @@ func (e *Engine) runPart(ctx context.Context, s *projectState, part partSpec, be
 		result.err = err
 		return
 	}
-	if tree.On == "" { // another computer was chosen because it has all of it
-		if err := e.partAccess(ctx, s, part); err != nil {
-			result.err = err
-			return
-		}
+	if result.err = e.partAccess(ctx, s, part, tree.On); result.err != nil {
+		return
 	}
-	if err := e.installPrograms(ctx, s, part, at, tree); err != nil {
-		result.err = err
+	if result.err = e.installPrograms(ctx, s, part, at, tree); result.err != nil {
 		return
 	}
 	partID := s.partID(part)
@@ -199,10 +195,6 @@ func (e *Engine) runPart(ctx context.Context, s *projectState, part partSpec, be
 	ctx, clear := e.activity(ctx, "Worker", "Worker is setting up the part", s.ChannelID, "thread:"+partID)
 	defer clear()
 	setComputer(ctx, tree.On)
-	if err := validateCheck(part.Check); err != nil {
-		result.err = err
-		return
-	}
 	place, err := at.Sit(ctx, s.job(part, tree.Project), tree)
 	if err != nil {
 		result.err = err
@@ -302,7 +294,7 @@ func (e *Engine) runPart(ctx context.Context, s *projectState, part partSpec, be
 			check = fmt.Sprintf("call the project tool run_check with the command that proves on this computer what the planned check proves, which is `%s`,", part.Check.Command)
 		}
 		input += rules + "\nAfter your final edit, " + check + " and wait for its result. Do not separately run the planned check in a shell. Only report completion after the tool confirms success."
-		if err := e.askValid(turnCtx, channel, s, "WorkerReport", input, &report, func() error { return validateReport(report, untried) }); err != nil {
+		if err := e.askValid(turnCtx, channel, s, "WorkerReport", input, &report, func() error { return e.validateReport(turnCtx, report, untried) }); err != nil {
 			return err
 		}
 		s.known(part.ID, func(f *partFacts) { f.lost, f.moved = 0, false })
@@ -317,9 +309,8 @@ func (e *Engine) runPart(ctx context.Context, s *projectState, part partSpec, be
 			e.sayReport(ctx, s, member, "", report)
 			result.awaits, result.turn = report.Blocker.WaitsFor, report.Blocker.TurnHere && report.Blocker.Access == ""
 			err := fmt.Errorf("%w: %s", errBlocked, report.Blocker.Detail)
-			// On the main computer the Lead has the app install a missing program.
-			if report.Blocker.Access != "" && (report.Blocker.Access != "program" || tree.On != "") {
-				err = errors.Join(err, &accessNeed{access: report.Blocker.Access, what: report.Blocker.What})
+			if need := report.Blocker; need.Access != "" {
+				err = errors.Join(err, &accessNeed{access: need.Access, what: cmp.Or(need.What, need.Program), program: need.Program})
 			}
 			return err
 		}
@@ -475,7 +466,7 @@ func (e *Engine) resolveConflicts(ctx context.Context, s *projectState, channel 
 			if report.Status != "done" && !report.paused {
 				return errors.New("a successful conflict resolution is required")
 			}
-			return validateReport(report, nil)
+			return e.validateReport(ctx, report, nil)
 		})
 	}
 	if err == nil && report.paused {
@@ -644,6 +635,11 @@ func checkFailure(result checks.Result) error {
 func workerPartInput(packet, worktree, needs string, part partSpec) string {
 	input := fmt.Sprintf("Your part is %s (%s). Work only in %s.\nGoal: %s\nRequirements:\n- %s\nThe rest of the project's state is in %s: the request, the plan, the Lead's notes and the finished parts. It is long, so search it for what you miss here.",
 		part.ID, part.Title, worktree, part.Goal, needs, packet)
+	for _, need := range part.AccessNeeds {
+		if need.Program != "" {
+			input += "\nThe app has installed " + need.Program + " on this computer for it."
+		}
+	}
 	if part.Image {
 		input += "\nYou have this part because you can generate pictures yourself, with image_gen. Use it where it gives the best result, and draw with code where that does. First open each reference picture the goal names with your tool for viewing images, view_image: image_gen goes by what you have looked at. The app puts what it makes into generated_images/ of your worktree: move it to the project's requested path. Then run the check. Show it in the chat."
 	}

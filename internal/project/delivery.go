@@ -386,10 +386,6 @@ func (e *Engine) reviewDelivery(ctx context.Context, s *projectState) error {
 	if err := e.progress(ctx, s, "running", "Reviewing checked milestone"); err != nil {
 		return err
 	}
-	packet, err := e.contextPacket(ctx, s)
-	if err != nil {
-		return err
-	}
 	var roots []string
 	for _, m := range intent.Members {
 		roots = append(roots, m.Candidate.Worktree.Path)
@@ -401,7 +397,7 @@ func (e *Engine) reviewDelivery(ctx context.Context, s *projectState) error {
 			roots = append(roots, filepath.Join(member.Repository.Folder, workspace.FinishedFolder))
 		}
 	}
-	channel, at, err := e.lead(ctx, s, filepath.Dir(packet), roots...)
+	channel, at, err := e.lead(ctx, s, roots...)
 	if err != nil {
 		return err
 	}
@@ -428,7 +424,7 @@ func (e *Engine) reviewDelivery(ctx context.Context, s *projectState) error {
 		goal = "\nIt's done when: " + done
 	}
 	prompt := fmt.Sprintf("Review milestone %d revision %d against the candidate: %s. Context: %s.%s\n%s\nReturn review with the exact current revision. On acceptance include launch when the project can be tried: kind open with the path of a file to open, also a finished one, or kind run with the start command as argv (run in the project folder) and the local http://127.0.0.1:PORT URL it serves, and the folder it is in. Otherwise set launch to null. On accept and remaining milestones, return the very next plan with revision+1 and current based_on_revision. Its parts that are planned already go on by themselves, so write only those that are missing. To change one, write it again with the same id; to drop one, put it in changes.cancel. On final success use done=true and plan=null. On rework return a new revision of the same milestone.",
-		s.Plan.Milestone.Number, s.Plan.Revision, s.candidates(), packet, goal, evidence)
+		s.Plan.Milestone.Number, s.Plan.Revision, s.candidates(), at.packet, goal, evidence)
 	var output leadTurn
 	key := fmt.Sprintf("review:%d:%s", s.Plan.Revision, intent.Members[0].Candidate.Candidate)
 	if err := e.askLead(ctx, channel, s, at, "Reviewing milestone", prompt, &output, func() error {

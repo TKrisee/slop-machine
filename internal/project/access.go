@@ -33,13 +33,13 @@ type connectorNeed struct {
 // off. access is outside_sandbox, home_folder, full_access, program, skill or mcp; a skill
 // need names the skill, an mcp need the server by name or registry ID, and
 // the role that needs it. what is the need in the agent's plain words, such as
-// "Unity on your computer".
+// "Unity on your computer". program is the name of one that the app can install.
 type accessNeed struct {
-	access, server, role, what string
+	access, server, role, what, program string
 }
 
 func (n *accessNeed) Error() string {
-	return strings.TrimSpace(fmt.Sprintf("the work needs access: %s %s %s", n.access, n.server, n.role))
+	return strings.TrimSpace(fmt.Sprintf("the work needs access: %s %s %s", n.access, cmp.Or(n.program, n.server), n.role))
 }
 
 func connectorOff(server store.MCPPermissionServer, role string) bool {
@@ -62,19 +62,21 @@ func connectorPlanningNote(servers []store.MCPPermissionServer) string {
 	return "\nConfigured project connectors currently off, by exact name and role: " + string(data)
 }
 
-// partAccess returns the first need the Lead stated for the part that is off.
-// The highest access level comes first (their names sort that way), because it
-// includes the others: one card is enough.
-func (e *Engine) partAccess(ctx context.Context, s *projectState, part partSpec) error {
-	needs := make([]*accessNeed, 0, len(part.AccessNeeds)+len(part.Needs))
+// partAccess returns the first need of the part that is off. The highest access
+// level comes first (their names sort that way), because it includes the others:
+// one card is enough. For a part on another computer, which was chosen because it
+// has the rest, only the yes to a program and the Lead's connections count.
+func (e *Engine) partAccess(ctx context.Context, s *projectState, part partSpec, on string) error {
+	var needs []*accessNeed
 	for _, need := range part.AccessNeeds {
-		if need.Program != "" && !e.cfg.Programs.Missing(ctx, need.Program) {
-			continue
+		if need.Program == "" && on == "" || need.Program != "" && e.cfg.Programs.Missing(ctx, need.Program) {
+			needs = append(needs, &accessNeed{access: need.Access, what: need.What, program: need.Program})
 		}
-		needs = append(needs, &accessNeed{access: need.Access, what: need.What})
 	}
 	for _, need := range part.Needs {
-		needs = append(needs, &accessNeed{access: "mcp", server: need.Server, role: need.Role})
+		if on == "" || need.Role == "lead" {
+			needs = append(needs, &accessNeed{access: "mcp", server: need.Server, role: need.Role})
+		}
 	}
 	slices.SortStableFunc(needs, func(a, b *accessNeed) int { return strings.Compare(a.access, b.access) })
 	for _, need := range needs {
@@ -82,7 +84,7 @@ func (e *Engine) partAccess(ctx context.Context, s *projectState, part partSpec)
 		if err != nil {
 			return err
 		}
-		if wait != nil {
+		if wait != nil || need.program != "" { // never without a yes, also when a Deny has just taken it off the plan
 			return need
 		}
 	}
@@ -114,7 +116,7 @@ func (e *Engine) accessWait(ctx context.Context, s *projectState, need *accessNe
 		parts := slices.Clone(s.Plan.Parts)
 		s.mu.Unlock()
 		_, names, all := e.programs(ctx, parts...) // one card for all of them
-		if len(names) == 0 {
+		if !slices.Contains(names, need.program) { // the Lead's matter
 			return nil, nil
 		}
 		what, grant.Kind, grant.Programs = all, "program", strings.Join(names, " ")
@@ -165,7 +167,7 @@ func (e *Engine) pauseForPermission(ctx context.Context, s *projectState, cause 
 		return false, nil
 	}
 	wait, err := e.accessWait(ctx, s, need)
-	if err != nil || wait == nil && !s.Wait.asks() {
+	if err != nil || wait == nil && (need.access == "program" || !s.Wait.asks()) {
 		return false, err
 	}
 	// One card at a time: it replaces a pause, and a part with the same need
@@ -269,13 +271,17 @@ func (e *Engine) settleAccess(ctx context.Context, s *projectState, allowed bool
 	if wait.Kind == waitPersonalSkill {
 		return e.settleSkillImport(ctx, s, allowed, answers...)
 	}
+	programs := strings.Fields(wait.Payload.Grant.Programs)
 	s.mu.Lock()
 	s.Wait = nil
+	for i, part := range s.Plan.Parts { // no other card asks again for a program they don't want
+		s.Plan.Parts[i].AccessNeeds = slices.DeleteFunc(slices.Clone(part.AccessNeeds), func(need accessRequest) bool { return !allowed && slices.Contains(programs, need.Program) })
+	}
 	s.mu.Unlock()
 	s.setPause(ctx) // the Lead may get a turn for it below
 	if allowed {
-		if programs := wait.Payload.Grant.Programs; programs != "" {
-			e.cfg.Programs.Allow(strings.Fields(programs)...)
+		if len(programs) != 0 {
+			e.cfg.Programs.Allow(programs...)
 		}
 		if folders := wait.Payload.Grant.Folders; folders != "" && s.Delivery != nil {
 			s.Delivery.Open = append(s.Delivery.Open, strings.Split(folders, "\n")...)

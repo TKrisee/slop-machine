@@ -7,7 +7,6 @@ import (
 	"errors"
 	"log/slog"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -31,18 +30,14 @@ func (e *Engine) prepareStart(ctx context.Context, s *projectState) error {
 	if err := e.syncMembers(ctx, s); err != nil {
 		return err
 	}
-	packet, err := e.contextPacket(ctx, s)
-	if err != nil {
-		return err
-	}
-	lead, at, err := e.lead(ctx, s, filepath.Dir(packet), s.folders()...)
+	lead, at, err := e.lead(ctx, s, s.folders()...)
 	if err != nil {
 		return err
 	}
 	defer e.leave(at)
 	s.Turns, s.Allowance = 0, 6
 	var out leadTurn
-	prompt := "Read the request in " + packet + ". " + s.startPrompt() +
+	prompt := "Read the request in " + at.packet + ". " + s.startPrompt() +
 		"\nReturn the start card with the plan for the first milestone or, when you aren't confident what they mean or need something only they can set up, one blocking question."
 	if err := e.askLead(ctx, lead, s, at, "Reading your request", prompt, &out, func() error { return e.validateStartTurn(ctx, s, out, at.heard) }); err != nil {
 		return err

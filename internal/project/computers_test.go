@@ -869,9 +869,12 @@ func TestAPartFinishedThereLackedNothing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	item := startedPart{result: partResult{part: part, tree: b.tree, workerName: "Ada", err: &accessNeed{access: "program", what: "a game engine"}}, on: "pc"}
+	item := startedPart{result: partResult{part: part, tree: b.tree, workerName: "Ada", err: &accessNeed{access: "home_folder", what: "a game engine"}}, on: "pc"}
 	if _, err := e.notThere(ctx, s, &item); err != nil {
 		t.Fatal(err)
+	}
+	if needs := loadState(t, e, s.ChannelID).Plan.Parts[0].AccessNeeds; len(needs) != 1 || needs[0].Access != "home_folder" {
+		t.Fatalf("after a restart it needs %+v", needs)
 	}
 	says := func(want store.Readiness) {
 		t.Helper()
@@ -1093,20 +1096,24 @@ func TestAConflictTakesAModelOfTheMainComputer(t *testing.T) {
 	delivered(t, p)
 }
 
-// What a part lacked elsewhere says nothing about the part the Lead makes of it.
-func TestARevisedPartForgetsWhatItLacked(t *testing.T) {
+// Where a part couldn't be done says nothing about the part the Lead makes of
+// it. One that is kept also keeps what it turned out to need meanwhile.
+func TestARevisedPartForgetsWhereItFailed(t *testing.T) {
 	t.Parallel()
 	p := pausableParts(t, 1, nil, "p-one", "p-two")
 	s := p.state
 	for _, id := range []string{"p-one", "p-two"} {
-		s.known(id, func(f *partFacts) {
-			f.not, f.lacked = map[string]string{"pc": "no engine"}, []accessRequest{{Access: "home_folder"}}
-		})
+		s.known(id, func(f *partFacts) { f.not = map[string]string{"pc": "no engine"} })
 	}
 	next := s.Plan
+	next.Parts = slices.Clone(next.Parts)
 	next.Changes = planChanges{Keep: []string{"p-two"}, Cancel: []string{"p-one"}}
+	s.alsoNeeds("p-two", &accessNeed{access: "program", program: "godot"})
 	applyRevision(s, next)
-	if one, two := s.known("p-one"), s.known("p-two"); len(one.not)+len(one.lacked) != 0 || len(two.not) != 1 || len(two.lacked) != 1 {
+	if needs := s.Plan.part("p-two").AccessNeeds; len(needs) != 1 || needs[0].Program != "godot" {
+		t.Fatalf("it needs %+v", needs)
+	}
+	if one, two := s.known("p-one"), s.known("p-two"); len(one.not) != 0 || len(two.not) != 1 {
 		t.Fatalf("it knows %+v and %+v", one, two)
 	}
 }
@@ -1159,7 +1166,7 @@ func TestAPartElsewhereAsksForWhatTheMainComputerAllows(t *testing.T) {
 			p.state.Plan.Parts[0] = part
 			item := began(t, p, part)
 			var need *accessNeed
-			if !errors.As(item.result.err, &need) || need.access != access || item.result.tree.On != "pc" || item.on != "" || len(pc.programs.has()) != 0 {
+			if !errors.As(item.result.err, &need) || need.access != access || item.result.tree.On != "pc" || len(pc.programs.has()) != 0 {
 				t.Fatalf("no card: on %q, %v, %v, installed %q", item.result.tree.On, item.result.err, item.setup, pc.programs.has())
 			}
 		})
@@ -1212,9 +1219,77 @@ func TestAProgramIsInstalledWhereThePartRuns(t *testing.T) {
 
 type installsAll struct{ *fakePrograms }
 
+func (installsAll) Find(context.Context, string) (string, error) { return "", nil }
+
 func (f installsAll) Install(ctx context.Context, name string) error {
 	_ = f.fakePrograms.Install(ctx, name)
 	return nil
+}
+
+// A worker finds out during its work that a program isn't there. The app
+// installs it on that computer, once there is a yes to it, and the worker goes on
+// there in its folder. Another computer takes over only when that doesn't work.
+func TestAWorkerFindsAProgramMissing(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		program     string
+		on          string // the computer that the operator chose for the project
+		allowed     bool   // for something else, before
+		there, then bool   // where it is before and after
+		again       bool   // it isn't found there once it is installed either
+	}{
+		"allowed before":             {program: "godot", allowed: true, there: true, then: true},
+		"asked for":                  {program: "godot", there: true, then: true},
+		"not for that computer":      {program: "nosuch", allowed: true, there: true},
+		"installed and not found":    {program: "godot", allowed: true, there: true, again: true},
+		"on the main computer":       {program: "godot", on: store.MainComputer},
+		"on the only one for it all": {program: "godot", on: "pc", allowed: true, there: true, then: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			turns, main := make(chan at, 4), &fakePrograms{}
+			p, pc := sharedParts(t, 1, func(_ context.Context, w at) (*workerReport, error) {
+				turns <- w
+				if w.id != "p-film" || strings.Contains(w.input, "has installed "+c.program) && !(c.again && w.there) {
+					return nil, nil
+				}
+				gittest.Write(t, w.folder, "half.txt", "half")
+				return &workerReport{Status: "blocked", Summary: "Half of it.", Blocker: &blocker{Detail: "it isn't found", Access: "program", What: "A tool", Program: c.program}}, nil
+			}, "p-film", "p-end after p-film")
+			if c.allowed {
+				main.Allow(c.program)
+			}
+			p.engine.cfg.Programs = installsAll{main}
+			if _, err := p.db.UpdateSettingsWithCatalog(t.Context(), store.SettingsPatch{ProjectComputers: map[string]string{p.state.ProjectID: c.on}}, nil); err != nil {
+				t.Fatal(err)
+			}
+			runEngine(t, p.engine)
+			before := next(t, turns)
+			if !c.allowed {
+				waitFor(t, "the card", func() bool {
+					wait := loadState(t, p.engine, p.state.ChannelID).Wait
+					return wait.asks() && wait.CardID != "" && wait.Payload.Question == "This project needs A tool (godot). Allow it?"
+				})
+				replyOnCard(t, p.engine, openCard(t, p.engine, p.state.ChannelID), "", "allow_permission")
+			}
+			if c.again {
+				if w := next(t, turns); w.folder != before.folder {
+					t.Fatalf("it didn't go on in %s but in %s", before.folder, w.folder)
+				}
+			}
+			after, end := next(t, turns), next(t, turns)
+			if before.there != c.there || after.there != c.then || (after.folder == before.folder) != (c.there == c.then) {
+				t.Fatalf("it began in %s and went on in %s", before.folder, after.folder)
+			}
+			if has := pc.programs.has(); c.there && !slices.Contains(has, c.program) || !c.then && !slices.Contains(main.has(), c.program) {
+				t.Fatalf("installed there %q and here %q", has, main.has())
+			}
+			delivered(t, p)
+			if body, err := os.ReadFile(filepath.Join(p.folder, "half.txt")); err != nil || string(body) != "half" || end.id != "p-end" || len(turns) != 0 {
+				t.Fatalf("what it had done before: %q, %v, and %d more turns after %s", body, err, len(turns), end.id)
+			}
+		})
+	}
 }
 
 // When no other computer can take the part, the Lead hears why this one can't.

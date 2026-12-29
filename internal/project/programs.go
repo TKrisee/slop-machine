@@ -42,22 +42,17 @@ func (e *Engine) programTool() mcpproxy.Internal {
 
 // validatePrograms refuses a plan with a program the app can't install.
 func (e *Engine) validatePrograms(ctx context.Context, next *plan) error {
-	var asked []string // many parts can need the same program
 	for _, part := range next.Parts {
 		for _, need := range part.AccessNeeds {
 			if (need.Access == "program") != (need.Program != "") || strings.TrimSpace(need.What) == "" {
 				return fmt.Errorf("part %s: an access need says in what for the customer, and access program goes with the program's name", part.ID)
 			}
-			if need.Program == "" || slices.Contains(asked, need.Program) {
-				continue
-			}
-			asked = append(asked, need.Program)
-			if !e.cfg.Programs.Missing(ctx, need.Program) {
-				continue
-			}
-			if _, err := e.cfg.Programs.Find(ctx, need.Program); err != nil {
-				return fmt.Errorf("part %s: %w", part.ID, err)
-			}
+		}
+	}
+	_, missing, _ := e.programs(ctx, next.Parts...)
+	for _, name := range missing {
+		if _, err := e.cfg.Programs.Find(ctx, name); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -101,11 +96,8 @@ func (e *Engine) installPrograms(ctx context.Context, s *projectState, part part
 		setComputer(doing, tree.On)
 		err := at.Install(doing, tree, need.Program)
 		clear()
-		if err != nil && tree.On != "" { // the part then goes to another computer
-			err = errors.Join(err, &accessNeed{access: need.Access, what: need.What})
-		}
-		if err != nil {
-			return fmt.Errorf("the app couldn't install %s: %w", need.Program, err)
+		if err != nil { // the part then goes to another computer, or to the Lead
+			return fmt.Errorf("the app couldn't install %s: %w", need.Program, errors.Join(err, &accessNeed{access: need.Access, what: need.What}))
 		}
 	}
 	return nil

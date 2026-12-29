@@ -203,9 +203,6 @@ func (e *Engine) nextParts(ctx context.Context, s *projectState, running map[str
 	})
 	// This milestone's first.
 	slices.SortStableFunc(ready, func(a, b partSpec) int { return cmp.Compare(a.Milestone, b.Milestone) })
-	for i, part := range ready { // what turned out on another computer
-		ready[i].AccessNeeds = slices.Concat(part.AccessNeeds, s.known(part.ID).lacked)
-	}
 	if ready, awaited, err = e.withoutAwaited(ctx, s, ready); err != nil || len(ready) == 0 {
 		return nil, awaited, err
 	}
@@ -248,13 +245,6 @@ func (e *Engine) startPart(ctx context.Context, s *projectState, part partSpec, 
 	// A part cancelled while its folder was prepared reports that instead.
 	if err != nil || ctx.Err() != nil {
 		return startedPart{result: partResult{part: part, tree: begins.tree, err: ctx.Err()}, setup: err, on: begins.on}
-	}
-	if begins.on != "" { // the Lead's connections and the yes to a program are the main computer's
-		needs := slices.DeleteFunc(slices.Clone(part.Needs), func(need connectorNeed) bool { return need.Role != "lead" })
-		programs := slices.DeleteFunc(slices.Clone(part.AccessNeeds), func(need accessRequest) bool { return need.Program == "" })
-		if err := e.partAccess(ctx, s, partSpec{Needs: needs, AccessNeeds: programs}); err != nil {
-			return startedPart{result: partResult{part: part, tree: begins.tree, err: err}}
-		}
 	}
 	return startedPart{result: e.runPart(ctx, s, part, begins, packet), on: begins.on}
 }
