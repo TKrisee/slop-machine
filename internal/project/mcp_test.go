@@ -195,6 +195,7 @@ func TestAWorkersCallWaitsForTheCustomer(t *testing.T) {
 	if text := <-said; !strings.Contains(text, "The project is paused") {
 		t.Fatalf("after a pause: %q", text)
 	}
+	waitFor(t, "the pause", func() bool { return status() == "paused: Paused" })
 	press("resume")
 	waitFor(t, "the project to go on", func() bool { return strings.HasPrefix(status(), "running") })
 	calls <- true

@@ -1271,6 +1271,7 @@ func TestAWorkerFindsAProgramMissing(t *testing.T) {
 					return wait.asks() && wait.CardID != "" && wait.Payload.Question == "This project needs A tool (godot). Allow it?"
 				})
 				replyOnCard(t, p.engine, openCard(t, p.engine, p.state.ChannelID), "", "allow_permission")
+				p.engine.Wake()
 			}
 			if c.again {
 				if w := next(t, turns); w.folder != before.folder {

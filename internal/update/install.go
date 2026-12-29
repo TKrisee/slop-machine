@@ -234,9 +234,10 @@ func said(words string, err error) error {
 	return errors.New(words)
 }
 
-// quiet returns once nobody has worked for a while, or their time is up.
+// quiet returns once nobody has worked for a while, or their time is up. It
+// counts how often it saw that: time also passes while the computer sleeps.
 func (i *Installer) quiet(ctx context.Context) error {
-	for since := time.Now(); time.Since(since) < i.Calm; {
+	for calm := 0; calm < 10; {
 		names := i.Working()
 		i.mu.Lock()
 		hurried := !i.late.IsZero()
@@ -244,8 +245,8 @@ func (i *Installer) quiet(ctx context.Context) error {
 			i.mu.Unlock()
 			return nil
 		}
-		if len(names) != 0 || i.Gate.Busy() {
-			since = time.Now()
+		if calm++; len(names) != 0 || i.Gate.Busy() {
+			calm = 0
 		}
 		i.now = &Install{Step: "waiting", WaitsFor: names, Hurried: hurried}
 		i.mu.Unlock()

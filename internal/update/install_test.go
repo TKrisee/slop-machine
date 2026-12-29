@@ -68,12 +68,20 @@ func TestCancelLetsTheWorkGoOn(t *testing.T) {
 	}
 }
 
+// asleep is the time of a computer that sleeps a moment after every look.
+type asleep struct{ context.Context }
+
+func (a asleep) Done() <-chan struct{} {
+	time.Sleep(20 * time.Millisecond)
+	return a.Context.Done()
+}
+
 func TestAHurriedUpdateWaitsNoLongerThanItsGrace(t *testing.T) {
 	hastened := make(chan struct{}, 2)
-	i := &Installer{Checker: New("v1.0.0", nil), Gate: &Gate{}, Calm: 50 * time.Millisecond, Grace: 200 * time.Millisecond,
+	i := &Installer{Checker: New("v1.0.0", nil), Gate: &Gate{}, Calm: 10 * time.Millisecond, Grace: 200 * time.Millisecond,
 		Working: func() []string { return []string{"Kiln"} }, Hasten: func() { hastened <- struct{}{} }}
 	quiet := make(chan error, 1)
-	go func() { quiet <- i.quiet(t.Context()) }()
+	go func() { quiet <- i.quiet(asleep{t.Context()}) }()
 	for i.Status(t.Context()).Install == nil {
 		time.Sleep(time.Millisecond)
 	}
