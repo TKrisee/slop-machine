@@ -80,8 +80,7 @@ func failingWorkerRunner(worker *workerReport, outcome string, leadPrompts *[]st
 // counts as one, not a worker that waits for something.
 func TestAPartThatStopsGoesToTheLead(t *testing.T) {
 	t.Parallel()
-	blocked := &workerReport{Status: "blocked", Summary: "Stopped before editing.",
-		Blocker: &blocker{Detail: "the API key file named in the goal does not exist"}}
+	blocked := &workerReport{Status: "blocked", Summary: "Stopped before editing: the API key file named in the goal does not exist."}
 	for name, tc := range map[string]struct {
 		worker   *workerReport
 		outcome  string

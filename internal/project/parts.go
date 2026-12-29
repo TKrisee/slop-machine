@@ -312,7 +312,7 @@ func (e *Engine) runPart(ctx context.Context, s *projectState, part partSpec, be
 		if report.Status == "blocked" {
 			e.sayReport(ctx, s, member, "", report)
 			result.awaits, result.turn = report.Blocker.WaitsFor, report.Blocker.TurnHere && report.Blocker.Access == ""
-			err := fmt.Errorf("%w: %s", errBlocked, report.Blocker.Detail)
+			err := fmt.Errorf("%w: %s", errBlocked, report.Summary)
 			if need := report.Blocker; need.Access != "" {
 				err = errors.Join(err, &accessNeed{access: need.Access, what: cmp.Or(need.What, need.Program), program: need.Program})
 			}
@@ -470,7 +470,7 @@ func (e *Engine) resolveConflicts(ctx context.Context, s *projectState, channel 
 			if report.Status != "done" && !report.paused {
 				return errors.New("a successful conflict resolution is required")
 			}
-			return e.validateReport(ctx, report, nil)
+			return nil
 		})
 	}
 	if err == nil && report.paused {

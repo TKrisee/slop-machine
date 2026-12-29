@@ -239,6 +239,7 @@ func (l *Local) openMCP(ctx context.Context, s *session, opts *runner.SessionOpt
 					ctx = costprofile.WithChoice(ctx, choice)
 				}
 			}
+			defer Step(ctx, tool.Doing)()
 			return handle(WithFiles(context.WithValue(ctx, workplaceKey{}, at), at.readFile), args)
 		}
 	}

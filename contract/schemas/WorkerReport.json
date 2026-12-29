@@ -13,11 +13,12 @@
       "enum": [
         "done",
         "blocked"
-      ]
+      ],
+      "description": "blocked when you can't go on, whatever the reason"
     },
     "summary": {
       "type": "string",
-      "description": "What changed and why, 1-5 sentences; shown in the part thread. Include non-obvious approaches that failed and the next action, so a fresh attempt can continue"
+      "description": "What changed and why, and when blocked, why you can't go on; 1-5 sentences, shown in the part thread. Include non-obvious approaches that failed and the next action, so a fresh attempt can continue"
     },
     "message": {
       "type": ["string", "null"],
@@ -45,12 +46,12 @@
       }
     },
     "blocker": {
+      "description": "Only when blocked: what would let you go on, if it is one of these. Otherwise null.",
       "anyOf": [
         {
           "type": "object",
           "additionalProperties": false,
           "required": [
-            "detail",
             "access",
             "what",
             "program",
@@ -58,9 +59,6 @@
             "turn_here"
           ],
           "properties": {
-            "detail": {
-              "type": "string"
-            },
             "access": {
               "enum": ["home_folder", "outside_sandbox", "full_access", "program", null],
               "description": "Set only for a concrete blocker of this kind: outside_sandbox for a program the sandbox refuses, home_folder when it needs the customer's sign-ins too, full_access only when it still fails with both because the system refuses it a connection to another program or a write outside your copy, program when the work needs a program that isn't on this computer. Use null for all other blockers."

@@ -48,7 +48,7 @@ func (d *drawer) turn(tile []byte) func(context.Context, runner.SessionOptions, 
 			generated = []string{made}
 		}
 		if d.unsure {
-			return answers(map[string]any{"status": "blocked", "summary": "Nothing.", "blocker": map[string]string{"detail": "no tool for it"}}, "", generated...)
+			return answers(map[string]any{"status": "blocked", "summary": "There is no tool for it."}, "", generated...)
 		}
 		outcome := ""
 		if d.limited {

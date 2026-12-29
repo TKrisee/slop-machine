@@ -142,7 +142,7 @@ func (f *chatFixture) agents() *testRouter {
 					select {
 					case message := <-finish:
 						if strings.HasSuffix(message, "?") {
-							return triedTurn(workerReport{Status: "blocked", Summary: "It waits.", Message: &message, Blocker: &blocker{Detail: message, Access: f.needs}})
+							return triedTurn(workerReport{Status: "blocked", Summary: message, Message: &message, Blocker: blocker{Access: f.needs}})
 						}
 						if err := callRunCheck(ctx, opts); err != nil {
 							return nil, err

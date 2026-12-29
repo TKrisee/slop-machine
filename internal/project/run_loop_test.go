@@ -329,7 +329,7 @@ func TestPauseNowStopsEveryoneAndResumeGoesOnFromTheirReports(t *testing.T) {
 			var turn *runner.Turn
 			turn, send = runner.NewTurn(func(_ context.Context, told string) error {
 				if id == "p-writes" && strings.Contains(told, "has to pause") {
-					data, _ := json.Marshal(workerReport{Status: "blocked", Summary: "Half of the file is written.", Message: &stuck, Blocker: &blocker{Detail: "paused"}})
+					data, _ := json.Marshal(workerReport{Status: "blocked", Summary: "Half of the file is written.", Message: &stuck})
 					send(runner.Event{Kind: runner.EventFinal, Data: data})
 					send(runner.Event{Kind: runner.EventEnd, Outcome: runner.OutcomeCompleted})
 				}

@@ -106,7 +106,7 @@ func (r *imageTestRunner) turn(ctx context.Context, opts runner.SessionOptions, 
 		}
 		response = map[string]any{"status": "done", "summary": "A red tile.", "attachments": []map[string]string{{"relative_path": target}}}
 		if r.unsure {
-			response = workerReport{Status: "blocked", Summary: "Nothing.", Blocker: &blocker{Detail: "no tool for it"}}
+			response = workerReport{Status: "blocked", Summary: "There is no tool for it."}
 		}
 	default:
 		r.t.Fatalf("unexpected operator image role %s", opts.Role)

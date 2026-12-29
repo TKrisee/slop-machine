@@ -437,7 +437,7 @@ func TestAPartOnAnotherComputer(t *testing.T) {
 	packet, _ := json.Marshal(map[string]string{"plan": filepath.Join(files, plan)})
 	gittest.Write(t, files, "context.json", string(packet))
 	var posted []store.WorkerAttachment
-	post := mcpproxy.Internal{Name: "post", InputSchema: map[string]any{"type": "object"}, Timeout: time.Minute, Handle: func(ctx context.Context, args json.RawMessage) (string, error) {
+	post := mcpproxy.Internal{Name: "post", Doing: " is writing", InputSchema: map[string]any{"type": "object"}, Timeout: time.Minute, Handle: func(ctx context.Context, args json.RawMessage) (string, error) {
 		var in struct{ Files []string }
 		err := json.Unmarshal(args, &in)
 		read, filesErr := bench.Files(ctx, in.Files)
@@ -500,7 +500,7 @@ func TestAPartOnAnotherComputer(t *testing.T) {
 	if err != nil || said != "done" {
 		t.Fatalf("%q %v", said, err)
 	}
-	if want := []string{" is having a picture made", "", " is trying out the finished work", ""}; !slices.Equal(steps, want) {
+	if want := []string{" is writing", "", " is writing", "", " is having a picture made", "", " is trying out the finished work", ""}; !slices.Equal(steps, want) {
 		t.Errorf("steps %q", steps)
 	}
 	if len(posted) != 1 {

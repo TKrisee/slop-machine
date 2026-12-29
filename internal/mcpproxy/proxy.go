@@ -85,6 +85,7 @@ type Offer struct {
 // rest goes to a computer whose agent has the tool of this one.
 type Internal struct {
 	Name, Description string
+	Doing             string // what the agent is shown to do meanwhile, in words that follow its name
 	InputSchema       map[string]any
 	Timeout           time.Duration
 	Handle            func(ctx context.Context, arguments json.RawMessage) (string, error) `json:"-"`

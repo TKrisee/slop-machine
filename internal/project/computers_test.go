@@ -1254,7 +1254,7 @@ func TestAWorkerFindsAProgramMissing(t *testing.T) {
 					return nil, nil
 				}
 				gittest.Write(t, w.folder, "half.txt", "half")
-				return &workerReport{Status: "blocked", Summary: "Half of it.", Blocker: &blocker{Detail: "it isn't found", Access: "program", What: "A tool", Program: c.program}}, nil
+				return &workerReport{Status: "blocked", Summary: "Half of it.", Blocker: blocker{Access: "program", What: "A tool", Program: c.program}}, nil
 			}, "p-film", "p-end after p-film")
 			if c.allowed {
 				main.Allow(c.program)
@@ -1359,7 +1359,7 @@ func TestAPartThatLacksSomethingThereGoesToTheMainComputer(t *testing.T) {
 			t.Parallel()
 			p, _ := sharedParts(t, 1, func(_ context.Context, w at) (*workerReport, error) {
 				if w.there && w.id != "p-fine" {
-					return &workerReport{Status: "blocked", Summary: "No engine", Blocker: &blocker{Detail: "The engine isn't there", Access: access, What: "a game engine"}}, nil
+					return &workerReport{Status: "blocked", Summary: "No engine", Blocker: blocker{Access: access, What: "a game engine"}}, nil
 				}
 				return nil, nil
 			}, c.parts...)
@@ -1615,7 +1615,7 @@ func TestAnAnswerWithoutALookIsRefusedOnce(t *testing.T) {
 	t.Parallel()
 	missing := "The project isn't there."
 	blocked := func(why string) workerReport {
-		return workerReport{Status: "blocked", Summary: why, Blocker: &blocker{Detail: why}}
+		return workerReport{Status: "blocked", Summary: why}
 	}
 	for _, c := range []struct {
 		role          string

@@ -187,7 +187,6 @@ type Drawing struct {
 type pictureReport struct {
 	Status, Summary string
 	Attachments     []attachment
-	Blocker         *struct{ Detail string }
 }
 
 type attachment struct {
@@ -238,9 +237,6 @@ func (l *Local) Draw(ctx context.Context, projectID, prompt string, references [
 		if report.Status == "done" {
 			return fmt.Errorf("%w: attachments must list the finished pictures, PNG, JPEG or WebP files in this folder", ErrInvalid)
 		}
-		if report.Status != "blocked" || report.Blocker == nil {
-			return fmt.Errorf("worker status %q disagrees with blocker", report.Status)
-		}
 		return nil
 	})
 	if made.Images == nil {
@@ -258,8 +254,8 @@ func (l *Local) Draw(ctx context.Context, projectID, prompt string, references [
 	case ctx.Err() != nil:
 		return made, ctx.Err()
 	case made.Images != nil:
-	case report.Blocker != nil:
-		return made, errors.New("There is no picture: " + report.Blocker.Detail)
+	case report.Status == "blocked":
+		return made, errors.New("There is no picture: " + report.Summary)
 	case errors.Is(err, ErrInvalid):
 		return made, errors.New("The image worker handed in no usable picture. Try asking for fewer or smaller ones.")
 	default:

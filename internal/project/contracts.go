@@ -193,8 +193,9 @@ type partWait struct {
 	On   string `json:"on"`
 }
 
+// blocker is what the app can do about it when a worker can't go on. All of it
+// can be empty: why it can't is in the summary.
 type blocker struct {
-	Detail   string `json:"detail"`
 	Access   string `json:"access,omitempty"`
 	What     string `json:"what,omitempty"`
 	Program  string `json:"program,omitempty"`   // that the app can install
@@ -203,12 +204,12 @@ type blocker struct {
 }
 
 type workerReport struct {
-	runID   string   // Assigned by the app to the turn that returned this report.
-	paused  bool     // The turn had to end before the work was done.
-	Status  string   `json:"status"`
-	Summary string   `json:"summary"`
-	Message *string  `json:"message"` // posted in the project chat
-	Blocker *blocker `json:"blocker"`
+	runID   string  // Assigned by the app to the turn that returned this report.
+	paused  bool    // The turn had to end before the work was done.
+	Status  string  `json:"status"` // done or blocked
+	Summary string  `json:"summary"`
+	Message *string `json:"message"` // posted in the project chat
+	Blocker blocker `json:"blocker"`
 }
 
 var partID = regexp.MustCompile(`^p-[a-z0-9-]{2,40}$`)
@@ -509,17 +510,14 @@ func validateCheck(check checkSpec) error {
 	return nil
 }
 
-// validateReport checks that the status carries what the engine acts on.
-// untried refuses that nothing can be done.
+// validateReport refuses that a worker can't go on when it hasn't tried, or
+// needs a program that the app can't install.
 func (e *Engine) validateReport(ctx context.Context, report workerReport, untried func() error) error {
-	switch {
-	case report.Status == "done" && report.Blocker == nil, report.paused:
+	if report.Status != "blocked" || report.paused {
 		return nil
-	case report.Status == "blocked" && report.Blocker != nil:
-		if err := untried(); err != nil || report.Blocker.Program == "" {
-			return err
-		}
-		return e.installable(ctx, report.Blocker.Program)
 	}
-	return fmt.Errorf("worker status %q disagrees with blocker", report.Status)
+	if err := untried(); err != nil || report.Blocker.Program == "" {
+		return err
+	}
+	return e.installable(ctx, report.Blocker.Program)
 }

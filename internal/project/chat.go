@@ -78,7 +78,7 @@ func text(description string) map[string]any {
 func (e *Engine) chatTools(projectID, member string) []mcpproxy.Internal {
 	var shown sync.Map // the other agents' answers the member has been told of
 	return []mcpproxy.Internal{{
-		Name: postTool, Description: "Write a message in the project chat, which the customer reads.",
+		Name: postTool, Doing: " is writing in the chat", Description: "Write a message in the project chat, which the customer reads.",
 		InputSchema: map[string]any{
 			"type": "object", "additionalProperties": false, "required": []string{"text"},
 			"properties": map[string]any{
