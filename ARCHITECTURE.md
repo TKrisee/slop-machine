@@ -411,7 +411,7 @@ Both CLIs start without the operator's local settings:
 
 Checks run through `codex sandbox` with a permission profile written for each run (`internal/checks`). The profile:
 
-- lets the run read the computer except the home folder, apart from the toolchains `PATH` runs from there and the operator's Git data for its copy, which package managers and version scripts read (`Worktree.GitData`);
+- lets the run read the computer except the home folder, apart from the toolchains `PATH` runs from there, Codex itself, which starts once more inside its sandbox on Linux, and the operator's Git data for its copy, which package managers and version scripts read (`Worktree.GitData`);
 - lets it write only its copy, its scratch folder, its TMPDIR and the project's package cache.
 
 A link in the home folder gets no rule: what it leads to is judged by its own place, and on Linux Codex's sandbox (`bubblewrap`) doesn't start with a rule for a link.

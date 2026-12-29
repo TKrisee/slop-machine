@@ -179,6 +179,31 @@ func TestSandboxedCheckReadsNothingOfTheHomeFolder(t *testing.T) {
 	}
 }
 
+func TestTheSandboxCanStartACodexInTheHomeFolder(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("these runs get the write fence there")
+	}
+	_, req, root := fixture(t)
+	home := filepath.Join(root, "operator-home")
+	program, link := filepath.Join(home, ".codex", "packages", "codex"), filepath.Join(home, "bin", "codex")
+	if err := errors.Join(os.MkdirAll(filepath.Dir(program), 0o700), os.MkdirAll(filepath.Dir(link), 0o700), os.Symlink(program, link)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := shelltest.Program(program, `cat "$CODEX_HOME/config.toml"`); err != nil {
+		t.Fatal(err)
+	}
+	setHome(t, home)
+	t.Setenv("PATH", filepath.Dir(link)+string(os.PathListSeparator)+os.Getenv("PATH"))
+	executor, err := New(Config{DataDir: filepath.Join(root, "data"), Programs: filepath.Dir(req.Worktree)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.ChecksOutsideSandbox, req.Command = false, "true"
+	if result, err := executor.Run(t.Context(), req); err != nil || !strings.Contains(result.Stdout, strconv.Quote(program)+` = "read"`) {
+		t.Fatalf("%v\n%s", err, result.Stdout)
+	}
+}
+
 func TestOutsideCheckCancelsItsProcessGroup(t *testing.T) {
 	executor, req, _ := fixture(t)
 	marker := filepath.Join(req.Worktree, "started")

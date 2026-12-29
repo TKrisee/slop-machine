@@ -135,7 +135,9 @@ func (e *Executor) Run(ctx context.Context, req Request) (Result, error) {
 	}
 	run := launch{dir: req.Worktree, argv: argv, useHome: req.UseHomeFolder, cache: req.Cache, unfenced: req.Unfenced}
 	if !req.ChecksOutsideSandbox {
-		run.sandbox = &sandbox{reads: append([]string{argv[0], e.programs}, req.Reads...), private: e.private}
+		// On Linux Codex starts itself once more inside its sandbox. Its own
+		// installer puts it in the home folder, behind a link in PATH.
+		run.sandbox = &sandbox{reads: append([]string{argv[0], e.codex, e.programs}, req.Reads...), private: e.private}
 	}
 	return e.launch(ctx, req.Timeout, req.Command, req.TreeID, run)
 }
