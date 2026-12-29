@@ -57,13 +57,22 @@ func main() {
 		fmt.Println(version)
 		return
 	}
-	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer cancel()
-	if err := runWithOptions(ctx, *dataDirectory, *noBrowser, *enableAgentRuns, *loginLaunch, *debugLogs, *computersAt, updated, credential.NewSystem()); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
+	beside(func() {
+		ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer cancel()
+		if err := runWithOptions(ctx, *dataDirectory, *noBrowser, *enableAgentRuns, *loginLaunch, *debugLogs, *computersAt, updated, credential.NewSystem()); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+	})
 }
+
+// beside runs the app. On a Mac that is beside the main thread, which has the
+// icon in the menu bar.
+var beside = func(run func()) { run() }
+
+// The menu of the app's icon, on a Mac and on Windows.
+const openLabel, stopLabel = "Open Slop Machine", "Stop Slop Machine"
 
 func runWithOptions(ctx context.Context, dataDirectory string, noBrowser, enableAgentRuns, loginLaunch, debugLogs bool, computersAt string, updated restart, credentials credential.Backend) (err error) {
 	ctx, quit := context.WithCancel(ctx)

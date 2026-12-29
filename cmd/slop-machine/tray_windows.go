@@ -39,9 +39,9 @@ func showTrayIcon(open func() error, quit func()) (remove func()) {
 		systray.SetIcon(logo.Icon)
 		systray.SetTooltip("Slop Machine")
 		systray.SetOnTapped(func() { go show() })
-		opens := systray.AddMenuItem("Open Slop Machine", "")
+		opens := systray.AddMenuItem(openLabel, "")
 		systray.AddSeparator()
-		quits := systray.AddMenuItem("Stop Slop Machine", "")
+		quits := systray.AddMenuItem(stopLabel, "")
 		go func() {
 			for {
 				select {

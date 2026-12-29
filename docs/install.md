@@ -22,9 +22,9 @@ make build
 ./bin/slop-machine
 ```
 
-The app opens in your browser with a one-time sign-in link. A new installation first asks whether this is your main computer, works along with [another one](computers.md#several-computers), or [goes on from a backup](settings.md#move-to-another-computer). Starting it a second time makes the copy that is already running open your browser with a new link. When you start another version, or the same one from another folder, the running one stops and the one you opened takes over. **Settings** > **App & storage** > **Stop Slop Machine** ends it.
+The app opens in your browser with a one-time sign-in link. A new installation first asks whether this is your main computer, works along with [another one](computers.md#several-computers), or [goes on from a backup](settings.md#move-to-another-computer). Starting it a second time makes the copy that is already running open your browser with a new link. When you start another version, or the same one from another folder, the running one stops and the one you opened takes over. **Settings** > **App & storage** > **Stop Slop Machine** ends it, and so does the app's icon on a Mac and on Windows.
 
-On a Mac, `make app` then packs that build as `bin/Slop Machine.app`. Move it to your Applications folder and open it like any other app. It runs in the background, without a window or an icon in the Dock, and writes what it has to say to `~/Library/Logs/Slop Machine.log`. `make app SIGN="Developer ID Application: …"` signs it with your own certificate.
+On a Mac, `make app` then packs that build as `bin/Slop Machine.app`. Move it to your Applications folder and open it like any other app. It runs in the background, without a window or an icon in the Dock. Its icon in the menu bar shows that it is running, and its menu has **Open Slop Machine** and **Stop Slop Machine**. When you sign out or shut down, the app stops the same way. It writes what it has to say to `~/Library/Logs/Slop Machine.log`. `make app SIGN="Developer ID Application: …"` signs it with your own certificate.
 
 On Linux, `make tarball` packs that build as `bin/slop-machine-<version>-linux-<amd64 or arm64>.tar.gz` (see [On Linux](#on-linux)).
 
@@ -36,7 +36,7 @@ Options:
 
 - `--no-browser` prints the one-time link instead of opening a browser. If Slop Machine is already running, it only says so: for a new link, start it without `--no-browser`, or restart the running copy.
 - `--enable-agent-runs=false` opens the chat without starting agents.
-- `--data-dir /absolute/path` keeps a separate profile.
+- `--data-dir /absolute/path` keeps a separate profile. On macOS, `open -n -a "Slop Machine" --args --data-dir /absolute/path` starts it beside a running one.
 - `--computers-at 127.0.0.1:47811` is for trying out [several computers](computers.md#several-computers) with two profiles on one: the main one then answers only there, and only to copies of the app on the same computer. The default is port 47810 in your local network.
 
 - `--debug` writes the [debug logs](settings.md#updates-start-on-login-keep-awake-and-storage) in this run, from its first moment on, whatever the settings say. On macOS: `open -a "Slop Machine" --args --debug`. An app that is already running has to be quit first.
