@@ -2,7 +2,7 @@
 
 ## The app at a glance
 
-The sidebar has the **Shop**, the **Inbox**, your projects, and **Search everything** (⌘K or Ctrl+K).
+The sidebar has the **Shop**, the **Inbox**, your projects, and **Search everything** (⌘K or Ctrl+K). In a narrow window it shows only the pictures.
 
 - The **Shop** is where you ask for new work. Its right side shows each provider's remaining usage.
 - The **Inbox** shows a number for what is new and for every question you haven't answered yet. **Needs you** (open questions) comes first, then what is new, then everything else by day, with what you answered. Search it by words from a question or an answer, or pick a project or a kind. Press an entry to see it with its pictures on the right and to answer it there, and **Open in chat** to see it where it was written. When an agent needs your word, such as an OK on a picture, its message has buttons and stays under **Needs you** until you press one, react with an emoji or reply.
