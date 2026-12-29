@@ -373,7 +373,7 @@ func originAllowed(r *http.Request) bool {
 func (s *Server) startSession(w http.ResponseWriter, r *http.Request) {
 	token, supplied := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	if supplied && s.signedIn(r.Context(), token) {
-		setSessionCookie(w, r, token)
+		s.setSessionCookie(w, r, token)
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 		return
 	}
@@ -396,29 +396,32 @@ func (s *Server) startSession(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusInternalServerError, "Could not start the browser session")
 			return
 		}
-		setSessionCookie(w, r, value)
+		s.setSessionCookie(w, r, value)
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
-// sessionCookie has the port in its name, because a browser keeps the cookies
-// of all ports together: a tunnel to another computer's app would replace the
-// sign-in to this one's.
-func sessionCookie(r *http.Request) string {
-	_, port, _ := strings.Cut(r.Host, ":")
-	return "agentchat_session_" + port
+// sessionCookie is the cookie's name. A page that comes through a tunnel, from
+// another port than the app's, has that port in it, because a browser keeps the
+// cookies of all ports together: a tunnel to another computer's app would
+// replace the sign-in to this one's.
+func (s *Server) sessionCookie(r *http.Request) string {
+	if _, port, _ := strings.Cut(r.Host, ":"); port != strconv.Itoa(s.ActivePort) {
+		return "agentchat_session_" + port
+	}
+	return "agentchat_session"
 }
 
 // setSessionCookie gives the cookie no end date, because the browser would
 // keep it on disk then, where an agent's command could read it.
-func setSessionCookie(w http.ResponseWriter, r *http.Request, value string) {
+func (s *Server) setSessionCookie(w http.ResponseWriter, r *http.Request, value string) {
 	http.SetCookie(w, &http.Cookie{
-		Name: sessionCookie(r), Value: value, Path: "/api", HttpOnly: true, SameSite: http.SameSiteStrictMode,
+		Name: s.sessionCookie(r), Value: value, Path: "/api", HttpOnly: true, SameSite: http.SameSiteStrictMode,
 	})
 }
 
 func (s *Server) authenticated(r *http.Request) bool {
-	cookie, err := r.Cookie(sessionCookie(r))
+	cookie, err := r.Cookie(s.sessionCookie(r))
 	return err == nil && s.signedIn(r.Context(), cookie.Value)
 }
 
@@ -443,7 +446,7 @@ func (s *Server) snapshot(w http.ResponseWriter, r *http.Request) {
 		s.applyLive(r.Context(), &snapshot.Projects[i])
 	}
 	var key string
-	if session, err := r.Cookie(sessionCookie(r)); err == nil {
+	if session, err := r.Cookie(s.sessionCookie(r)); err == nil {
 		key = session.Value
 	}
 	writeJSON(w, http.StatusOK, struct {
