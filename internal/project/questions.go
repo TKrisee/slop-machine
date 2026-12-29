@@ -134,22 +134,22 @@ func (s *projectState) canWait(waits map[string]string, id string, open []store.
 	return !slices.Contains(needs, id)
 }
 
-// saveQuestions puts the Lead's questions on cards. A part that stopped and
-// waits for one of them hears the answer when it goes on.
+// saveQuestions puts the Lead's questions on cards. A part that stopped waits for
+// the first that holds it, and hears all their answers when it goes on.
 func (e *Engine) saveQuestions(ctx context.Context, s *projectState, questions []question, source leadSource) error {
-	for _, question := range questions {
-		key := "question-" + safeID(source.key+"\n"+question.Text)
-		assumption := *cmp.Or(question.Assumption, new(string))
-		if assumption != "" && !question.Blocking {
+	for i, asked := range questions {
+		key := "question-" + safeID(source.key+"\n"+asked.Text)
+		assumption := *cmp.Or(asked.Assumption, new(string))
+		if assumption != "" && !asked.Blocking {
 			s.assume(assumption)
 		}
 		card, err := e.cfg.Store.SaveQuestion(ctx, store.QuestionInput{
 			ChannelID: s.ChannelID, ClientID: key,
-			Question: question.Text, Assumption: assumption, Continuing: store.Continuing(question.Blocking, question.Parts), Blocking: question.Blocking,
-			Setup: question.Setup, Options: questionOptions(question.Options), WaitingParts: question.Parts, Replaces: s.Starting,
+			Question: asked.Text, Assumption: assumption, Continuing: store.Continuing(asked.Blocking, asked.Parts), Blocking: asked.Blocking,
+			Setup: asked.Setup, Options: questionOptions(asked.Options), WaitingParts: asked.Parts, Replaces: s.Starting,
 		})
 		for _, part := range s.stopped(source.messages) {
-			if err == nil && question.Blocking && (len(question.Parts) == 0 || slices.Contains(question.Parts, part)) {
+			if err == nil && i == slices.IndexFunc(questions, func(q question) bool { return q.Blocking && (len(q.Parts) == 0 || slices.Contains(q.Parts, part)) }) {
 				err = e.rest(ctx, s, part, card.ID)
 			}
 		}

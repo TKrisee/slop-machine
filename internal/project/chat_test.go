@@ -1,6 +1,7 @@
 package project
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -1777,8 +1778,58 @@ func TestWhatAStoppedPartCanWaitFor(t *testing.T) {
 	if err := f.cfg.Store.CloseQuestion(ctx, closed.ID, "No longer needed."); err != nil {
 		t.Fatal(err)
 	}
-	if told := f.came(ctx, s, closed.ID); !strings.Contains(told, "closed without one") {
+	if told := f.came(ctx, s, "p-main", closed.ID); !strings.Contains(told, "closed without one") {
 		t.Errorf("the worker takes the app's note for an answer: %q", told)
+	}
+}
+
+// The Lead can ask again about a part that waits, and an answer can be a file:
+// the worker hears all that came of it, with what it can open.
+func TestAWorkerHearsAllOfTheAnswer(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	f := newChatFixture(t)
+	s := f.state
+	file := func(name string) (message store.Message, path string) {
+		upload, err := f.cfg.Store.SaveAttachment(ctx, s.ChannelID, name, "text/plain", "text", []byte("oak"))
+		handled(t, err)
+		message, err = f.cfg.Store.Send(ctx, store.SendInput{ClientID: name, ChannelID: s.ChannelID, AttachmentIDs: []string{upload.ID}})
+		handled(t, err)
+		return message, f.cfg.Store.AttachmentPath(s.ProjectID, upload)
+	}
+	first := ""
+	asks := func(text, part string) store.Message {
+		t.Helper()
+		handled(t, f.saveQuestions(ctx, s, []question{{Text: text, Blocking: true, Parts: []string{part}}}, leadSource{key: text}))
+		cards := openCards(t, f.Engine, s)
+		return cards[len(cards)-1]
+	}
+	ask := func(text, part string, answers ...store.Message) {
+		t.Helper()
+		card := asks(text, part)
+		first = cmp.Or(first, card.ID)
+		handled(t, f.cfg.Store.AnswerQuestion(ctx, card.ID, answers))
+	}
+	door, doorPath := file("door.txt")
+	ask("Which door?", "p-main", door)
+	handled(t, f.rest(ctx, s, "p-main", first))
+	ask("Which roof?", "p-tests", say(t, f.Engine, s.ChannelID, "The flat one."))
+	late := asks("Which floor?", "p-main")
+	wall, wallPath := file("wall.txt")
+	ask("Which wall?", "p-main", wall, say(t, f.Engine, s.ChannelID, "Like this."))
+	handled(t, f.cfg.Store.AnswerQuestion(ctx, late.ID, []store.Message{say(t, f.Engine, s.ChannelID, "Stone.")}))
+	told := f.came(ctx, s, "p-main", first)
+	left := told
+	for _, part := range []string{"“Which door?”. It is: (door.txt) [attached: " + doorPath + "]\n", "“Which wall?”. It is: (wall.txt)\nLike this. [attached: " + wallPath + "]\n", "“Which floor?”. It is: Stone.\n"} {
+		_, after, found := strings.Cut(left, part)
+		if left = after; !found || strings.Contains(told, "roof") {
+			t.Fatalf("the worker isn't told %q in its place: %q", part, told)
+		}
+	}
+	for _, path := range []string{doorPath, wallPath} {
+		if data, err := os.ReadFile(path); err != nil || string(data) != "oak" {
+			t.Errorf("the worker can't open %s: %v", path, err)
+		}
 	}
 }
 

@@ -217,7 +217,7 @@ func (e *Engine) nextParts(ctx context.Context, s *projectState, running map[str
 		if ready[i], err = e.settlePartSkills(ctx, s, part); err != nil {
 			return ready[:i], awaited, err
 		}
-		ready[i].waited = e.came(ctx, s, waits[s.partID(part)])
+		ready[i].waited = e.came(ctx, s, part.ID, waits[s.partID(part)])
 	}
 	_, err = e.contextPacket(ctx, s) // with the answers since the last one
 	return ready, awaited, err

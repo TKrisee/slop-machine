@@ -88,7 +88,7 @@ export interface CheckSummary {
 export type Card =
   | { type: 'plan'; rev: number; parts: { id: string; title: string; status: Part['status']; detail: string }[] }
   | { type: 'replan'; rev: number; kept: string[]; cancelled: string[]; added: string[] }
-  | { type: 'question'; question: string; assumption: string; continuing: string; blocking: boolean; options?: { id: string; label: string; detail: string }[]; answered?: string; answerMessageId?: string; folderPicker?: boolean;
+  | { type: 'question'; question: string; assumption: string; continuing: string; blocking: boolean; options?: { id: string; label: string; detail: string }[]; answered?: string; answerMessageId?: string; answerFiles?: Attachment[]; folderPicker?: boolean;
       /** The project's start card: `question` is what the lead understood, and nothing is built before Start. */
       start?: { existing?: string; adding?: string; goal?: string; first: string; assuming: string; installs?: string; programs?: string };
       /** What the operator does, in order, to set up what the lead asks for. Done once the project can use the step's MCP server. */

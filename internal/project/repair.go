@@ -145,7 +145,7 @@ func (e *Engine) settled(ctx context.Context, s *projectState, out leadTurn, hea
 	for _, id := range stopped {
 		worker, memberErr := e.cfg.Store.Member(ctx, s.ProjectID, workerID(s.partID(s.Plan.part(id))))
 		if waits[id] != "" {
-			if !s.canWait(waits, id, open) && e.came(ctx, s, waits[id]) == "" {
+			if !s.canWait(waits, id, open) && e.came(ctx, s, id, waits[id]) == "" {
 				err = errors.Join(err, fmt.Errorf("the part %s can't wait for %q: name an unfinished part of this milestone that doesn't wait for this one or need it, or the number of an open question. When two wait for each other, write to the worker who goes first", id, waits[id]))
 			}
 			if writes(worker.Name) {
@@ -180,20 +180,20 @@ func (e *Engine) rest(ctx context.Context, s *projectState, part, on string) err
 
 // came tells a part's worker that what the part waited for is there. A
 // message that ended the wait says so itself.
-func (e *Engine) came(ctx context.Context, s *projectState, on string) string {
-	if on == "" {
-		return ""
-	}
+func (e *Engine) came(ctx context.Context, s *projectState, part, on string) (told string) {
 	if _, done := s.Completed[on]; done {
 		return "\nYour part waited for “" + s.Plan.part(on).Title + "”, which is finished now. get_finished_work brings it into your folder."
 	}
-	if question, err := e.cfg.Store.Message(ctx, on); err == nil && question.Card != nil && question.Card.Answered != "" {
-		if question.Card.AnswerMessageID == "" && !question.Card.PermissionGranted {
-			return "\nYour part waited for the answer to “" + question.Card.Question + "”. The question was closed without one."
+	cards, _ := e.cfg.Store.AnswersTo(ctx, on, part)
+	for _, card := range cards {
+		if card.AnswerMessageID == "" && !card.PermissionGranted {
+			told += "\nYour part waited for the answer to “" + card.Question + "”. The question was closed without one."
+			continue
 		}
-		return fmt.Sprintf("\nYour part waited for the answer to “%s”. It is: %s\nThat is newer than your assignment and your last report, so where they differ, it counts. Go on by it now.", question.Card.Question, question.Card.Answered)
+		e.keepFiles(ctx, s.ProjectID, card.AnswerFiles)
+		told += fmt.Sprintf("\nYour part waited for the answer to “%s”. It is: %s\nThat is newer than your assignment, your last report and any answer above, so where they differ, it counts. Go on by it now.", card.Question, card.Answered+e.attachedTo(s.ProjectID, card.AnswerFiles))
 	}
-	return ""
+	return told
 }
 
 // workFailure is the milestone's work failing: a finished part that isn't on

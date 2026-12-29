@@ -190,12 +190,8 @@ func (s *Store) Send(ctx context.Context, input SendInput) (Message, error) {
 				return message, err
 			}
 		}
-		message, err = insertMessage(ctx, tx, message)
-		if err == nil && answers != nil {
-			err = answerAgentQuestion(ctx, tx, *answers, message)
-		}
-		if err != nil || len(input.AttachmentIDs)+len(written) == 0 {
-			return message, err
+		if message, err = insertMessage(ctx, tx, message); err != nil {
+			return Message{}, err
 		}
 		for position, id := range input.AttachmentIDs {
 			attachment, err := claimAttachment(ctx, tx, input.ChannelID, message.ID, id, position)
@@ -213,7 +209,13 @@ func (s *Store) Send(ctx context.Context, input SendInput) (Message, error) {
 			}
 			message.Attachments = append(message.Attachments, file)
 		}
-		return message, writeEvent(ctx, tx, message.Seq, message)
+		if len(message.Attachments) != 0 {
+			err = writeEvent(ctx, tx, message.Seq, message)
+		}
+		if answers != nil {
+			err = errors.Join(err, answerAgentQuestion(ctx, tx, *answers, message))
+		}
+		return message, err
 	})
 }
 

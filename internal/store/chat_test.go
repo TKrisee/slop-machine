@@ -219,7 +219,7 @@ func TestAMessageCanAnswerTheLeadsQuestion(t *testing.T) {
 		t.Fatal(err)
 	}
 	for range 2 {
-		if err := s.AnswerQuestion(ctx, card.ID, []Message{said, more, press}); err != nil {
+		if err := s.AnswerQuestion(ctx, card.ID, []Message{press, more, said}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -307,6 +307,9 @@ func TestAnAgentsQuestionStaysOpenUntilTheOperatorAnswersIt(t *testing.T) {
 		}
 		if question, err = s.Message(ctx, question.ID); err != nil || open() || question.Card.Answered != name {
 			t.Fatalf("%s: %+v %v", name, question.Card, err)
+		}
+		if files := question.Card.AnswerFiles; (name == "Like this") != (len(files) == 1 && files[0].ID == upload.ID) {
+			t.Fatalf("%s: came with %+v", name, files)
 		}
 		said, err := s.Message(ctx, question.Card.AnswerMessageID)
 		if err != nil || !said.Waiting || !said.ForAgent() || said.TargetMemberID != worker || said.Text != name || said.ReplyTo.MessageID != question.ID {

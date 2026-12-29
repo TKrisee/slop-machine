@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -250,7 +251,8 @@ func (s *Store) AnswerQuestion(ctx context.Context, questionID string, heard []M
 		}
 		var answer Message
 		var written []string
-		for _, message := range heard {
+		var files []Attachment
+		for _, message := range slices.SortedFunc(slices.Values(heard), func(a, b Message) int { return cmp.Compare(a.Seq, b.Seq) }) {
 			message, err := queryMessage(ctx, tx, "WHERE m.id=? AND NOT m.deleted AND m.author_id IN (?,?)", message.ID, OperatorID, appAuthor.ID)
 			if errors.Is(err, ErrNotFound) {
 				continue
@@ -258,8 +260,11 @@ func (s *Store) AnswerQuestion(ctx context.Context, questionID string, heard []M
 				return err
 			}
 			if message.Author.ID == OperatorID && message.Action == nil {
-				written = append(written, message.Text)
-				message.Text = strings.TrimSpace(strings.Join(written, "\n"))
+				for _, file := range message.Attachments { // so that each stays with its words
+					message.Text = strings.TrimSpace(message.Text + " (" + file.Name + ")")
+				}
+				written, files = append(written, message.Text), append(files, message.Attachments...)
+				message.Text, message.Attachments = strings.TrimSpace(strings.Join(written, "\n")), files
 			} else if len(written) != 0 {
 				continue
 			}
@@ -283,8 +288,23 @@ func Continuing(blocking bool, parts []string) string {
 	return "The work waits for this."
 }
 
+// AnswersTo is what came of the question that a part waited for and of the
+// agents' later ones that held it too, as far as they are closed, the newest answer last.
+func (s *Store) AnswersTo(ctx context.Context, questionID, part string) (closed []QuestionCard, err error) {
+	asked, err := queryMessages(ctx, s.db, `JOIN messages first ON first.id=? AND first.channel_id=m.channel_id
+LEFT JOIN messages answer ON answer.id=json_extract(CAST(m.card AS TEXT),'$.answerMessageId')
+WHERE m.kind='question' AND m.seq>=first.seq ORDER BY coalesce(answer.seq,m.seq),m.seq`, questionID)
+	for _, question := range asked {
+		card := question.Card
+		if card.Answered != "" && (question.ID == questionID || card.AgentQuestion() && card.Blocking && (len(card.WaitingParts) == 0 || slices.Contains(card.WaitingParts, part))) {
+			closed = append(closed, *card.QuestionCard)
+		}
+	}
+	return closed, err
+}
+
 // WaitForAnswer makes a part wait for what its worker still asks the operator,
-// and returns the ID of its question, or "".
+// and returns the ID of its first question, or "".
 func (s *Store) WaitForAnswer(ctx context.Context, channelID, worker, part string) (on string, err error) {
 	err = s.write(ctx, func(tx *sql.Tx) error {
 		open, err := openQuestions(ctx, tx, channelID)
@@ -292,7 +312,7 @@ func (s *Store) WaitForAnswer(ctx context.Context, channelID, worker, part strin
 			if question.Author.ID != worker {
 				continue
 			}
-			on = question.ID
+			on = cmp.Or(on, question.ID)
 			question.Card.Blocking, question.Card.WaitingParts = true, []string{part}
 			question.Card.Continuing = Continuing(true, question.Card.WaitingParts)
 			err = errors.Join(err, saveQuestionCard(ctx, tx, question))
@@ -315,7 +335,7 @@ func (s *Store) CloseQuestion(ctx context.Context, questionID, note string) erro
 }
 
 func answerAgentQuestion(ctx context.Context, tx *sql.Tx, question, answer Message) error {
-	question.Card.AnswerMessageID, question.Card.Answered = answer.ID, cmp.Or(answer.Text, "See your message")
+	question.Card.AnswerMessageID, question.Card.Answered, question.Card.AnswerFiles = answer.ID, cmp.Or(answer.Text, "See your message"), answer.Attachments
 	return saveResolvedQuestion(ctx, tx, question)
 }
 

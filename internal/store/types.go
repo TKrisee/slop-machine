@@ -245,6 +245,7 @@ type QuestionCard struct {
 	Options         []QuestionOption `json:"options,omitempty"`
 	Answered        string           `json:"answered,omitempty"`
 	AnswerMessageID string           `json:"answerMessageId,omitempty"`
+	AnswerFiles     []Attachment     `json:"answerFiles,omitempty"` // that came with the answer
 	// Changes and CommitMessage carry the operator's uncommitted files a
 	// card asks about, and the Lead's message for the Commit choice.
 	Changes       []ChangedFile `json:"changes,omitempty"`
