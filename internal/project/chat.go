@@ -370,20 +370,19 @@ func (e *Engine) workerChat(ctx context.Context, projectID, member string) (stri
 	if err != nil {
 		return "", err
 	}
+	log, err := e.cfg.Store.ChatLog(ctx, projectID, member, "", 40)
+	if err != nil {
+		return "", err
+	}
 	pending, err := e.cfg.Store.PendingProjectInputs(ctx)
 	if err != nil {
 		return "", err
 	}
-	log, err := e.cfg.Store.ChatLog(ctx, projectID, member, "", 40)
-	if err != nil || len(log) == 0 {
-		return members, err
-	}
 	pending = slices.DeleteFunc(pending, func(message store.Message) bool { return message.TargetMemberID != member || isNonWorkInput(message) })
-	asked := ""
-	for _, message := range pending {
-		if at := slices.IndexFunc(log, func(said store.Message) bool { return said.ID == message.ID }); at >= 0 {
-			log[at] = e.quoted(ctx, projectID, log[at])
-		}
+	asked, waited := "", []string(nil)
+	for _, message := range pending { // there may be many newer ones
+		log = append(slices.DeleteFunc(log, func(said store.Message) bool { return said.ID == message.ID }), e.quoted(ctx, projectID, message))
+		waited = append(waited, fmt.Sprintf("#%d", message.Seq))
 		if message.Skill != "" {
 			_, request, err := e.invocation(ctx, message)
 			if err != nil {
@@ -395,8 +394,12 @@ func (e *Engine) workerChat(ctx context.Context, projectID, member string) (stri
 			return "", err
 		}
 	}
-	if len(pending) != 0 {
-		asked += "\nThe last of these waited for you. Take them into account, and answer the ones that need it with " + postTool + "."
+	if len(log) == 0 {
+		return members, nil
+	}
+	slices.SortFunc(log, func(a, b store.Message) int { return cmp.Compare(a.Seq, b.Seq) })
+	if len(waited) != 0 {
+		asked += "\nThese waited for you: " + strings.Join(waited, ", ") + ". Take them into account, and answer the ones that need it with " + postTool + "."
 	}
 	return members + "\nYou start now, so any stop or pause before this is over, whoever wrote that it holds.\nWritten to and by you before now:\n" +
 		e.chatLines(ctx, projectID, log, nil) + asked, nil

@@ -1209,6 +1209,41 @@ func TestAMessageSaysWhyTheLeadAnswersIt(t *testing.T) {
 	says(early, "")
 }
 
+// A message waits for its worker however much is written after it, also one that
+// is only a file.
+func TestNothingCrowdsOutAMessageThatWaits(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	f := newChatFixture(t)
+	worker := f.worker("p-main")
+	f.send("Make the door wider.", worker)
+	picture, err := f.cfg.Store.SaveAttachment(ctx, f.state.ChannelID, "door.png", "image/png", "image", imageFixturePNG(t))
+	handled(t, err)
+	_, err = f.cfg.Store.Send(ctx, store.SendInput{ClientID: "file", ChannelID: f.state.ChannelID, AttachmentIDs: []string{picture.ID}, TargetMemberID: worker})
+	handled(t, err)
+	for i := range 45 {
+		_, _, err := f.say(ctx, store.ChatPost{ProjectID: f.state.ProjectID, From: worker, Text: fmt.Sprintf("Step %d is done.", i)})
+		handled(t, err)
+	}
+	late := f.send("And red.", worker)
+	chat, err := f.workerChat(ctx, f.state.ProjectID, worker)
+	handled(t, err)
+	at := 0
+	for _, want := range []string{"Make the door wider.", f.cfg.Store.AttachmentPath(f.state.ProjectID, picture), "Step 44 is done.", "And red."} {
+		found := strings.Index(chat, want)
+		if found < at || strings.Count(chat, want) != 1 {
+			t.Errorf("%q is at %d, after %d", want, found, at)
+		}
+		at = max(at, found)
+	}
+	if want := fmt.Sprintf("#%d", late.Seq); strings.Count(chat, want) != 2 {
+		t.Errorf("it doesn't say that %s waited", want)
+	}
+	if left := f.waiting(); len(left) != 0 || t.Failed() {
+		t.Fatalf("%d messages still wait; the worker starts with %s", len(left), chat)
+	}
+}
+
 // The Reviewer can't get a message, and a command that explains is the Lead's.
 func TestTheLeadAnswersForWhoCannot(t *testing.T) {
 	t.Parallel()
