@@ -29,8 +29,9 @@ func run(m *testing.M) int {
 	}
 	defer os.RemoveAll(home)
 	config := filepath.Join(home, ".gitconfig")
-	identity := "[user]\n\tname = Slop Machine Test\n\temail = test@example.invalid\n"
-	if err := os.WriteFile(config, []byte(identity), 0o600); err != nil {
+	// Git tidies up by itself after a commit, while a test copies the repository.
+	settings := "[user]\n\tname = Slop Machine Test\n\temail = test@example.invalid\n[maintenance]\n\tauto = false\n[gc]\n\tauto = 0\n"
+	if err := os.WriteFile(config, []byte(settings), 0o600); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
