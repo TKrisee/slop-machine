@@ -353,9 +353,6 @@ func (h *helper) remove(ctx context.Context, attempt string) error {
 	if err == nil {
 		err = os.Remove(h.recordFile(attempt))
 	}
-	if err != nil {
-		slog.Warn("a folder whose work is over stays for now", "attempt", attempt, "error", err)
-	}
 	return err
 }
 
@@ -363,11 +360,13 @@ func (h *helper) remove(ctx context.Context, attempt string) error {
 var dropAgain = time.Minute
 
 // drop removes a folder whose work is over. On Windows a program of the agent's
-// may be in it for minutes after its last turn, so it is tried again later.
+// may be in it for minutes after its last turn, Codex itself for one, so it is
+// tried again later.
 func (h *helper) drop(ctx context.Context, _ *link.Peer, in attemptID) (none, error) {
 	ctx = context.WithoutCancel(ctx)
 	err := h.remove(ctx, in.Attempt)
 	if err != nil {
+		slog.Debug("a folder whose work is over is still in use", "attempt", in.Attempt, "error", err)
 		go func() {
 			for wait := dropAgain; ; wait *= 2 {
 				select {
@@ -375,9 +374,11 @@ func (h *helper) drop(ctx context.Context, _ *link.Peer, in attemptID) (none, er
 					return
 				case <-time.After(wait):
 				}
-				if h.remove(ctx, in.Attempt) == nil {
+				err := h.remove(ctx, in.Attempt)
+				if err == nil {
 					return
 				}
+				slog.Warn("a folder whose work is over stays for now", "attempt", in.Attempt, "error", err)
 			}
 		}()
 	}
@@ -464,7 +465,9 @@ func (h *helper) folder(ctx context.Context, from *link.Peer, in folderAt) (made
 	if err = errors.Join(err, ctx.Err()); err != nil { // the main computer may have given up meanwhile
 		clean := context.WithoutCancel(ctx)
 		if r.Tree.Path != "" {
-			_ = errors.Join(h.save(in.Attempt, r), h.remove(clean, in.Attempt))
+			if left := errors.Join(h.save(in.Attempt, r), h.remove(clean, in.Attempt)); left != nil {
+				slog.Warn("a folder that isn't needed stays for now", "attempt", in.Attempt, "error", left)
+			}
 		}
 		return made{}, err
 	}
