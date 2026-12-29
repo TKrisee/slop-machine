@@ -82,8 +82,12 @@ func Disk(path string) (DiskUsage, error) {
 	if err != nil {
 		return DiskUsage{}, err
 	}
-	return DiskUsage{Capacity: capacity, Free: free, Floor: max(20*GB, capacity/10)}, nil
+	return DiskUsage{Capacity: capacity, Free: free, Floor: automaticFloor(capacity)}, nil
 }
+
+// automaticFloor is 20 GB, or a tenth of a large disk, but never more than a
+// fifth: a small computer with a card of 32 GB would soon get no work.
+func automaticFloor(capacity uint64) uint64 { return min(max(20*GB, capacity/10), capacity/5) }
 
 // WithFreeFloor applies the operator's explicit floor to this volume.
 func (d DiskUsage) WithFreeFloor(gigabytes *int) DiskUsage {

@@ -186,7 +186,7 @@ export interface Settings {
   /** App-wide cost profile; projects may override it. */
   profile: ProfileName;
   profiles: Record<ProfileName, CostProfile>;
-  /** Free-space floor in GB; null or absent = automatic (10 % of the disk, at least 20 GB). */
+  /** Free-space floor in GB; null or absent = automatic (20 GB, or a tenth of a large disk, but never more than a fifth). */
   freeFloorGB?: number | null;
   /** Preferred local port (default 47800); used from the next start. */
   port: number;

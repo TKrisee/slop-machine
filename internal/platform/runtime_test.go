@@ -29,7 +29,7 @@ func TestDiskUsesExistingAncestorForPendingDataPath(t *testing.T) {
 	if err != nil {
 		t.Skipf("disk capacity unavailable on this platform: %v", err)
 	}
-	if actual.Capacity == 0 || actual.Free > actual.Capacity || actual.Floor != max(20*GB, actual.Capacity/10) {
+	if actual.Capacity == 0 || actual.Free > actual.Capacity || actual.Floor != automaticFloor(actual.Capacity) {
 		t.Fatalf("wrong volume floor: %+v", actual)
 	}
 	gb := 10
@@ -38,6 +38,14 @@ func TestDiskUsesExistingAncestorForPendingDataPath(t *testing.T) {
 	}
 	if automatic := actual.WithFreeFloor(nil); automatic != actual {
 		t.Fatalf("automatic floor changed: %+v", automatic)
+	}
+}
+
+func TestTheFloorLeavesASmallDiskRoomForWork(t *testing.T) {
+	for capacity, want := range map[uint64]uint64{30 * GB: 6 * GB, 128 * GB: 20 * GB, 1000 * GB: 100 * GB} {
+		if floor := automaticFloor(capacity); floor != want {
+			t.Errorf("a disk of %d GB keeps %d GB free, want %d", capacity/GB, floor/GB, want/GB)
+		}
 	}
 }
 
