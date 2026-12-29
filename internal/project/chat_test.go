@@ -1140,6 +1140,10 @@ func TestAReplyGoesToWhoWroteTheMessage(t *testing.T) {
 			t.Errorf("with the @ %t it goes to %s: %v", ping, f.state.addressee(reply), err)
 		}
 	}
+	skill, err := f.cfg.Store.Send(t.Context(), store.SendInput{ClientID: "skill", ChannelID: f.state.ChannelID, Skill: "correct", ReplyTo: shown.ID, Ping: true})
+	if err != nil || f.state.addressee(skill) != leadID(f.state.ProjectID) {
+		t.Errorf("a skill goes to %s: %v", f.state.addressee(skill), err)
+	}
 }
 
 func TestATagGoesToThatAgentAlone(t *testing.T) {
