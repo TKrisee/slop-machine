@@ -132,9 +132,19 @@ func ownFolder(root, path string) (bool, error) {
 	return true, nil
 }
 
-// ValidateWarmFolders accepts folders Git ignores in the project.
+// ValidateWarmFolders accepts folders in the project that Git ignores, none of
+// them inside another one.
 func (m *Manager) ValidateWarmFolders(ctx context.Context, project Project, folders []store.WarmFolder) error {
-	for _, folder := range folders {
+	for i, folder := range folders {
+		if !store.RepoPath(folder.Path) {
+			return fmt.Errorf("%w: warm folder %q must be a relative path outside Git's own files", ErrUnsafe, folder.Path)
+		}
+		for _, other := range folders[:i] {
+			a, b := strings.ToLower(folder.Path), strings.ToLower(other.Path)
+			if platform.Inside(a, b) || platform.Inside(b, a) {
+				return fmt.Errorf("%w: warm folder %s is inside %s, or the same", ErrUnsafe, folder.Path, other.Path)
+			}
+		}
 		if _, err := m.git(ctx, project.Folder, nil, "check-ignore", "--quiet", "--", folder.Path+"/"); err != nil {
 			if exitCode(err, 1) {
 				return fmt.Errorf("%w: warm folder %s must be Git-ignored", ErrUnsafe, folder.Path)

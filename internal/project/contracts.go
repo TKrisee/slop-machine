@@ -344,11 +344,6 @@ func absent(value *string) bool {
 // milestones, but none of this one may need them. Coverage and wording are the
 // Lead's call.
 func validatePlan(next plan, previous *plan, expected milestone, later ...milestone) error {
-	if next.Workspace != nil {
-		if err := validateWarmFolders(next.Workspace.Folders); err != nil {
-			return err
-		}
-	}
 	if next.Milestone.Number != expected.Number {
 		return fmt.Errorf("plan must be for roadmap milestone %d", expected.Number)
 	}

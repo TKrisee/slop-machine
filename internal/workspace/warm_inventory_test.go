@@ -7,7 +7,33 @@ import (
 	"testing"
 
 	"github.com/TKrisee/slop-machine/internal/gittest"
+	"github.com/TKrisee/slop-machine/internal/store"
 )
+
+// A plan names folders to copy along: ones that Git ignores, inside the project
+// and none in another.
+func TestWarmFoldersOfAPlan(t *testing.T) {
+	t.Parallel()
+	m, root := testManager(t)
+	project, err := m.Create(t.Context(), filepath.Join(root, "project"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	gittest.Write(t, project.Folder, ".gitignore", "cache/\nweb/built/\n")
+	for _, test := range []struct {
+		paths []string
+		fits  bool
+	}{{[]string{"cache", "web/built"}, true}, {[]string{"cache/a", "cache/ab"}, true}, {[]string{"src"}, false}, {[]string{"../cache"}, false},
+		{[]string{"cache/.git"}, false}, {[]string{"cache", "Cache"}, false}, {[]string{"cache/a", "cache"}, false}} {
+		var folders []store.WarmFolder
+		for _, path := range test.paths {
+			folders = append(folders, store.WarmFolder{Path: path})
+		}
+		if err := m.ValidateWarmFolders(t.Context(), project, folders); (err == nil) != test.fits {
+			t.Errorf("%q: %v", test.paths, err)
+		}
+	}
+}
 
 func TestWarmInventoryListsIgnoredFolders(t *testing.T) {
 	t.Parallel()
