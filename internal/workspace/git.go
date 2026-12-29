@@ -193,7 +193,7 @@ func execGit(ctx context.Context, dir string, run gitRun, args ...string) (out [
 			return append(capture.Bytes(), []byte("\n[patch truncated]")...), nil
 		}
 		if err != nil {
-			err = failedGit(args, diagnostics.String(), err)
+			err = failedGit(ctx, args, diagnostics.String(), err)
 		}
 		return capture.Bytes(), err
 	}
@@ -210,12 +210,17 @@ func execGit(ctx context.Context, dir string, run gitRun, args ...string) (out [
 		if diagnostics.Len() == 0 {
 			diagnostics.Write(out)
 		}
-		return out, failedGit(args, diagnostics.String(), err)
+		return out, failedGit(ctx, args, diagnostics.String(), err)
 	}
 	return out, nil
 }
 
-func failedGit(args []string, detail string, err error) error {
+// failedGit is a Git command's error. What a stopped one reports is no answer:
+// on Windows it is always 1, which a merge also reports for a conflict.
+func failedGit(ctx context.Context, args []string, detail string, err error) error {
+	if ctx.Err() != nil {
+		err = ctx.Err()
+	}
 	return &gitError{args: args, detail: strings.TrimSpace(detail), err: err}
 }
 
