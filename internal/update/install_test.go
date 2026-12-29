@@ -2,10 +2,12 @@ package update
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -131,6 +133,29 @@ func TestTheOnlyCopyOfTheAppIsNotTidiedAway(t *testing.T) {
 	i.Tidy()
 	if _, err := os.Stat(i.room()); err == nil {
 		t.Fatal("what the update left is still there")
+	}
+}
+
+// On Linux the download has a script beside the program. An update replaces the
+// program, and the new version brings its script.
+func TestTheScriptBesideTheAppIsUpdatedToo(t *testing.T) {
+	folder := t.TempDir()
+	i := &Installer{Program: filepath.Join(folder, "Slop Machine.app", "Contents", "MacOS", "slop-machine")}
+	script, download := filepath.Join(filepath.Dir(i.app()), "open"), filepath.Join(i.room(), "new", "slop-machine")
+	files := map[string]string{i.Program: "", script: "# Opens Slop Machine", filepath.Join(download, "open"): "# Opens Slop Machine in a new way"}
+	for _, replaced := range []bool{false, true} { // the first download was never put in place
+		if replaced {
+			files[filepath.Join(i.room(), "old")] = ""
+		}
+		for name, text := range files {
+			if err := errors.Join(os.MkdirAll(filepath.Dir(name), 0o700), os.WriteFile(name, []byte(text), 0o700)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		i.Tidy()
+		if got, err := os.ReadFile(script); err != nil || strings.HasSuffix(string(got), "new way") != replaced {
+			t.Errorf("replaced %v: the script says %q, %v", replaced, got, err)
+		}
 	}
 }
 

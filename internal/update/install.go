@@ -1,6 +1,7 @@
 package update
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -271,11 +272,19 @@ func (i *Installer) PutBack() error {
 }
 
 // Tidy removes what an earlier update left. On Windows the old version can't go
-// while it still runs.
+// while it still runs. On Linux the script beside the program, which opens the
+// app, becomes the new version's too.
 func (i *Installer) Tidy() {
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	if i.now == nil || i.now.Step == "failed" {
+		_, replaced := os.Stat(filepath.Join(i.room(), "old"))
+		script, fresh := filepath.Join(filepath.Dir(i.app()), "open"), filepath.Join(i.room(), "new", "slop-machine", "open")
+		if ours, err := os.ReadFile(script); err == nil && replaced == nil && bytes.Contains(ours, []byte("Slop Machine")) {
+			if err := os.Rename(fresh, script); err != nil {
+				slog.Warn("the script that opens the app is still the old one", "error", err)
+			}
+		}
 		_ = i.clear()
 	}
 }

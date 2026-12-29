@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -356,9 +357,10 @@ func runWithOptions(ctx context.Context, dataDirectory string, noBrowser, enable
 		url := handler.LaunchURL()
 		if noBrowser {
 			printLink(url)
-			// packaging/linux/open waits for this.
-			_ = os.Stdout.Close()
-			os.Stdout, _ = os.OpenFile(os.DevNull, os.O_WRONLY, 0)
+			if runtime.GOOS == "linux" { // packaging/linux/open waits for this. On Windows it can be the log
+				_ = os.Stdout.Close()
+				os.Stdout, _ = os.OpenFile(os.DevNull, os.O_WRONLY, 0)
+			}
 		} else if err := openOnScreen(ctx, url); err != nil {
 			slog.Warn("could not open a browser", "error", err)
 			printLink(url)
