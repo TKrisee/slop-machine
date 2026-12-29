@@ -349,6 +349,10 @@ func gitReason(err error) string {
 // it, and only files the Lead can't judge are asked about. Then the delivery
 // runs again. Any other refusal is the milestone's work failing.
 func (e *Engine) settleRefusedDelivery(ctx context.Context, s *projectState, refused *workspace.DeliveryRefusedError) error {
+	if len(refused.Protected) != 0 && refused.Detail == "" {
+		_, err := e.pauseForPermission(ctx, s, &accessNeed{access: "protected_folders", what: strings.Join(refused.Protected, "\n")}, "")
+		return err
+	}
 	var changes []workspace.OperatorChange
 	if len(refused.Paths) != 0 {
 		var err error

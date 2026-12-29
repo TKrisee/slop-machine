@@ -69,7 +69,7 @@ func (e *Engine) heldParts(ctx context.Context, s *projectState) (held []string,
 		}
 	}
 	for _, parts := range waiting {
-		if len(parts) == 0 {
+		if len(parts) == 0 || slices.Contains(parts, "") {
 			return nil, true
 		}
 		for _, part := range s.Plan.Parts {

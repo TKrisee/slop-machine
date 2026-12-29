@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
 	"time"
@@ -145,4 +146,39 @@ func TestATouchedFileDoesntStopADelivery(t *testing.T) {
 	}
 	deliver(t, m, p, d)
 	expectFile(t, p.Folder, "milestone.txt", "checked\n")
+}
+
+// A delivery names the write-protected folders that it changes, and gets into
+// them only when it may. They stay protected.
+func TestADeliveryGetsIntoAProtectedFolderOnlyWhenItMay(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a folder can't be write-protected like this on Windows")
+	}
+	t.Parallel()
+	m, root := testManager(t)
+	folder := filepath.Join(root, "game")
+	gittest.Repo(t, folder, gittest.Files{"readme.txt": "operator\n", "art/wall.txt": "before\n", "art/other/roof.txt": "same\n"})
+	p := attach(t, m, folder)
+	d := prepareDelivery(t, m, p, p.InitialTip, integratePart(t, m, p, gittest.Files{"art/wall.txt": "checked\n", "art/new/door.txt": "checked\n"}))
+	art, other := filepath.Join(folder, "art"), filepath.Join(folder, "art", "other")
+	if err := errors.Join(os.Chmod(filepath.Join(art, "wall.txt"), 0o444), os.Chmod(other, 0o555), os.Chmod(art, 0o555)); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = errors.Join(os.Chmod(art, 0o755), os.Chmod(other, 0o755)) }()
+	var refused *DeliveryRefusedError
+	if err := m.CheckDelivery(t.Context(), p, d); !errors.As(err, &refused) || !slices.Equal(refused.Protected, []string{"art"}) {
+		t.Fatalf("the check says %+v", err)
+	}
+	expectFile(t, folder, "art/wall.txt", "before\n")
+	d.Open = refused.Protected
+	if err := m.Deliver(t.Context(), p, d); err != nil {
+		t.Fatal(err)
+	}
+	expectFile(t, folder, "art/wall.txt", "checked\n")
+	expectFile(t, folder, "art/new/door.txt", "checked\n")
+	for _, path := range []string{art, other} {
+		if info, err := os.Stat(path); err != nil || info.Mode().Perm()&0o200 != 0 {
+			t.Errorf("%s isn't protected any more: %v, %v", path, info.Mode(), err)
+		}
+	}
 }

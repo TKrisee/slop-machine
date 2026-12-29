@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -320,5 +321,57 @@ func TestRefusalAfterPuttingFilesAsideGoesToALeadRepair(t *testing.T) {
 	}
 	if body, _ := os.ReadFile(filepath.Join(folder, "Story.md")); string(body) != operatorStory {
 		t.Fatalf("Story.md did not come back: %q", body)
+	}
+}
+
+// Finished work gets into a write-protected folder only after Allow, and the
+// folder is protected again after it. Deny goes to the Lead.
+func TestADeliveryAsksBeforeItOpensAProtectedFolder(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a folder can't be write-protected like this on Windows")
+	}
+	t.Parallel()
+	for _, choice := range []string{"allow_permission", "decline_permission"} {
+		t.Run(choice, func(t *testing.T) {
+			t.Parallel()
+			ctx, allow := t.Context(), choice == "allow_permission"
+			e, s, lead := refusedDelivery(t, nil)
+			folder := s.Repository.Folder
+			if err := os.Chmod(folder, 0o555); err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = os.Chmod(folder, 0o755) }()
+			// Behind the card of a part of the next milestone it waits for its turn.
+			s.Wait = &operatorWait{Kind: waitAccess, CardID: "another", Payload: waitPayload{Question: "Another?", Parts: []string{"p-next"}}}
+			if err := e.execute(ctx, s); err != nil || s.Done || !e.parked(ctx, s) || s.Wait.CardID != "another" || len(openCards(t, e, s)) != 0 {
+				t.Fatalf("done=%v parked=%v wait=%+v err=%v", s.Done, e.parked(ctx, s), s.Wait, err)
+			}
+			s.Wait = nil
+			for range 2 { // it asks once
+				if err := e.execute(ctx, s); err != nil || s.Done || !e.parked(ctx, s) {
+					t.Fatalf("done=%v parked=%v err=%v", s.Done, e.parked(ctx, s), err)
+				}
+			}
+			cards := openCards(t, e, s)
+			if len(cards) != 1 || !strings.Contains(cards[0].Card.QuestionCard.Question, ": the project folder itself. Allow it?") {
+				t.Fatalf("want one card that names the folder: %+v", cards)
+			}
+			if _, err := os.Stat(filepath.Join(folder, "Guide.md")); err == nil {
+				t.Fatal("the work is there before the answer")
+			}
+			answerCard(t, e, s, cards[0], choice)
+			if err := e.execute(ctx, s); err != nil || s.Done != allow {
+				t.Fatalf("done=%v err=%v", s.Done, err)
+			}
+			if _, err := os.Stat(filepath.Join(folder, "Guide.md")); (err == nil) != allow {
+				t.Errorf("the work is there: %v", err == nil)
+			}
+			if info, err := os.Stat(folder); err != nil || info.Mode()&0o200 != 0 {
+				t.Errorf("the folder isn't protected any more: %v, %v", info.Mode(), err)
+			}
+			if !allow && (len(lead.other) != 1 || !strings.Contains(lead.other[0], "the project folder itself. Allow it?\": Deny")) {
+				t.Errorf("the Lead doesn't know: %q", lead.other)
+			}
+		})
 	}
 }

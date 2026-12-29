@@ -28,10 +28,12 @@ type deliveryIntent struct {
 	Check *checks.Result `json:",omitempty"`
 	// Aside are the operator's files in the delivery's way that go to Git's
 	// stash for it, and PutAside where they are there until bringBack pops
-	// them. Left holds the delivery.
+	// them. Left holds the delivery. Open names the write-protected folders that
+	// they let it into.
 	Aside    []string          `json:",omitempty"`
 	PutAside []workspace.Stash `json:",omitempty"`
 	Left     *leftFiles        `json:",omitempty"`
+	Open     []string          `json:",omitempty"`
 }
 
 // leftFiles are files in the delivery's way the operator chose to leave.
@@ -468,7 +470,8 @@ func (e *Engine) deliver(ctx context.Context, s *projectState) error {
 	}
 	// Git's own dry run in every folder before the first write.
 	refused := &workspace.DeliveryRefusedError{}
-	for _, m := range intent.Members {
+	for i := range intent.Members {
+		m := &intent.Members[i]
 		member, err := s.member(m.ID)
 		if err != nil {
 			return err
@@ -483,8 +486,12 @@ func (e *Engine) deliver(ctx context.Context, s *projectState) error {
 		case err != nil:
 			return err
 		}
+		if m.Candidate.Open = nil; folder != nil {
+			m.Candidate.Open = slices.Clone(folder.Protected) // it goes ahead once all of them are allowed
+		}
 	}
-	if len(refused.Paths) != 0 || refused.Detail != "" {
+	refused.Protected = slices.DeleteFunc(refused.Protected, func(name string) bool { return slices.Contains(intent.Open, name) })
+	if len(refused.Paths) != 0 || len(refused.Protected) != 0 || refused.Detail != "" {
 		return refused
 	}
 	if !started {

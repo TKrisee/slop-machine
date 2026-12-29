@@ -165,9 +165,9 @@ export function httpEngine() {
     },
     stopLaunch: (projectId: string) => command('/api/launch/stop', { projectId }),
     /** Brings the finished tasks into the project's own folder. `files` are the operator's unsaved ones in the way, and
-     * `programs` have the folder open: nothing happened then. With anyway the files named before are put aside for the update and back after it. */
+     * `programs` have the folder open, `protected` are write-protected folders that get something: nothing happened then. With anyway the protected ones are opened for it, and the files named before are put aside for the update and back after it. */
     async updateFolder(projectId: string, anyway: boolean, files: string[]) {
-      return post<{ files?: string[]; programs?: string[]; note?: string }>('/api/project/folder', { projectId, anyway, files });
+      return post<{ files?: string[]; programs?: string[]; protected?: string[]; note?: string }>('/api/project/folder', { projectId, anyway, files });
     },
     openFolder: (messageId: string) => command(`/api/messages/${messageId}/folder`),
     openInbox: (id: string) => command('/api/inbox', { id }),

@@ -116,6 +116,14 @@ func (e *Engine) accessWait(ctx context.Context, s *projectState, need *accessNe
 		}
 		what, grant.Kind, grant.Programs = all, "program", strings.Join(names, " ")
 		card.Assumption = "The app installs " + strings.Join(names, " and ") + " in its own folder. Nothing else on your computer changes."
+	case "protected_folders":
+		grant.Kind, grant.Folders = "folders", what
+		names := strings.Split(what, "\n")
+		if names[0] == "." {
+			names[0] = "the project folder itself"
+		}
+		card.Question = "Finished work has to go where your project is protected against changes: " + strings.Join(names, ", ") + ". Allow it?"
+		card.Assumption = "Allow turns the protection off for a moment, puts the work there and turns it on again. Deny leaves these folders as they are, and the lead looks for another way."
 	case "skill":
 		grant.Kind, grant.SkillName = "skillImport", need.server
 		wait.Kind = waitPersonalSkill
@@ -143,7 +151,7 @@ func (e *Engine) accessWait(ctx context.Context, s *projectState, need *accessNe
 		if on, err := e.cfg.Store.PermissionOn(ctx, grant); on || err != nil {
 			return nil, err
 		}
-		card.Question = "This project needs " + what + ". Allow it?"
+		card.Question = cmp.Or(card.Question, "This project needs "+what+". Allow it?")
 	}
 	card.Grant = grant
 	return wait, nil
@@ -172,7 +180,8 @@ func (e *Engine) pauseForPermission(ctx context.Context, s *projectState, cause 
 	if wait == nil || wait.Payload.Grant != s.Wait.Payload.Grant {
 		parts = &s.Wait.Payload.Later
 	}
-	if part != "" && !all && !slices.Contains(*parts, part) {
+	// The milestone itself, "", waits for its own card only behind another one.
+	if (part != "" || wait != nil && parts == &s.Wait.Payload.Later) && !all && !slices.Contains(*parts, part) {
 		*parts = append(*parts, part)
 	}
 	s.mu.Unlock()
@@ -206,8 +215,8 @@ func (e *Engine) showPermissionQuestion(ctx context.Context, s *projectState, wa
 	// One card per need and milestone: a need asked again reuses a Deny. A
 	// new card, keyed after the last one, asks again after an Allow whose
 	// setting is off again, and after a card that was closed unanswered.
-	need := fmt.Sprintf("access:%d:%s:%s:%s:%s:%s", s.Plan.Milestone.Number, grant.Kind, grant.ServerID, grant.Role, grant.ServerRevision, grant.SkillName+grant.Programs)
-	if grant.Programs != "" { // no switch in Settings: a new plan may ask again after a Deny
+	need := fmt.Sprintf("access:%d:%s:%s:%s:%s:%s", s.Plan.Milestone.Number, grant.Kind, grant.ServerID, grant.Role, grant.ServerRevision, grant.SkillName+grant.Programs+grant.Folders)
+	if grant.Programs+grant.Folders != "" { // no switch in Settings: a new plan may ask again after a Deny
 		need += fmt.Sprintf(":%d", s.Plan.Revision)
 	}
 	key := need
@@ -268,6 +277,9 @@ func (e *Engine) settleAccess(ctx context.Context, s *projectState, allowed bool
 		if programs := wait.Payload.Grant.Programs; programs != "" {
 			e.cfg.Programs.Allow(strings.Fields(programs)...)
 		}
+		if folders := wait.Payload.Grant.Folders; folders != "" && s.Delivery != nil {
+			s.Delivery.Open = append(s.Delivery.Open, strings.Split(folders, "\n")...)
+		}
 		return e.save(ctx, s, answers...)
 	}
 	card := wait.Payload
@@ -289,6 +301,9 @@ func (e *Engine) settleAccess(ctx context.Context, s *projectState, allowed bool
 			}
 		}
 		return err
+	}
+	if card.Grant.Folders != "" {
+		s.Delivery = nil // what the Lead plans now is delivered instead
 	}
 	cause := &workFailure{cause: errors.New(declined)}
 	handled, err := e.repairWorkFailure(ctx, s, cause)

@@ -63,7 +63,11 @@ func (e *Engine) UpdateFolder(ctx context.Context, projectID string, anyway bool
 			err = git.CheckDelivery(ctx, repo, delivery)
 		}
 		if folder := (*workspace.DeliveryRefusedError)(nil); errors.As(err, &folder) {
-			if len(folder.Paths) == 0 {
+			for _, path := range folder.Protected {
+				refused.Protected = append(refused.Protected, s.fileName(member, path))
+			}
+			delivery.Open = folder.Protected // it goes ahead once the customer has seen them all
+			if folder.Detail != "" {
 				return note("Git didn't let the app update your folder: " + folder.Detail)
 			}
 			for _, path := range folder.Paths {
@@ -80,8 +84,8 @@ func (e *Engine) UpdateFolder(ctx context.Context, projectID string, anyway bool
 	}
 	programs := e.programsIn(ctx, s)
 	unseen := func(file string) bool { return !slices.Contains(seen, file) } // saved since then, perhaps
-	if len(programs) != 0 && !anyway || slices.ContainsFunc(refused.Paths, unseen) {
-		return store.FolderUpdate{Files: refused.Paths, Programs: programs}, nil
+	if len(programs) != 0 && !anyway || slices.ContainsFunc(slices.Concat(refused.Paths, refused.Protected), unseen) {
+		return store.FolderUpdate{Files: refused.Paths, Programs: programs, Protected: refused.Protected}, nil
 	}
 	stashes, err := e.saveOperatorChanges(ctx, s, "stash", refused.Paths, asideForUpdate)
 	for _, member := range s.Members {

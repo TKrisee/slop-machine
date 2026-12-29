@@ -151,13 +151,14 @@ function FolderBehind({ engine, project: p }: { engine: Engine; project: Project
   const [busy, setBusy] = useState(false);
   const [files, setFiles] = useState<string[]>([]);
   const [programs, setPrograms] = useState<string[]>([]);
+  const [closed, setClosed] = useState<string[]>([]);
   const [note, setNote] = useState('');
-  const asked = files.length > 0 || programs.length > 0;
+  const asked = files.length > 0 || programs.length > 0 || closed.length > 0;
   const update = async (anyway: boolean) => {
     setBusy(true); setNote('');
     try {
-      const came = await engine.updateFolder(p.id, anyway, files);
-      setFiles(came.files ?? []); setPrograms(came.programs ?? []); setNote(came.note ?? '');
+      const came = await engine.updateFolder(p.id, anyway, [...files, ...closed]);
+      setFiles(came.files ?? []); setPrograms(came.programs ?? []); setClosed(came.protected ?? []); setNote(came.note ?? '');
     } catch (error) { setNote(error instanceof Error ? error.message : 'Could not update your folder'); }
     setBusy(false);
   };
@@ -166,9 +167,11 @@ function FolderBehind({ engine, project: p }: { engine: Engine; project: Project
     {files.length > 0 && <><p>You changed these files yourself and didn’t save them in Git. They can be put aside for the update and put back after it.</p>
       <ul>{files.map(file => <li key={file}>{file}</li>)}</ul></>}
     {programs.length > 0 && <p>The project is open in {programs.join(', ')}. Save your work there first, because the update changes files under it.</p>}
+    {closed.length > 0 && <><p>These folders are protected against changes. The update turns that off for a moment, and on again right after.</p>
+      <ul>{closed.map(folder => <li key={folder}>{folder === '.' ? 'The project folder itself' : folder}</li>)}</ul></>}
     <div class="answer-row"><button type="button" class="btn" aria-busy={busy} disabled={busy} onClick={() => void update(asked)}>
-      {busy && <i class="spin"></i>}{files.length > 0 ? 'Put mine aside and update' : asked ? 'Update anyway' : 'Update my folder'}</button>
-      {asked && <button type="button" class="btn" disabled={busy} onClick={() => { setFiles([]); setPrograms([]); }}>Cancel</button>}</div>
+      {busy && <i class="spin"></i>}{files.length > 0 ? 'Put mine aside and update' : closed.length > 0 ? 'Allow and update' : asked ? 'Update anyway' : 'Update my folder'}</button>
+      {asked && <button type="button" class="btn" disabled={busy} onClick={() => { setFiles([]); setPrograms([]); setClosed([]); }}>Cancel</button>}</div>
     {note && <p role="status">{note}</p>}
   </div>;
 }

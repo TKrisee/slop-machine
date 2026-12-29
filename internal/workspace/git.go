@@ -82,6 +82,7 @@ type Delivery struct {
 	Tip       string
 	Candidate string
 	Children  []ChildDelivery `json:"children,omitempty"`
+	Open      []string        `json:"open,omitempty"` // write-protected folders that the operator lets it into
 }
 
 var gitVersion = regexp.MustCompile(`\d+\.\d+`)

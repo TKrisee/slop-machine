@@ -2,7 +2,14 @@ package workspace
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"maps"
+	"os"
+	"path"
+	"path/filepath"
+	"runtime"
+	"slices"
 )
 
 // ChildDelivery is a submodule's part of a delivery. Parent == Candidate
@@ -164,6 +171,7 @@ func (m *Manager) isAncestor(ctx context.Context, folder, commit, tip string) bo
 // first, with `git merge --ff-only`, so Git refuses rather than overwrite
 // anything. Running it again after a crash finishes what is left.
 func (m *Manager) Deliver(ctx context.Context, project Project, d Delivery) error {
+	defer open(project.Folder, d.Open)()
 	for _, mv := range d.moves(project) {
 		tip, done := m.at(ctx, mv)
 		if done {
@@ -192,4 +200,51 @@ func (m *Manager) fastForward(ctx context.Context, mv move) error {
 		return refused
 	}
 	return err
+}
+
+// protected lists the write-protected folders in which the move has something
+// to write, relative to the repository. On Windows the mark on a folder stops
+// nobody.
+func (m *Manager) protected(ctx context.Context, mv move) []string {
+	files, err := m.ChangedFiles(ctx, Project{Folder: mv.repo.Folder}, mv.ref, mv.to)
+	if err != nil || runtime.GOOS == "windows" {
+		return nil // Git says itself what is wrong
+	}
+	found := map[string]bool{}
+	for _, file := range files {
+		if slices.ContainsFunc(mv.repo.Submodules, func(sub Submodule) bool { return sub.Path == file }) {
+			continue // it moves by itself
+		}
+		folder := path.Dir(file)
+		info, err := os.Lstat(filepath.Join(mv.repo.Folder, folder))
+		for errors.Is(err, os.ErrNotExist) && folder != "." { // Git makes it in the one above
+			folder = path.Dir(folder)
+			info, err = os.Lstat(filepath.Join(mv.repo.Folder, folder))
+		}
+		if err == nil && info.IsDir() && info.Mode()&0o200 == 0 {
+			found[folder] = true
+		}
+	}
+	return slices.Sorted(maps.Keys(found))
+}
+
+// open lets Git write in these protected folders of a project, and returns what
+// protects them again. It never leaves the project, whatever a move puts there.
+func open(project string, folders []string) (protect func()) {
+	root, err := os.OpenRoot(project)
+	if err != nil {
+		return func() {} // Git says itself what is wrong
+	}
+	change := func(mode func(os.FileMode) os.FileMode) {
+		for _, folder := range folders {
+			if info, err := root.Lstat(folder); err == nil && info.IsDir() { // the move can have put something else there
+				_ = root.Chmod(folder, mode(info.Mode()))
+			}
+		}
+	}
+	change(func(mode os.FileMode) os.FileMode { return mode | 0o200 })
+	return func() {
+		change(func(mode os.FileMode) os.FileMode { return mode &^ 0o200 })
+		_ = root.Close()
+	}
 }

@@ -6,9 +6,9 @@ import (
 )
 
 // engineAction reports whether the card records consent only: the engine
-// copies the skill or installs the programs.
+// copies the skill, installs the programs or opens the folders.
 func (req PermissionRequest) engineAction() bool {
-	return req.Kind == "skillImport" || req.Kind == "program"
+	return req.Kind == "skillImport" || req.Kind == "program" || req.Kind == "folders"
 }
 
 // Project settings require no agent turn.

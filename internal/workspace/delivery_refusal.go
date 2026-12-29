@@ -10,10 +10,12 @@ import (
 // DeliveryRefusedError names the files Git itself refused to overwrite while
 // bringing a checked milestone into the operator's folder. Paths are relative
 // to the parent checkout, including the prefix of a submodule.
-// Detail is git-lfs's own refusal when large files are missing.
+// Detail is git-lfs's own refusal when large files are missing. Protected are
+// the write-protected folders that would get something new, "." for the project's
+// own.
 type DeliveryRefusedError struct {
-	Paths  []string
-	Detail string `json:",omitempty"`
+	Paths, Protected []string
+	Detail           string `json:",omitempty"`
 }
 
 func (e *DeliveryRefusedError) Error() string {
@@ -29,6 +31,9 @@ func (*DeliveryRefusedError) Unwrap() error { return ErrPending }
 func (e *DeliveryRefusedError) AddFolder(folder string, other *DeliveryRefusedError) {
 	for _, name := range other.Paths {
 		e.Paths = append(e.Paths, folder+"/"+name)
+	}
+	for _, name := range other.Protected {
+		e.Protected = append(e.Protected, path.Join(folder, name))
 	}
 	if other.Detail != "" {
 		e.Detail = strings.TrimSpace(e.Detail + " " + folder + ": " + other.Detail)
@@ -51,8 +56,11 @@ func (m *Manager) CheckDelivery(ctx context.Context, p Project, d Delivery) erro
 		if err := m.rehearse(ctx, mv, tip, refused); err != nil {
 			return branchError(mv.path, err)
 		}
+		for _, folder := range m.protected(ctx, mv) {
+			refused.Protected = append(refused.Protected, path.Join(mv.path, folder))
+		}
 	}
-	if len(refused.Paths) != 0 || refused.Detail != "" {
+	if len(refused.Paths) != 0 || len(refused.Protected) != 0 || refused.Detail != "" {
 		return refused
 	}
 	return nil

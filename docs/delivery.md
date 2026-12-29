@@ -24,6 +24,7 @@ Agents work from commits only. Before each milestone the lead looks at the files
 When a milestone passes its checks and the lead's review, Slop Machine brings it into the branch you have checked out with a plain Git fast-forward:
 
 - Uncommitted files stay as long as Git doesn't have to overwrite them.
+- If finished work has to go into a folder that is protected against changes, a card names it and asks. **Allow** turns the protection off for a moment, puts the work there and turns it on again. **Deny** leaves the folder as it is, and the lead looks for another way.
 - If Git refuses because of your uncommitted files, the lead judges exactly those files, as above. It commits real work and re-applies the milestone on top. It stashes leftovers and brings them back right after. When it isn't sure, it asks the same question. If your stashed files clash with the milestone, Git keeps them in its stash and the chat names the stash.
 - Any other refusal from Git goes to the lead as failed work, with Git's message. There is no "try again" card.
 - If your branch moved meanwhile, Slop Machine puts the milestone on its newest commit right before the delivery and runs the check once more. In a project with several folders, a folder the milestone didn't change is checked as you have it now. If the work no longer fits, it goes to the lead like any failed work, and the milestone starts over on your new branch.

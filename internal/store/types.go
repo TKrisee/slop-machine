@@ -61,12 +61,13 @@ type Project struct {
 }
 
 // FolderUpdate is what came of bringing the finished work into the project's
-// folder. Files are the customer's own that are in the way, and Programs have
-// the folder open.
+// folder. Files are the customer's own that are in the way, Programs have the
+// folder open, and Protected are write-protected folders that get something.
 type FolderUpdate struct {
-	Files    []string `json:"files,omitempty"`
-	Programs []string `json:"programs,omitempty"`
-	Note     string   `json:"note,omitempty"`
+	Files     []string `json:"files,omitempty"`
+	Programs  []string `json:"programs,omitempty"`
+	Protected []string `json:"protected,omitempty"`
+	Note      string   `json:"note,omitempty"`
 }
 
 // RemoveBackupBranch is the one local branch where Remove saves an imported
