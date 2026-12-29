@@ -66,11 +66,12 @@ export function ShopLive({ s, go }: { s: Snapshot; go: (id: string) => void }) {
       {s.projects.length === 0 && <p class="pm">No projects are running.</p>}
       {s.projects.map(p => {
         const ps = s.parts.filter(x => x.projectId === p.id);
-        const merged = ps.filter(x => x.status === 'merged').length;
-        return <div class="part" style="cursor:pointer" onClick={() => go(`project:${p.id}`)}>
+        const { done, all, percent } = partsDone(ps);
+        const chat = s.channels.find(c => c.projectId === p.id && c.kind === 'project');
+        return <div class="part" style="cursor:pointer" onClick={() => chat && go(chat.id)}>
           <div class="pt"><span class={`dot ${projectDot(p.status)}`}></span>{p.name}<span class={`pill ${p.status === 'done' ? 'ok' : p.status === 'running' ? 'acc' : 'men'}`}>{p.status === 'done' ? p.milestone ? 'done' : 'ready' : p.status === 'running' ? p.milestone ? `M${p.milestone.index}` : 'new' : p.status}</span></div>
-          <div class="pm">{ps.length ? `${p.statusText.replace(/\.$/, '')}, ${merged} of ${ps.length} parts done` : p.statusText}</div>
-          {ps.length > 0 && <div class="bar"><i style={`width:${Math.round(merged / ps.length * 100)}%`}></i></div>}
+          <div class="pm">{all ? `${p.statusText.replace(/\.$/, '')}, ${done} of ${all} parts done` : p.statusText}</div>
+          {all > 0 && <div class="bar"><i style={`width:${percent}%`}></i></div>}
         </div>;
       })}
       <Usage s={s} />
