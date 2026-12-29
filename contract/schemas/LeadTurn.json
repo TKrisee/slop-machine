@@ -476,8 +476,7 @@
                       },
                       "timeout_s": {
                         "type": "integer",
-                        "minimum": 10,
-                        "maximum": 3600
+                        "description": "10 to 3600 seconds. What takes more than an hour is split over several parts, each with its own check"
                       }
                     }
                   },

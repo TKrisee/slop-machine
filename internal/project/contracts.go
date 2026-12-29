@@ -523,6 +523,9 @@ func validateCheck(check checkSpec) error {
 	if strings.TrimSpace(check.Command) == "" {
 		return fmt.Errorf("check needs a command")
 	}
+	if check.Timeout < 10 || check.Timeout > 3600 {
+		return fmt.Errorf("its check can have 10 to 3600 seconds, not %d: split what takes longer over several parts", check.Timeout)
+	}
 	return nil
 }
 

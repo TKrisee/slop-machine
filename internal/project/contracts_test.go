@@ -1,10 +1,12 @@
 package project
 
 import (
+	"io/fs"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/TKrisee/slop-machine/contract/schemas"
 	"github.com/TKrisee/slop-machine/internal/bench"
 	"github.com/TKrisee/slop-machine/internal/costprofile"
 	"github.com/TKrisee/slop-machine/internal/store"
@@ -48,6 +50,32 @@ func TestPlanValidationAndParallelReadiness(t *testing.T) {
 	p.Parts[0].Dependencies = []string{"p-tests"}
 	if err := validatePlan(p, nil, target); err == nil || !strings.Contains(err.Error(), "cycle") {
 		t.Fatalf("cycle accepted: %v", err)
+	}
+}
+
+// A provider that writes its answer by the schema can't write more than a limit
+// in it says: of 10800 seconds it was 1080 that came. So the app says no.
+func TestTheLeadHearsThatACheckIsTooLong(t *testing.T) {
+	t.Parallel()
+	p, target := initialPlan()
+	p.Parts[0].Check.Timeout = 3 * 3600
+	if err := validatePlan(p, nil, target); err == nil || !strings.Contains(err.Error(), "part p-main: its check can have 10 to 3600 seconds, not 10800") {
+		t.Fatalf("the Lead hears %v", err)
+	}
+	files, err := fs.ReadDir(schemas.Files, ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range files {
+		data, err := fs.ReadFile(schemas.Files, file.Name())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, limit := range []string{"maximum", "maxLength", "maxItems"} {
+			if strings.Contains(string(data), `"`+limit+`"`) {
+				t.Errorf("%s cuts an answer off with %s", file.Name(), limit)
+			}
+		}
 	}
 }
 
