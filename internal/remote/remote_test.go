@@ -1064,9 +1064,10 @@ func TestAFolderThatIsStillInUseGoesLater(t *testing.T) {
 	if err := errors.Join(file.Close(), os.Chmod(inUse, 0o700)); err != nil {
 		t.Fatal(err)
 	}
-	eventually(t, "the folder is gone", func() bool {
+	eventually(t, "the folder is gone, and what was noted about it", func() bool {
 		_, err := os.Stat(tree.Path)
-		return os.IsNotExist(err)
+		noted, _ := filepath.Glob(filepath.Join(o.helper.cfg.Data, "helping", "jobs", "*.json"))
+		return os.IsNotExist(err) && len(noted) == 0
 	})
 }
 
