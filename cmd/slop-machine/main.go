@@ -271,6 +271,7 @@ func runWithOptions(ctx context.Context, dataDirectory string, noBrowser, enable
 			config.OnTheWay = agents.engine.OnTheWay
 			config.Returned = agents.engine.LookOnline
 			config.Computers = agents.computers
+			config.ServerTools = agents.bench.ServerTools // with those that the app gets
 			config.BackUp, chosen = agents.backups.Now, agents.backups.Chosen
 			config.Beginning = agents.beginning
 			agents.beginning.Restart = func() { fromBackup.Store(true); quit() }

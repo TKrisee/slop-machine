@@ -2,14 +2,33 @@
 
 Paste a standard `mcpServers` JSON object in **Settings** > **MCP servers**. Each server needs its own name of 1–64 letters, digits, dashes or underscores.
 
-- A command-line server has `command`, `args` and `env`. Put its secrets in `env`. The server also gets the app's own environment. `command` and `args` can use only `$HOME`, `$PATH`, `$TMPDIR`, `$LANG` and `$LC_ALL` from it (also as `${HOME}`). Any other variable, or an unset one, stops the server from starting, so no secret shows in the process list. `env` values are used exactly as written.
+- A command-line server has `command`, `args` and `env`. In place of a program's name, `command` can be a package from npm or PyPI, such as `npm:@playwright/mcp@0.0.88`. The app then [gets the package itself](#servers-the-app-gets-itself). Put its secrets in `env`. On the main computer the server also gets the app's own environment. `command` and `args` can use only `$HOME`, `$PATH`, `$TMPDIR`, `$LANG` and `$LC_ALL` from it (also as `${HOME}`). Any other variable, or an unset one, stops the server from starting, so no secret shows in the process list. `env` values are used exactly as written.
 - A web server has an `http` or `https` `url` and optional `headers`. Put its secrets in `headers`.
 - When you edit a server, a secret you leave out keeps its value. Changing its command, arguments or URL needs every secret again, switches the server off in every project and forgets what you decided about its tools.
 - For a web server without headers, **Check sign-in** finds out how it signs in. When it uses OAuth, **Sign in** appears. This needs a server that supports discovery and client registration.
 - GitHub's server (`https://api.githubcopilot.com/mcp/`) signs in through the Slop Machine MCP GitHub App: press **Sign in** and enter the code on GitHub. **Choose repos** installs the app on your account or organization. Agents' GitHub tools are read-only.
 - When a sign-in runs out, the Shop shows "MCP sign-in required".
 
-A new server is off in every project. Switch it on in the project's settings, for the lead, the workers or both. A command-line server runs with your normal permissions and can write outside the project. A web server's tools can change data in that service. The project's chat then tells the lead, which gives you a new start card or changes the plan when the server matters for the work. When your request names a tool or service the lead can't use yet, the lead looks on the web for how agents can use it. A card in the chat then tells you step by step what to set up, or you go on without it. For an MCP server you don't have to report back. Once it is in the list, and signed in where it needs that, the card has an **Allow** button that switches it on in the project, for the lead and the workers. A server that was only switched off needs nothing but that press. The lead hears it and goes on. When a worker finds out during its work that it needs a server that is off, a card asks you too, and the worker goes on where it stopped. The lead also hears it when a server can't be used any more, because you switched it off or removed it, or its sign-in ran out, and asks again if the work needs it.
+A new server is off in every project. Switch it on in the project's settings, for the lead, the workers or both. On the main computer, a command-line server runs with your normal permissions and can write outside the project, unless the app got it itself. A web server's tools can change data in that service. The project's chat then tells the lead, which gives you a new start card or changes the plan when the server matters for the work. When your request names a tool or service the lead can't use yet, the lead looks on the web for how agents can use it. A card in the chat then tells you step by step what to set up, or you go on without it. For an MCP server you don't have to report back. Once it is in the list, and signed in where it needs that, the card has an **Allow** button that switches it on in the project, for the lead and the workers. A server that was only switched off needs nothing but that press. The lead hears it and goes on. When a worker finds out during its work that it needs a server that is off, a card asks you too, and the worker goes on where it stopped. The lead also hears it when a server can't be used any more, because you switched it off or removed it, or its sign-in ran out, and asks again if the work needs it.
+
+## Servers the app gets itself
+
+Many MCP servers are packages on npm or PyPI, and most of those need no key. You don't have to set these up. When the lead or a worker finds that the work needs one, a card asks you, such as "This project needs a browser for the agents (playwright). Allow it?", and names the package. After **Allow** the app gets it, starts it wherever an agent works with it, and lists it in **Settings** > **MCP servers**, where you can remove it. It starts at **Ask first**.
+
+Such a server can read files and use the internet, but it can write only in the copy of the project it is used for and in the few places that [agents' commands](safety.md#commands-outside-the-sandbox) can. For the lead it runs in a folder of its own. It gets the `PATH` but nothing else from your environment, and a home folder of its own unless the access level is High or Full. At the access level Full it can write everywhere, like everything agents start. When you change the level, a server that is running keeps what it could do until that agent's session ends.
+
+When Node.js or uv is missing, which run these packages, the app installs it in its own folder, as it does with other [missing programs](settings.md#missing-programs).
+
+## On your other computers
+
+With [several computers](computers.md#several-computers), you set a server up once, on the main one. What you chose for it in a project counts everywhere, and the cards are in the project's chat as always.
+
+- The main computer makes the calls to a **web server** for all agents. Its address, keys and sign-in stay there.
+- A **command-line server** starts on the computer where the agent works, so it can use the programs there. The other computer gets the command and the keys for it from the main one each time it starts, and doesn't save them. There it has the limits described above, by that computer's access level, also when you pasted it yourself. A program that its command needs is installed if the app [can do that](settings.md#missing-programs).
+
+A command with a path that exists only on the main computer can't start on another one, and neither can a server for another system. A task that needs such a server then goes to a computer where it does start. **Settings** > **Computers** says which servers don't start on a computer. The app tries again after an hour, or when that computer connects again or gets another access level.
+
+When you set a command-line server up under the same name on the other computer's own page, the agents there use that one instead.
 
 ## Which tools agents may use
 
@@ -35,7 +54,7 @@ You can also decide beforehand: in the project's settings, press a server's name
 
 Switching a server off, changing it or removing it also reaches the agents that are working, on other computers too: their next call to it is refused, and they go on without it. A call that is already running finishes. A server that was off when an agent started reaches it only in its next session.
 
-A server that doesn't answer within 15 seconds when an agent starts is left out for that agent, which works on with its other tools.
+A server that doesn't answer within 15 seconds when an agent starts is left out for that agent, which works on with its other tools. A command-line server that a task can't do without gets up to five minutes, because it may have to be downloaded first.
 
 Slop Machine is the only MCP server agents talk to. It calls your servers for them and keeps the secrets and sign-ins itself, in your system's credential store (the macOS Keychain, the Linux Secret Service or the Windows Credential Manager). A tool whose description or answer contains a stored secret is withheld. A Linux computer that has none, as most without a desktop, keeps them in the file `secrets.json` in the app's data folder. When the app can't read the store, the servers show as locked.
 
@@ -43,7 +62,7 @@ On macOS only Slop Machine itself can read what it saved. When any other program
 
 ## A browser for the agents
 
-With Playwright's server, the workers and the Tester can open a project's pages in a browser, click and look at them. It needs Node.js 20 or newer and Chrome. Paste this in **Settings** > **MCP servers**, and switch the server on for the workers in the project's settings:
+With Playwright's server, the workers and the Tester can open a project's pages in a browser, click and look at them. It needs Node.js 20 or newer and Chrome. When the work needs a browser, the lead can ask you for it, and one press on the card is enough. You can also paste this in **Settings** > **MCP servers**, and switch the server on for the workers in the project's settings:
 
 ```json
 {
@@ -55,5 +74,7 @@ With Playwright's server, the workers and the Tester can open a project's pages 
   }
 }
 ```
+
+When one of your other computers is a Mac, add `"--no-sandbox"` to `args`: macOS doesn't let Chrome set up its own protection inside the app's.
 
 A project you have just imported has no server on yet, so its Tester works without a browser and says that it couldn't look at the pages.

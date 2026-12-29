@@ -59,6 +59,8 @@ type ComputerNow struct {
 	Busy     *Busy             `json:"busy,omitempty"`     // nil until it is measured
 	Work     []Work            `json:"work,omitempty"`
 	Trying   []string          `json:"trying,omitempty"` // the projects, by ID, that it finds out about now
+	// NoServers are the names of the MCP servers that don't start there.
+	NoServers []string `json:"noServers,omitempty"`
 }
 
 // The states of a computer.

@@ -693,7 +693,7 @@ func (h *helper) openSeat(ctx context.Context, j *job, in open, _ func(any) erro
 	if err != nil {
 		return opened{}, err
 	}
-	seat := bench.Seat{Role: in.Role, Model: in.Model, Effort: in.Effort, Avoid: in.Avoid, Tries: in.Tries, Image: in.Image, Chat: chat, Tools: in.Tools}
+	seat := bench.Seat{Role: in.Role, Model: in.Model, Effort: in.Effort, Avoid: in.Avoid, Tries: in.Tries, Image: in.Image, Chat: chat, Tools: in.Tools, Needs: in.Needs}
 	for _, one := range in.Skills {
 		seat.Given = append(seat.Given, skills.Skill{Name: one.Name, Path: one.Path})
 	}
@@ -702,15 +702,33 @@ func (h *helper) openSeat(ctx context.Context, j *job, in open, _ func(any) erro
 			return h.callTool(ctx, j, call{attemptID{j.name}, in.Session, int(j.numbers.Add(1)), one.Name, args})
 		}
 	}
-	if len(in.Servers) != 0 {
-		seat.Main = &mcpproxy.Main{Servers: in.Servers,
+	if len(in.Servers)+len(in.Commands) != 0 {
+		this := turnOf{attemptID: attemptID{j.name}, Session: in.Session}
+		seat.Main = &mcpproxy.Main{Servers: in.Servers, Commands: map[string]mcpproxy.Upstream{},
 			Offers: func(ctx context.Context) ([]mcpproxy.Offer, error) {
-				return ask[[]mcpproxy.Offer](ctx, j.peer, "offers", turnOf{attemptID: attemptID{j.name}, Session: in.Session}, nil)
+				return ask[[]mcpproxy.Offer](ctx, j.peer, "offers", this, nil)
+			},
+			Rules: func(ctx context.Context, name string) (store.MCPRules, error) {
+				return ask[store.MCPRules](ctx, j.peer, "rules", server{turnOf: this, Name: name}, nil)
+			},
+			MayCall: func(ctx context.Context, wanted store.ToolCall, args json.RawMessage) (store.ToolAnswer, error) {
+				return ask[store.ToolAnswer](ctx, j.peer, "maycall", mayCall{this, wanted, args}, nil)
 			},
 			Call: func(ctx context.Context, tool string, args json.RawMessage) (*mcp.CallToolResult, error) {
 				said, err := ask[told](ctx, j.peer, "tool", call{attemptID{j.name}, in.Session, int(j.numbers.Add(1)), tool, args}, nil)
 				return said.Answer, err
 			}}
+		for _, name := range in.Commands {
+			seat.Main.Commands[name] = mcpproxy.Upstream{
+				Resolve: func(ctx context.Context) (mcpproxy.Upstream, error) {
+					how, err := ask[start](ctx, j.peer, "server", server{turnOf: this, Name: name}, nil)
+					return mcpproxy.Upstream{Command: how.Command, Args: how.Args, Env: how.Env}, err
+				},
+				Program: func(ctx context.Context, _ string) (string, error) {
+					return ask[string](ctx, j.peer, "program", server{turnOf: this, Name: name}, nil)
+				},
+			}
+		}
 	}
 	// The session goes on after this call, for as long as the job does.
 	cost, _ := costprofile.ChoiceOf(ctx)

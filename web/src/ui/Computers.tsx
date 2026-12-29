@@ -67,6 +67,7 @@ export function ComputersSection({ s, view, engine, openProjects }: { s: Snapsho
         {c.state === 'account' ? <OtherAccount c={c} here={here} /> : accountsLine(c, here) && <p>{accountsLine(c, here)}</p>}
         {help && <p>{help}{c.state === 'away' && ' After ten minutes, another computer takes over its tasks.'}</p>}
         {c.state === 'connected' && <><WorkOn c={c} />
+          {c.noServers && <p>{listed(c.noServers)} {c.noServers.length === 1 ? 'doesn’t' : 'don’t'} start there. Tasks that need {c.noServers.length === 1 ? 'this MCP server' : 'these MCP servers'} run on another computer, and the app tries it there again after an hour.</p>}
           <p>Projects that can run there use it by themselves. <button type="button" class="link-btn accent" onClick={openProjects}>The projects’ settings</button> show which ones can.</p></>}
       </div>
         {removing !== c.id && <button type="button" class="btn bad" onClick={() => setRemoving(c.id)}>Remove</button>}</div>

@@ -83,6 +83,7 @@ type Computers struct {
 	disk     bool                             // there is enough space here
 	work     map[string][]store.Work          // by computer
 	trying   map[string]map[string]store.Work // that agents find out about, by computer and project
+	broken   map[string]map[string]noServer   // by computer and revision
 	view     store.ComputersView              // as the pages have it
 	list     []bench.Computer                 // as the engine has it
 	viewed   chan struct{}
@@ -117,7 +118,7 @@ func goesOn(peer *link.Peer) bool {
 // New connects this computer as it was when the app ran last.
 func New(ctx context.Context, cfg Config) (*Computers, error) {
 	c := &Computers{cfg: cfg, store: cfg.Bench.Store, room: 1, others: map[string]*other{}, attempts: map[string]*attempt{},
-		work: map[string][]store.Work{}, trying: map[string]map[string]store.Work{}, viewed: make(chan struct{}), listed: make(chan struct{}),
+		work: map[string][]store.Work{}, trying: map[string]map[string]store.Work{}, broken: map[string]map[string]noServer{}, viewed: make(chan struct{}), listed: make(chan struct{}),
 		// 20 GB is more than a part should ever make, and less than would fill a disk.
 		files: transfer.Main{Root: filepath.Join(cfg.Data, "away"), Workspaces: cfg.Bench.Workspaces, Limit: 20 << 30}}
 	c.ctx, c.stop = context.WithCancel(ctx)
@@ -205,7 +206,7 @@ func (c *Computers) listening(ctx context.Context) (*link.Main, error) {
 	if main, _ := c.ends(); main != nil {
 		return main, nil
 	}
-	own, err := c.link(ctx, map[string]link.Handler{"about": handler(c.hear), "work": handler(c.arrived), "tool": handler(c.tool), "offers": handler(c.offers), "left": handler(c.left), "log": handler(c.collect)}, c.begin)
+	own, err := c.link(ctx, map[string]link.Handler{"about": handler(c.hear), "work": handler(c.arrived), "tool": handler(c.tool), "offers": onDesk(c, c.offers), "rules": onDesk(c, c.rules), "maycall": onDesk(c, c.mayCall), "server": onDesk(c, c.start), "program": onDesk(c, c.program), "left": handler(c.left), "log": handler(c.collect)}, c.begin)
 	if err != nil {
 		return nil, err
 	}
@@ -533,8 +534,9 @@ func (c *Computers) now() (store.ComputersView, []bench.Computer) {
 			there = &other{}
 		}
 		differ := link.Differ(accounts, client.Accounts)
+		broken, names := c.lacks(id)
 		computer := store.ComputerNow{Computer: store.Computer{ID: id, Name: plain(client.Name, 80), System: there.System},
-			State: store.ComputerAway, Since: client.Seen, Version: c.cfg.Version, Accounts: shown(client.Accounts), Work: c.workOn(id), Trying: slices.Sorted(maps.Keys(c.trying[id]))}
+			State: store.ComputerAway, Since: client.Seen, Version: c.cfg.Version, Accounts: shown(client.Accounts), Work: c.workOn(id), Trying: slices.Sorted(maps.Keys(c.trying[id])), NoServers: names}
 		switch {
 		case client.Version != "":
 			computer.State, computer.Version, computer.Problem = store.ComputerOutdated, plain(client.Version, 40), plain(client.Problem, 300)
@@ -553,7 +555,7 @@ func (c *Computers) now() (store.ComputersView, []bench.Computer) {
 		}
 		list = append(list, bench.Computer{ID: id, Name: computer.Name, System: there.System, Bench: &away{c, id},
 			Reachable: computer.State == store.ComputerConnected, Seen: client.Seen,
-			Access: there.Access, Servers: there.Servers, Room: there.Room, Small: there.Busy.Small, Disk: there.Disk,
+			Access: there.Access, Servers: there.Servers, Broken: broken, Room: there.Room, Small: there.Busy.Small, Disk: there.Disk,
 			// Nobody works with an account that may turn out to be another one.
 			Providers: slices.DeleteFunc(slices.Sorted(maps.Keys(computer.Accounts)), func(name string) bool {
 				mine, both := accounts[name]

@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/TKrisee/slop-machine/internal/shell"
 	"github.com/TKrisee/slop-machine/internal/shell/shelltest"
 )
 
@@ -302,6 +303,36 @@ func TestWorkerCommandOutsideTheSandbox(t *testing.T) {
 	req.Unfenced, req.Command = true, "touch "+outside
 	if result, err := executor.RunWorkerCommand(t.Context(), req); err != nil || !result.Passed {
 		t.Fatalf("full access was refused a write: %+v %v", result, err)
+	}
+}
+
+// A program that runs beside an agent can write only where the agent's own
+// commands can, with a home of its own, and leaves nothing behind.
+func TestAServerHasTheLimitsOfACommand(t *testing.T) {
+	executor, req, root := fixture(t)
+	setHome(t, root)
+	argv, err := shell.Argv(`echo "$KEY"; touch here "$HOME/x" && echo "$HOME"; touch ` + strconv.Quote(filepath.Join(root, "outside")) + ` 2>/dev/null || echo refused`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	group, done, err := executor.Server(req, argv, []string{"KEY=its own"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := group.Cmd.Output()
+	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+	if err != nil || len(lines) != 3 || lines[0] != "its own" || lines[2] != "refused" {
+		t.Fatalf("%q %v", lines, err)
+	}
+	if _, err := os.Stat(filepath.Join(req.Worktree, "here")); err != nil {
+		t.Error(err)
+	}
+	done()
+	if home, err := operatorHome(); err != nil || lines[1] == home {
+		t.Errorf("its home is the operator's: %v", err)
+	}
+	if _, err := os.Stat(lines[1]); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("its home is still there: %v", err)
 	}
 }
 

@@ -19,6 +19,7 @@ import (
 	"github.com/TKrisee/slop-machine/internal/checks"
 	"github.com/TKrisee/slop-machine/internal/costprofile"
 	"github.com/TKrisee/slop-machine/internal/gittest"
+	"github.com/TKrisee/slop-machine/internal/mcpproxy"
 	"github.com/TKrisee/slop-machine/internal/runner"
 	"github.com/TKrisee/slop-machine/internal/store"
 	"github.com/TKrisee/slop-machine/internal/workspace"
@@ -1155,7 +1156,7 @@ func TestARevisedPartForgetsWhereItFailed(t *testing.T) {
 	s.alsoNeeds("p-two", &accessNeed{access: "program", program: "godot"})
 	s.alsoNeeds("p-two", &accessNeed{access: "mcp", server: "board", role: "worker"})
 	applyRevision(s, next)
-	if needs := s.Plan.part("p-two").Needs; !slices.Equal(needs, []connectorNeed{{"board", "worker"}}) {
+	if needs := s.Plan.part("p-two").Needs; !slices.Equal(needs, []connectorNeed{{Server: "board", Role: "worker"}}) {
 		t.Fatalf("it needs %+v", needs)
 	}
 	if needs := s.Plan.part("p-two").AccessNeeds; len(needs) != 1 || needs[0].Program != "godot" {
@@ -1581,19 +1582,24 @@ func TestAProjectIsTriedOnAnotherComputer(t *testing.T) {
 	}
 }
 
-// The main computer calls a project's web servers for agents anywhere, so a
-// part that needs one can go to any computer, where a card asks for one that is
-// off. A server that is a program runs where it is set up.
-func TestAProjectsWebServersCountOnEveryComputer(t *testing.T) {
+// A project's MCP servers are there for agents anywhere, so a part that needs one
+// can go to any computer where it starts. A card asks for one that is off.
+func TestAProjectsServersCountOnEveryComputer(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	p, pc := sharedParts(t, 1, nil, "p-docs")
 	pc.change(func(c *bench.Computer) { c.Servers = []string{"Design"} }) // the agents there get the project's
 	servers, err := p.db.SaveMCPServers(ctx, "", map[string]store.MCPEdit{
-		"docs": {URL: "https://docs.example.test/mcp"}, "design": {URL: "https://design.example.test/mcp"}, "plans": {URL: "https://plans.example.test/mcp"}, "editor": {Command: "editor"}})
+		"docs": {URL: "https://docs.example.test/mcp"}, "design": {URL: "https://design.example.test/mcp"}, "plans": {URL: "https://plans.example.test/mcp"}, "editor": {Command: "editor"}, "modeler": {Command: "/only/here"}})
 	if err != nil {
 		t.Fatal(err)
 	}
+	known, err := p.db.MCPPermissionServers(ctx, p.state.ProjectID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	modeler := known[slices.IndexFunc(known, func(server store.MCPPermissionServer) bool { return server.Name == "modeler" })]
+	pc.change(func(c *bench.Computer) { c.Broken = []string{modeler.Revision} })
 	roles := map[string]store.MCPRoles{}
 	for _, server := range servers {
 		role := store.MCPRoles{Lead: store.MCPAll, Worker: store.MCPAsk}
@@ -1605,7 +1611,7 @@ func TestAProjectsWebServersCountOnEveryComputer(t *testing.T) {
 	if _, err := p.db.UpdateProjectSettings(ctx, p.state.ProjectID, nil, roles, nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	for server, there := range map[string]bool{"docs": true, "design": true, "Design": false, "plans": true, "editor": false} {
+	for server, there := range map[string]bool{"docs": true, "design": true, "Design": false, "plans": true, "editor": true, "modeler": false} {
 		c, err := p.engine.chooseFor(ctx, p.state.ProjectID, bench.Demand{Servers: []string{server}, Not: map[string]string{store.MainComputer: "no server"}}, nil, false)
 		if err != nil || (c.ID == "pc") != there {
 			t.Errorf("a part that needs %s went to %q: %v %q", server, c.ID, err, c.Why)
@@ -1613,7 +1619,7 @@ func TestAProjectsWebServersCountOnEveryComputer(t *testing.T) {
 	}
 	settings, err := p.db.Settings(ctx)
 	views, viewsErr := p.engine.computerViews(ctx, p.state, settings)
-	if err := errors.Join(err, viewsErr); err != nil || len(views) != 2 || !slices.Equal(views[1].Connections, []string{"design", "docs", "plans"}) {
+	if err := errors.Join(err, viewsErr); err != nil || len(views) != 2 || !slices.Equal(views[1].Connections, []string{"design", "docs", "editor", "plans"}) {
 		t.Errorf("the Lead reads %+v %v", views, err)
 	}
 	// Only what is set up there says something about that computer.
@@ -1627,6 +1633,94 @@ func TestAProjectsWebServersCountOnEveryComputer(t *testing.T) {
 	}
 	if trials := p.engine.newTrials(ctx, p.state, nil, func(time.Time) {}); len(trials) != 1 || !strings.Contains(trials[0].about, "What is being built now:") || !slices.Equal(trials[0].on.Servers, []string{"Design"}) {
 		t.Errorf("%+v", trials)
+	}
+}
+
+// An agent names a server that isn't there yet, and the yes on its card adds it
+// for all of the project's parts. The part can be on any computer meanwhile.
+func TestTheYesAddsAServerThatAnAgentNamed(t *testing.T) {
+	t.Parallel()
+	p, _ := sharedParts(t, 1, nil, "p-look", "p-more")
+	named := connectorNeed{Server: "browser", Role: "worker", Command: "npm:@example/browser@1.2.3 --headless", What: "a browser for the agents"}
+	for i := range p.state.Plan.Parts {
+		p.state.Plan.Parts[i].Needs = []connectorNeed{named}
+	}
+	if err := p.engine.validatePrograms(t.Context(), &p.state.Plan); err != nil {
+		t.Fatal(err)
+	}
+	for _, wrong := range []string{"npx -y @example/browser@1.2.3", "npm:@example/browser", "npm:--call=sh@1.2.3", "npm:@example/browser@latest", "npm:@example/browser@1.2.x", "npm:@example/browser@1.2.3_beta", "npm:@example/browser@1"} {
+		if err := p.engine.cfg.Addable(t.Context(), "browser", wrong); err == nil {
+			t.Errorf("the app would add %q", wrong)
+		}
+	}
+	part := p.state.Plan.Parts[0]
+	if d := p.state.demand(part); len(d.Servers) != 0 {
+		t.Errorf("before the yes it needs a computer with %q", d.Servers)
+	}
+	if asked, err := p.engine.pauseForPermission(t.Context(), p.state, p.engine.partAccess(t.Context(), p.state, part, "pc"), part.ID); err != nil || !asked {
+		t.Fatalf("%t %v", asked, err)
+	}
+	card, err := p.db.Message(t.Context(), p.state.Wait.CardID)
+	if err != nil || card.Text != "This project needs a browser for the agents (browser). Allow it?" || !strings.Contains(card.Card.Assumption, "`npm:@example/browser@1.2.3 --headless`") {
+		t.Fatalf("%q %q %v", card.Text, card.Card.Assumption, err)
+	}
+	if known, err := p.db.MCPServers(t.Context()); err != nil || len(known) != 0 {
+		t.Fatalf("it is there without a yes: %+v %v", known, err)
+	}
+	answer, err := p.db.QueueAnswer(t.Context(), card.ID, "yes", "", "allow_permission")
+	if err == nil {
+		err = p.engine.answerCard(t.Context(), p.state, answer)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	known, err := p.db.MCPServers(t.Context())
+	servers, serversErr := p.db.MCPPermissionServers(t.Context(), p.state.ProjectID)
+	if err := errors.Join(err, serversErr); err != nil || len(known) != 1 || known[0].Name != "browser" || known[0].Command != "npm:@example/browser@1.2.3" ||
+		!slices.Equal(known[0].Args, []string{"--headless"}) || servers[0].Roles != (store.MCPRoles{Worker: store.MCPAsk}) {
+		t.Fatalf("%+v %+v %v", known, servers, err)
+	}
+	for _, part := range p.state.Plan.Parts {
+		if err := p.engine.partAccess(t.Context(), p.state, part, "pc"); err != nil || !slices.Equal(p.state.demand(part).Servers, []string{"browser"}) {
+			t.Errorf("%s: %v, it needs %q", part.ID, err, p.state.demand(part).Servers)
+		}
+	}
+	if err := p.engine.cfg.Addable(t.Context(), "Browser", named.Command); err == nil {
+		t.Error("a second one of that name could be added")
+	}
+}
+
+// A part whose server doesn't start on the main computer goes to one where it may.
+// When there is none, the Lead hears why.
+func TestAServerThatDoesntStartOnTheMainComputer(t *testing.T) {
+	t.Parallel()
+	p, pc := sharedParts(t, 1, nil, "p-model")
+	servers, err := p.db.SaveMCPServers(t.Context(), "", map[string]store.MCPEdit{"modeler": {Command: "/only/there"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.db.UpdateProjectSettings(t.Context(), p.state.ProjectID, nil, map[string]store.MCPRoles{servers[0].ID: {Worker: store.MCPAll}}, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	p.state.Plan.Parts[0].Needs = []connectorNeed{{Server: "modeler", Role: "worker"}}
+	part := p.state.Plan.Parts[0]
+	stopped := func() (bool, error) {
+		item := startedPart{result: partResult{part: part, err: &mcpproxy.StartError{Server: "modeler", Err: errors.New("no such file")}}}
+		return p.engine.notThere(t.Context(), p.state, &item)
+	}
+	if again, err := stopped(); err != nil || !again {
+		t.Fatalf("%t %v", again, err)
+	}
+	if c, err := p.engine.partComputer(t.Context(), p.state, part, false); err != nil || c.ID != "pc" {
+		t.Errorf("it goes on on %q: %v", c.ID, err)
+	}
+	known, err := p.db.MCPPermissionServers(t.Context(), p.state.ProjectID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pc.change(func(c *bench.Computer) { c.Broken = []string{known[0].Revision} })
+	if again, err := stopped(); err != nil || again {
+		t.Errorf("it starts again without an end: %t %v", again, err)
 	}
 }
 

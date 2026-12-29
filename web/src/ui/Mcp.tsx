@@ -16,9 +16,9 @@ const EXAMPLE = `{
 const quote = (a: string) => /\s/.test(a) ? `"${a}"` : a;
 /** Full command line, for the tooltip. */
 const target = (s: McpServer) => s.transport === 'http' ? s.url : [s.command ?? '', ...(s.args ?? [])].map(quote).join(' ');
-/** Shown command line: the program's name, and home folders as ~. */
+/** Shown command line: the program's name or the package, and home folders as ~. */
 const shown = (s: McpServer) => s.transport === 'http' ? s.url
-  : [(s.command ?? '').split(/[\\/]/).pop() ?? '', ...(s.args ?? []).map(tildeHome)].map(quote).join(' ');
+  : [/^(npm|pypi):/.test(s.command ?? '') ? s.command! : (s.command ?? '').split(/[\\/]/).pop() ?? '', ...(s.args ?? []).map(tildeHome)].map(quote).join(' ');
 
 /** Settings › MCP servers: one list for the whole app; projects switch servers on for their lead and workers. */
 export function McpSection({ engine, everywhere = false }: {
@@ -95,7 +95,7 @@ export function McpSection({ engine, everywhere = false }: {
     try { await engine.removeMcpServer(s.id); await load(); } catch (e) { setProblem(e instanceof Error ? e.message : 'Could not remove'); }
   };
   return <section class="sectionbox mcp"><h2>MCP servers</h2>
-    <p>{everywhere ? 'Extra tools for the agents, in every project that runs here. You can leave this empty.' : 'Tools agents can use. Switch each one on in a project’s Settings.'}</p>
+    <p>{everywhere ? 'Extra tools for the agents, in every project that runs here. You can leave this empty: a project’s own servers come from your main computer.' : 'Tools agents can use. Switch each one on in a project’s Settings.'}</p>
     {servers === null ? <p class="d">{problem || 'Loading…'}</p> : <>
       {servers.length === 0 && <p class="d">No MCP servers yet.</p>}
       {servers.map(s => <div class="setting mcp-row">

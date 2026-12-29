@@ -201,6 +201,7 @@ type blocker struct {
 	What     string `json:"what,omitempty"`
 	Program  string `json:"program,omitempty"`   // that the app can install
 	Server   string `json:"server,omitempty"`    // a connection of the customer's that the worker doesn't have
+	Command  string `json:"command,omitempty"`   // of a server that isn't there yet
 	WaitsFor string `json:"waits_for,omitempty"` // another worker's name
 	TurnHere bool   `json:"turn_here,omitempty"` // it waits for what others use on this computer
 }
@@ -513,11 +514,15 @@ func (e *Engine) validateReport(ctx context.Context, report workerReport, off []
 	if report.Status != "blocked" || report.paused {
 		return nil
 	}
-	if need := report.Blocker; need.Access == "mcp" && !slices.Contains(off, need.Server) {
+	if need := report.Blocker; need.Access == "mcp" && need.Command != "" {
+		if err := e.cfg.Addable(ctx, need.Server, need.Command); err != nil {
+			return err
+		}
+	} else if need.Access == "mcp" && !slices.Contains(off, need.Server) {
 		return fmt.Errorf("server must be the exact name of a connector that isn't there for you now, one of %q", off)
 	}
 	if err := untried(); err != nil || report.Blocker.Program == "" {
 		return err
 	}
-	return e.installable(ctx, report.Blocker.Program)
+	return e.cfg.Installable(ctx, report.Blocker.Program)
 }

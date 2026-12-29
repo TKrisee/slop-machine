@@ -21,10 +21,12 @@ import (
 	"github.com/TKrisee/slop-machine/internal/workspace"
 )
 
-// These are all the messages between the two computers. None of them names a
-// command, a program or a path for the other one to run. The one that names a
-// program has the app there install it as it does here: from the installer's own
-// list, into the app's own folder. A message about a part
+// These are all the messages between the two computers. Two of them make the
+// other one run something besides an agent. The one that names a program has the
+// app there install it as it does here: from the installer's own list, into the
+// app's own folder. And an agent's session comes with the names of the project's
+// command servers, whose commands the other one then asks for. They can do no
+// more there than an agent's command (bench.Local.prepare). A message about a part
 // names its attempt, and counts only in the conversation in which the attempt's
 // folder was made or taken up.
 
@@ -82,6 +84,8 @@ type (
 		Skills                     []skill
 		Tools                      []mcpproxy.Internal // calling one is a call to the main computer
 		Servers                    []string            `json:",omitempty"` // names of the project's web servers, which the main computer calls
+		Commands                   []string            `json:",omitempty"` // and of those that run beside the agent
+		Needs                      []string            `json:",omitempty"` // of both, what the agent can't work without
 	}
 	// skill is one that comes with the files of Chat.
 	skill struct{ Name, Path string }
@@ -166,7 +170,29 @@ type (
 		Name          string
 		Args          json.RawMessage
 	}
+	// server asks what counts now for a command server of the session's ("rules"),
+	// how to start it ("server"), which only that answer says, with its keys, or
+	// what to install because its command isn't there ("program").
+	server struct {
+		turnOf
+		Name string
+	}
+	// mayCall asks whether the agent may call a tool of one now.
+	mayCall struct {
+		turnOf
+		Call store.ToolCall
+		Args json.RawMessage
+	}
 )
+
+// start is how a command server starts.
+type start struct {
+	Command string
+	Args    []string
+	Env     map[string]string
+}
+
+func (t turnOf) of() turnOf { return t }
 
 type none = struct{}
 
@@ -179,9 +205,10 @@ type reply struct {
 
 // fault is an error on its way, with what the engine goes by in it.
 type fault struct {
-	Text  string
-	Is    []string           `json:",omitempty"`
-	Limit *runner.LimitError `json:",omitempty"`
+	Text   string
+	Is     []string           `json:",omitempty"`
+	Limit  *runner.LimitError `json:",omitempty"`
+	Server string             `json:",omitempty"` // which didn't start
 }
 
 var known = map[string]error{
@@ -204,6 +231,9 @@ func (f *fault) Unwrap() (is []error) {
 	if f.Limit != nil {
 		is = append(is, f.Limit)
 	}
+	if f.Server != "" {
+		is = append(is, &mcpproxy.StartError{Server: f.Server, Err: errors.New(f.Text)})
+	}
 	return is
 }
 
@@ -221,6 +251,9 @@ func answer(out any, err error) (any, error) {
 		f.Is = append(f.Is, badFolder)
 	}
 	errors.As(err, &f.Limit)
+	if start := (*mcpproxy.StartError)(nil); errors.As(err, &start) {
+		f.Server = start.Server
+	}
 	return reply{Fault: f}, nil
 }
 

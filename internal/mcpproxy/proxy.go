@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"maps"
 	"net/http"
@@ -27,6 +28,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/TKrisee/slop-machine/internal/platform"
 	"github.com/TKrisee/slop-machine/internal/secret"
 	"github.com/TKrisee/slop-machine/internal/store"
 )
@@ -39,12 +41,15 @@ type Config struct {
 }
 
 type Upstream struct {
-	ID, Command, URL string
-	Args             []string
-	Env, Headers     map[string]string
-	RequireOAuth     bool
+	ID, Revision, Command, URL string
+	Args                       []string
+	Env, Headers               map[string]string
+	RequireOAuth               bool
 	// Resolve fetches stored credentials when the upstream first connects.
 	Resolve func(context.Context) (Upstream, error)
+	// Program names what to install for a command that isn't there.
+	Program func(ctx context.Context, command string) (string, error)
+	Fenced  bool // it may do no more than the agent's own commands
 }
 
 type Scope struct {
@@ -56,6 +61,9 @@ type Scope struct {
 	// MayCall answers whether the agent may make a call now, or "" as long as the
 	// operator hasn't. The settings can change while it works, so every call asks.
 	MayCall func(ctx context.Context, call store.ToolCall, arguments json.RawMessage) (store.ToolAnswer, error)
+	// Process makes the process of a command server, and done ends all that it
+	// started. Without a group the server starts as it is, in CWD.
+	Process func(ctx context.Context, u Upstream, command string, args, env []string) (group *platform.Group, done func(), err error)
 	// Main has the servers that the main computer calls for an agent on this one.
 	Main *Main
 	// Internal tools are served by the app itself under their bare name, next
@@ -67,10 +75,17 @@ type Scope struct {
 
 // Main is a session's servers on the main computer, where another session has
 // them: Offers and Call are that one's.
+//
+// Commands run beside the agent instead, as only a computer's own programs can
+// work with what is on it. Rules and MayCall are the main computer's answers
+// about them.
 type Main struct {
-	Servers []string // their names
-	Offers  func(ctx context.Context) ([]Offer, error)
-	Call    func(ctx context.Context, tool string, arguments json.RawMessage) (*mcp.CallToolResult, error)
+	Servers  []string // their names
+	Offers   func(ctx context.Context) ([]Offer, error)
+	Call     func(ctx context.Context, tool string, arguments json.RawMessage) (*mcp.CallToolResult, error)
+	Commands map[string]Upstream
+	Rules    func(ctx context.Context, server string) (store.MCPRules, error)
+	MayCall  func(ctx context.Context, call store.ToolCall, arguments json.RawMessage) (store.ToolAnswer, error)
 }
 
 // Offer is a server's tool in the agent's list, under the name it has there.
@@ -98,6 +113,7 @@ type Proxy struct {
 	cfg      Config
 	mu       sync.Mutex
 	sessions map[string]*Session
+	starts   map[string]chan struct{} // held while a command server starts
 }
 
 type Session struct {
@@ -122,6 +138,7 @@ type upstream struct {
 	mu     sync.Mutex
 	spec   Upstream
 	client *mcp.ClientSession
+	done   func() // after client's end, or nil
 	// readOnly limits GitHub's MCP server to its read-only tools.
 	readOnly bool
 	// secrets are the values from the credential store that agents never see:
@@ -135,8 +152,28 @@ type upstream struct {
 // wait 30 seconds for all of them.
 var connectTime = 15 * time.Second
 
+const startTime = 5 * time.Minute
+
 func New(cfg Config) *Proxy {
-	return &Proxy{cfg: cfg, sessions: make(map[string]*Session)}
+	return &Proxy{cfg: cfg, sessions: make(map[string]*Session), starts: make(map[string]chan struct{})}
+}
+
+// alone waits until no other session starts the same command server. npx fails
+// when two of it download the same package at once.
+func (p *Proxy) alone(ctx context.Context, line string) (leave func(), err error) {
+	p.mu.Lock()
+	turn := p.starts[line]
+	if turn == nil {
+		turn = make(chan struct{}, 1)
+		p.starts[line] = turn
+	}
+	p.mu.Unlock()
+	select {
+	case turn <- struct{}{}:
+		return func() { <-turn }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 }
 
 func (p *Proxy) Open(scope Scope) (*Session, error) {
@@ -285,6 +322,39 @@ func (s *Session) list(ctx context.Context) (missing bool) {
 	defer s.toolsMu.Unlock()
 	s.tools = seen
 	return missing
+}
+
+// StartError is a command server that didn't start.
+type StartError struct {
+	Server string
+	Err    error
+}
+
+func (e *StartError) Error() string {
+	return "the MCP server " + e.Server + " didn't start: " + e.Err.Error()
+}
+
+func (e *StartError) Unwrap() error { return e.Err }
+
+// Start starts a command server that the agent can't do without before the agent
+// itself. It has minutes, because the first time it may be downloaded.
+func (s *Session) Start(ctx context.Context, server string) error {
+	ctx, cancel := context.WithTimeout(ctx, startTime)
+	defer cancel()
+	defer context.AfterFunc(s.ctx, cancel)()
+	for name, u := range s.upstreams {
+		if !strings.EqualFold(name, server) || u.spec.URL != "" {
+			continue
+		}
+		rules, err := s.scope.Rules(ctx, name)
+		if err == nil && rules.Mode != store.MCPOff {
+			_, err = u.connect(ctx, s)
+		}
+		if err != nil {
+			return &StartError{name, err}
+		}
+	}
+	return nil
 }
 
 // Offers lists the tools of the session's servers for an agent on another
@@ -525,8 +595,8 @@ func (s *Session) internalHandler(tool Internal) mcp.ToolHandler {
 func (u *upstream) connect(ctx context.Context, s *Session) (*mcp.ClientSession, error) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	if u.client != nil {
-		return u.client, nil
+	if u.client != nil || s.ctx.Err() != nil {
+		return u.client, s.ctx.Err()
 	}
 	spec := u.spec
 	if spec.Resolve != nil {
@@ -542,6 +612,7 @@ func (u *upstream) connect(ctx context.Context, s *Session) (*mcp.ClientSession,
 		}
 	}
 	var transport mcp.Transport
+	says := func() string { return "" } // why a command server didn't start
 	if spec.URL != "" {
 		transport = &mcp.StreamableClientTransport{Endpoint: spec.URL, HTTPClient: s.httpClient(u, spec)}
 	} else {
@@ -551,23 +622,92 @@ func (u *upstream) connect(ctx context.Context, s *Session) (*mcp.ClientSession,
 		if err != nil {
 			return nil, err
 		}
-		cmd := exec.Command(command, args...)
-		cmd.Dir = s.scope.CWD
-		cmd.Env = os.Environ()
-		for key, value := range spec.Env {
-			cmd.Env = append(cmd.Env, key+"="+value)
+		leave, err := s.proxy.alone(ctx, command+" "+strings.Join(args, " "))
+		if err != nil {
+			return nil, err
 		}
-		transport = &mcp.CommandTransport{Command: cmd}
+		defer leave()
+		var env []string
+		for key, value := range spec.Env {
+			env = append(env, key+"="+value)
+		}
+		read, write, err := os.Pipe() // which what the server leaves running can keep open
+		if err != nil {
+			return nil, err
+		}
+		defer write.Close()
+		var group *platform.Group
+		if s.scope.Process != nil {
+			if group, u.done, err = s.scope.Process(ctx, u.spec, command, args, env); err != nil {
+				return nil, errors.Join(err, read.Close())
+			}
+		}
+		cmd := exec.Command(command, args...)
+		cmd.Dir, cmd.Env = s.scope.CWD, append(os.Environ(), env...)
+		if group != nil {
+			cmd = group.Cmd
+		}
+		cmd.Stderr = write
+		said, over := &platform.Tail{Limit: 8 << 10}, make(chan struct{})
+		go func() {
+			defer close(over)
+			defer read.Close()
+			_, _ = io.Copy(said, read)
+		}()
+		says = func() string {
+			_ = write.Close()
+			select {
+			case <-over:
+			case <-time.After(time.Second):
+			}
+			text, cut := said.Text()
+			if cut { // it can begin in the middle of a secret
+				_, text, _ = strings.Cut(text, "\n")
+			}
+			return strings.TrimSpace(text)
+		}
+		transport = &process{mcp.CommandTransport{Command: cmd}, group}
 	}
 	client := mcp.NewClient(&mcp.Implementation{Name: "slop-machine", Version: "1"}, &mcp.ClientOptions{
 		ToolListChangedHandler: func(context.Context, *mcp.ToolListChangedRequest) { go s.refresh(s.ctx) },
 	})
 	connected, err := client.Connect(ctx, transport, nil)
 	if err != nil {
+		u.end()
+		text := says()
+		if u.containsKnownSecret(err.Error() + text) {
+			return nil, errors.New("what it says has one of its secrets in it")
+		} else if text != "" {
+			err = fmt.Errorf("%w: %s", err, strings.ToValidUTF8(text[max(0, len(text)-600):], ""))
+		}
 		return nil, err
 	}
 	u.client = connected
 	return connected, nil
+}
+
+// process starts a command server, with all that it starts in its group.
+type process struct {
+	mcp.CommandTransport
+	group *platform.Group
+}
+
+func (p *process) Connect(ctx context.Context) (mcp.Connection, error) {
+	connection, err := p.CommandTransport.Connect(ctx)
+	if err == nil && p.group != nil {
+		if err = p.group.Hold(); err != nil {
+			err = errors.Join(err, connection.Close())
+		}
+	}
+	return connection, err
+}
+
+// end cleans up after a command server. The caller holds mu.
+func (u *upstream) end() {
+	if u.done != nil {
+		u.done()
+		u.done = nil
+	}
 }
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
@@ -608,6 +748,7 @@ func (s *Session) Close() error {
 			if u.client != nil {
 				s.closeErr = errors.Join(s.closeErr, u.client.Close())
 			}
+			u.end()
 			u.mu.Unlock()
 		}
 	})

@@ -146,6 +146,8 @@ type programs struct {
 	c *computer
 }
 
+func (programs) Allow(...string) {}
+
 func (programs) Exact(_ context.Context, name string) (string, error) { return name + "@1.2", nil }
 
 func (p programs) Install(ctx context.Context, name string) error { return p.c.install(ctx, name) }

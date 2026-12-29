@@ -126,9 +126,9 @@ func TestTheProjectsWebServersOnAnotherComputer(t *testing.T) {
 	t.Parallel()
 	o := newOffice(t)
 	site, hidden, theirs := newWebsite(t), newWebsite(t), newWebsite(t)
-	ids := o.main.use(map[string]store.MCPEdit{"tracker": site.edit(), "plans": hidden.edit(), "program": {Command: "no-such-program"}})
+	ids := o.main.use(map[string]store.MCPEdit{"tracker": site.edit(), "plans": hidden.edit()})
 	worker := store.MCPRoles{Worker: store.MCPAll}
-	o.allow(map[string]store.MCPRoles{ids["tracker"]: worker, ids["program"]: worker, ids["plans"]: {Lead: store.MCPAll}})
+	o.allow(map[string]store.MCPRoles{ids["tracker"]: worker, ids["plans"]: {Lead: store.MCPAll}})
 	// The other computer has one of that name too, and one of its own.
 	o.helper.use(map[string]store.MCPEdit{"Tracker": theirs.edit(), "design": theirs.edit()})
 	there, tree := o.part()

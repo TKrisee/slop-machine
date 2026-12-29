@@ -111,8 +111,8 @@ func (l *Local) checkRequest(job Job, tree workspace.Worktree) (checks.Request, 
 
 // currentAccess gives a command the access the project has as it starts: the
 // operator can change it while an agent works.
-func (l *Local) currentAccess(ctx context.Context, projectID string, req *checks.Request) error {
-	settings, err := l.cfg.workspace(ctx, projectID)
+func (c *Config) currentAccess(ctx context.Context, projectID string, req *checks.Request) error {
+	settings, err := c.workspace(ctx, projectID)
 	level := settings.Access
 	req.ChecksOutsideSandbox, req.UseHomeFolder, req.Unfenced = level.Programs(), level >= store.AccessHigh, level == store.AccessFull
 	return err
@@ -148,7 +148,7 @@ func (l *Local) room(ctx context.Context, limit time.Duration) func() {
 // runCheck runs a check on commit, where its folder is. The result keeps the
 // output's tail.
 func (l *Local) runCheck(ctx context.Context, projectID, commit string, req checks.Request) (checks.Result, error) {
-	if err := l.currentAccess(ctx, projectID, &req); err != nil {
+	if err := l.cfg.currentAccess(ctx, projectID, &req); err != nil {
 		return checks.Result{}, err
 	}
 	req.TreeID = commit
@@ -226,7 +226,7 @@ func (p *place) runHostCommand(ctx context.Context, args json.RawMessage) (strin
 	wait := strings.TrimSpace(in.Command) == ""
 	start := func(ctx context.Context) (string, error) {
 		defer p.room(ctx, req.Timeout)()
-		if err := p.currentAccess(ctx, p.job.Project, &req); err != nil {
+		if err := p.cfg.currentAccess(ctx, p.job.Project, &req); err != nil {
 			return "", err
 		}
 		if !req.ChecksOutsideSandbox {

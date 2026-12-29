@@ -2,7 +2,6 @@ package project
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -10,37 +9,11 @@ import (
 	"strings"
 
 	"github.com/TKrisee/slop-machine/internal/bench"
-	"github.com/TKrisee/slop-machine/internal/mcpproxy"
 	"github.com/TKrisee/slop-machine/internal/workspace"
 )
 
-func (e *Engine) programTool() mcpproxy.Internal {
-	return mcpproxy.Internal{
-		Name: "find_programs", Description: "Look which programs are on this computer, in which version, and which the app can install, here and on the customer's other computers. One that is too old, or that only says it isn't really installed, counts as missing.",
-		InputSchema: map[string]any{
-			"type": "object", "additionalProperties": false, "required": []string{"names"},
-			"properties": map[string]any{"names": map[string]any{"type": "array", "minItems": 1, "maxItems": 10, "items": map[string]any{"type": "string"},
-				"description": "Their command names, such as node, php or godot, with a version when only that one will do: node@22."}},
-		},
-		Handle: func(ctx context.Context, args json.RawMessage) (string, error) {
-			var in struct{ Names []string }
-			if err := json.Unmarshal(args, &in); err != nil {
-				return "", errors.New("give names as a list of texts")
-			}
-			var out strings.Builder
-			for _, name := range in.Names {
-				found, err := e.cfg.Programs.Find(ctx, name)
-				fmt.Fprintln(&out, found)
-				if err != nil {
-					fmt.Fprintln(&out, err)
-				}
-			}
-			return out.String(), nil
-		},
-	}
-}
-
-// validatePrograms refuses a plan with a program the app can't install.
+// validatePrograms refuses a plan with a program or an MCP server that the app
+// can't get.
 func (e *Engine) validatePrograms(ctx context.Context, next *plan) error {
 	for _, part := range next.Parts {
 		for _, need := range part.AccessNeeds {
@@ -48,18 +21,14 @@ func (e *Engine) validatePrograms(ctx context.Context, next *plan) error {
 				return fmt.Errorf("part %s: an access need says in what for the customer, and access program goes with the program's name", part.ID)
 			}
 		}
+		for _, need := range part.Needs {
+			if err := e.cfg.Addable(ctx, need.Server, need.Command); err != nil {
+				return fmt.Errorf("part %s: %w", part.ID, err)
+			}
+		}
 	}
 	_, missing, _ := e.programs(ctx, next.Parts...)
-	return e.installable(ctx, missing...)
-}
-
-// installable says which of these programs the app can't install.
-func (e *Engine) installable(ctx context.Context, names ...string) (err error) {
-	for _, name := range names {
-		_, cant := e.cfg.Programs.Find(ctx, name)
-		err = errors.Join(err, cant)
-	}
-	return err
+	return e.cfg.Installable(ctx, missing...)
 }
 
 // programs are those that parts need and the app installs: the ones it may

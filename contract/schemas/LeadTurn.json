@@ -530,14 +530,16 @@
                   },
                   "needs": {
                     "type": ["array", "null"],
-                    "description": "MCP access genuinely needed for this part. Use only exact server names and roles offered in the input, or the connections of a computer in the project's state file. Null when this part has no such need.",
+                    "description": "MCP access genuinely needed for this part: the exact server names and roles offered in the input, the connections of a computer in the project's state file, or a new server from a public package list. Null when this part has no such need.",
                     "items": {
                       "type": "object",
                       "additionalProperties": false,
-                      "required": ["server", "role"],
+                      "required": ["server", "role", "command", "what"],
                       "properties": {
-                        "server": {"type": "string"},
-                        "role": {"enum": ["lead", "worker"]}
+                        "server": {"type": "string", "description": "Its name. For a new one, a short name of your own with letters, digits and dashes"},
+                        "role": {"enum": ["lead", "worker"]},
+                        "command": {"type": ["string", "null"], "description": "For a new server only: its package with the exact version, and the server's arguments after it, as in npm:@scope/name@1.2.3 --flag or pypi:name@1.2.3. Otherwise null"},
+                        "what": {"type": ["string", "null"], "description": "With command: what the customer allows, in plain words that complete \"This project needs …\", such as \"a browser for the agents\". Otherwise null"}
                       }
                     }
                   },

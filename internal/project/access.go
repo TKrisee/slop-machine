@@ -23,18 +23,23 @@ import (
 // while the card is open. Allow resumes the work. Deny hands the milestone
 // back to the Lead to plan around it.
 
+// A connectorNeed with a Command is for an MCP server that isn't there yet, and
+// What it is, in the agent's plain words. The yes adds it.
 type connectorNeed struct {
-	Server string `json:"server"`
-	Role   string `json:"role"`
+	Server  string `json:"server"`
+	Role    string `json:"role"`
+	Command string `json:"command,omitempty"`
+	What    string `json:"what,omitempty"`
 }
 
 // accessNeed is what a part or turn returns when it needs a setting that is
 // off. access is outside_sandbox, home_folder, full_access, program, skill or mcp; a skill
 // need names the skill, an mcp need the server by name or registry ID, and
 // the role that needs it. what is the need in the agent's plain words, such as
-// "Unity on your computer". program is the name of one that the app can install.
+// "Unity on your computer". program is the name of one that the app can install,
+// and command is that of a server which isn't there yet.
 type accessNeed struct {
-	access, server, role, what, program string
+	access, server, role, what, program, command string
 }
 
 func (n *accessNeed) Error() string {
@@ -42,14 +47,14 @@ func (n *accessNeed) Error() string {
 }
 
 // connectorsOff are the customer's connectors that an agent doesn't have, by role:
-// they are off, or it works on another computer that they aren't set up on.
+// they are off, or it works on another computer that they don't start on.
 func (e *Engine) connectorsOff(ctx context.Context, projectID, on string, roles ...string) (map[string][]string, error) {
 	servers, err := e.cfg.Store.MCPPermissionServers(ctx, projectID)
 	there, _ := e.computer(on)
 	off := map[string][]string{}
 	for _, server := range servers {
 		for _, role := range roles {
-			if (server.Roles.Of(role) == store.MCPOff || on != "" && !server.Web) && !slices.Contains(there.Servers, server.Name) {
+			if (server.Roles.Of(role) == store.MCPOff || slices.Contains(there.Broken, server.Revision)) && !slices.Contains(there.Servers, server.Name) {
 				off[role] = append(off[role], server.Name)
 			}
 		}
@@ -71,7 +76,7 @@ func (e *Engine) partAccess(ctx context.Context, s *projectState, part partSpec,
 	}
 	for _, need := range part.Needs {
 		if need.Role == "lead" || !slices.Contains(there.Servers, need.Server) { // one that is set up there needs no yes
-			needs = append(needs, &accessNeed{access: "mcp", server: need.Server, role: need.Role})
+			needs = append(needs, &accessNeed{access: "mcp", server: need.Server, role: need.Role, command: need.Command, what: need.What})
 		}
 	}
 	slices.SortStableFunc(needs, func(a, b *accessNeed) int { return strings.Compare(a.access, b.access) })
@@ -133,15 +138,21 @@ func (e *Engine) accessWait(ctx context.Context, s *projectState, need *accessNe
 			return nil, err
 		}
 		index := slices.IndexFunc(servers, func(server store.MCPPermissionServer) bool {
-			return (server.Name == need.server || server.ID == need.server) && server.Roles.Of(need.role) == store.MCPOff
+			return strings.EqualFold(server.Name, need.server) || server.ID == need.server
 		})
-		if index < 0 {
+		grant.Kind, grant.Role = "mcp", need.role
+		card.Assumption = "A card asks you before they use a tool you haven't decided about."
+		if index < 0 && need.command != "" {
+			grant.ServerName, grant.Command = need.server, need.command
+			what = cmp.Or(what, "another tool for the agents") + " (" + need.server + ")"
+			card.Assumption = fmt.Sprintf("The app gets `%s` from its public list and starts it on each computer that does the work. It can read files and use the internet there, and write only where the agents can. ", need.command) + card.Assumption
+		} else if index >= 0 && servers[index].Roles.Of(need.role) == store.MCPOff {
+			grant.ServerID, grant.ServerRevision = servers[index].ID, servers[index].Revision
+			what = "your connection to " + servers[index].Name
+			card.Assumption = "The agents can then work there in your name. " + card.Assumption
+		} else {
 			return nil, nil
 		}
-		server := servers[index]
-		grant.Kind, grant.ServerID, grant.ServerRevision, grant.Role = "mcp", server.ID, server.Revision, need.role
-		what = "your connection to " + server.Name
-		card.Assumption = "The agents can then work there in your name. A card asks you before they use a tool you haven't decided about."
 	default:
 		return nil, nil
 	}
@@ -213,7 +224,7 @@ func (e *Engine) showPermissionQuestion(ctx context.Context, s *projectState, wa
 	// One card per need and milestone: a need asked again reuses a Deny. A
 	// new card, keyed after the last one, asks again after an Allow whose
 	// setting is off again, and after a card that was closed unanswered.
-	need := fmt.Sprintf("access:%d:%s:%s:%s:%s:%s", s.Plan.Milestone.Number, grant.Kind, grant.ServerID, grant.Role, grant.ServerRevision, grant.SkillName+grant.Programs+grant.Folders)
+	need := fmt.Sprintf("access:%d:%s:%s:%s:%s:%s", s.Plan.Milestone.Number, grant.Kind, grant.ServerID, grant.Role, grant.ServerRevision, grant.SkillName+grant.Programs+grant.Folders+grant.Command)
 	if grant.Programs+grant.Folders != "" { // no switch in Settings: a new plan may ask again after a Deny
 		need += fmt.Sprintf(":%d", s.Plan.Revision)
 	}
@@ -272,6 +283,12 @@ func (e *Engine) settleAccess(ctx context.Context, s *projectState, allowed bool
 	s.Wait = nil
 	for i, part := range s.Plan.Parts { // no other card asks again for a program they don't want
 		s.Plan.Parts[i].AccessNeeds = slices.DeleteFunc(slices.Clone(part.AccessNeeds), func(need accessRequest) bool { return !allowed && slices.Contains(programs, need.Program) })
+		s.Plan.Parts[i].Needs = slices.Clone(part.Needs)
+		for j, need := range part.Needs { // it is one of the customer's now, until they remove it
+			if allowed && wait.Payload.Grant.Command != "" && strings.EqualFold(need.Server, wait.Payload.Grant.ServerName) {
+				s.Plan.Parts[i].Needs[j].Command = ""
+			}
+		}
 	}
 	s.mu.Unlock()
 	s.setPause(ctx) // the Lead may get a turn for it below

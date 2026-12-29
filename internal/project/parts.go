@@ -214,7 +214,7 @@ func (e *Engine) runPart(ctx context.Context, s *projectState, part partSpec, be
 		model, effort, role = "", "low", "narrow"
 	}
 	limited := s.known(part.ID).limited
-	who := bench.Seat{Role: role, Member: member, Model: model, Effort: effort, Image: part.Image, Skills: part.Skills, Chat: e.chatGuidance(ctx, s),
+	who := bench.Seat{Role: role, Member: member, Model: model, Effort: effort, Image: part.Image, Skills: part.Skills, Needs: s.demand(part).Servers, Chat: e.chatGuidance(ctx, s),
 		Tools: append(e.chatTools(s.ProjectID, member), e.updateTool(s, part, place), e.historyTool(s.ProjectID))}
 	if limited != nil {
 		who.Avoid = limited.Provider
@@ -320,7 +320,7 @@ func (e *Engine) runPart(ctx context.Context, s *projectState, part partSpec, be
 			result.awaits, result.turn = report.Blocker.WaitsFor, report.Blocker.TurnHere && report.Blocker.Access == ""
 			err := fmt.Errorf("%w: %s", errBlocked, report.Summary)
 			if need := report.Blocker; need.Access != "" {
-				err = errors.Join(err, &accessNeed{access: need.Access, what: cmp.Or(need.What, need.Program, need.Server), program: need.Program, server: need.Server, role: "worker"})
+				err = errors.Join(err, &accessNeed{access: need.Access, what: cmp.Or(need.What, need.Program, need.Server), program: need.Program, server: need.Server, command: need.Command, role: "worker"})
 			}
 			return err
 		}

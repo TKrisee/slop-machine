@@ -114,7 +114,7 @@ func (e *Engine) askThere(ctx context.Context, t trial) (report readyReport, err
 			if report.Ready != (absent(report.Missing) && len(report.Programs) == 0) {
 				return errors.New("missing or programs says what isn't there, and only when ready is false")
 			}
-			return errors.Join(untried(), e.installable(ctx, report.Programs...))
+			return errors.Join(untried(), e.cfg.Installable(ctx, report.Programs...))
 		})
 		report.Ready = err == nil && (report.Ready || len(report.Programs) != 0)
 		return report.Ready, err

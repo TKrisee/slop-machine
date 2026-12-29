@@ -19,6 +19,7 @@ import (
 	"github.com/TKrisee/slop-machine/internal/checks"
 	"github.com/TKrisee/slop-machine/internal/costprofile"
 	"github.com/TKrisee/slop-machine/internal/mcpproxy"
+	"github.com/TKrisee/slop-machine/internal/platform"
 	"github.com/TKrisee/slop-machine/internal/runner"
 	"github.com/TKrisee/slop-machine/internal/skills"
 	"github.com/TKrisee/slop-machine/internal/store"
@@ -117,7 +118,8 @@ type Seat struct {
 	Given               []skills.Skill      // more of those, which aren't in this computer's library
 	Chat                string              // how to write in the project chat
 	Tools               []mcpproxy.Internal // the engine's
-	Main                *mcpproxy.Main      // the project's web servers, on a computer that helps another one
+	Needs               []string            // names of the MCP servers it can't work without
+	Main                *mcpproxy.Main      // the project's servers, on a computer that helps another one
 }
 
 // Session is an agent's on the main computer, outside of a part's folder.
@@ -163,6 +165,7 @@ type Config struct {
 	Store            *store.Store
 	Runner           runner.Runner
 	Checks           CheckExecutor
+	Server           func(req checks.Request, argv, env []string) (group *platform.Group, done func(), err error) // see checks.Executor
 	Workspaces       *workspace.Manager
 	Schemas, Prompts fs.FS
 	Skills           *skills.Library
@@ -395,7 +398,7 @@ func (p *place) Open(ctx context.Context, seat Seat) (runner.Channel, error) {
 	picks, _ := p.cfg.Skills.Pick(seat.Skills)
 	scope := turnScope{ProjectID: p.job.Project, member: seat.Member, AvoidProvider: seat.Avoid, Image: seat.Image, Picks: picks, Given: seat.Given, Chat: seat.Chat, ReadRoots: []string{p.notes},
 		CompositeReadRoots: p.tree.SiblingFolders(), GitData: p.tree.GitData(), UseHomeFolder: p.access >= store.AccessHigh,
-		mcpDirectory: p.tree.Path, appTools: slices.Clone(seat.Tools), main: seat.Main}
+		mcpDirectory: p.tree.Path, appTools: slices.Clone(seat.Tools), main: seat.Main, needs: seat.Needs}
 	if seat.Role != "tester" && seat.Role != "ready" {
 		scope.Cache = p.request.Cache
 	}

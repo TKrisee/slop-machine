@@ -2,7 +2,10 @@ package store
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
+	"regexp"
+	"strings"
 )
 
 const allowPermission = "allow_permission"
@@ -15,6 +18,8 @@ type PermissionRequest struct {
 	ServerID       string `json:"serverId,omitempty"`
 	Role           string `json:"role,omitempty"`
 	ServerRevision string `json:"serverRevision,omitempty"`
+	ServerName     string `json:"serverName,omitempty"` // of a server that isn't there yet, instead of the two above,
+	Command        string `json:"command,omitempty"`    // which the yes adds with this command, see AddableServer
 	SkillName      string `json:"skillName,omitempty"`
 	Programs       string `json:"programs,omitempty"` // names, with spaces between
 	Folders        string `json:"folders,omitempty"`  // names, a line for each
@@ -27,7 +32,6 @@ type PermissionRequest struct {
 
 type MCPPermissionServer struct {
 	ID, Name, Revision string
-	Web                bool // it has an address, so the app reaches it for an agent on any computer
 	Roles              MCPRoles
 }
 
@@ -35,10 +39,10 @@ type MCPPermissionServer struct {
 func (s *Store) MCPPermissionServers(ctx context.Context, projectID string) ([]MCPPermissionServer, error) {
 	return queryAll(ctx, s.db, func(row scanner) (MCPPermissionServer, error) {
 		var server MCPPermissionServer
-		err := row.Scan(&server.ID, &server.Name, &server.Revision, &server.Web, &server.Roles.Lead, &server.Roles.Worker)
+		err := row.Scan(&server.ID, &server.Name, &server.Revision, &server.Roles.Lead, &server.Roles.Worker)
 		return server, err
 	}, `
-SELECT m.id,m.name,m.revision,coalesce(json_extract(m.data,'$.URL'),'')<>'',coalesce(pm.lead,0),coalesce(pm.worker,0)
+SELECT m.id,m.name,m.revision,coalesce(pm.lead,0),coalesce(pm.worker,0)
 FROM mcp_servers m LEFT JOIN project_mcp pm ON pm.project_id=? AND pm.server_id=m.id
 ORDER BY m.name,m.id`, projectID)
 }
@@ -46,7 +50,7 @@ ORDER BY m.name,m.id`, projectID)
 // permissionTarget is the project a card's setting belongs to. A connector no
 // longer in the registry has nothing to turn on.
 func permissionTarget(ctx context.Context, tx *sql.Tx, channelID string, req PermissionRequest) (Project, error) {
-	if req.Kind == "mcp" {
+	if req.Kind == "mcp" && req.Command == "" {
 		var exists int
 		if err := tx.QueryRowContext(ctx, "SELECT 1 FROM mcp_servers WHERE id=? AND revision=?", req.ServerID, req.ServerRevision).Scan(&exists); err != nil {
 			return Project{}, recordError(err)
@@ -68,11 +72,32 @@ func (s *Store) PermissionOn(ctx context.Context, req PermissionRequest) (bool, 
 	return req.enabled(project), err
 }
 
+var publicPackage = regexp.MustCompile(`^(npm:(@[a-z0-9][\w.-]*/)?[A-Za-z0-9][\w.-]*@\d+\.\d+\.\d+([-+][A-Za-z0-9.+-]+)?|pypi:[A-Za-z0-9][\w.-]*@\d[\w.+-]*)( [^\s\x60]+)*$`)
+
+// AddableServer reports whether an agent can name an MCP server like this: a
+// package on a public list, with its exact version, and the server's arguments.
+func AddableServer(name, command string) bool {
+	return mcpName.MatchString(name) && len(command) < 1000 && publicPackage.MatchString(command)
+}
+
+// addServer adds a server that an agent named and gives its ID. It isn't found
+// when there is another one with that name by now.
+func addServer(ctx context.Context, tx *sql.Tx, name string, command []string) (id string, err error) {
+	fresh, data := "mcp-"+rand.Text(), asJSON{mcpMetadata{Command: command[0], Args: command[1:]}}
+	if _, err = tx.ExecContext(ctx, "INSERT INTO mcp_servers(id,name,data,revision) VALUES(?,?,?,?) ON CONFLICT(name) DO NOTHING", fresh, name, data, fresh); err == nil {
+		err = tx.QueryRowContext(ctx, "SELECT id FROM mcp_servers WHERE name=? AND data=?", name, data).Scan(&id)
+	}
+	return id, recordError(err)
+}
+
 func resolvePermission(ctx context.Context, tx *sql.Tx, channelID string, req PermissionRequest, option string) error {
 	if option != allowPermission {
 		return nil
 	}
 	project, err := permissionTarget(ctx, tx, channelID, req)
+	if err == nil && req.Command != "" {
+		req.ServerID, err = addServer(ctx, tx, req.ServerName, strings.Fields(req.Command))
+	}
 	if err != nil || req.engineAction() || req.enabled(project) {
 		return err
 	}

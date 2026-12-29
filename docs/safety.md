@@ -10,7 +10,7 @@
 - Agents can't change `.lfsconfig`.
 - Agents' GitHub tools are read-only.
 - MCP secrets stay in the credential store. Anything that would show one to an agent is withheld.
-- MCP servers, a higher access level and pushing stay off per project until you allow them. A server at **Ask first** asks you about each of its tools. What you set up on the [page of another computer](computers.md#the-page-on-the-other-computer) counts for every project that runs there.
+- MCP servers, a higher access level and pushing stay off per project until you allow them. A server at **Ask first** asks you about each of its tools. A command-line server that you allowed can read files on every computer where it runs, also at the access level Low. Where it can write is limited [for some](mcp-servers.md#servers-the-app-gets-itself). What you set up on the [page of another computer](computers.md#the-page-on-the-other-computer) counts for every project that runs there.
 - Below the access level Full, commands outside the sandbox can write only in the copy and their own folders. Your operating system enforces it.
 - Checks run in the worker's copy with a private home folder and their own temporary folder.
 - A [daily backup](settings.md#daily-backup) goes into a folder you choose, once you have chosen one. It has no password: anyone who can open the folder can read your chats and projects. The sign-ins and keys that the app keeps aren't in it.
@@ -25,7 +25,7 @@ From the access level Medium on, checks and agents' commands run outside the CLI
 - the project's package caches;
 - on macOS and Linux, your account's cache folder (`~/Library/Caches`, `~/.cache`), where programs keep what they can make or download again. Some, such as test browsers, are run from there;
 - on macOS and Linux, the computer's shared `/tmp`. What was already there can be overwritten but not removed or moved. On Linux a command can't remove its own files there either, so a tool that uses a fixed name in `/tmp`, as Unity does, can hang on its second run in the same copy;
-- on macOS, two things in your account's own temporary folder: `TemporaryItems`, where apps keep a file while they save it, and the files and folders `mktemp` makes;
+- on macOS, three things in your account's own temporary folder: `TemporaryItems`, where apps keep a file while they save it, the files and folders `mktemp` makes, and new folders with a browser's kind of name, such as `com.google.Chrome.a1B2c3`;
 - on Linux, the shared memory in `/dev/shm`.
 
 Every other write is refused. That includes the rest of your home folder, also with the access level High: tools can read their licences and sign-ins there, but can't save anything. When a command ends, everything it started ends too, except on macOS and Linux a program that detaches itself on purpose, as a background service does. That one keeps the same limits. If your computer can't enforce this, the command doesn't start.
@@ -40,7 +40,7 @@ This limits writing only:
 
 - Commands can read every file you can, and use the network.
 - On Linux and Windows, commands may be able to read the MCP secrets and sign-ins Slop Machine saved, because the credential stores there usually answer every program you run. A Linux computer without a credential store, as most without a desktop, keeps them in the file `secrets.json` in the app's data folder, unencrypted. Only your account can read that file, but the agents' commands run in your account. On macOS they can't read them.
-- A command-line MCP server gets its secrets as environment variables. While it runs, a command can read them there.
+- A command-line MCP server gets its secrets as environment variables, also on your other computers, where it starts with the ones from the main computer. While it runs, a command can read them there.
 - Agents are told never to run Git. A command can't commit or change your repository, and its `git push` to a server fails.
 - A command can ask a program that is already running, such as Docker or systemd, to do something for it.
 - Slop Machine runs Git in a copy without this limit. Git settings a command left there don't count, but a Git filter of yours that runs a script from the project runs the copy's version of it.

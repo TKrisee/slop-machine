@@ -182,87 +182,35 @@ func (e *Executor) launch(ctx context.Context, timeout time.Duration, command, t
 	// administrator's setup, so there a sandboxed run gets the fence instead.
 	sandboxed := run.sandbox != nil && runtime.GOOS != "windows"
 	fenced := !sandboxed && !run.unfenced
-	var tools string
-	if fenced {
-		tools = e.gitTools()
-	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	dir, err := fence.Folder(run.dir)
+	own, err := e.furnish(run, fenced)
 	if err != nil {
 		return result, err
 	}
-	scratch, err := os.MkdirTemp(e.dataDir, "run-")
-	if err != nil {
-		return result, err
-	}
-	defer func() {
-		// A program that left the command's group can still be writing here.
-		// The next start clears what stays.
-		if err := checkscratch.RemoveAll(scratch); err != nil {
-			slog.Warn("a command's scratch folder stayed", "error", err)
-		}
-	}()
-	temp := run.temp
-	if temp == "" {
-		own, err := checkscratch.NewTemp(e.temp)
-		if err != nil {
-			return result, err
-		}
-		defer own.Close()
-		temp = own.Path
-	}
-	home := cmp.Or(run.home, filepath.Join(scratch, "home"))
-	if run.useHome {
-		if home, err = operatorHome(); err != nil {
-			return result, err
-		}
-	} else if err := checkscratch.MakeHome(home); err != nil {
-		return result, err
-	}
-	cache := cmp.Or(run.cache, filepath.Join(scratch, "cache"))
-	if err := os.MkdirAll(cache, 0o700); err != nil {
-		return result, err
-	}
-	if cache, err = fence.Folder(cache); err != nil {
-		return result, err
-	}
-	env := environment(home, cache, temp, tools)
-	// Of the operator's home folder a run can write only the caches.
-	writes := []string{dir, scratch, temp, cache}
-	if !run.useHome {
-		writes = append(writes, home)
-	}
+	defer own.clear()
 	argv := run.argv
 	if sandboxed {
-		codexHome := filepath.Join(scratch, "codex")
+		codexHome := filepath.Join(own.scratch, "codex")
 		if err := os.Mkdir(codexHome, 0o700); err != nil {
 			return result, err
 		}
-		profile, err := run.sandbox.profile(writes, codexHome, run.useHome)
+		profile, err := run.sandbox.profile(own.writes, codexHome, run.useHome)
 		if err != nil {
 			return result, err
 		}
 		if err := os.WriteFile(filepath.Join(codexHome, "config.toml"), profile, 0o600); err != nil {
 			return result, err
 		}
-		argv = append([]string{e.codex, "sandbox", "-P", "slop-machine", "-C", dir, "--"}, argv...)
-		env = append(env, "CODEX_HOME="+codexHome)
+		argv = append([]string{e.codex, "sandbox", "-P", "slop-machine", "-C", own.dir, "--"}, argv...)
+		own.env = append(own.env, "CODEX_HOME="+codexHome)
 	}
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
-	cmd.Dir, cmd.Env = dir, env
+	cmd.Dir, cmd.Env = own.dir, own.env
 	group := platform.NewGroup(cmd)
 	cmd.Cancel = group.End
 	if fenced {
-		// Programs of the operator's, such as a game engine's editor, fail
-		// when they can't keep their caches. Windows has no folder that is
-		// for caches alone.
-		if caches, err := os.UserCacheDir(); err == nil && runtime.GOOS != "windows" {
-			if caches, err = fence.Folder(caches); err == nil {
-				writes = append(writes, caches)
-			}
-		}
-		if err := fence.Apply(cmd, writes...); err != nil {
+		if err := own.fence(cmd); err != nil {
 			return result, err
 		}
 	}
@@ -278,7 +226,7 @@ func (e *Executor) launch(ctx context.Context, timeout time.Duration, command, t
 	_ = group.End()
 	result.Duration = time.Since(started)
 	defer func() {
-		slog.Debug("command", "command", command, "folder", dir, "took", result.Duration.Round(time.Millisecond), "passed", result.Passed, "timed out", result.TimedOut)
+		slog.Debug("command", "command", command, "folder", own.dir, "took", result.Duration.Round(time.Millisecond), "passed", result.Passed, "timed out", result.TimedOut)
 	}()
 	result.TimedOut = errors.Is(ctx.Err(), context.DeadlineExceeded)
 	result.Cancelled = errors.Is(ctx.Err(), context.Canceled)
@@ -291,9 +239,9 @@ func (e *Executor) launch(ctx context.Context, timeout time.Duration, command, t
 		code := cmd.ProcessState.ExitCode()
 		result.ExitCode = &code
 	}
-	names := []string{scratch, "<check scratch>", dir, "<worktree>"}
+	names := []string{own.scratch, "<check scratch>", own.dir, "<worktree>"}
 	if run.temp == "" {
-		names = append(names, temp, "<check temp>")
+		names = append(names, own.temp, "<check temp>")
 	}
 	redact := strings.NewReplacer(names...)
 	result.Stdout, result.Stderr = redact.Replace(out), redact.Replace(errOut)
@@ -305,6 +253,113 @@ func (e *Executor) launch(ctx context.Context, timeout time.Duration, command, t
 		return result, waitErr
 	}
 	return result, nil
+}
+
+// Server prepares a program that runs beside an agent and answers it, such as an
+// MCP server, with what is in env besides. It can do what a command outside the
+// sandbox can, at every access level: in the sandbox no browser starts. done
+// ends what it started and removes its scratch folder, in which it runs when req
+// has no worktree.
+func (e *Executor) Server(req Request, argv, env []string) (group *platform.Group, done func(), err error) {
+	own, err := e.furnish(launch{dir: req.Worktree, useHome: req.UseHomeFolder, cache: req.Cache}, !req.Unfenced)
+	if err != nil {
+		return nil, nil, err
+	}
+	cmd := exec.Command(argv[0], argv[1:]...)
+	cmd.Dir, cmd.Env = own.dir, append(own.env, env...)
+	group = platform.NewGroup(cmd)
+	if !req.Unfenced {
+		if err := own.fence(cmd); err != nil {
+			own.clear()
+			return nil, nil, err
+		}
+	}
+	return group, func() {
+		if cmd.Process != nil {
+			_ = group.End()
+		}
+		own.clear()
+	}, nil
+}
+
+// furnished is what a run has of its own.
+type furnished struct {
+	dir, scratch, temp string
+	env, writes        []string // writes are the folders it can write in
+	clear              func()
+}
+
+// furnish makes a run's scratch folder and TMPDIR. clear removes both, unless
+// they are the turn's.
+func (e *Executor) furnish(run launch, fenced bool) (own furnished, err error) {
+	var tools string
+	if fenced {
+		tools = e.gitTools()
+	}
+	scratch, err := os.MkdirTemp(e.dataDir, "run-")
+	if err != nil {
+		return own, err
+	}
+	dropTemp := func() error { return nil }
+	clear := func() {
+		_ = dropTemp()
+		// A program that left the command's group can still be writing here.
+		// The next start clears what stays.
+		if err := checkscratch.RemoveAll(scratch); err != nil {
+			slog.Warn("a command's scratch folder stayed", "error", err)
+		}
+	}
+	defer func() {
+		if err != nil {
+			clear()
+		}
+	}()
+	dir, err := fence.Folder(cmp.Or(run.dir, scratch))
+	if err != nil {
+		return own, err
+	}
+	temp := run.temp
+	if temp == "" {
+		made, err := checkscratch.NewTemp(e.temp)
+		if err != nil {
+			return own, err
+		}
+		temp, dropTemp = made.Path, made.Close
+	}
+	home := cmp.Or(run.home, filepath.Join(scratch, "home"))
+	if run.useHome {
+		if home, err = operatorHome(); err != nil {
+			return own, err
+		}
+	} else if err := checkscratch.MakeHome(home); err != nil {
+		return own, err
+	}
+	cache := cmp.Or(run.cache, filepath.Join(scratch, "cache"))
+	if err := os.MkdirAll(cache, 0o700); err != nil {
+		return own, err
+	}
+	if cache, err = fence.Folder(cache); err != nil {
+		return own, err
+	}
+	// Of the operator's home folder a run can write only the caches.
+	writes := []string{dir, scratch, temp, cache}
+	if !run.useHome {
+		writes = append(writes, home)
+	}
+	return furnished{dir: dir, scratch: scratch, temp: temp, env: environment(home, cache, temp, tools), writes: writes, clear: clear}, nil
+}
+
+// fence has cmd write only in the run's folders.
+func (own furnished) fence(cmd *exec.Cmd) error {
+	writes := own.writes
+	// Programs of the operator's, such as a game engine's editor, fail when they
+	// can't keep their caches. Windows has no folder that is for caches alone.
+	if caches, err := os.UserCacheDir(); err == nil && runtime.GOOS != "windows" {
+		if caches, err = fence.Folder(caches); err == nil {
+			writes = append(writes, caches)
+		}
+	}
+	return fence.Apply(cmd, writes...)
 }
 
 // environment is what a run sees: its own home (unless the project uses the

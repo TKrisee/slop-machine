@@ -1,0 +1,133 @@
+package bench
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"os/exec"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/TKrisee/slop-machine/internal/checks"
+	"github.com/TKrisee/slop-machine/internal/mcpproxy"
+	"github.com/TKrisee/slop-machine/internal/platform"
+	"github.com/TKrisee/slop-machine/internal/store"
+)
+
+// lists are the public lists of packages with servers. A server's command can
+// name one of those in place of a program, as in npm:@playwright/mcp@0.0.88.
+// Each has the command that gets a package and starts it.
+var lists = map[string][]string{"npm": {"npx", "-y"}, "pypi": {"uvx"}}
+
+// runners are the programs with the commands that do that.
+var runners = map[string]string{"npx": "node", "npm": "node", "uvx": "uv", "bunx": "bun"}
+
+// unpack is what starts a server, and whether that comes from a public list.
+func unpack(command string, args []string) (string, []string, bool) {
+	list, name, found := strings.Cut(command, ":")
+	get := lists[list]
+	if !found || get == nil {
+		return command, args, false
+	}
+	return get[0], slices.Concat(get[1:], []string{name}, args), true
+}
+
+// ProgramFor is the program that a server's command needs, in the version that all
+// of the customer's computers get. The yes to the server is the yes to it.
+func (c *Config) ProgramFor(ctx context.Context, command string) (string, error) {
+	command, _, _ = unpack(command, nil)
+	program := cmp.Or(runners[command], command)
+	exact, err := c.Programs.Exact(ctx, program)
+	if err == nil {
+		c.Programs.Allow(program)
+	}
+	return exact, err
+}
+
+// provide installs what a server's command needs, unless that is here. Whoever
+// gives up on it finds it installed later.
+func (c *Config) provide(ctx context.Context, command string, exact func(context.Context, string) (string, error)) error {
+	if _, err := exec.LookPath(command); err == nil || exact == nil || strings.ContainsAny(command, `/\`) {
+		return nil
+	}
+	over := make(chan error, 1)
+	go func() {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Minute)
+		defer cancel()
+		program, err := exact(ctx, command)
+		if err == nil {
+			err = c.Programs.Install(ctx, program)
+		}
+		over <- err
+	}()
+	select {
+	case err := <-over:
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// process makes the processes of a session's command servers. The operator's own
+// start as they are. One that the app gets from a public list, or that another
+// computer has it start, can do no more here than the commands of an agent, and
+// for the Lead, whose folder is the operator's, it runs in one of its own.
+func (c *Config) process(projectID, role, folder string) func(context.Context, mcpproxy.Upstream, string, []string, []string) (*platform.Group, func(), error) {
+	if role == "lead" {
+		folder = ""
+	}
+	return func(ctx context.Context, u mcpproxy.Upstream, command string, args, env []string) (*platform.Group, func(), error) {
+		command, args, public := unpack(command, args)
+		if c.Server == nil && (public || u.Fenced) {
+			return nil, nil, errors.New("agents can't work on this computer now, see Settings > Agents")
+		}
+		if err := c.provide(ctx, command, u.Program); err != nil || !public && !u.Fenced {
+			return nil, nil, err
+		}
+		cache, err := c.Workspaces.CacheFolder(projectID)
+		req := checks.Request{Worktree: folder, Cache: cache}
+		if err := errors.Join(err, c.currentAccess(ctx, projectID, &req)); err != nil {
+			return nil, nil, err
+		}
+		return c.Server(req, append([]string{command}, args...), env)
+	}
+}
+
+// ServersElsewhere are the project's servers for a member that works in a part's
+// folder on another computer, where everyone has a worker's: a session with the
+// web servers, or nil without any, and the command servers, which run there. waits
+// holds their calls as those of an agent here.
+func (c *Config) ServersElsewhere(ctx context.Context, projectID, member string, waits *mcpproxy.Background) (web *mcpproxy.Session, names []string, commands mcpproxy.Scope, err error) {
+	records, _, err := c.Store.MCPRuntimeCatalog(ctx, projectID, "worker")
+	if err != nil {
+		return nil, nil, commands, err
+	}
+	who, there := store.ToolCall{ProjectID: projectID, Role: "worker", Member: member}, maps.Clone(records)
+	maps.DeleteFunc(there, func(_ string, record store.MCPRuntimeDefinition) bool { return record.URL != "" })
+	maps.DeleteFunc(records, func(_ string, record store.MCPRuntimeDefinition) bool { return record.URL == "" })
+	if len(records) != 0 {
+		web, err = c.MCPProxy.Open(c.servers(who, records, waits))
+	}
+	return web, slices.Sorted(maps.Keys(records)), c.servers(who, there, waits), err
+}
+
+// Addable says why the app can't add an MCP server that an agent names, if it
+// names a command for one.
+func (c *Config) Addable(ctx context.Context, name, command string) error {
+	if command == "" {
+		return nil
+	}
+	servers, err := c.Store.MCPPermissionServers(ctx, "")
+	switch {
+	case err != nil:
+		return err
+	case slices.ContainsFunc(servers, func(server store.MCPPermissionServer) bool { return strings.EqualFold(server.Name, name) }):
+		return fmt.Errorf("the customer has an MCP server %q already: leave command null for it, or give yours another name", name)
+	case !store.AddableServer(name, command):
+		return fmt.Errorf("the MCP server %q can't be added: its name has only letters, digits, dashes and underscores, and its command is a package with its version and then the server's arguments, not %q", name, command)
+	}
+	return nil
+}

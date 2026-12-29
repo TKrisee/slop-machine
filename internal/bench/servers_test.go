@@ -1,0 +1,70 @@
+package bench
+
+import (
+	"context"
+	"slices"
+	"testing"
+
+	"github.com/TKrisee/slop-machine/internal/checks"
+	"github.com/TKrisee/slop-machine/internal/mcpproxy"
+	"github.com/TKrisee/slop-machine/internal/platform"
+)
+
+// installer has one version of every program.
+type installer struct{ done []string }
+
+func (*installer) Find(context.Context, string) (string, error)         { return "", nil }
+func (*installer) Missing(context.Context, string) bool                 { return false }
+func (i *installer) Allow(names ...string)                              { i.done = append(i.done, names...) }
+func (*installer) Exact(_ context.Context, name string) (string, error) { return name + "@1", nil }
+func (i *installer) Install(_ context.Context, name string) error {
+	i.done = append(i.done, name)
+	return nil
+}
+
+// The operator's own server starts as they set it up. One from a public list has
+// the limits of the agents' commands, gets what it runs with installed, and
+// doesn't run in the operator's folder for the Lead.
+func TestHowAServerStarts(t *testing.T) {
+	b := newTestBench(t)
+	t.Setenv("PATH", t.TempDir()) // nothing is installed
+	var started []string
+	var limits checks.Request
+	b.cfg.Server = func(req checks.Request, argv, _ []string) (*platform.Group, func(), error) {
+		started, limits = argv, req
+		return &platform.Group{}, func() {}, nil
+	}
+	folder := t.TempDir()
+	start := func(role string, u mcpproxy.Upstream, command string) (*platform.Group, []string) {
+		t.Helper()
+		programs := &installer{}
+		b.cfg.Programs, started, limits = programs, nil, checks.Request{}
+		u.Program = b.cfg.ProgramFor
+		cmd, _, err := b.cfg.process(b.project, role, folder)(t.Context(), u, command, []string{"--flag"}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cmd, programs.done
+	}
+	if cmd, _ := start("worker", mcpproxy.Upstream{}, "/their/own"); cmd != nil || started != nil {
+		t.Errorf("their own server has limits: %q", started)
+	}
+	if cmd, _ := start("worker", mcpproxy.Upstream{}, "npm"); cmd != nil {
+		t.Error("a program with the name of a list counts as a package")
+	}
+	if cmd, _ := start("worker", mcpproxy.Upstream{Fenced: true}, "/their/own"); cmd == nil || !slices.Equal(started, []string{"/their/own", "--flag"}) || limits.Worktree != folder {
+		t.Errorf("another computer's server: %q in %q", started, limits.Worktree)
+	}
+	for _, public := range []struct {
+		role, command, in string
+		argv, installed   []string
+	}{
+		{"worker", "npm:@example/one@1.2.3", folder, []string{"npx", "-y", "@example/one@1.2.3", "--flag"}, []string{"node", "node@1"}},
+		{"lead", "pypi:two@4.5", "", []string{"uvx", "two@4.5", "--flag"}, []string{"uv", "uv@1"}},
+	} {
+		if cmd, installed := start(public.role, mcpproxy.Upstream{}, public.command); cmd == nil || !slices.Equal(started, public.argv) || limits.Worktree != public.in ||
+			limits.Cache == "" || !slices.Equal(installed, public.installed) {
+			t.Errorf("%s: %q in %q, installed %q", public.command, started, limits.Worktree, installed)
+		}
+	}
+}

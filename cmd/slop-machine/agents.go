@@ -32,6 +32,7 @@ type agentRuns struct {
 	engine     *project.Engine
 	workspaces *workspace.Manager
 	computers  *remote.Computers
+	bench      *bench.Config
 	programs   *tools.Tools
 	backups    *backup.Daily
 	beginning  *backup.Beginning
@@ -101,7 +102,7 @@ func openAgentRuns(ctx context.Context, providers *providerRuntime, platformRunt
 		return platformRuntime.AdmitWork(path, settings.FreeFloorGB)
 	}
 	here := bench.Config{
-		MCPProxy: binding.proxy, MCPProxyURL: binding.url, Store: database, Runner: providers, Checks: executor, Workspaces: workspaces,
+		MCPProxy: binding.proxy, MCPProxyURL: binding.url, Store: database, Runner: providers, Checks: executor, Server: executor.Server, Workspaces: workspaces,
 		Schemas: schemas.Files, Prompts: prompts.Files, Skills: library, CostPolicy: providers.costPolicy, Programs: programs,
 	}
 	others.Data, others.Bench, others.Accounts, others.Disk = dataDirectory, &here, providers.accounts, admit
@@ -123,5 +124,5 @@ func openAgentRuns(ctx context.Context, providers *providerRuntime, platformRunt
 	})
 	keepProviders = true
 	app := backup.App{Version: server.Version, Store: database, Workspaces: workspaces, Data: dataDirectory, Install: programs.Install}
-	return &agentRuns{engine: engine, workspaces: workspaces, computers: computers, programs: programs, backups: backup.NewDaily(app), beginning: &backup.Beginning{App: app, Context: ctx}}, nil
+	return &agentRuns{engine: engine, workspaces: workspaces, computers: computers, bench: &here, programs: programs, backups: backup.NewDaily(app), beginning: &backup.Beginning{App: app, Context: ctx}}, nil
 }

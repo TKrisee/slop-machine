@@ -204,14 +204,21 @@ func (l *Local) openMCP(ctx context.Context, s *session, opts *runner.SessionOpt
 		return err
 	}
 	var main []string
+	commands := map[string]mcpproxy.Upstream{} // the project's that run here
 	if scope.main != nil {
 		main = scope.main.Servers
 		maps.DeleteFunc(records, func(name string, _ store.MCPRuntimeDefinition) bool { // the project's own wins
 			return slices.ContainsFunc(main, func(other string) bool { return strings.EqualFold(name, other) })
 		})
+		for name, command := range scope.main.Commands { // one set up here by hand wins
+			if !slices.ContainsFunc(slices.Collect(maps.Keys(records)), func(own string) bool { return strings.EqualFold(name, own) }) {
+				command.Fenced = true
+				commands[name] = command
+			}
+		}
 	}
 	opts.DeveloperInstructions += "\nUse only MCP tools made available through the Slop Machine project connection. Do not probe a separate native connector or guess a tool name. If a tool is absent, use available project evidence and state what you couldn't verify."
-	if names := slices.AppendSeq(slices.Clone(main), maps.Keys(records)); len(names) != 0 {
+	if names := slices.AppendSeq(slices.AppendSeq(slices.Clone(main), maps.Keys(records)), maps.Keys(commands)); len(names) != 0 {
 		slices.Sort(names)
 		opts.DeveloperInstructions += "\nThe project connection has these configured servers for this role: " + strings.Join(names, ", ") + ". These are server labels. Use the actual tools listed in the Slop Machine connection."
 	}
@@ -243,17 +250,33 @@ func (l *Local) openMCP(ctx context.Context, s *session, opts *runner.SessionOpt
 			return handle(WithFiles(context.WithValue(ctx, workplaceKey{}, at), at.readFile), args)
 		}
 	}
-	if len(records)+len(main)+len(tools) == 0 {
+	if len(records)+len(main)+len(commands)+len(tools) == 0 {
 		return nil
 	}
 	if !l.serves() {
 		return errors.New("project MCP proxy is unavailable")
 	}
-	if len(records)+len(main) != 0 {
+	if len(records)+len(main)+len(commands) != 0 {
 		opts.ToolTimeout = max(opts.ToolTimeout, answerTime+longestWait)
 	}
 	with := l.cfg.servers(store.ToolCall{ProjectID: scope.ProjectID, Role: role, Member: scope.member}, records, &s.commands)
-	with.CWD, with.Main, with.Internal = scope.mcpDirectory, scope.main, tools
+	with.CWD, with.Main, with.Internal, with.Process = scope.mcpDirectory, scope.main, tools, l.cfg.process(scope.ProjectID, role, scope.mcpDirectory)
+	if len(commands) != 0 {
+		maps.Copy(with.Servers, commands)
+		rules, mayCall := with.Rules, with.MayCall
+		with.Rules = func(ctx context.Context, server string) (store.MCPRules, error) {
+			if _, its := commands[server]; its {
+				return scope.main.Rules(ctx, server)
+			}
+			return rules(ctx, server)
+		}
+		with.MayCall = func(ctx context.Context, call store.ToolCall, arguments json.RawMessage) (store.ToolAnswer, error) {
+			if _, its := commands[call.Server]; its {
+				return scope.main.MayCall(ctx, call, arguments)
+			}
+			return mayCall(ctx, call, arguments)
+		}
+	}
 	with.Activity = func(server string) func() {
 		if turn := s.turn.Load(); turn != nil {
 			return Step(turn.ctx, " is using "+server)
@@ -264,6 +287,11 @@ func (l *Local) openMCP(ctx context.Context, s *session, opts *runner.SessionOpt
 		return errors.New("could not open the project MCP session")
 	}
 	opts.MCPProxy = &runner.MCPProxy{URL: l.cfg.MCPProxyURL, Token: s.mcp.Token()}
+	for _, server := range scope.needs {
+		if err := s.mcp.Start(ctx, server); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -276,8 +304,12 @@ const answerTime = time.Hour
 func (c *Config) servers(who store.ToolCall, records map[string]store.MCPRuntimeDefinition, waits *mcpproxy.Background) mcpproxy.Scope {
 	project := c.serversOf(who.ProjectID)
 	upstreams := make(map[string]mcpproxy.Upstream, len(records))
+	var program func(context.Context, string) (string, error)
+	if !c.Helps { // else only the main computer knows the versions
+		program = c.ProgramFor
+	}
 	for name, record := range records {
-		upstreams[name] = mcpproxy.Upstream{ID: record.ID, URL: record.URL, Resolve: func(ctx context.Context) (mcpproxy.Upstream, error) {
+		upstreams[name] = mcpproxy.Upstream{ID: record.ID, Revision: record.Revision, URL: record.URL, Program: program, Resolve: func(ctx context.Context) (mcpproxy.Upstream, error) {
 			resolved, err := c.Store.ResolveMCPRuntime(ctx, project, who.Role, record.ID, record.Revision)
 			return mcpproxy.Upstream{ID: resolved.ID, Command: resolved.Command, Args: resolved.Args, URL: resolved.URL,
 				Env: resolved.Env, Headers: resolved.Headers, RequireOAuth: record.OAuth}, err
@@ -326,7 +358,7 @@ func (c *Config) ServerTools(ctx context.Context, projectID, id string) ([]*mcp.
 		return nil, err
 	}
 	with := c.servers(store.ToolCall{ProjectID: store.AnyProject, Role: "worker"}, records, nil)
-	with.CWD = folders[0].Path // some servers belong to the project, such as Laravel's
+	with.CWD, with.Process = folders[0].Path, c.process(projectID, "lead", "") // some servers belong to the project, such as Laravel's
 	session, err := c.MCPProxy.Open(with)
 	if err != nil {
 		return nil, err
@@ -334,19 +366,6 @@ func (c *Config) ServerTools(ctx context.Context, projectID, id string) ([]*mcp.
 	tools, err := session.Tools(ctx)
 	_ = session.Close() // a server that doesn't end well has still told its tools
 	return tools, err
-}
-
-// WebServers opens a session with the project's web servers for a member that
-// works in a part's folder on another computer, where everyone has a worker's.
-// waits holds its calls as those of an agent here. Without any server it is nil.
-func (c *Config) WebServers(ctx context.Context, projectID, member string, waits *mcpproxy.Background) (*mcpproxy.Session, []string, error) {
-	records, _, err := c.Store.MCPRuntimeCatalog(ctx, projectID, "worker")
-	maps.DeleteFunc(records, func(_ string, record store.MCPRuntimeDefinition) bool { return record.URL == "" })
-	if err != nil || len(records) == 0 {
-		return nil, nil, err
-	}
-	session, err := c.MCPProxy.Open(c.servers(store.ToolCall{ProjectID: projectID, Role: "worker", Member: member}, records, waits))
-	return session, slices.Sorted(maps.Keys(records)), err
 }
 
 // serves reports whether sessions can have the app's tools.

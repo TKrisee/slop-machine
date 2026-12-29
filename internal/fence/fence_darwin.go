@@ -31,7 +31,7 @@ const profile = `(version 1)
 (allow file-write* (subpath "/dev") (subpath "` + sharedTemp + `"))
 (deny file-write* (regex #"^` + sharedTemp + `/\.dotnet/(shm|lockfiles)/global/.*\.(server|client)$"))
 %s(allow file-write* file-write-unlink%s)
-(deny file-write-unlink%s)
+%s(deny file-write-unlink%s)
 (deny user-preference-write appleevent-send lsopen signal)
 (allow signal (target same-sandbox))
 `
@@ -60,7 +60,7 @@ func apply(cmd *exec.Cmd, roots []string) error {
 	if err != nil {
 		return err
 	}
-	var kept, own, fixed strings.Builder
+	var kept, own, fixed, theirs strings.Builder
 	for _, entry := range entries {
 		// A tool that uses a fixed name must remove its old socket before it
 		// can start again.
@@ -68,12 +68,26 @@ func apply(cmd *exec.Cmd, roots []string) error {
 			kept.WriteString("(deny file-write-unlink" + subpath(filepath.Join(sharedTemp, entry.Name())) + ")\n")
 		}
 	}
-	fmt.Fprintf(&own, ` (regex #"^%s/[^/]+\.%s(/|$)")`, regexp.QuoteMeta(temp), strings.Repeat("[A-Za-z0-9]", 10)) // mktemp's names
+	random := func(n int) string { return strings.Repeat("[A-Za-z0-9]", n) }
+	fmt.Fprintf(&own, ` (regex #"^%s/[^/]+\.%s(/|$)")`, regexp.QuoteMeta(temp), random(10)) // mktemp's names
+	// A browser makes a folder such as com.google.Chrome.a1B2c3. What has such a
+	// name already is another program's, or an app's own, as com.apple.trustd.
+	browsers := `[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+\.` + random(6)
+	fmt.Fprintf(&own, ` (regex #"^%s/%s(/|$)")`, regexp.QuoteMeta(temp), browsers)
+	others, err := os.ReadDir(temp)
+	if err != nil {
+		return err
+	}
+	for _, entry := range others {
+		if regexp.MustCompile("^" + browsers + "$").MatchString(entry.Name()) {
+			theirs.WriteString("(deny file-write* file-write-unlink" + subpath(filepath.Join(temp, entry.Name())) + ")\n")
+		}
+	}
 	for _, root := range append(roots, filepath.Join(temp, "TemporaryItems")) {
 		own.WriteString(subpath(root))
 		fixed.WriteString(strings.Replace(subpath(root), "subpath", "literal", 1))
 	}
-	cmd.Args = append([]string{sandboxExec, "-p", fmt.Sprintf(profile, kept.String(), own.String(), fixed.String()), "--", cmd.Path}, cmd.Args[1:]...)
+	cmd.Args = append([]string{sandboxExec, "-p", fmt.Sprintf(profile, kept.String(), own.String(), theirs.String(), fixed.String()), "--", cmd.Path}, cmd.Args[1:]...)
 	cmd.Path = sandboxExec
 	return nil
 }

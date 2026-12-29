@@ -96,7 +96,7 @@ export type Card =
       /** The plan's parts that wait for the answer; none on a blocking question means all the work waits. */
       waitingParts?: string[];
       // A setting grant: only its two buttons answer it, never typed text. A skill import names the skill.
-      permission?: { kind: string; projectId: string; serverId?: string; role?: string; serverRevision?: string; skillName?: string; programs?: string; folders?: string;
+      permission?: { kind: string; projectId: string; serverId?: string; role?: string; serverRevision?: string; serverName?: string; command?: string; skillName?: string; programs?: string; folders?: string;
         /** A call that an agent waits to make: the tool, what its server says of it, and the arguments, a line for each. */
         tool?: string; about?: string; arguments?: string }; permissionGranted?: boolean;
       /** An operator-changes card: the uncommitted files it asks about, with Git's state of each, and the lead's message for Commit them. */
@@ -239,6 +239,8 @@ export interface ComputerNow extends Computer {
   work?: { project: string; who: string; doing: string; since?: string }[];
   /** The projects, by id, that it is trying out now. */
   trying?: string[];
+  /** The MCP servers, by name, that don't start there. */
+  noServers?: string[];
 }
 export interface Computers {
   /** This one first; on a main computer the others follow. */

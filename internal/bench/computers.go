@@ -14,6 +14,7 @@ type Computer struct {
 	Seen             time.Time    // when it was last reached
 	Access           store.Access // what its owner allows there; the main computer goes by the project's own
 	Servers          []string     // names of the MCP servers its workers can use; the main computer goes by the project's own
+	Broken           []string     // revisions of the project's MCP servers that don't start there
 	Providers        []string     // signed in there
 	Room             float64      // how many more tasks it has room for, see the function Room
 	Small            bool         // it has less memory in all than a task takes

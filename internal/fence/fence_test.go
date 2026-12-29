@@ -96,13 +96,18 @@ func act(in, out, shared string) {
 	_ = json.NewEncoder(os.Stdout).Encode(text)
 }
 
-// Scripts make temporary folders with mktemp, which on macOS ignores TMPDIR.
-func TestAFencedCommandCanUseMktemp(t *testing.T) {
+// Scripts make temporary folders with mktemp, which on macOS ignores TMPDIR, and
+// so do browsers, by the name of their app.
+func TestAFencedCommandCanMakeTemporaryFolders(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows has no mktemp")
 	}
 	in := folder(t, "/tmp", "slop-machine-fence-")
-	cmd := exec.Command("/bin/sh", "-c", `for d in "$(mktemp -d)" "$(mktemp -d -t name.XXXXXXXXXX)"; do echo x > "$d/file" && rm -r "$d" || exit 1; done`)
+	browsers := ""
+	if runtime.GOOS == "darwin" {
+		browsers = `"$(mktemp -d "$(getconf DARWIN_USER_TEMP_DIR)com.example.Browser.XXXXXX")"`
+	}
+	cmd := exec.Command("/bin/sh", "-c", `for d in "$(mktemp -d)" "$(mktemp -d -t name.XXXXXXXXXX)" `+browsers+`; do echo x > "$d/file" && rm -r "$d" || exit 1; done`)
 	cmd.Dir, cmd.Env = in, append(os.Environ(), "TMPDIR="+in)
 	if err := Apply(cmd, in); err != nil {
 		t.Fatal(err)

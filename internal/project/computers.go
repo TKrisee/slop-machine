@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/TKrisee/slop-machine/internal/bench"
+	"github.com/TKrisee/slop-machine/internal/mcpproxy"
 	"github.com/TKrisee/slop-machine/internal/store"
 	"github.com/TKrisee/slop-machine/internal/workspace"
 )
@@ -45,7 +46,7 @@ func (s *projectState) demand(part partSpec) bench.Demand {
 		d.Access = max(d.Access, map[string]store.Access{"outside_sandbox": store.AccessMedium, "home_folder": store.AccessHigh, "full_access": store.AccessFull}[need.Access])
 	}
 	for _, need := range part.Needs {
-		if need.Role == "worker" {
+		if need.Role == "worker" && need.Command == "" { // one that isn't there yet can be anywhere
 			d.Servers = append(d.Servers, need.Server)
 		}
 	}
@@ -95,15 +96,15 @@ func (e *Engine) computers() []bench.Computer {
 }
 
 // ownRules fills in what the project's workers may use on the main computer, and
-// its web servers on the others, where they win over one of the same name. One
-// that is off counts too, because a card asks for it (partAccess).
+// its MCP servers on the others, but for those that don't start there. One that is
+// off counts too, because a card asks for it (partAccess).
 func (e *Engine) ownRules(ctx context.Context, projectID string, list []bench.Computer) error {
 	own, err := e.cfg.Store.ProjectWorkspace(ctx, projectID)
 	servers, serversErr := e.cfg.Store.MCPPermissionServers(ctx, projectID)
 	list[0].Access, list[0].Servers = own.Access, nil
 	for _, server := range servers {
 		for i, c := range list {
-			if i == 0 || server.Web {
+			if i == 0 || !slices.Contains(c.Broken, server.Revision) {
 				list[i].Servers = append(slices.DeleteFunc(slices.Clone(c.Servers), func(own string) bool { return strings.EqualFold(own, server.Name) }), server.Name)
 			}
 		}
@@ -369,10 +370,10 @@ func (s *projectState) alsoNeeds(part string, need *accessNeed) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	i := slices.IndexFunc(s.Plan.Parts, func(planned partSpec) bool { return planned.ID == part })
-	if server := (connectorNeed{need.server, need.role}); need.access == "mcp" {
-		added := i >= 0 && !slices.Contains(s.Plan.Parts[i].Needs, server)
+	if need.access == "mcp" {
+		added := i >= 0 && !slices.ContainsFunc(s.Plan.Parts[i].Needs, func(known connectorNeed) bool { return known.Server == need.server && known.Role == need.role })
 		if added {
-			s.Plan.Parts[i].Needs = append(slices.Clone(s.Plan.Parts[i].Needs), server)
+			s.Plan.Parts[i].Needs = append(slices.Clone(s.Plan.Parts[i].Needs), connectorNeed{need.server, need.role, need.command, need.what})
 		}
 		return added
 	}
@@ -407,6 +408,17 @@ func (e *Engine) notThere(ctx context.Context, s *projectState, item *startedPar
 	// The app installs a program where the part is. The yes to one that was
 	// known may just have come.
 	if need != nil && need.program != "" && (s.alsoNeeds(r.part.ID, need) || r.workerName == "") && !card {
+		return again()
+	}
+	if item.on == "" && errors.As(err, new(*mcpproxy.StartError)) { // it may start on another one
+		to, err := e.other(ctx, s, r.part, func(c bench.Computer) bool { return c.ID != store.MainComputer })
+		if err != nil || to.ID == "" {
+			return false, err
+		}
+		s.known(r.part.ID, func(f *partFacts) {
+			f.not = maps.Collect(maps.All(f.not))
+			f.not[store.MainComputer] = r.err.Error()
+		})
 		return again()
 	}
 	if item.on == "" || err == nil || card {

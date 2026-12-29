@@ -25,6 +25,7 @@ import (
 	"github.com/TKrisee/slop-machine/internal/debug"
 	"github.com/TKrisee/slop-machine/internal/link"
 	"github.com/TKrisee/slop-machine/internal/mcpproxy"
+	"github.com/TKrisee/slop-machine/internal/store"
 	"github.com/TKrisee/slop-machine/internal/transfer"
 	"github.com/TKrisee/slop-machine/internal/workspace"
 )
@@ -59,14 +60,15 @@ type attempt struct {
 const mostRead = 2 << 30
 
 // desk is what a session has here, whose calls end with it: the engine's tools,
-// and the project's web servers, nil without any. Those may wait in a turn until
-// the operator allows a call.
+// the project's web servers, nil without any, and what counts for its command
+// servers, which run there. A call may wait in a turn until the operator allows it.
 type desk struct {
-	tools []mcpproxy.Internal
-	web   *mcpproxy.Session
-	waits mcpproxy.Background
-	open  context.Context
-	close context.CancelFunc
+	tools    []mcpproxy.Internal
+	web      *mcpproxy.Session
+	commands mcpproxy.Scope
+	waits    mcpproxy.Background
+	open     context.Context
+	close    context.CancelFunc
 }
 
 // begin is a conversation with a computer that has connected. Nobody works
@@ -190,11 +192,15 @@ func (c *Computers) note(peer *link.Peer, said about, first bool) {
 		c.mu.Unlock()
 		return // from a conversation that is over
 	}
+	begins := first
 	first = was == nil || was.System == ""
 	if !first { // a computer keeps its system
 		said.System = was.System
 	}
 	now := &other{peer: peer, about: said, heard: true}
+	if begins || was.Access != said.Access { // a server may start there by now
+		delete(c.broken, id)
+	}
 	if was != nil && was.peer == peer {
 		now.told = was.told
 	}
@@ -269,16 +275,95 @@ func (c *Computers) session(from *link.Peer, attempt string, number int) (*attem
 	return nil, nil, errors.New("the session is closed")
 }
 
+// onDesk is a call about the servers of an open session, with which it ends.
+func onDesk[In interface{ of() turnOf }, Out any](c *Computers, run func(ctx context.Context, at *desk, in In) (Out, error)) link.Handler {
+	return handler(func(ctx context.Context, from *link.Peer, in In) (out Out, err error) {
+		_, at, err := c.session(from, in.of().Attempt, in.of().Session)
+		if err != nil {
+			return out, err
+		}
+		ctx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		defer context.AfterFunc(at.open, cancel)()
+		return run(ctx, at, in)
+	})
+}
+
 // offers lists the tools of the session's web servers.
-func (c *Computers) offers(ctx context.Context, from *link.Peer, asked turnOf) ([]mcpproxy.Offer, error) {
-	_, at, err := c.session(from, asked.Attempt, asked.Session)
-	if err != nil || at.web == nil {
-		return nil, err
+func (c *Computers) offers(ctx context.Context, at *desk, _ turnOf) ([]mcpproxy.Offer, error) {
+	if at.web == nil {
+		return nil, nil
 	}
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	defer context.AfterFunc(at.open, cancel)()
 	return at.web.Offers(ctx), nil
+}
+
+var errNoServer = errors.New("the session has no such server")
+
+func (c *Computers) rules(ctx context.Context, at *desk, asked server) (store.MCPRules, error) {
+	if _, its := at.commands.Servers[asked.Name]; !its {
+		return store.MCPRules{}, errNoServer
+	}
+	return at.commands.Rules(ctx, asked.Name)
+}
+
+func (c *Computers) mayCall(ctx context.Context, at *desk, asked mayCall) (store.ToolAnswer, error) {
+	if _, its := at.commands.Servers[asked.Call.Server]; !its {
+		return store.ToolOff, errNoServer
+	}
+	return at.commands.MayCall(ctx, asked.Call, asked.Args)
+}
+
+// start gives the other computer a server's command with its keys.
+func (c *Computers) start(ctx context.Context, at *desk, asked server) (start, error) {
+	one, its := at.commands.Servers[asked.Name]
+	if !its {
+		return start{}, errNoServer
+	}
+	how, err := one.Resolve(ctx)
+	return start{Command: how.Command, Args: how.Args, Env: how.Env}, err
+}
+
+// program is what the other computer installs for a server's command.
+func (c *Computers) program(ctx context.Context, at *desk, asked server) (string, error) {
+	how, err := c.start(ctx, at, asked)
+	if err != nil {
+		return "", err
+	}
+	return c.cfg.Bench.ProgramFor(ctx, how.Command)
+}
+
+// noStart is how long a computer isn't asked again for a server that didn't
+// start there.
+const noStart = time.Hour
+
+// broke notes that a server doesn't start on a computer.
+func (c *Computers) broke(computer, server, revision string) {
+	slog.Info("an MCP server doesn't start on another computer", "server", server, "computer", computer)
+	c.mu.Lock()
+	if c.broken[computer] == nil {
+		c.broken[computer] = map[string]noServer{}
+	}
+	c.broken[computer][revision] = noServer{server, time.Now()}
+	c.mu.Unlock()
+	c.update()
+}
+
+// noServer is one that didn't start.
+type noServer struct {
+	name string
+	at   time.Time
+}
+
+// lacks are the servers that don't start on a computer, by revision and by name.
+// The caller holds mu.
+func (c *Computers) lacks(computer string) (revisions, names []string) {
+	for revision, one := range c.broken[computer] {
+		if time.Since(one.at) < noStart {
+			revisions, names = append(revisions, revision), append(names, one.name)
+		}
+	}
+	slices.Sort(names)
+	return revisions, slices.Compact(names)
 }
 
 // tool runs one of the engine's tools, or one of a web server, for an agent on

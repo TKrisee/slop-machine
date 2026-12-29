@@ -3,12 +3,14 @@ package mcpproxy
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -18,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/TKrisee/slop-machine/internal/platform"
 	"github.com/TKrisee/slop-machine/internal/shell/shelltest"
 	"github.com/TKrisee/slop-machine/internal/store"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -485,6 +488,65 @@ func TestStoredShortValuesDontHideTools(t *testing.T) {
 	result, err := client.CallTool(t.Context(), &mcp.CallToolParams{Name: "local__token"})
 	if seen := fmt.Sprint(result, err); (err == nil && !result.IsError) || strings.Contains(seen, token) || !strings.Contains(seen, "secrets") {
 		t.Fatalf("agent saw %q; want a plain refusal without the stored token", seen)
+	}
+}
+
+// Who can't work without a command server learns before it starts why that isn't
+// there. What was made for the server's process goes with it.
+func TestACommandServerThatDoesntStart(t *testing.T) {
+	proxy := New(Config{})
+	defer proxy.Close()
+	folder, made, cleaned := t.TempDir(), 0, 0
+	process := func(_ context.Context, _ Upstream, command string, args, env []string) (*platform.Group, func(), error) {
+		made++
+		cmd := exec.Command(command, args...)
+		cmd.Dir, cmd.Env = folder, append(os.Environ(), env...)
+		return platform.NewGroup(cmd), func() { cleaned++ }, nil
+	}
+	fixture := func(env map[string]string, what string) Upstream {
+		return Upstream{Command: os.Args[0], Args: []string{"-test.run=^TestMCPStdioFixture$" + what}, Env: env}
+	}
+	session, err := proxy.Open(Scope{Process: process, Rules: everything, MayCall: always, Servers: map[string]Upstream{
+		"good": fixture(map[string]string{"SLOP_MACHINE_MCP_FIXTURE": "child"}, ""), "bad": fixture(nil, " (")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(session.Start(t.Context(), "Good"), session.Start(t.Context(), "not one of them")); err != nil {
+		t.Error(err)
+	}
+	why := (*StartError)(nil)
+	if err := session.Start(t.Context(), "bad"); !errors.As(err, &why) || why.Server != "bad" || !strings.Contains(err.Error(), "missing closing") {
+		t.Errorf("want its last words: %v", err)
+	}
+	if made != 2 || cleaned != 1 {
+		t.Errorf("made %d, cleaned up %d", made, cleaned)
+	}
+	if err := session.Close(); err != nil || cleaned != 2 {
+		t.Errorf("cleaned up %d: %v", cleaned, err)
+	}
+}
+
+// npx fails when two of it download the same package at once.
+func TestTheSameServerStartsOnceAtATime(t *testing.T) {
+	proxy := New(Config{})
+	defer proxy.Close()
+	leave, err := proxy.alone(t.Context(), "npx one")
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := proxy.alone(t.Context(), "npx other")
+	if err != nil {
+		t.Fatal(err)
+	}
+	other()
+	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	if _, err := proxy.alone(ctx, "npx one"); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("two at once: %v", err)
+	}
+	leave()
+	if _, err := proxy.alone(t.Context(), "npx one"); err != nil {
+		t.Error(err)
 	}
 }
 

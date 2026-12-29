@@ -35,6 +35,7 @@ type turnScope struct {
 	// appTools are app-served MCP tools for this session.
 	appTools []mcpproxy.Internal
 	main     *mcpproxy.Main // the main computer's servers, when this isn't it
+	needs    []string       // the MCP servers without which it doesn't open
 }
 
 var workerSkills = []string{"principle-prove-it-works", "principle-fix-root-causes", "principle-subtract-before-you-add", "report", "principle-test-behavior-not-implementation", "principle-attack-the-premise", "tdd", "web-pictures", "web-videos", "make-pictures"}
