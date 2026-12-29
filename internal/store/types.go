@@ -517,6 +517,10 @@ type Settings struct {
 	// ProjectTools is what the operator decided for good about tools of MCP
 	// servers, by project.
 	ProjectTools map[string][]ToolDecision `json:"projectTools"`
+	// FromBackup is when the backup was made that this data comes from. No
+	// agent works until the operator has said that the computer it was made on
+	// doesn't go on.
+	FromBackup string `json:"fromBackup,omitempty"`
 }
 
 // WorkersAtOnce is how many workers of a project can work at once: its own

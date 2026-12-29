@@ -20,6 +20,9 @@ import (
 
 const schemaVersion = 28
 
+// Version is that of the data that this app reads and writes.
+const Version = schemaVersion
+
 // schema creates the database. The app opens only a database at
 // schemaVersion: it reads nothing an earlier version wrote.
 const schema = `
@@ -142,6 +145,7 @@ PRAGMA user_version = 28;
 
 type Store struct {
 	ContextDir           string // what the app writes down for agents, beside the database
+	path                 string
 	filesMu              sync.Mutex
 	vault                *credential.Vault
 	mcpMu                sync.Mutex
@@ -167,22 +171,26 @@ func Open(path string, vault *credential.Vault) (*Store, error) {
 	if err := file.Close(); err != nil {
 		return nil, err
 	}
-	// The address of a file starts with a slash, also before a drive's letter.
-	dsn := url.URL{Scheme: "file", Path: "/" + strings.TrimPrefix(filepath.ToSlash(absolute), "/"), RawQuery: "_journal_mode=WAL&_foreign_keys=on&_busy_timeout=5000&_secure_delete=on"}
-	db, err := sql.Open("sqlite3", dsn.String())
+	db, err := openFile(absolute, "_journal_mode=WAL&_foreign_keys=on&_busy_timeout=5000&_secure_delete=on")
 	if err != nil {
 		return nil, err
 	}
 	// The local app has one database owner. Serialize its short transactions so
 	// concurrent callers cannot interleave a snapshot and a write.
 	db.SetMaxOpenConns(1)
-	st := &Store{ContextDir: filepath.Join(filepath.Dir(absolute), "context"), db: db, vault: vault, changes: make(chan struct{}), projectAccessChanges: make(chan struct{}, 1)}
+	st := &Store{ContextDir: filepath.Join(filepath.Dir(absolute), "context"), path: absolute, db: db, vault: vault, changes: make(chan struct{}), projectAccessChanges: make(chan struct{}, 1)}
 	err = errors.Join(os.MkdirAll(st.ContextDir, 0o700), st.create(context.Background(), absolute))
 	if err != nil {
 		db.Close()
 		return nil, fmt.Errorf("open store: %w", err)
 	}
 	return st, nil
+}
+
+func openFile(path, options string) (*sql.DB, error) {
+	// The address of a file starts with a slash, also before a drive's letter.
+	dsn := url.URL{Scheme: "file", Path: "/" + strings.TrimPrefix(filepath.ToSlash(path), "/"), RawQuery: options}
+	return sql.Open("sqlite3", dsn.String())
 }
 
 func (s *Store) Close() error {

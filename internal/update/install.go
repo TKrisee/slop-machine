@@ -171,9 +171,9 @@ func (i *Installer) install(ctx context.Context) error {
 		return ctx.Err()
 	}
 	old := filepath.Join(i.room(), "old")
-	if err = move(i.app(), old); err == nil {
-		if err = move(fresh, i.app()); err != nil {
-			err = errors.Join(err, move(old, i.app()))
+	if err = platform.Rename(context.Background(), i.app(), old); err == nil {
+		if err = platform.Rename(context.Background(), fresh, i.app()); err != nil {
+			err = errors.Join(err, platform.Rename(context.Background(), old, i.app()))
 		}
 	}
 	if err != nil {
@@ -266,7 +266,7 @@ func (i *Installer) Replaced() bool {
 
 // PutBack brings the old version back to its place.
 func (i *Installer) PutBack() error {
-	return errors.Join(move(i.app(), filepath.Join(i.room(), "broken")), move(filepath.Join(i.room(), "old"), i.app()))
+	return errors.Join(platform.Rename(context.Background(), i.app(), filepath.Join(i.room(), "broken")), platform.Rename(context.Background(), filepath.Join(i.room(), "old"), i.app()))
 }
 
 // Tidy removes what an earlier update left. On Windows the old version can't go
@@ -276,16 +276,5 @@ func (i *Installer) Tidy() {
 	defer i.mu.Unlock()
 	if i.now == nil || i.now.Step == "failed" {
 		_ = i.clear()
-	}
-}
-
-// move renames, on Windows for five seconds: a virus scanner can be reading it.
-func move(from, to string) error {
-	for tries := 0; ; tries++ {
-		err := os.Rename(from, to)
-		if err == nil || runtime.GOOS != "windows" || tries == 50 {
-			return err
-		}
-		time.Sleep(100 * time.Millisecond)
 	}
 }

@@ -107,7 +107,10 @@ func (e *Engine) executeMilestone(ctx context.Context, s *projectState) error {
 		if err := e.bringBack(ctx, s, s.Delivery); err != nil {
 			return err
 		}
-		return e.deliver(ctx, s)
+		if !s.Delivery.lost() {
+			return e.deliver(ctx, s)
+		}
+		s.Delivery = nil // and is made again
 	}
 
 	if s.BranchMode == nil || s.BranchMode.Number != s.Plan.Milestone.Number {

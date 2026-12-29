@@ -85,7 +85,19 @@ func newChatFixture(t *testing.T, parts ...string) *chatFixture {
 	}
 	f.answer = func(string) leadTurn { return leadTurn{Replies: []reply{{Text: "It goes well."}}} }
 	limitWorkers(t, e, 4)
-	e.cfg.Runner = &testRouter{Providers: map[string]runner.Runner{"codex": scriptedRunner(func(_ context.Context, opts runner.SessionOptions) (runner.Channel, error) {
+	e.cfg.Runner = f.agents()
+	if err := e.projectPlan(t.Context(), state); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.save(t.Context(), state); err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+// agents are the Lead and the workers that do what the fixture says.
+func (f *chatFixture) agents() *testRouter {
+	return &testRouter{Providers: map[string]runner.Runner{"codex": scriptedRunner(func(_ context.Context, opts runner.SessionOptions) (runner.Channel, error) {
 		return scriptedChannel(func(ctx context.Context, turn runner.TurnOptions) (*runner.Turn, error) {
 			if opts.Role == "lead" {
 				f.mu.Lock()
@@ -146,13 +158,6 @@ func newChatFixture(t *testing.T, parts ...string) *chatFixture {
 			return nil, errors.New("unexpected worker turn")
 		}), nil
 	})}}
-	if err := e.projectPlan(t.Context(), state); err != nil {
-		t.Fatal(err)
-	}
-	if err := e.save(t.Context(), state); err != nil {
-		t.Fatal(err)
-	}
-	return f
 }
 
 func (f *chatFixture) worker(part string) string {

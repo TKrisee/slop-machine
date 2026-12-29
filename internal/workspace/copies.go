@@ -7,12 +7,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/TKrisee/slop-machine/internal/checkscratch"
+	"github.com/TKrisee/slop-machine/internal/platform"
 )
 
 // CleanCopies removes the app's folders of the projects and their
@@ -151,7 +150,7 @@ func (m *Manager) dropSet(ctx context.Context, set string, trees []Worktree, pro
 		}
 	}
 	gone := filepath.Join(m.root, "gone-"+filepath.Base(set))
-	if err := rename(ctx, set, gone); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := platform.Rename(ctx, set, gone); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	var failure error
@@ -162,22 +161,6 @@ func (m *Manager) dropSet(ctx context.Context, set string, trees []Worktree, pro
 		failure = errors.Join(failure, m.changeWorktrees(ctx, tree.Project.Folder, "remove", "--force", tree.Path))
 	}
 	return errors.Join(failure, checkscratch.RemoveAll(gone))
-}
-
-// rename moves a folder. Windows refuses that as long as a program that has
-// just been ended is still on its way out of it.
-func rename(ctx context.Context, from, to string) (err error) {
-	for wait := 50 * time.Millisecond; ; wait *= 2 {
-		err = os.Rename(from, to)
-		if err == nil || errors.Is(err, os.ErrNotExist) || runtime.GOOS != "windows" || wait > 2*time.Second {
-			return err
-		}
-		select {
-		case <-ctx.Done():
-			return err
-		case <-time.After(wait):
-		}
-	}
 }
 
 // ArchiveRef keeps the work of a folder that isn't combined. For one on another

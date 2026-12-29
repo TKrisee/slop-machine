@@ -52,6 +52,13 @@ type memberDelivery struct {
 	Candidate workspace.Delivery
 }
 
+// lost says that the Lead can't look at it any more, as on the computer that
+// goes on from a backup.
+func (intent *deliveryIntent) lost() bool {
+	_, err := os.Stat(intent.Members[0].Candidate.Worktree.Path)
+	return intent.Review.Review == nil && errors.Is(err, os.ErrNotExist)
+}
+
 func (intent *deliveryIntent) member(id string) *memberDelivery {
 	for i := range intent.Members {
 		if intent.Members[i].ID == id {

@@ -1,9 +1,14 @@
 package platform
 
 import (
+	"context"
 	"crypto/rand"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
+	"time"
 )
 
 // Inside reports whether path is root or lies under it.
@@ -23,6 +28,22 @@ var NoHooks = func() string {
 	}
 	return program
 }()
+
+// Rename moves a file or a folder. Windows refuses that as long as somebody has
+// something in it open, such as a virus scanner, or a program that has just been
+// ended and is still on its way out.
+func Rename(ctx context.Context, from, to string) error {
+	for tries := 0; ; tries++ {
+		err := os.Rename(from, to)
+		if err == nil || errors.Is(err, fs.ErrNotExist) || runtime.GOOS != "windows" || tries == 50 || ctx.Err() != nil {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+}
 
 // Replace writes a file in one step, so an agent never reads half. Two
 // writers may write the same one at once, and an agent may be reading it: on

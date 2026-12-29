@@ -89,15 +89,15 @@ func (m *Manager) KeepWarm(ctx context.Context, tree Worktree, path string) erro
 	case err != nil:
 		return err
 	case before:
-		err = rename(ctx, to, old)
+		err = platform.Rename(ctx, to, old)
 	default:
 		err = os.MkdirAll(filepath.Dir(to), 0o700)
 	}
 	if err != nil {
 		return err
 	}
-	if err = rename(ctx, from, to); err != nil && before {
-		err = errors.Join(err, rename(ctx, old, to))
+	if err = platform.Rename(ctx, from, to); err != nil && before {
+		err = errors.Join(err, platform.Rename(ctx, old, to))
 	}
 	return err
 }
