@@ -1494,8 +1494,8 @@ func TestAStoppedPartWaitsForAnotherOne(t *testing.T) {
 			f := newChatFixture(t)
 			f.answer = func(string) leadTurn { return leadTurn{Waiting: []partWait{{Part: "p-main", On: "p-tests"}}} }
 			turns := 1
-			if ends == "access" { // the app asks the customer by itself
-				f.needs, turns = "outside_sandbox", 0
+			if ends == "access" { // the app asks the customer by itself, on Windows too
+				f.needs, turns = "home_folder", 0
 			}
 			runEngine(t, f.Engine)
 			f.waitFor("both workers", func() bool { return len(f.workers) == 2 })
