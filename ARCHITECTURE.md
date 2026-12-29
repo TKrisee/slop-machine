@@ -440,7 +440,7 @@ At the access level Full there is no fence: some programs only work with a helpe
 
 - **macOS**: Seatbelt, through `sandbox-exec` with a profile that allows everything but writing. It also refuses Apple events, opening apps, changing settings and signals to other programs, because each makes something outside the fence act.
 - **Linux**: Landlock. The app starts its own binary with `--slop-machine-internal-fence`, which limits itself and then becomes the command. It needs ABI 3 (Linux 6.2).
-- **Windows**: a token at low integrity, and a low label on the run's folders. The label stays on the files, and Windows starts a program with a low label at low integrity, whoever starts it. So `internal/tools` takes it off `tools/` again (`fence.Close`) when an installation has ended.
+- **Windows**: a token at low integrity, and a low label on the run's folders. The label stays on the files, also when their folder moves, and Windows starts a program with a low label at low integrity, whoever starts it. So `internal/tools` takes it off `tools/` again (`fence.Close`) when an installation has ended. Nothing moves from a copy into the operator's folders: `HandOver` copies, and Git writes the rest. A warm folder that a helping computer keeps does move (`KeepWarm`) and stays low on purpose: package managers link its files from the project's package cache, which has the same label then.
 
 Without a working fence the command doesn't start. There is no fallback, no list of forbidden commands and no exception for a program: don't add one. Only the operator turns the fence off, for a whole project.
 
