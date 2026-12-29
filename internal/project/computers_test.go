@@ -1354,6 +1354,7 @@ func TestAWorkerFindsAConnectionMissing(t *testing.T) {
 		there, then bool   // where it is before and after
 	}{
 		"off":                           {server: store.MCPEdit{Command: "board-tool"}, chosen: store.MainComputer},
+		"off, only on the main one":     {server: store.MCPEdit{Command: "board-tool"}, there: true},
 		"off, on another computer":      {server: store.MCPEdit{URL: "https://board.example.com"}, there: true, then: true},
 		"off, planned for it":           {server: store.MCPEdit{URL: "https://board.example.com"}, planned: true, chosen: "pc", there: true, then: true},
 		"only the main computer has it": {server: store.MCPEdit{Command: "board-tool"}, on: true, there: true},

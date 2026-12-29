@@ -187,6 +187,12 @@ func (e *Engine) runPart(ctx context.Context, s *projectState, part partSpec, be
 	if result.err = e.partAccess(ctx, s, part, tree.On); result.err != nil {
 		return
 	}
+	for _, need := range part.Needs { // one that is on by now, but not on this computer
+		if need.Role == "worker" && slices.Contains(off["worker"], need.Server) {
+			result.err = &accessNeed{access: "mcp", what: "the connection to " + need.Server, server: need.Server, role: need.Role}
+			return
+		}
+	}
 	if result.err = e.installPrograms(ctx, s, part, at, tree); result.err != nil {
 		return
 	}

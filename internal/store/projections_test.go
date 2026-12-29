@@ -12,6 +12,29 @@ import (
 	"time"
 )
 
+// What a part waited for is there for its worker until it starts, also when the
+// part has to wait for a computer in between.
+func TestAPartKeepsWhatItWaitedForUntilItStarts(t *testing.T) {
+	ctx := t.Context()
+	st := openStore(t, filepath.Join(t.TempDir(), "waits.sqlite3"))
+	project, _ := newProject(t, st, "Recipe planner")
+	part := Part{ID: ProjectPartID(project.ID, 1, "week-grid"), ProjectID: project.ID, Title: "Week grid", Status: "queued", Milestone: 1}
+	if err := st.SaveProjectPlan(ctx, project.ID, ProjectPlan{Revision: 1, Milestone: 1, Parts: []Part{part}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range []struct{ status, on, waits string }{
+		{"queued", "card", "card"}, {"queued", "", "card"}, {"running", "", ""},
+	} {
+		part.Status, part.WaitsFor = step.status, step.on
+		if err := st.UpdatePart(ctx, part); err != nil {
+			t.Fatal(err)
+		}
+		if waits, err := st.PartWaits(ctx, project.ID, 1); err != nil || waits[part.ID] != step.waits {
+			t.Fatalf("%+v: it waited for %q, %v", step, waits[part.ID], err)
+		}
+	}
+}
+
 func TestPartThreadAndVerifiedDeliveryReplayAfterRestart(t *testing.T) {
 	ctx := context.Background()
 	database := filepath.Join(t.TempDir(), "projection.sqlite3")

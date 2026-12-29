@@ -249,7 +249,10 @@ func (s *Store) UpdatePart(ctx context.Context, update Part) error {
 		if err != nil {
 			return err
 		}
-		part.Status, part.Note, part.WaitsFor = update.Status, update.Note, update.WaitsFor
+		if update.WaitsFor != "" || update.Status != part.Status {
+			part.WaitsFor = update.WaitsFor
+		}
+		part.Status, part.Note = update.Status, update.Note
 		if update.Provider != "" {
 			part.Provider, part.Model = update.Provider, update.Model
 		}
