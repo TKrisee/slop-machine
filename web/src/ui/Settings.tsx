@@ -38,11 +38,11 @@ function ProfileSection({ st, save }: { st: Settings; save: (patch: SettingsPatc
     void patch(k, { models: next, ...(has && profiles[k].cheapModel === model ? { cheapModel: '' } : {}) }, `${PROFILES.find(x => x.key === k)!.title} models`);
   };
   return <section class="sectionbox"><h2>Cost profile</h2>
-    <p>Decides which models the agents use and how much they put into the work. The lead picks a model for each part and looks at how much usage is left.</p>
+    <p>Decides how much the agents put into the work.</p>
     <div class="seg" role="radiogroup" aria-label="Cost profile">{PROFILES.map(x =>
       <button type="button" role="radio" aria-checked={active === x.key} class={active === x.key ? 'on' : ''} onClick={() => active !== x.key && void save({ profile: x.key }, 'Cost profile')}>{x.title}</button>)}</div>
     <ul class="muted seg-help">{PROFILES.map(x => <li class={x.key === active ? 'on' : ''}><b>{x.title}:</b> {x.help}</li>)}</ul>
-    <p class="muted seg-help">A project can choose its own in its Settings. You can change below what each one allows.</p>
+    <p class="muted seg-help">You decide which models each profile may use: tick them in the table. The lead picks one of those for each part and looks at how much usage is left. A project can choose its own profile in its settings.</p>
     <div class="table-wrap"><table class="tbl profile-table">
       <thead><tr><th>Allowed models</th>{PROFILES.map(x => <th class={x.key === active ? 'on' : ''}>{x.title}</th>)}</tr></thead>
       <tbody>

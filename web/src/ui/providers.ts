@@ -29,7 +29,7 @@ export const PROVIDERS: Provider[] = (['codex', 'claude'] as Provider[]).sort(by
 
 /** The cost profiles, cheapest first, with what the agents are told (internal/costprofile). */
 export const PROFILES: { key: ProfileName; title: string; help: string }[] = [
-  { key: 'budget', title: 'Budget', help: 'Cheaper models. The agents use as little as they can: few parts, no detours, the first simple way that works. They never save on what you asked for or on checking it.' },
-  { key: 'balanced', title: 'Balanced', help: 'The usual models. The agents take their time for what is hard or risky, and get simple things done quickly.' },
-  { key: 'all_in', title: 'All-in', help: 'Any model, including the most capable. The result counts, not the usage: the agents look deeper, compare several ways, test more and go over their work once more. This takes longer. They still add nothing you didn’t ask for.' },
+  { key: 'budget', title: 'Budget', help: 'The agents use as little as they can: few parts, no detours, the first simple way that works. They never save on what you asked for or on checking it.' },
+  { key: 'balanced', title: 'Balanced', help: 'The agents take their time for what is hard or risky, and get simple things done quickly.' },
+  { key: 'all_in', title: 'All-in', help: 'The result counts, not the usage: the agents look deeper, compare several ways, test more and go over their work once more. This takes longer. They still add nothing you didn’t ask for.' },
 ];

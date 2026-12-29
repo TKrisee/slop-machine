@@ -46,13 +46,13 @@ On [your other computers](computers.md#several-computers), the main computer's c
 
 ## Models and cost profiles
 
-**Settings** > **Models & cost** holds three profiles: **Budget**, **Balanced** (default) and **All-in**. Each sets the allowed models, the most effort for parts, the lead model and its effort, and the small-edit model. A project follows the app's profile unless you choose another for it. Providers are treated as equals: the lead picks models by fit, with remaining usage as one input.
+**Settings** > **Models & cost** holds three profiles: **Budget**, **Balanced** (default) and **All-in**. A profile decides how much the agents put into the work. Which models it may use is up to you, and all three can have the same: in the table you set for each the allowed models, the most effort for parts, the lead model and its effort, and the small-edit model. A project follows the app's profile unless you choose another for it. Providers are treated as equals: the lead picks models by fit, with remaining usage as one input.
 
-The profile also tells the lead, the workers, the Reviewer and the Tester how much to put into the work:
+This is what a profile tells the lead, the workers, the Reviewer and the Tester:
 
-- **Budget**: reach the goal in full with as little usage as possible. The lead plans few parts with the smallest models that can do them, and everyone reads only what they need and takes the first simple way that works. Nobody saves on what you asked for, on the check or the review, or on fixing what they find.
+- **Budget**: reach the goal in full with as little usage as possible. The lead plans few parts with the smallest allowed models that can do them, and everyone reads only what they need and takes the first simple way that works. Nobody saves on what you asked for, on the check or the review, or on fixing what they find.
 - **Balanced**: take the time for what is hard or risky, and get simple things done quickly.
-- **All-in**: the result counts, not the usage. The lead picks the most capable models, and everyone looks deeper, compares several ways, tests more than they have to and goes over the result once more, as deep as the size and the risk of the work call for. This takes longer. They still add nothing you didn't ask for.
+- **All-in**: the result counts, not the usage. The lead picks the most capable of the allowed models, and everyone looks deeper, compares several ways, tests more than they have to and goes over the result once more, as deep as the size and the risk of the work call for. This takes longer. They still add nothing you didn't ask for.
 
 After you change the profile, the lead follows it from its next turn, and workers from their next part at the latest.
 
