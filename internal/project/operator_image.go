@@ -37,12 +37,7 @@ func (e *Engine) operatorImage(ctx context.Context, message store.Message, reque
 		return ctx.Err()
 	}
 	if err != nil {
-		if _, err := e.cfg.Store.SendAppMessage(ctx, store.AppMessageInput{
-			ChannelID: message.ChannelID, ClientID: clientID, Text: err.Error(),
-		}); err != nil {
-			return err
-		}
-		return e.cfg.Store.MarkProjectInput(ctx, message.ID)
+		return e.settle(ctx, message, clientID, err.Error(), "")
 	}
 	_, err = e.cfg.Store.SendWorkerImages(ctx, store.WorkerImageInput{
 		ChannelID: message.ChannelID, SourceID: message.ID, ClientID: clientID, Author: made.Author, Text: made.Summary, Images: made.Images,

@@ -224,7 +224,7 @@ func (e *Engine) testOn(ctx context.Context, run *testRun, on bench.Computer) (s
 func (e *Engine) visit(ctx context.Context, on bench.Computer, projectID string, folders []workspace.Checkout, limit time.Duration, seat bench.Seat,
 	do func(context.Context, bench.Place, runner.Channel) (keep bool, err error)) error {
 	if on.ID == store.MainComputer {
-		if err := e.admitWork(folders[0].Project.Folder); err != nil {
+		if err := e.cfg.AdmitWork(folders[0].Project.Folder); err != nil {
 			return err
 		}
 	}

@@ -66,9 +66,9 @@ func (e *Engine) partFolder(ctx context.Context, s *projectState, part partSpec,
 		return workspace.Worktree{}, err
 	}
 	if on.ID == store.MainComputer { // the others say themselves whether they have room
-		if err := e.admitWork(member.Repository.Folder); err != nil {
+		if err := e.cfg.AdmitWork(member.Repository.Folder); err != nil {
 			s.waitForDrops() // they may free enough
-			if err := e.admitWork(member.Repository.Folder); err != nil {
+			if err := e.cfg.AdmitWork(member.Repository.Folder); err != nil {
 				return workspace.Worktree{}, err
 			}
 		}

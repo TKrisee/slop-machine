@@ -146,9 +146,6 @@ func (e *Engine) computerViews(ctx context.Context, s *projectState, settings st
 
 // validateSystems refuses an unfinished part for a system that no computer has.
 func (e *Engine) validateSystems(s *projectState, next *plan) error {
-	if next == nil {
-		return nil
-	}
 	for _, part := range next.Parts {
 		if _, done := s.Completed[part.ID]; !(done && slices.Contains(next.Changes.Keep, part.ID)) && part.System != "" && !slices.ContainsFunc(e.computers(), func(c bench.Computer) bool { return c.System == part.System }) {
 			return fmt.Errorf("part %s: none of the customer's computers has the system %s, so leave system null", part.ID, part.System)

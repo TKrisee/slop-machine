@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -210,7 +211,7 @@ func (e *Engine) catchUp(ctx context.Context, s *projectState) error {
 		if part.System != "" && part.System != runtime.GOOS || e.proven(ctx, s, part, commits) {
 			continue
 		}
-		if err := e.admitWork(s.Repository.Folder); err != nil {
+		if err := e.cfg.AdmitWork(s.Repository.Folder); err != nil {
 			return err
 		}
 		_, clear := e.activity(ctx, "App", "The app is checking “"+part.Title+"” again, together with everything else", s.ChannelID)
@@ -416,7 +417,7 @@ func (e *Engine) reviewDelivery(ctx context.Context, s *projectState) error {
 }
 
 // validateLaunch checks the Lead's launch against the candidate of the
-// folder it names.
+// folder it names: its shape, and that the file to open is there.
 func (s *projectState) validateLaunch(intent *deliveryIntent, review *review) error {
 	if review == nil || review.Launch == nil {
 		return nil
@@ -429,8 +430,18 @@ func (s *projectState) validateLaunch(intent *deliveryIntent, review *review) er
 	if d == nil {
 		return errors.New("launch must name a folder this milestone changes")
 	}
-	review.Launch.Folder = member.ID
-	return validateLaunchReview(d.Candidate.Worktree.Path, review)
+	spec := review.Launch
+	spec.Folder = member.ID
+	if review.Verdict != "accept" {
+		return errors.New("a review can describe a launch only for an accepted checked candidate")
+	}
+	if err := store.ValidateLaunch(*spec); err != nil || spec.Kind == "run" {
+		return err
+	}
+	if _, err := os.Stat(filepath.Join(d.Candidate.Worktree.Path, filepath.FromSlash(spec.Path))); err != nil {
+		return errors.New("launch.open must name a file in the checked candidate")
+	}
+	return nil
 }
 
 // deliveryStarted reports whether Git shows the accepted candidate in some folder

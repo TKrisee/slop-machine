@@ -42,9 +42,6 @@ func (s *projectState) member(folder string) (*memberState, error) {
 }
 
 func (s *projectState) validateMemberPlan(next *plan) error {
-	if next == nil {
-		return nil
-	}
 	for i, part := range next.Parts {
 		member, err := s.member(part.Folder)
 		if err != nil {

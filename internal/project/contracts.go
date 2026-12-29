@@ -1,6 +1,7 @@
 package project
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -215,45 +216,24 @@ func validateIntake(in intake, existing map[string]bool) error {
 		return errors.New("the message needs a destination")
 	}
 	for _, to := range in.Destinations {
-		if err := validateDestination(to, existing); err != nil {
-			return err
-		}
-		if len(in.Destinations) > 1 && (to.Route != "new" && to.Route != "existing" || absent(to.ForwardText)) {
+		switch {
+		case !slices.Contains([]string{"image", "answer", "existing", "new", "ask"}, to.Route):
+			return fmt.Errorf("unknown route %q", to.Route)
+		case to.Route == "image" && (to.Image == nil || strings.TrimSpace(to.Image.Prompt) == ""):
+			return errors.New("an attachment-only image needs an image description")
+		case to.Route == "answer" && absent(to.Reply):
+			return errors.New("an answer needs reply_md")
+		case to.Route == "existing" && (to.ProjectID == nil || !existing[*to.ProjectID] || absent(to.ForwardText)):
+			return errors.New("existing route requires a known project and forward_text")
+		case to.Route == "new" && absent(to.Name):
+			return errors.New("a new project needs a name")
+		case to.Route == "ask" && (to.Question == nil || strings.TrimSpace(to.Question.Text) == ""):
+			return errors.New("asking needs a question")
+		case len(in.Destinations) > 1 && (to.Route != "new" && to.Route != "existing" || absent(to.ForwardText)):
 			return errors.New("several destinations are each new or existing, with the forward_text for that project")
 		}
 	}
 	return nil
-}
-
-func validateDestination(in destination, existing map[string]bool) error {
-	switch in.Route {
-	case "image":
-		if in.Image == nil || strings.TrimSpace(in.Image.Prompt) == "" {
-			return errors.New("an attachment-only image needs an image description")
-		}
-		return nil
-	case "answer":
-		if absent(in.Reply) {
-			return errors.New("an answer needs reply_md")
-		}
-		return nil
-	case "existing":
-		if in.ProjectID == nil || !existing[*in.ProjectID] || absent(in.ForwardText) {
-			return fmt.Errorf("existing route requires a known project and forward_text")
-		}
-		return nil
-	case "new":
-		if absent(in.Name) {
-			return errors.New("a new project needs a name")
-		}
-		return nil
-	case "ask":
-		if in.Question == nil || strings.TrimSpace(in.Question.Text) == "" {
-			return errors.New("asking needs a question")
-		}
-		return nil
-	}
-	return fmt.Errorf("unknown route %q", in.Route)
 }
 
 // validateStart checks a start card's roadmap and first plan, and that the
@@ -434,10 +414,7 @@ func (p plan) tooLarge(before plan, most int) error {
 // finished work is reused, so it must be unchanged; every other part of the
 // previous revision must be cancelled, so its worker stops.
 func validateChanges(next plan, before *plan) error {
-	var old plan
-	if before != nil {
-		old = *before
-	}
+	old := cmp.Or(before, &plan{})
 	for _, id := range next.Changes.Keep {
 		if part := old.part(id); part.ID == "" || !samePart(part, next.part(id)) {
 			return fmt.Errorf("kept part %q must be unchanged from the previous revision", id)

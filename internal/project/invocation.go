@@ -37,12 +37,5 @@ func (e *Engine) invocation(ctx context.Context, message store.Message) ([]strin
 }
 
 func (e *Engine) rejectSkillCommand(ctx context.Context, message store.Message, cause error) error {
-	_, err := e.cfg.Store.SendAppMessage(ctx, store.AppMessageInput{
-		ChannelID: message.ChannelID, ClientID: "skill-refused:" + message.ID, Text: "That command didn’t work.",
-		Detail: learningTail(cause.Error()),
-	})
-	if err != nil {
-		return err
-	}
-	return e.cfg.Store.MarkProjectInput(ctx, message.ID)
+	return e.settle(ctx, message, "skill-refused:"+message.ID, "That command didn’t work.", learningTail(cause.Error()))
 }

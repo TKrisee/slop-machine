@@ -31,7 +31,7 @@ func (e *Engine) intake(ctx context.Context, message store.Message, states map[s
 	defer clear()
 	request, err := e.shopRequest(ctx, message)
 	if errors.Is(err, store.ErrInvalid) {
-		return e.shopReply(ctx, message, "That question is already answered.")
+		return e.settle(ctx, message, "shop-answer:"+message.ID, "That question is already answered.", "")
 	}
 	if err != nil {
 		return err
@@ -47,11 +47,7 @@ func (e *Engine) intake(ctx context.Context, message store.Message, states map[s
 	byID, known, catalog := map[string]*projectState{}, map[string]bool{}, []string{}
 	for _, state := range states {
 		byID[state.ProjectID], known[state.ProjectID] = state, true
-		var folders []string
-		for _, member := range state.Members {
-			folders = append(folders, member.Repository.Folder)
-		}
-		catalog = append(catalog, state.ProjectID+" "+names[state.ProjectID]+": "+strings.Join(folders, ", "))
+		catalog = append(catalog, state.ProjectID+" "+names[state.ProjectID]+": "+strings.Join(state.folders(), ", "))
 	}
 	slices.Sort(catalog)
 	dir, err := os.MkdirTemp(e.cfg.Store.ContextDir, "intake-turn-")
@@ -101,7 +97,7 @@ func (e *Engine) intake(ctx context.Context, message store.Message, states map[s
 		clear() // or an update of the app would wait for the Shop, and the picture for the update
 		return e.operatorImage(ctx, message, *out.Image)
 	case "answer":
-		return e.shopReply(ctx, message, *out.Reply)
+		return e.settle(ctx, message, "shop-answer:"+message.ID, *out.Reply, "")
 	case "ask":
 		if _, err := e.cfg.Store.SaveQuestion(ctx, store.QuestionInput{
 			ChannelID: store.ShopID, ClientID: "ask:" + message.ID, ReplyTo: message.ID,
@@ -163,9 +159,10 @@ func (e *Engine) shopRequest(ctx context.Context, message store.Message) (store.
 	return request, err
 }
 
-func (e *Engine) shopReply(ctx context.Context, message store.Message, text string) error {
+// settle answers a message with one of the app's, and then it is handled.
+func (e *Engine) settle(ctx context.Context, message store.Message, clientID, text, detail string) error {
 	if _, err := e.cfg.Store.SendAppMessage(ctx, store.AppMessageInput{
-		ChannelID: store.ShopID, ClientID: "shop-answer:" + message.ID, Text: text,
+		ChannelID: message.ChannelID, ClientID: clientID, Text: text, Detail: detail,
 	}); err != nil {
 		return err
 	}
@@ -252,7 +249,7 @@ func (e *Engine) openProject(ctx context.Context, message store.Message, out des
 				return err
 			}
 		}
-		if err := e.admitWork(folder); err != nil {
+		if err := e.cfg.AdmitWork(folder); err != nil {
 			return err
 		}
 		repo, err := e.cfg.Workspaces.Create(ctx, folder)
@@ -277,7 +274,7 @@ func (e *Engine) openProject(ctx context.Context, message store.Message, out des
 		if repo.AppCreated {
 			continue
 		}
-		if err := e.admitWork(repo.Folder); err != nil {
+		if err := e.cfg.AdmitWork(repo.Folder); err != nil {
 			return err
 		}
 		var err error

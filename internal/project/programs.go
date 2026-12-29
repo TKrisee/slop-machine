@@ -50,9 +50,6 @@ func (e *Engine) programTool() mcpproxy.Internal {
 
 // validatePrograms refuses a plan with a program the app can't install.
 func (e *Engine) validatePrograms(ctx context.Context, next *plan) error {
-	if next == nil {
-		return nil
-	}
 	var asked []string // many parts can need the same program
 	for _, part := range next.Parts {
 		for _, need := range part.AccessNeeds {

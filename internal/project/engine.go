@@ -220,6 +220,9 @@ type partReceipt struct {
 }
 
 func New(cfg Config) *Engine {
+	if cfg.AdmitWork == nil {
+		cfg.AdmitWork = func(string) error { return nil }
+	}
 	engine := &Engine{
 		cfg: cfg, wake: make(chan struct{}, 1), places: places{taken: map[string]int{}},
 		leads: map[string]runner.Channel{}, leadMCP: map[string]string{}, active: map[string]func(string){},

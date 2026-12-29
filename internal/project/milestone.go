@@ -299,6 +299,9 @@ func (e *Engine) askLead(ctx context.Context, channel runner.Channel, s *project
 				if err := e.validateNotes(ctx, s, out); err != nil {
 					return err
 				}
+				if out.Plan == nil {
+					return valid()
+				}
 				if err := s.validateMemberPlan(out.Plan); err != nil {
 					return err
 				}
@@ -311,7 +314,7 @@ func (e *Engine) askLead(ctx context.Context, channel runner.Channel, s *project
 				if err := e.validateSystems(s, out.Plan); err != nil {
 					return err
 				}
-				if out.Plan != nil && out.Plan.Workspace != nil {
+				if out.Plan.Workspace != nil {
 					if err := e.cfg.Workspaces.ValidateWarmFolders(ctx, s.Repository, out.Plan.Workspace.Folders); err != nil {
 						return err
 					}
