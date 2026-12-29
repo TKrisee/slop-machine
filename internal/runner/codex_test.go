@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -146,6 +147,38 @@ func TestCodexTurnFailures(t *testing.T) {
 	collect(t, startTurn(t, channel, "pending"), OutcomeStalled)
 	stall(patience)
 	collect(t, startTurn(t, channel, "working"), OutcomeCompleted)
+}
+
+// Codex keeps a thread's folder open until it is told to let go of the thread,
+// and Windows deletes no open folder. So it is told even when the time to close
+// went by while the turn's scratch was emptied, or its end was never confirmed,
+// or Codex doesn't answer what comes before.
+func TestCodexLetsGoOfEveryClosedSession(t *testing.T) {
+	left := filepath.Join(t.TempDir(), "left")
+	t.Setenv("SLOP_MACHINE_FIXTURE_LEFT", left)
+	c := startCodex(t)
+	dir := t.TempDir()
+	late, cancel := context.WithCancel(t.Context())
+	cancel()
+	for _, end := range []struct {
+		how, says string
+		stop      func(*codexTurn)
+		ctx       context.Context
+	}{
+		{"its time is over", "", func(turn *codexTurn) { _ = turn.Interrupt(t.Context()) }, late},
+		{"its turn's end wasn't confirmed", "", func(turn *codexTurn) { turn.disconnect("no answer") }, t.Context()},
+		{"no answer to the cleaning", "never cleans", func(turn *codexTurn) { _ = turn.Interrupt(t.Context()) }, t.Context()},
+	} {
+		channel := openChannel(t, c, SessionOptions{CWD: dir, WritableRoot: dir, DeveloperInstructions: end.says})
+		turn := startTurn(t, channel, "pending")
+		end.stop(channel.(*session).active)
+		for range turn.Events { // until it is over
+		}
+		_ = channel.Close(end.ctx)
+		if thread, _ := os.ReadFile(left); string(thread) != channel.(*session).id {
+			t.Errorf("%s: Codex still has the session", end.how)
+		}
+	}
 }
 
 func TestCodexUnsubscribeFailureKeepsOtherChannel(t *testing.T) {

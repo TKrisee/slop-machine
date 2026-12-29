@@ -15,7 +15,7 @@ func codexProcess() {
 	scanner := bufio.NewScanner(os.Stdin)
 	writer := json.NewEncoder(os.Stdout)
 	threadSeq, turnSeq := 0, 0
-	var rejectedThread string
+	var rejectedThread, silentThread string
 	threadTemps := make(map[string]string)
 	for scanner.Scan() {
 		var req struct {
@@ -142,10 +142,15 @@ func codexProcess() {
 			if p.DeveloperInstructions == "reject unsubscribe" {
 				rejectedThread = threadID
 			}
+			if p.DeveloperInstructions == "never cleans" {
+				silentThread = threadID
+			}
 			reply(map[string]any{"thread": map[string]string{"id": threadID}})
 		case "thread/backgroundTerminals/clean":
 			delete(threadTemps, thread)
-			reply(struct{}{})
+			if thread != silentThread {
+				reply(struct{}{})
+			}
 		case "thread/unsubscribe":
 			if threadTemps[thread] != "" { // a writable thread's servers have to end first
 				os.Exit(95)
@@ -155,6 +160,9 @@ func codexProcess() {
 					os.Exit(96)
 				}
 			} else {
+				if record := os.Getenv("SLOP_MACHINE_FIXTURE_LEFT"); record != "" && os.WriteFile(record, []byte(thread), 0o600) != nil {
+					os.Exit(94)
+				}
 				reply(map[string]string{"status": "unsubscribed"})
 			}
 		case "turn/start":

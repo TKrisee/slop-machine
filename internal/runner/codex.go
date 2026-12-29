@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -376,7 +377,8 @@ type session struct {
 	id      string
 	opt     SessionOptions
 	active  *codexTurn
-	closed  bool
+	closed  bool // no turn begins any more
+	left    bool // Close has run
 	images  *imageScope
 }
 
@@ -454,37 +456,48 @@ func turnInput(input string) []map[string]any {
 	return []map[string]any{{"type": "text", "text": input, "text_elements": []any{}}}
 }
 
-func (s *session) Close(ctx context.Context) error {
+// Close ends the session's turn and has Codex let go of its thread, which keeps
+// the folder open until then. Each step of that has its own time: waiting for
+// the turn, or for its scratch to be emptied, may have used up ctx.
+func (s *session) Close(ctx context.Context) (err error) {
 	s.c.mu.Lock()
-	if s.closed {
-		s.c.mu.Unlock()
+	gone := s.left
+	select {
+	case <-s.c.w.dead: // and its threads with it
+		gone = true
+	default:
+	}
+	turn := s.active
+	s.closed, s.left = true, true
+	s.c.mu.Unlock()
+	if gone {
 		return nil
 	}
-	s.closed = true
-	turn := s.active
-	s.c.mu.Unlock()
 	defer func() {
 		s.c.mu.Lock()
 		delete(s.c.sessions, s.id)
 		s.c.mu.Unlock()
 	}()
 	if turn != nil {
-		if err := turn.awaitStarted(ctx); err != nil {
+		if err = turn.awaitStarted(ctx); err != nil {
 			turn.disconnect("session closed before turn start could be confirmed")
-			return err
-		}
-		if err := turn.stopAndWait(ctx, "session closed", turn.disconnect); err != nil {
-			return err
+		} else {
+			err = turn.stopAndWait(ctx, "session closed", turn.disconnect)
 		}
 	}
-	thread := map[string]string{"threadId": s.id}
+	ask := func(method string) {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		if _, failed := s.c.w.request(ctx, method, map[string]string{"threadId": s.id}); failed != nil {
+			slog.Warn("Codex may keep a closed session's folder open", "asked", method, "error", failed)
+			err = errors.Join(err, failed)
+		}
+	}
 	if s.opt.WritableRoot != "" {
-		// Ends what the session's commands left running, such as a server.
-		if _, err := s.c.w.request(ctx, "thread/backgroundTerminals/clean", thread); err != nil {
-			return err
-		}
+		ask("thread/backgroundTerminals/clean") // ends what the session's commands left running, such as a server
 	}
-	if _, err := s.c.w.request(ctx, "thread/unsubscribe", thread); err != nil {
+	ask("thread/unsubscribe")
+	if err != nil {
 		return err
 	}
 	return s.scratch.close()
