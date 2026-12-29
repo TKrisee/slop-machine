@@ -73,3 +73,5 @@ func apply(cmd *exec.Cmd, roots []string) error {
 	cmd.Path = self
 	return nil
 }
+
+func closeFolder(string) error { return nil }

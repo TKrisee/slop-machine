@@ -2,10 +2,12 @@ package fence
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"golang.org/x/sys/windows"
 )
@@ -28,7 +30,7 @@ func TestACommandWritesInAFolderWithFewRights(t *testing.T) {
 	if err := windows.SetNamedSecurityInfo(dir, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, access, nil); err != nil {
 		t.Fatal(err)
 	}
-	low, err := windows.SecurityDescriptorFromString(lowLabel)
+	low, err := windows.SecurityDescriptorFromString("S:" + lowLabel)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,5 +48,48 @@ func TestACommandWritesInAFolderWithFewRights(t *testing.T) {
 	}
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("%v: %s", err, out)
+	}
+}
+
+// A program that a fenced command wrote would run with few rights for ever, and
+// every fenced command could change it. Closing its folder ends that for every
+// file, also for one that was moved.
+func TestAClosedFolderIsLikeBefore(t *testing.T) {
+	dir := t.TempDir()
+	cmd := exec.Command("cmd", "/c", `md new\deep && (for /L %i in (1,1,2000) do @echo x> new\deep\%i) && move new moved`)
+	cmd.Dir = dir
+	if err := Apply(cmd, dir); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	began := time.Now()
+	if err := Close(dir); err != nil {
+		t.Fatal(err)
+	}
+	took, count := time.Since(began), 0
+	err := filepath.WalkDir(dir, func(path string, _ fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		count++
+		low, err := labelled(path, ";;;LW)")
+		if low {
+			t.Errorf("%s still has few rights", path)
+		}
+		return err
+	})
+	if err != nil || count < 2000 {
+		t.Fatalf("%d files: %v", count, err)
+	}
+	t.Logf("closing a folder with %d files took %v", count, took)
+	cmd = exec.Command("cmd", "/c", "echo changed> moved\\deep\\1")
+	cmd.Dir = dir
+	if err := Apply(cmd); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := cmd.CombinedOutput(); err == nil {
+		t.Fatalf("a command could still write in a closed folder: %s", out)
 	}
 }

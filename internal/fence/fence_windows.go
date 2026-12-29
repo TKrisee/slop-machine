@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os/exec"
 	"runtime"
+	"strings"
 	"sync"
 	"syscall"
 	"unsafe"
@@ -31,18 +32,27 @@ var lowToken = sync.OnceValues(func() (windows.Token, error) {
 	return low, windows.SetTokenInformation(low, windows.TokenIntegrityLevel, (*byte)(unsafe.Pointer(&label)), label.Size())
 })
 
-const lowLabel = "S:(ML;OICI;NW;;;LW)"
+// The labels of a folder in which low-integrity processes may write, and of one
+// in which they may not. Everything below it gets the same.
+const lowLabel, mediumLabel = "(ML;OICI;NW;;;LW)", "(ML;OICI;NW;;;ME)"
 
-// label lets low-integrity processes write in dir and everything below it.
-func label(dir string) error {
+func labelled(dir, as string) (bool, error) {
 	have, err := windows.GetNamedSecurityInfo(dir, windows.SE_FILE_OBJECT, windows.LABEL_SECURITY_INFORMATION)
-	if err != nil {
+	return err == nil && strings.Contains(have.String(), as), err // one that it got from the folder above says so
+}
+
+func closeFolder(dir string) error {
+	if open, err := labelled(dir, lowLabel); err != nil || !open {
 		return err
 	}
-	if have.String() == lowLabel {
-		return nil
+	return label(dir, mediumLabel)
+}
+
+func label(dir, as string) error {
+	if have, err := labelled(dir, as); err != nil || have {
+		return err
 	}
-	want, err := windows.SecurityDescriptorFromString(lowLabel)
+	want, err := windows.SecurityDescriptorFromString("S:" + as)
 	if err != nil {
 		return err
 	}
@@ -94,7 +104,7 @@ func apply(cmd *exec.Cmd, roots []string) error {
 		return err
 	}
 	for _, root := range roots {
-		if err := label(root); err != nil {
+		if err := label(root, lowLabel); err != nil {
 			return err
 		}
 	}

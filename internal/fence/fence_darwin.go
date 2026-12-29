@@ -100,3 +100,5 @@ func openSockets() (map[string]bool, error) {
 	}
 	return open, nil
 }
+
+func closeFolder(string) error { return nil }

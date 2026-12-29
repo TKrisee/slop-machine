@@ -1,25 +1,35 @@
 package tools
 
 import (
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/TKrisee/slop-machine/internal/fence"
+	"github.com/TKrisee/slop-machine/internal/platform"
 	"github.com/TKrisee/slop-machine/internal/shell/shelltest"
 )
 
 // fakeInstaller is a stand-in for mise that knows only godot, of which a newer
-// one comes out with the file newer.
-const fakeInstaller = `echo "$*" >> calls
-case "$1" in
+// one comes out with the file newer. What it installs is a program that writes
+// a file.
+const fakeInstaller = `case "$1" in
 where) case "$2" in *@*) version=${2#*@} ;; *) version= ;; esac
   cd "installs/${2%@*}/$version"* && pwd ;;
 install) test "${3%@*}" = godot || { echo "$3 not found" >&2; exit 1; } ;;
 latest) test "${2%@*}" = godot || { echo "$2 not found" >&2; exit 1; }
   case "$2" in godot@3) echo 3.6 ;; *@*) echo "${2#*@}" ;; *) if test -e newer; then echo 4.9; else echo 4.8; fi ;; esac ;;
-use) mkdir -p "installs/${4%@*}/${4#*@}"; echo "${4%@*}/${4#*@}" > used ;;
+use)
+	echo "$*" >> calls
+	to="${4%@*}/${4#*@}"
+	mkdir -p "installs/$to"
+	cp program/* "installs/$to"
+	test "${4%@*}" = godot || { echo "$4 is broken" >&2; exit 1; }
+	echo "$to" > used ;;
 bin-paths) echo "$PWD/installs/$(cat used)" ;;
 esac
 `
@@ -30,14 +40,80 @@ func withInstaller(t *testing.T, dir string) *Tools {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(filepath.Dir(tools.mise()), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := shelltest.Program(strings.TrimSuffix(tools.mise(), ".exe"), fakeInstaller); err != nil {
-		t.Fatal(err)
+	for path, script := range map[string]string{strings.TrimSuffix(tools.mise(), ".exe"): fakeInstaller, filepath.Join(tools.dir, "program", "godot"): "echo written > \"$1\"\n"} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := shelltest.Program(path, script); err != nil {
+			t.Fatal(err)
+		}
 	}
 	t.Setenv("PATH", os.Getenv("PATH")) // which installing changes
 	return tools
+}
+
+// The app and the operator can use an installed program like any other one. An
+// agent's command can't change it, or write more with it than without it.
+func TestOnlyAnInstallationCanWriteWhereTheProgramsAre(t *testing.T) {
+	t.Setenv("PATH", strings.Join([]string{"/usr/bin", "/bin"}, string(os.PathListSeparator)))
+	folder := func() string { // in no temp folder: on Linux every command can add files to /tmp
+		caches, err := os.UserCacheDir()
+		if err == nil {
+			err = os.MkdirAll(caches, 0o700)
+		}
+		dir, tempErr := os.MkdirTemp(caches, "slop-machine-tools-")
+		if err = errors.Join(err, tempErr); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.RemoveAll(dir) })
+		return dir
+	}
+	tools := withInstaller(t, folder())
+	try := func(when, program string) {
+		t.Helper()
+		writes := func(path string, agentsIn ...string) bool {
+			cmd := exec.Command(program, filepath.ToSlash(path))
+			if cmd.Dir = filepath.Dir(path); agentsIn != nil {
+				if err := fence.Apply(cmd, agentsIn...); err != nil {
+					t.Fatal(err)
+				}
+			}
+			_, _ = cmd.CombinedOutput()
+			data, _ := os.ReadFile(path)
+			return string(data) == "written\n"
+		}
+		own, other := folder(), folder()
+		if !writes(filepath.Join(other, "of-the-app")) {
+			t.Errorf("%s: the program can't write when the app starts it", when)
+		}
+		if !writes(filepath.Join(own, "file"), own) {
+			t.Errorf("%s: the program can't write in the folder of the agent that starts it", when)
+		}
+		for _, path := range []string{filepath.Join(other, "of-an-agent"), filepath.Join(filepath.Dir(program), "new"), filepath.Join(tools.dir, "used"), filepath.Join(tools.dir, "new"), filepath.Join(tools.dir, "tmp", "new")} {
+			if writes(path, own) {
+				t.Errorf("%s: an agent's command could write %s", when, path)
+			}
+		}
+	}
+	if err := tools.Install(t.Context(), "godot@4.8"); err != nil {
+		t.Fatal(err)
+	}
+	program, err := exec.LookPath("godot")
+	if err != nil || !platform.Inside(tools.dir, program) {
+		t.Fatalf("the program is %q: %v", program, err)
+	}
+	try("after an installation", program)
+	if err := tools.Install(t.Context(), "unity@6"); err == nil || !strings.Contains(err.Error(), "unity@6 is broken") {
+		t.Fatalf("a broken installation says %v", err)
+	}
+	try("what a broken one left", filepath.Join(tools.dir, "installs", "unity", "6", filepath.Base(program)))
+	if err := fence.Apply(exec.Command(tools.mise()), tools.dir); err != nil { // an app that ended in the middle of one
+		t.Fatal(err)
+	}
+	if _, err := Open(t.Context(), tools.dir); err != nil {
+		t.Fatal(err)
+	}
+	try("after the app's next start", program)
 }
 
 func TestInstalledProgramsComeFirstOnThePath(t *testing.T) {

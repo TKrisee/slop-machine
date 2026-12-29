@@ -1,6 +1,7 @@
 // Package tools installs developer programs that aren't on the computer, such
 // as Node.js or Godot. mise does the work: the app gives it one folder, the
-// only one it can write to, and puts what it installed on the app's PATH.
+// only one it can write to and only while it installs, and puts what it
+// installed on the app's PATH.
 package tools
 
 import (
@@ -61,6 +62,9 @@ func Open(ctx context.Context, dir string) (*Tools, error) {
 		return nil, err
 	}
 	_ = os.RemoveAll(filepath.Join(dir, "tmp"))
+	if err := fence.Close(dir); err != nil { // the app ended while it installed something
+		slog.Warn("the folder with the installed programs stays open for writing", "error", err)
+	}
 	t := &Tools{dir: dir, busy: make(chan struct{}, 1), allowed: map[string]string{}}
 	if data, err := os.ReadFile(t.yes()); err == nil {
 		_ = json.Unmarshal(data, &t.allowed) // else the app asks again
@@ -167,7 +171,8 @@ func (t *Tools) Install(ctx context.Context, name string) error {
 	if err == nil && strings.HasSuffix(name, "@"+filepath.Base(where)) && slices.ContainsFunc(filepath.SplitList(os.Getenv("PATH")), func(dir string) bool { return platform.Inside(where, dir) }) {
 		return nil
 	}
-	if _, err = t.run(ctx, "use", "--global", "--pin", name); err != nil {
+	_, err = t.run(ctx, "use", "--global", "--pin", name)
+	if err = errors.Join(err, fence.Close(t.dir)); err != nil {
 		return err
 	}
 	return t.usePath(ctx)
@@ -229,19 +234,29 @@ func (t *Tools) mise() string {
 
 // run runs mise. It sees nothing of the customer's own settings, takes only
 // ready-made programs from sources that publish checksums, and never a
-// recipe that runs scripts.
+// recipe that runs scripts. Only when it installs something can it write
+// beside its own temporary folder.
 func (t *Tools) run(ctx context.Context, args ...string) (out string, err error) {
 	defer debug.Took("mise", "args", args)(&err)
-	temp := filepath.Join(t.dir, "tmp")
-	if err := os.MkdirAll(temp, 0o700); err != nil {
+	temps := filepath.Join(t.dir, "tmp")
+	if err := os.MkdirAll(temps, 0o700); err != nil {
 		return "", err
+	}
+	temp, err := os.MkdirTemp(temps, "")
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(temp)
+	writes, cache := temp, filepath.Join(temp, "cache")
+	if args[0] == "use" {
+		writes, cache = t.dir, filepath.Join(t.dir, "cache")
 	}
 	cmd := exec.CommandContext(ctx, t.mise(), args...)
 	cmd.Dir = t.dir
 	cmd.Env = []string{
 		"PATH=" + os.Getenv("PATH"), "HOME=" + temp, "USERPROFILE=" + temp, "TMPDIR=" + temp, "TMP=" + temp, "TEMP=" + temp,
 		"SystemRoot=" + os.Getenv("SystemRoot"),
-		"MISE_DATA_DIR=" + t.dir, "MISE_CONFIG_DIR=" + filepath.Join(t.dir, "config"), "MISE_CACHE_DIR=" + filepath.Join(t.dir, "cache"),
+		"MISE_DATA_DIR=" + t.dir, "MISE_CONFIG_DIR=" + filepath.Join(t.dir, "config"), "MISE_CACHE_DIR=" + cache,
 		"MISE_STATE_DIR=" + filepath.Join(t.dir, "state"), "MISE_TMP_DIR=" + temp, "MISE_CEILING_PATHS=" + t.dir,
 		"MISE_SYSTEM_CONFIG_DIR=" + filepath.Join(t.dir, "none"), "MISE_SYSTEM_DATA_DIR=" + filepath.Join(t.dir, "none"),
 		"MISE_ENABLE_BACKENDS=core,aqua,github,packslip,conda,npm",
@@ -250,7 +265,7 @@ func (t *Tools) run(ctx context.Context, args ...string) (out string, err error)
 	}
 	group := platform.NewGroup(cmd)
 	cmd.Cancel = group.End
-	if err := fence.Apply(cmd, t.dir); err != nil {
+	if err := fence.Apply(cmd, writes); err != nil {
 		return "", err
 	}
 	var stdout strings.Builder

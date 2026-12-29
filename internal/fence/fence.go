@@ -53,3 +53,10 @@ func Apply(cmd *exec.Cmd, writable ...string) error {
 	}
 	return nil
 }
+
+// Close ends the right to write in dir that Apply gave. Only Windows keeps it
+// after the command, on every file in dir, and it starts a program with such a
+// file as if it were fenced itself, whoever starts it.
+func Close(dir string) error {
+	return closeFolder(dir)
+}

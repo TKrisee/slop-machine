@@ -418,7 +418,7 @@ A worker's command uses the turn's own home and TMPDIR and the project's package
 
 A part names a program the computer doesn't have in `access_needs`, with access `program`. The Lead finds the name with its `find_programs` tool, and `validatePrograms` refuses a plan with one the app can't install. The start card lists them, and Start is the yes to exactly those; a later milestone asks on one access card for all of its parts (`programs`). `runPart` installs them just before the worker starts, on the computer that has the part's folder (`Bench.Install`). A failed installation goes to the Lead like a failed part, and on another computer it sends the part elsewhere (`notThere`). `prepareDelivery` installs the milestone's programs on the main computer as well, because checks can run again and the result is opened there.
 
-`internal/tools` has mise do it. The app downloads the pinned release, checked against its checksum, when the first program is asked about. mise runs behind the write fence with only `tools/` to write to, sees none of the operator's own settings, and takes only names from its own list, from sources with ready-made, checksummed programs. `tools/allowed.json` keeps the yes, which counts for every project and computer, and the version: `Exact` takes the one that is on the main computer, or the newest when a program is first needed, and from then on all computers get that one.
+`internal/tools` has mise do it. The app downloads the pinned release, checked against its checksum, when the first program is asked about. mise runs behind the write fence, with only `tools/` to write to while it installs something and otherwise only a temporary folder of its own there. It sees none of the operator's own settings, and takes only names from its own list, from sources with ready-made, checksummed programs. `tools/allowed.json` keeps the yes, which counts for every project and computer, and the version: `Exact` takes the one that is on the main computer, or the newest when a program is first needed, and from then on all computers get that one.
 
 The installed programs come first on the app's own `PATH`, and every session, command and check that starts afterwards gets it from there. Checks in the sandbox can read `tools/`.
 
@@ -428,7 +428,7 @@ At the access level Full there is no fence: some programs only work with a helpe
 
 - **macOS**: Seatbelt, through `sandbox-exec` with a profile that allows everything but writing. It also refuses Apple events, opening apps, changing settings and signals to other programs, because each makes something outside the fence act.
 - **Linux**: Landlock. The app starts its own binary with `--slop-machine-internal-fence`, which limits itself and then becomes the command. It needs ABI 3 (Linux 6.2).
-- **Windows**: a token at low integrity, and a low label on the run's folders.
+- **Windows**: a token at low integrity, and a low label on the run's folders. The label stays on the files, and Windows starts a program with a low label at low integrity, whoever starts it. So `internal/tools` takes it off `tools/` again (`fence.Close`) when an installation has ended.
 
 Without a working fence the command doesn't start. There is no fallback, no list of forbidden commands and no exception for a program: don't add one. Only the operator turns the fence off, for a whole project.
 
