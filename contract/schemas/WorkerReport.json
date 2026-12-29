@@ -63,7 +63,7 @@
           "properties": {
             "access": {
               "enum": ["home_folder", "outside_sandbox", "full_access", "program", "mcp", null],
-              "description": "Set only for a concrete blocker of this kind: outside_sandbox for a program the sandbox refuses, home_folder when it needs the customer's sign-ins too, full_access only when it still fails with both because the system refuses it a connection to another program or a write outside your copy, program when the work needs a program that isn't on this computer, mcp when what it needs is in one of the customer's connectors that the input lists for you to ask for, or in an MCP server that the app can get from a public package list. Use null for all other blockers."
+              "description": "Set only for a concrete blocker of this kind: outside_sandbox for a program the sandbox refuses, home_folder when it needs the customer's sign-ins too, full_access only when it still fails with both because the system refuses it a connection to another program or a write outside your copy, program when the work needs a program that isn't on this computer, mcp when what it needs is in one of the customer's connectors that the input lists for you to ask for, or in an MCP server that the app can get from npm, PyPI or a GitHub release. Use null for all other blockers."
             },
             "what": {
               "type": ["string", "null"],
@@ -79,7 +79,7 @@
             },
             "command": {
               "type": ["string", "null"],
-              "description": "With access mcp, for a new server only: its package with the exact version, and the server's arguments after it, as in npm:@scope/name@1.2.3 --flag or pypi:name@1.2.3. Otherwise null."
+              "description": "With access mcp, for a new server only: its package with the exact version, and the server's arguments after it, as in npm:@scope/name@1.2.3 --flag, pypi:name@1.2.3 or, with the tag of a release that has all three numbers, github:owner/repository@v1.2.3. Otherwise null."
             },
             "waits_for": {
               "type": ["string", "null"],

@@ -8,12 +8,14 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/TKrisee/slop-machine/internal/bench"
 	"github.com/TKrisee/slop-machine/internal/store"
 	"github.com/TKrisee/slop-machine/internal/workspace"
 )
 
 // fakePrograms can install everything but nosuch.
 type fakePrograms struct {
+	bench.Programs
 	mu                 sync.Mutex
 	allowed, installed []string
 }

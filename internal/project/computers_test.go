@@ -1664,10 +1664,13 @@ func TestTheYesAddsAServerThatAnAgentNamed(t *testing.T) {
 	if err := p.engine.validatePrograms(t.Context(), &p.state.Plan); err != nil {
 		t.Fatal(err)
 	}
-	for _, wrong := range []string{"npx -y @example/browser@1.2.3", "npm:@example/browser", "npm:--call=sh@1.2.3", "npm:@example/browser@latest", "npm:@example/browser@1.2.x", "npm:@example/browser@1.2.3_beta", "npm:@example/browser@1"} {
+	for _, wrong := range []string{"npx -y @example/browser@1.2.3", "npm:@example/browser", "npm:--call=sh@1.2.3", "npm:@example/browser@latest", "npm:@example/browser@1.2.x", "npm:@example/browser@1.2.3_beta", "npm:@example/browser@1", "github:example/browser", "github:example/browser@latest", "github:example/browser@v1"} {
 		if err := p.engine.cfg.Addable(t.Context(), "browser", wrong); err == nil {
 			t.Errorf("the app would add %q", wrong)
 		}
+	}
+	if err := p.engine.cfg.Addable(t.Context(), "browser", "github:example/browser@v1.2.0 --headless"); err != nil {
+		t.Error(err)
 	}
 	part := p.state.Plan.Parts[0]
 	if d := p.state.demand(part); len(d.Servers) != 0 {

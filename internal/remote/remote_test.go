@@ -2,6 +2,7 @@ package remote
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -151,6 +152,29 @@ func (programs) Allow(...string) {}
 func (programs) Exact(_ context.Context, name string) (string, error) { return name + "@1.2", nil }
 
 func (p programs) Install(ctx context.Context, name string) error { return p.c.install(ctx, name) }
+
+const released = "a server for "
+
+func (programs) Release(_ context.Context, from, system string) (string, error) {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(released+system+" from "+from))), nil
+}
+
+func (programs) Archive(context.Context, string) (io.ReadCloser, error) {
+	return io.NopCloser(strings.NewReader(released + "a system from customer/sketch")), nil
+}
+
+func (programs) Unpacked(ctx context.Context, _ string, release func(ctx context.Context, from, system string) (string, error), fetch func(ctx context.Context, sum, file string) error) (string, error) {
+	file, err := os.CreateTemp("", "")
+	if err != nil {
+		return "", err
+	}
+	defer os.Remove(file.Name())
+	sum, err := release(ctx, "", "a system")
+	if err = errors.Join(err, file.Close()); err == nil {
+		err = fetch(ctx, sum, file.Name())
+	}
+	return os.Args[0], err
+}
 
 // madeUp is a session of an agent that does what the test says.
 type madeUp struct {

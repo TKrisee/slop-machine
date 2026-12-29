@@ -86,7 +86,7 @@ func TestGitHubDeviceSignInStoresTokenAndRefreshes(t *testing.T) {
 	if _, err := o.refresh(ctx, rows[0].ID, githubMCPURL); err == nil || errors.Is(err, errMCPOAuth) {
 		t.Fatalf("a network error was taken for a refusal: %v", err)
 	}
-	if token, err := o.gitHubToken(ctx); token != "" || err == nil {
+	if token, err := o.GitHubToken(ctx); token != "" || err == nil {
 		t.Fatalf("without a network, pull requests seem to need a sign-in: %q %v", token, err)
 	}
 	if saved, err := db.MCPOAuthCredentials(ctx, rows[0].ID, githubMCPURL); err != nil || saved == nil || saved.Token.RefreshToken != "refresh-2" {
@@ -97,7 +97,7 @@ func TestGitHubDeviceSignInStoresTokenAndRefreshes(t *testing.T) {
 		return &http.Response{StatusCode: 400, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(`{"error":"invalid_grant"}`)), Request: req}, nil
 	}
 	for range 2 { // when it is refused, and from then on
-		if token, err := o.gitHubToken(ctx); token != "" || err != nil {
+		if token, err := o.GitHubToken(ctx); token != "" || err != nil {
 			t.Fatalf("a refused refresh did not ask for sign-in: %q %v", token, err)
 		}
 	}

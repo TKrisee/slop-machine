@@ -72,10 +72,11 @@ func (s *Store) PermissionOn(ctx context.Context, req PermissionRequest) (bool, 
 	return req.enabled(project), err
 }
 
-var publicPackage = regexp.MustCompile(`^(npm:(@[a-z0-9][\w.-]*/)?[A-Za-z0-9][\w.-]*@\d+\.\d+\.\d+([-+][A-Za-z0-9.+-]+)?|pypi:[A-Za-z0-9][\w.-]*@\d[\w.+-]*)( [^\s\x60]+)*$`)
+var publicPackage = regexp.MustCompile(`^(npm:(@[a-z0-9][\w.-]*/)?[A-Za-z0-9][\w.-]*@\d+\.\d+\.\d+([-+][A-Za-z0-9.+-]+)?|pypi:[A-Za-z0-9][\w.-]*@\d[\w.+-]*|github:[\w-]+/[\w.-]+@v?\d+\.\d+\.\d+[\w.+-]*)( [^\s\x60]+)*$`)
 
 // AddableServer reports whether an agent can name an MCP server like this: a
-// package on a public list, with its exact version, and the server's arguments.
+// package on a public list or a release on GitHub, with its exact version, and
+// the server's arguments.
 func AddableServer(name, command string) bool {
 	return mcpName.MatchString(name) && len(command) < 1000 && publicPackage.MatchString(command)
 }

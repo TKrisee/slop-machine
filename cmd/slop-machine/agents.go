@@ -42,6 +42,8 @@ type mcpBinding struct {
 	proxy *mcpproxy.Proxy
 	url   string
 	pulls githubpr.Service
+	// gitHub is the token of the operator's sign-in there.
+	gitHub func(context.Context) (string, error)
 }
 
 // openAgentRuns discovers the providers into the app's provider runtime and
@@ -89,6 +91,7 @@ func openAgentRuns(ctx context.Context, providers *providerRuntime, platformRunt
 	if err != nil {
 		return nil, err
 	}
+	programs.GitHub = binding.gitHub
 	executor, err := checks.New(checks.Config{DataDir: filepath.Join(dataDirectory, "checks"), TempOwner: temp, Programs: filepath.Join(dataDirectory, "tools"), Private: private,
 		GitTools: filepath.Join(dataDirectory, "unix-tools")})
 	if err != nil {

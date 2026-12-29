@@ -68,10 +68,10 @@ func TestAProjectsCommandServerRunsBesideTheAgent(t *testing.T) {
 	t.Parallel()
 	o, said := newOffice(t), make(chan string)
 	asked := o.helper.starts("helper")
-	ids := o.main.use(map[string]store.MCPEdit{"program": commandServer(os.Args[0]), "Editor": commandServer("no-such-program")})
+	ids := o.main.use(map[string]store.MCPEdit{"program": commandServer(os.Args[0]), "Editor": commandServer("no-such-program"), "released": commandServer("github:customer/sketch")})
 	o.helper.use(map[string]store.MCPEdit{"editor": commandServer(os.Args[0])}) // set up there by hand, so without the main one's
 	mode := func(program store.MCPMode) {
-		o.allow(map[string]store.MCPRoles{ids["program"]: {Worker: program}, ids["Editor"]: {Worker: store.MCPAll}})
+		o.allow(map[string]store.MCPRoles{ids["program"]: {Worker: program}, ids["Editor"]: {Worker: store.MCPAll}, ids["released"]: {Worker: store.MCPAll}})
 	}
 	mode(store.MCPAsk)
 	if err := o.main.bench.Store.UpdateMember(t.Context(), store.Member{ID: "worker:3", ProjectID: o.project, Kind: "worker", Name: "Worker 3", State: "running"}); err != nil {
@@ -81,7 +81,7 @@ func TestAProjectsCommandServerRunsBesideTheAgent(t *testing.T) {
 	there, tree := o.part()
 	place := o.sit(there, tree)
 	o.helper.agent = func(a *agent) (any, string) {
-		if names := a.tools(); !slices.Equal(names, []string{"editor__key", "editor__where", "program__key", "program__where"}) {
+		if names := a.tools(); !slices.Equal(names, []string{"editor__key", "editor__where", "program__key", "program__where", "released__key", "released__where"}) {
 			t.Errorf("the agent has %q", names)
 		}
 		said <- a.tool("program__where", nil)
@@ -93,7 +93,7 @@ func TestAProjectsCommandServerRunsBesideTheAgent(t *testing.T) {
 	}
 	over := make(chan error, 1)
 	go func() {
-		_, err := o.ask(context.Background(), place, bench.Seat{Member: "worker:3", Needs: []string{"program", "Editor"}}, "Begin", nil)
+		_, err := o.ask(context.Background(), place, bench.Seat{Member: "worker:3", Needs: []string{"program", "Editor", "released"}}, "Begin", nil)
 		over <- err
 	}()
 	card := o.card()
@@ -117,7 +117,7 @@ func TestAProjectsCommandServerRunsBesideTheAgent(t *testing.T) {
 	if err := <-over; err != nil {
 		t.Fatal(err)
 	}
-	if len(*asked) != 1 || (*asked)[0].Worktree != tree.Path || (*asked)[0].Unfenced || (*asked)[0].UseHomeFolder {
+	if len(*asked) != 2 || slices.ContainsFunc(*asked, func(one checks.Request) bool { return one.Worktree != tree.Path || one.Unfenced || one.UseHomeFolder }) {
 		t.Errorf("it was started with %+v", *asked)
 	}
 }

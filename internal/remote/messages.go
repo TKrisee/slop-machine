@@ -172,11 +172,13 @@ type (
 	}
 	// server asks what counts now for a command server of the session's ("rules"),
 	// how to start it ("server"), which only that answer says, with its keys,
-	// what to install because its command isn't there ("program"), or says that it
-	// didn't start ("nostart").
+	// what to install because its command isn't there ("program"), which file of a
+	// repository's release has it for a system ("release"), or says that it didn't
+	// start ("nostart").
 	server struct {
 		turnOf
-		Name string
+		Name   string
+		System string `json:",omitempty"`
 	}
 	// mayCall asks whether the agent may call a tool of one now.
 	mayCall struct {

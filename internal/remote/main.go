@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"io"
 	"io/fs"
 	"log/slog"
 	"maps"
@@ -222,7 +223,7 @@ func (c *Computers) note(peer *link.Peer, said about, first bool) {
 }
 
 // serve answers a helping computer's requests: for the files of its own
-// attempts, and for those that texts for its agents named.
+// attempts, for those that texts for its agents named, and for a server's release.
 func (c *Computers) serve(w http.ResponseWriter, r *http.Request) {
 	parts := strings.SplitN(r.URL.Path, "/", 4) // "", what, the attempt, the rest
 	if len(parts) == 4 {
@@ -236,6 +237,18 @@ func (c *Computers) serve(w http.ResponseWriter, r *http.Request) {
 				return
 			case parts[1] == "notes" && mirror != nil && r.Method == http.MethodGet:
 				mirror.serve(w, r, parts[3])
+				return
+			case parts[1] == "release" && r.Method == http.MethodGet:
+				file, err := c.cfg.Bench.Programs.Archive(r.Context(), parts[3])
+				if err != nil {
+					slog.Warn("a release couldn't be downloaded for another computer", "error", err)
+					http.Error(w, "the release couldn't be downloaded", http.StatusBadGateway)
+					return
+				}
+				defer file.Close()
+				if _, err := io.Copy(w, file); err != nil {
+					panic(http.ErrAbortHandler) // so that the other end doesn't take it for the whole file
+				}
 				return
 			}
 		}
@@ -351,6 +364,15 @@ func (c *Computers) program(ctx context.Context, at *desk, asked server) (string
 		return "", err
 	}
 	return c.cfg.Bench.ProgramFor(ctx, how.Command)
+}
+
+// release finds the file with a server for the other computer's system.
+func (c *Computers) release(ctx context.Context, at *desk, asked server) (string, error) {
+	how, err := c.start(ctx, at, asked)
+	if err != nil {
+		return "", err
+	}
+	return c.cfg.Bench.Programs.Release(ctx, strings.TrimPrefix(how.Command, "github:"), asked.System)
 }
 
 // noStart is how long a server that didn't start on a computer, or a program

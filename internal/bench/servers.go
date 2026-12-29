@@ -22,15 +22,19 @@ import (
 // Each has the command that gets a package and starts it.
 var lists = map[string][]string{"npm": {"npx", "-y"}, "pypi": {"uvx"}}
 
+// gitHub begins a command that is a repository there, whose releases have the
+// server ready to run.
+const gitHub = "github:"
+
 // runners are the programs with the commands that do that.
 var runners = map[string]string{"npx": "node", "npm": "node", "uvx": "uv", "bunx": "bun"}
 
-// unpack is what starts a server, and whether that comes from a public list.
+// unpack is what starts a server, and whether the app downloads that by itself.
 func unpack(command string, args []string) (string, []string, bool) {
 	list, name, found := strings.Cut(command, ":")
 	get := lists[list]
 	if !found || get == nil {
-		return command, args, false
+		return command, args, strings.HasPrefix(command, gitHub)
 	}
 	return get[0], slices.Concat(get[1:], []string{name}, args), true
 }
@@ -47,32 +51,42 @@ func (c *Config) ProgramFor(ctx context.Context, command string) (string, error)
 	return exact, err
 }
 
-// provide installs what a server's command needs, unless that is here. Whoever
-// gives up on it finds it installed later.
+// provide installs what a server's command needs, unless that is here.
 func (c *Config) provide(ctx context.Context, command string, exact func(context.Context, string) (string, error)) error {
 	if _, err := exec.LookPath(command); err == nil || exact == nil || c.Programs == nil || strings.ContainsAny(command, `/\`) {
 		return nil
 	}
-	over := make(chan error, 1)
-	go func() {
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Minute)
-		defer cancel()
+	_, err := lasting(ctx, func(ctx context.Context) (string, error) {
 		program, err := exact(ctx, command)
 		if err == nil {
 			err = c.Programs.Install(ctx, program)
 		}
+		return program, err
+	})
+	return err
+}
+
+// lasting gets a program that whoever gives up on it finds there later.
+func lasting(ctx context.Context, get func(context.Context) (string, error)) (string, error) {
+	var program string
+	over := make(chan error, 1)
+	go func() {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Minute)
+		defer cancel()
+		var err error
+		program, err = get(ctx)
 		over <- err
 	}()
 	select {
 	case err := <-over:
-		return err
+		return program, err
 	case <-ctx.Done():
-		return ctx.Err()
+		return "", ctx.Err()
 	}
 }
 
 // process makes the processes of a session's command servers. The operator's own
-// start as they are. One that the app gets from a public list, or that another
+// start as they are. One that the app downloads by itself, or that another
 // computer has it start, can do no more here than the commands of an agent, and
 // for the Lead, whose folder is the operator's, it runs in one of its own.
 func (c *Config) process(projectID, role, folder string) func(context.Context, mcpproxy.Upstream, string, []string, []string) (*platform.Group, func(), error) {
@@ -84,7 +98,15 @@ func (c *Config) process(projectID, role, folder string) func(context.Context, m
 		if c.Server == nil && (public || u.Fenced) {
 			return nil, nil, errors.New("agents can't work on this computer now, see Settings > Agents")
 		}
-		if err := c.provide(ctx, command, u.Program); err != nil || !public && !u.Fenced {
+		var err error
+		if from, ok := strings.CutPrefix(command, gitHub); ok {
+			command, err = lasting(ctx, func(ctx context.Context) (string, error) {
+				return c.Programs.Unpacked(ctx, from, u.Release, u.Fetch)
+			})
+		} else {
+			err = c.provide(ctx, command, u.Program)
+		}
+		if err != nil || !public && !u.Fenced {
 			return nil, nil, err
 		}
 		cache, err := c.Workspaces.CacheFolder(projectID)

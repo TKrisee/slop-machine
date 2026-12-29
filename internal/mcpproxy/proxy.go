@@ -49,6 +49,9 @@ type Upstream struct {
 	Resolve func(context.Context) (Upstream, error)
 	// Program names what to install for a command that isn't there.
 	Program func(ctx context.Context, command string) (string, error)
+	// Release and Fetch get a repository's release from the main computer.
+	Release func(ctx context.Context, from, system string) (sum string, err error)
+	Fetch   func(ctx context.Context, sum, file string) error
 	Fenced  bool // it may do no more than the agent's own commands
 	// Failed hears that a command server didn't start, and not only too slowly.
 	Failed func(context.Context)

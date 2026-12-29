@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -23,27 +24,45 @@ func Download(ctx context.Context, url, sum, file string) error {
 	if err != nil {
 		return err
 	}
-	response, err := http.DefaultClient.Do(request)
+	return Fetch(http.DefaultClient, request, sum, file)
+}
+
+// Fetch saves the answer to a request in a file, if its SHA-256 is sum.
+func Fetch(client *http.Client, request *http.Request, sum, file string) error {
+	body, err := Get(client, request)
 	if err != nil {
 		return err
 	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		return fmt.Errorf("%s answered %s", url, response.Status)
-	}
+	defer body.Close()
 	out, err := os.OpenFile(file, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
 	}
 	hash := sha256.New()
-	_, err = io.Copy(io.MultiWriter(out, hash), response.Body)
+	_, err = io.Copy(io.MultiWriter(out, hash), body)
 	if err = errors.Join(err, out.Close()); err != nil {
 		return err
 	}
 	if got := hex.EncodeToString(hash.Sum(nil)); got != sum {
-		return fmt.Errorf("%s: %w", url, ErrOtherFile)
+		return fmt.Errorf("%s: %w", request.URL, ErrOtherFile)
 	}
 	return nil
+}
+
+// Get opens the answer to a request. An error names only the address that was
+// asked: the one that GitHub sends the app to for a private file has a key in it.
+func Get(client *http.Client, request *http.Request) (io.ReadCloser, error) {
+	response, err := client.Do(request)
+	if failed := (*url.Error)(nil); errors.As(err, &failed) {
+		err = fmt.Errorf("%s: %w", request.URL, failed.Err)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if response.StatusCode != http.StatusOK {
+		return nil, errors.Join(fmt.Errorf("%s answered %s", request.URL, response.Status), response.Body.Close())
+	}
+	return response.Body, nil
 }
 
 // Unpack puts what is in a zip or tar.gz archive into a new folder. It uses the

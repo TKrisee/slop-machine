@@ -145,7 +145,7 @@ func (e *Engine) accessWait(ctx context.Context, s *projectState, need *accessNe
 		if index < 0 && need.command != "" {
 			grant.ServerName, grant.Command = need.server, need.command
 			what = cmp.Or(what, "another tool for the agents") + " (" + need.server + ")"
-			card.Assumption = fmt.Sprintf("The app gets `%s` from its public list and starts it on each computer that does the work. It can read files and use the internet there, and write only where the agents can. ", need.command) + card.Assumption
+			card.Assumption = fmt.Sprintf("The app downloads `%s` and starts it on each computer that does the work. It can read files and use the internet there, and write only where the agents can. ", need.command) + card.Assumption
 		} else if index >= 0 && servers[index].Roles.Of(need.role) == store.MCPOff {
 			grant.ServerID, grant.ServerRevision = servers[index].ID, servers[index].Revision
 			what = "your connection to " + servers[index].Name

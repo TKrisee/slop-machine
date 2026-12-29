@@ -22,6 +22,8 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/sync/singleflight"
+
 	"github.com/TKrisee/slop-machine/internal/debug"
 	"github.com/TKrisee/slop-machine/internal/fence"
 	"github.com/TKrisee/slop-machine/internal/platform"
@@ -31,7 +33,7 @@ import (
 // with the checksums its maker publishes in SHASUMS256.txt.
 const release = "https://github.com/jdx/mise/releases/download/v2026.12.16/mise-v2026.12.16-"
 
-var assets = map[string][2]string{
+var installers = map[string][2]string{
 	"darwin/arm64":  {"macos-arm64.tar.gz", "3ec9e272d3ece7deaa1170ffd962bea577cd5ed48ee26dcc1b7f7e821549824b"},
 	"darwin/amd64":  {"macos-x64.tar.gz", "934b31d4a875680fc4e1c5fb18b7328912c37f96e91473371e51a1f7bf0a9494"},
 	"linux/arm64":   {"linux-arm64.tar.gz", "884853a17131ca2ea2de6c418d5ac1c7307ac298203d18cb2e3444226ea297fc"},
@@ -47,8 +49,13 @@ var plain = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*(@[A-Za-z0-9._+-]+)?$`)
 
 // Tools is the folder with the programs the app installed.
 type Tools struct {
+	// GitHub is the customer's sign-in there, or "" without one.
+	GitHub func(context.Context) (token string, err error)
+
 	dir     string
-	busy    chan struct{} // one change to the folder at a time
+	assets  map[string]asset   // by repository and system
+	once    singleflight.Group // a release looked up or downloaded for several sessions
+	busy    chan struct{}      // one change to the folder at a time
 	mu      sync.Mutex
 	allowed map[string]string // what the customer said yes to, and the version that all of their computers get of it, "" until one needs it
 }
@@ -62,13 +69,17 @@ func Open(ctx context.Context, dir string) (*Tools, error) {
 	if err != nil {
 		return nil, err
 	}
+	dropOld(dir)
 	_ = os.RemoveAll(filepath.Join(dir, "tmp"))
 	if err := fence.Close(dir); err != nil { // the app ended while it installed something
 		slog.Warn("the folder with the installed programs stays open for writing", "error", err)
 	}
-	t := &Tools{dir: dir, busy: make(chan struct{}, 1), allowed: map[string]string{}}
+	t := &Tools{dir: dir, busy: make(chan struct{}, 1), allowed: map[string]string{}, assets: map[string]asset{}}
 	if data, err := os.ReadFile(t.yes()); err == nil {
 		_ = json.Unmarshal(data, &t.allowed) // else the app asks again
+	}
+	if data, err := os.ReadFile(t.known()); err == nil {
+		_ = json.Unmarshal(data, &t.assets)
 	}
 	if _, err := os.Stat(t.mise()); err != nil {
 		return t, nil // nothing was installed yet
@@ -263,24 +274,32 @@ func (t *Tools) mise() string {
 // ready-made programs from sources that publish checksums, and never a
 // recipe that runs scripts. Only when it installs something can it write
 // beside its own temporary folder.
-func (t *Tools) run(ctx context.Context, args ...string) (out string, err error) {
-	defer debug.Took("mise", "args", args)(&err)
-	temps := filepath.Join(t.dir, "tmp")
-	if err := os.MkdirAll(temps, 0o700); err != nil {
-		return "", err
-	}
-	temp, err := os.MkdirTemp(temps, "")
+func (t *Tools) run(ctx context.Context, args ...string) (string, error) {
+	temp, err := t.temp()
 	if err != nil {
 		return "", err
 	}
 	defer os.RemoveAll(temp)
+	return t.runIn(ctx, t.dir, temp, nil, args...)
+}
+
+func (t *Tools) temp() (string, error) {
+	temps := filepath.Join(t.dir, "tmp")
+	if err := os.MkdirAll(temps, 0o700); err != nil {
+		return "", err
+	}
+	return os.MkdirTemp(temps, "")
+}
+
+func (t *Tools) runIn(ctx context.Context, dir, temp string, env []string, args ...string) (out string, err error) {
+	defer debug.Took("mise", "args", args)(&err)
 	writes, cache := temp, filepath.Join(temp, "cache")
 	if args[0] == "use" {
 		writes, cache = t.dir, filepath.Join(t.dir, "cache")
 	}
 	cmd := exec.CommandContext(ctx, t.mise(), args...)
-	cmd.Dir = t.dir
-	cmd.Env = []string{
+	cmd.Dir = dir
+	cmd.Env = append([]string{
 		"PATH=" + os.Getenv("PATH"), "HOME=" + temp, "USERPROFILE=" + temp, "TMPDIR=" + temp, "TMP=" + temp, "TEMP=" + temp,
 		"SystemRoot=" + os.Getenv("SystemRoot"),
 		"MISE_DATA_DIR=" + t.dir, "MISE_CONFIG_DIR=" + filepath.Join(t.dir, "config"), "MISE_CACHE_DIR=" + cache,
@@ -289,7 +308,7 @@ func (t *Tools) run(ctx context.Context, args ...string) (out string, err error)
 		"MISE_ENABLE_BACKENDS=core,aqua,github,packslip,conda,npm",
 		"MISE_BACKENDS_PHP=conda:php", // mise's own PHP is compiled on the computer
 		"MISE_YES=1", "MISE_QUIET=1", "MISE_COLOR=0", "MISE_DISABLE_UPDATE_WARNING=1", "MISE_DOWNLOAD_CACHE=0",
-	}
+	}, env...)
 	group := platform.NewGroup(cmd)
 	cmd.Cancel = group.End
 	if err := fence.Apply(cmd, writes); err != nil {
@@ -326,13 +345,13 @@ func (t *Tools) ready(ctx context.Context) error {
 	if _, err := os.Stat(t.mise()); err == nil {
 		return nil
 	}
-	asset, ok := assets[runtime.GOOS+"/"+runtime.GOARCH]
+	installer, ok := installers[runtime.GOOS+"/"+runtime.GOARCH]
 	if !ok {
 		return errors.New("the app can't install programs on this kind of computer")
 	}
 	archive := filepath.Join(t.dir, "mise.download")
 	defer os.Remove(archive)
-	if err := platform.Download(ctx, release+asset[0], asset[1], archive); err != nil {
+	if err := platform.Download(ctx, release+installer[0], installer[1], archive); err != nil {
 		return fmt.Errorf("download the installer: %w", err)
 	}
 	// Unpacked beside its place, so an interrupted run leaves no half of it.

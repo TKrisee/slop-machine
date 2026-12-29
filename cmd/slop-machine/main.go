@@ -249,7 +249,7 @@ func runWithOptions(ctx context.Context, dataDirectory string, noBrowser, enable
 	}
 	var agentDone chan error
 	if enableAgentRuns {
-		binding := mcpBinding{proxy: proxy, url: "http://" + address + server.MCPProxyPath, pulls: oauth.GitHubPullRequests()}
+		binding := mcpBinding{proxy: proxy, url: "http://" + address + server.MCPProxyPath, pulls: oauth.GitHubPullRequests(), gitHub: oauth.GitHubToken}
 		same := version // on every computer that works together
 		if !update.Stable(server.Version) {
 			same += " " + commit

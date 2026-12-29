@@ -492,6 +492,17 @@ func (h *helper) at(attempt string) transfer.Peer {
 	return transfer.Peer{URL: "https://main/attempt/" + attempt, Transport: h.client}
 }
 
+// released gets the file of a release from the main computer.
+func (h *helper) released(ctx context.Context, attempt, sum, file string) error {
+	return h.repeat(ctx, func() error {
+		request, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://main/release/"+attempt+"/"+sum, nil)
+		if err != nil {
+			return err
+		}
+		return platform.Fetch(&http.Client{Transport: h.client}, request, sum, file)
+	})
+}
+
 // repeat runs a transfer again that a short break has ended: only calls outlast
 // one.
 func (h *helper) repeat(ctx context.Context, run func() error) error {
@@ -727,6 +738,10 @@ func (h *helper) openSeat(ctx context.Context, j *job, in open, _ func(any) erro
 				Program: func(ctx context.Context, _ string) (string, error) {
 					return ask[string](ctx, j.peer, "program", server{turnOf: this, Name: name}, nil)
 				},
+				Release: func(ctx context.Context, _, system string) (string, error) {
+					return ask[string](ctx, j.peer, "release", server{turnOf: this, Name: name, System: system}, nil)
+				},
+				Fetch: func(ctx context.Context, sum, file string) error { return h.released(ctx, j.name, sum, file) },
 				Failed: func(ctx context.Context) {
 					_, _ = ask[none](ctx, j.peer, "nostart", server{turnOf: this, Name: name}, nil)
 				},

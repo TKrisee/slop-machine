@@ -1,13 +1,21 @@
 package tools
 
 import (
+	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/TKrisee/slop-machine/internal/fence"
 	"github.com/TKrisee/slop-machine/internal/platform"
@@ -31,6 +39,8 @@ use)
 	test "${4%@*}" = godot || { echo "$4 is broken" >&2; exit 1; }
 	echo "$to" > used ;;
 bin-paths) echo "$PWD/installs/$(cat used)" ;;
+lock) grep -q '"github:customer/sketch" = "latest"' mise.toml && test "$MISE_GITHUB_TOKEN" = theirs || { echo "HTTP status 404" >&2; exit 1; }
+	cat "$MISE_DATA_DIR/$3.lock" > mise.lock ;;
 esac
 `
 
@@ -200,5 +210,90 @@ func TestAllComputersGetTheSameVersion(t *testing.T) {
 	}
 	if exact, err := helper.Exact(t.Context(), "nosuch"); err == nil {
 		t.Errorf("there is no such program, and it is %q", exact)
+	}
+}
+
+// A server of the customer's own comes from their repository's newest release,
+// also on a computer that has no sign-in to GitHub.
+func TestAServerFromARepository(t *testing.T) {
+	files := map[string][]byte{}
+	gitHub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if file := files[r.URL.Path]; file == nil || r.Header.Get("Authorization") != "Bearer theirs" {
+			http.NotFound(w, r)
+		} else {
+			_, _ = w.Write(file)
+		}
+	}))
+	defer gitHub.Close()
+	main, helper := withInstaller(t, filepath.Join(t.TempDir(), "tools")), withInstaller(t, filepath.Join(t.TempDir(), "tools"))
+	main.GitHub = func(context.Context) (string, error) { return "theirs", nil }
+	program := "sketch"
+	if runtime.GOOS == "windows" {
+		program += ".cmd"
+	}
+	publish := func(version string) {
+		t.Helper()
+		dir := t.TempDir()
+		err := errors.Join(os.Mkdir(filepath.Join(dir, "sketch-"+version), 0o700), os.WriteFile(filepath.Join(dir, "sketch-"+version, program), []byte(version), 0o700))
+		pack := exec.Command("tar", "-czf", "release", "sketch-"+version)
+		pack.Dir = dir
+		err = errors.Join(err, pack.Run())
+		file, readErr := os.ReadFile(filepath.Join(dir, "release"))
+		if err := errors.Join(err, readErr); err != nil {
+			t.Fatal(err)
+		}
+		files["/"+version] = file
+		lock := fmt.Sprintf("checksum = \"sha256:%x\"\nurl = \"https://127.0.0.1/a-page\"\nurl_api = \"%s/%s\"\n", sha256.Sum256(file), gitHub.URL, version)
+		if err := os.WriteFile(filepath.Join(main.dir, system+".lock"), []byte(lock), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fetch := func(ctx context.Context, sum, path string) error {
+		file, err := main.Archive(ctx, sum)
+		if err != nil {
+			return err
+		}
+		defer file.Close()
+		data, err := io.ReadAll(file)
+		return errors.Join(err, os.WriteFile(path, data, 0o600))
+	}
+	has := func(version string) {
+		t.Helper()
+		here, err := main.Unpacked(t.Context(), "customer/sketch", nil, nil)
+		there, thereErr := helper.Unpacked(t.Context(), "customer/sketch", main.Release, fetch)
+		for _, path := range []string{here, there} {
+			if text, readErr := os.ReadFile(path); string(text) != version || filepath.Base(path) != program {
+				t.Errorf("%s is %q instead of %s: %v", path, text, version, errors.Join(err, thereErr, readErr))
+			}
+		}
+	}
+	publish("one")
+	has("one")
+	publish("two")
+	has("one")
+	later := func(tools *Tools) {
+		for key, one := range tools.assets {
+			one.Found = time.Now().Add(-lookAgain)
+			tools.assets[key] = one
+		}
+	}
+	later(main)
+	has("two")
+	again, err := Open(t.Context(), main.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	later(again)
+	if here, err := again.Unpacked(t.Context(), "customer/sketch", nil, nil); err != nil || !strings.Contains(here, "sketch-two") { // it has no sign-in now, like without a network
+		t.Errorf("after a restart it is %q, %v", here, err)
+	}
+	if kept, _ := filepath.Glob(filepath.Join(main.dir, "releases", "*", "*", "*", program)); len(kept) != 1 || !strings.Contains(kept[0], "sketch-two") {
+		t.Errorf("after a restart there is %q", kept)
+	}
+	if _, err := main.Release(t.Context(), "customer/sketch", "other-system"); err == nil {
+		t.Error("there is a file for a system without one")
+	}
+	if _, err := main.Release(t.Context(), "customer/other", system); err == nil || !strings.Contains(err.Error(), "Settings > MCP servers") {
+		t.Errorf("a repository that GitHub doesn't show: %v", err)
 	}
 }

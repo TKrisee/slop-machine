@@ -11,7 +11,10 @@ import (
 )
 
 // installer has one version of every program.
-type installer struct{ done []string }
+type installer struct {
+	Programs
+	done []string
+}
 
 func (*installer) Find(context.Context, string) (string, error)         { return "", nil }
 func (*installer) Missing(context.Context, string) bool                 { return false }
@@ -22,7 +25,11 @@ func (i *installer) Install(_ context.Context, name string) error {
 	return nil
 }
 
-// The operator's own server starts as they set it up. One from a public list has
+func (*installer) Unpacked(_ context.Context, from string, _ func(context.Context, string, string) (string, error), _ func(context.Context, string, string) error) (string, error) {
+	return "/unpacked/" + from, nil
+}
+
+// The operator's own server starts as they set it up. One that the app gets has
 // the limits of the agents' commands, gets what it runs with installed, and
 // doesn't run in the operator's folder for the Lead.
 func TestHowAServerStarts(t *testing.T) {
@@ -65,6 +72,7 @@ func TestHowAServerStarts(t *testing.T) {
 	}{
 		{"worker", "npm:@example/one@1.2.3", folder, []string{"npx", "-y", "@example/one@1.2.3", "--flag"}, []string{"node", "node@1"}},
 		{"lead", "pypi:two@4.5", "", []string{"uvx", "two@4.5", "--flag"}, []string{"uv", "uv@1"}},
+		{"worker", "github:customer/sketch", folder, []string{"/unpacked/customer/sketch", "--flag"}, nil},
 	} {
 		if cmd, installed := start(public.role, mcpproxy.Upstream{}, public.command); cmd == nil || !slices.Equal(started, public.argv) || limits.Worktree != public.in ||
 			limits.Cache == "" || !slices.Equal(installed, public.installed) {
