@@ -170,13 +170,22 @@ func mcpRole(role string, writable bool, scope turnScope) string {
 	return ""
 }
 
+// spending are the roles that hear what the project's cost profile wants.
+var spending = []string{"lead", "worker", "narrow", "conflict", "reviewer", "tester"}
+
 // openSession opens a session. role is what the project's MCP servers are
 // allowed to, or "" for a session without them and without the app's tools.
 func (l *Local) openSession(ctx context.Context, opts runner.SessionOptions, role string, scope turnScope) (runner.Channel, error) {
 	s := &session{place: scope.place, before: l.cfg.Before}
 	s.reopen = func(next context.Context) (runner.Channel, error) { return l.openSession(next, opts, role, scope) }
 	with, err := opts, error(nil)
-	if role != "" {
+	if slices.Contains(spending, opts.As) && !scope.AttachmentOnly {
+		var policy *costprofile.Policy
+		if policy, err = l.Cost(ctx, scope.ProjectID); policy != nil {
+			with.DeveloperInstructions += "\n" + policy.Told()
+		}
+	}
+	if err == nil && role != "" {
 		err = l.openMCP(ctx, s, &with, role, scope)
 	}
 	if err == nil {

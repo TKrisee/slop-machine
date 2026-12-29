@@ -107,7 +107,7 @@ func TestMCPProjectSessionIsRoleScopedAndRevokedOnQuietRestart(t *testing.T) {
 	}
 	use(store.MCPRoles{Worker: store.MCPAll})
 	e.leave(at)
-	next, _, err := e.lead(ctx, s, folder)
+	next, at, err := e.lead(ctx, s, folder)
 	if err != nil || next == lead || strings.Contains(backend.opens[len(backend.opens)-1].DeveloperInstructions, "role: fixture") {
 		t.Fatalf("quiet lead restart did not apply revoked grants: reused=%v, err=%v", next == lead, err)
 	}
@@ -116,6 +116,14 @@ func TestMCPProjectSessionIsRoleScopedAndRevokedOnQuietRestart(t *testing.T) {
 	}
 	if promptReads.Load() != 0 {
 		t.Fatal("opening or restarting a project channel read connector credentials")
+	}
+	profile := "budget"
+	if _, err := db.UpdateProjectSettings(ctx, p.ID, &profile, nil, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	e.leave(at)
+	if cheap, _, err := e.lead(ctx, s, folder); err != nil || cheap == next {
+		t.Fatalf("the Lead works on by the cost profile that was changed: %v", err)
 	}
 }
 

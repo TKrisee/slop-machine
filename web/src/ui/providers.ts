@@ -27,9 +27,9 @@ export const byProviderName = (a?: string, b?: string) => providerName(a).locale
 /** Every provider, in the neutral order. */
 export const PROVIDERS: Provider[] = (['codex', 'claude'] as Provider[]).sort(byProviderName);
 
-/** The cost profiles, cheapest first. */
+/** The cost profiles, cheapest first, with what the agents are told (internal/costprofile). */
 export const PROFILES: { key: ProfileName; title: string; help: string }[] = [
-  { key: 'budget', title: 'Budget', help: 'Cheaper models only, at most medium effort.' },
-  { key: 'balanced', title: 'Balanced', help: 'The usual models, up to high effort.' },
-  { key: 'all_in', title: 'All-in', help: 'Any model, including the most capable, up to extra-high effort.' },
+  { key: 'budget', title: 'Budget', help: 'Cheaper models. The agents use as little as they can: few parts, no detours, the first simple way that works. They never save on what you asked for or on checking it.' },
+  { key: 'balanced', title: 'Balanced', help: 'The usual models. The agents take their time for what is hard or risky, and get simple things done quickly.' },
+  { key: 'all_in', title: 'All-in', help: 'Any model, including the most capable. The result counts, not the usage: the agents look deeper, compare several ways, test more and go over their work once more. This takes longer. They still add nothing you didn’t ask for.' },
 ];

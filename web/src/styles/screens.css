@@ -310,6 +310,8 @@ button.now-row:hover{background:var(--bg2)}
 .seg button.on{background:var(--acc-bg);color:var(--tx0);font-weight:600}
 .seg button:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
 .seg-help{font-size:12.5px;margin:8px 0 12px}
+ul.seg-help{list-style:none;padding:0;display:grid;gap:6px;max-width:72ch;color:var(--tx2)}
+.seg-help .on,.seg-help .on b{color:var(--tx0)}
 .table-wrap{overflow-x:auto}
 .profile-table{width:100%;font-size:12.5px}
 .profile-table th,.profile-table td{padding:6px 8px;text-align:center;white-space:nowrap}

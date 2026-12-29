@@ -382,7 +382,11 @@ func (e *Engine) leadSession(ctx context.Context, s *projectState, path string, 
 	if err != nil {
 		return nil, err
 	}
-	generation += fmt.Sprint(":", e.chatter(ctx), ":", len(e.local.Pictures(ctx, s.ProjectID)) != 0)
+	profile, err := e.cfg.Store.ProjectProfile(ctx, s.ProjectID)
+	if err != nil {
+		return nil, err
+	}
+	generation += fmt.Sprint(":", e.chatter(ctx), ":", len(e.local.Pictures(ctx, s.ProjectID)) != 0, ":", profile)
 	e.leadMu.Lock()
 	channel := e.leads[s.ProjectID]
 	previousGeneration := e.leadMCP[s.ProjectID]

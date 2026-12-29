@@ -48,6 +48,14 @@ On [your other computers](computers.md#several-computers), the main computer's c
 
 **Settings** > **Models & cost** holds three profiles: **Budget**, **Balanced** (default) and **All-in**. Each sets the allowed models, the most effort for parts, the lead model and its effort, and the small-edit model. A project follows the app's profile unless you choose another for it. Providers are treated as equals: the lead picks models by fit, with remaining usage as one input.
 
+The profile also tells the lead, the workers, the Reviewer and the Tester how much to put into the work:
+
+- **Budget**: reach the goal in full with as little usage as possible. The lead plans few parts with the smallest models that can do them, and everyone reads only what they need and takes the first simple way that works. Nobody saves on what you asked for, on the check or the review, or on fixing what they find.
+- **Balanced**: take the time for what is hard or risky, and get simple things done quickly.
+- **All-in**: the result counts, not the usage. The lead picks the most capable models, and everyone looks deeper, compares several ways, tests more than they have to and goes over the result once more, as deep as the size and the risk of the work call for. This takes longer. They still add nothing you didn't ask for.
+
+After you change the profile, the lead follows it from its next turn, and workers from their next part at the latest.
+
 The models and their efforts are the ones your CLIs offer. The lead model **Automatic** never picks a small model, on any profile. A lead model you choose yourself is always used. You can't remove the chosen lead model from a profile's allowed models; switch the lead model first. To keep a project on one provider, give it a profile whose models all come from that provider.
 
 ## Updates, start on login, keep awake and storage

@@ -37,7 +37,7 @@ export function ProjectPage({ s, engine, project, back, go }: { s: Snapshot; eng
       <button type="button" class="bt" onClick={() => go(chat)}>Open the chat</button></div>
     <section class="sectionbox"><h2>{project.name}</h2>
       <ProjectLook engine={engine} project={project} channelId={chat} />
-      <div class="setting"><div><h2>Cost profile</h2><p>Decides which models the agents use.</p></div>
+      <div class="setting"><div><h2>Cost profile</h2><p>Decides which models the agents use and how much they put into the work.</p></div>
         <Select class="wide-select" label="Cost profile" value={project.profile ?? ''}
           options={[{ value: '', label: `Default (${PROFILES.find(x => x.key === s.settings.profile)!.title})` }, ...PROFILES.map(x => ({ value: x.key, label: x.title }))]}
           onChange={v => void save(engine.updateProject(project.id, { profile: v as ProfileName || null }), 'Saved. The next plan uses this profile.')} /></div>

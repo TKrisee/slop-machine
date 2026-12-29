@@ -488,9 +488,10 @@ The engine validates the relationships between fields itself, and `askValid` sen
 
 ### Cost profiles
 
-There are three profiles: Budget, Balanced and All-in. Each sets the allowed models, the most effort for parts, the Lead model and effort, and the small-edit model.
+There are three profiles: Budget, Balanced and All-in. Each sets the allowed models, the most effort for parts, the Lead model and effort, and the small-edit model, and says how much usage the result is worth.
 
 - `internal/costprofile` applies a profile, with the operator's choices, to the models the CLIs offer now (`New`). `Policy.Check` is the one rule for whether a model may run at an effort: the engine asks it about a plan (`validatePlanCost`), and `provider_cost.go` when a turn starts.
+- Whoever plans, builds or tries something out is told what the profile wants (`Policy.Told`, added in `bench.openSession`), and planning turns how to choose models and efforts by it (`Policy.Choosing`). After a change of the profile the Lead's next turn opens a new session. A worker hears of it when its next session opens, usually with its next part.
 - The CLIs report the models and their efforts. The one thing the app knows about a model itself is which families are small (`smallFamilies`): they do small edits, and are in Budget. Claude's models are the names that always mean the newest of a line, such as `opus`.
 - Planning turns get the allowed models with the remaining usage as guidance (`project/cost.go`), and pick each part's model by fit.
 - No provider is a default or a fallback.

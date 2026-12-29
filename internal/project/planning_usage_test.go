@@ -22,7 +22,7 @@ func TestPlanningNamesTheAllowedModelsAndTheUsageLeft(t *testing.T) {
 		{Provider: "claude", ReservePct: 7, Windows: []store.UsageWindow{{Name: "5 h", UsedPct: 83}}},
 	}
 	prompt := planCostGuidance(&policy, usage, "fixture")
-	for _, expected := range []string{"Choose the model that fits the task first", "codex:suitable: low, medium\n", "claude:regular: low\n",
+	for _, expected := range []string{policy.Choosing(), "codex:suitable: low, medium\n", "claude:regular: low\n",
 		"codex: week 11% remaining (resets " + time.Date(2026, 1, 1, 10, 0, 0, 0, time.UTC).Local().Format("Monday at 15:04") + "); no new workers at 5% or less.", "claude: unknown.", "local: unknown."} {
 		if !strings.Contains(prompt, expected) {
 			t.Errorf("guidance omitted %q: %s", expected, prompt)

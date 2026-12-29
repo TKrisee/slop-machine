@@ -26,11 +26,18 @@ func small(model string) bool {
 	return slices.ContainsFunc(smallFamilies, func(family string) bool { return strings.Contains(model, family) })
 }
 
-// limits are each profile's own most effort for parts and for the Lead.
-var limits = map[string]struct{ parts, lead string }{
-	"budget":   {"medium", "medium"},
-	"balanced": {"high", "high"},
-	"all_in":   {"xhigh", "high"},
+// limits are each profile's own most effort for parts and for the Lead, what
+// every agent is told, and how the Lead chooses models and efforts.
+var limits = map[string]struct{ parts, lead, told, choosing string }{
+	"budget": {"medium", "medium",
+		"The customer chose the Budget profile: reach the goal in full with as little usage as you can. Read only what this work needs, and nothing twice. Take the first simple way that does it, without trying out others. Keep your thinking and your answers short, and stop once it is done and checked. Never save on what was asked for, on the check or the review, or on fixing what they find.",
+		"Plan as few parts as you can: what one worker can do in one go is one part, with the small edits beside it, because every part costs another reading of the project and another review. Take the smallest model and the lowest effort that can do the part well."},
+	"balanced": {"high", "high",
+		"The customer chose the Balanced profile: put into each piece of work what it deserves. Take your time for what is hard, risky or can't easily be undone, and get simple things done quickly.",
+		"Choose the model and the effort that fit the task: more for hard or risky parts, little for simple ones."},
+	"all_in": {"xhigh", "high",
+		"The customer chose the All-in profile: the result counts, not the usage. Understand the work and what is around it before you change anything. Where there are several real ways, compare them before you choose. Test more than you have to: rare cases, wrong input, and how it is to use. Then go over your own result once more as its harshest critic, and correct it. The customer still waits for it, so go as deep as the size and the risk of the work call for: a small piece of work stays a matter of minutes. All of this goes into what the customer asked for or agreed to: never add anything else.",
+		"Take the most capable model that fits the part. Its effort goes by how hard the part is: the highest only for what is really hard, medium for what is small or clear."},
 }
 
 // Policy is a cost profile applied to the models the providers offer now.
@@ -43,6 +50,12 @@ type Policy struct {
 	Leads, Small []string
 	offered      map[string][]string // each usable model's efforts
 }
+
+// Told is what the profile says to every agent.
+func (p Policy) Told() string { return limits[p.Name].told }
+
+// Choosing is what it says to the Lead about the models and efforts of parts.
+func (p Policy) Choosing() string { return limits[p.Name].choosing }
 
 // Choice is a project's profile with the operator's changes to it, and what
 // they want when a provider's usage runs out.

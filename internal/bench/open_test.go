@@ -103,6 +103,41 @@ func TestLeadGetsTheLibraryAndAWorkerItsPicks(t *testing.T) {
 	}
 }
 
+// Whoever plans, builds or tries something out hears what the project's cost
+// profile wants, and a session that opens again hears what it wants by then.
+func TestAgentsHearWhatTheCostProfileWants(t *testing.T) {
+	t.Parallel()
+	b := newTestBench(t)
+	profile := "budget"
+	b.cfg.CostPolicy = func(context.Context, string) (costprofile.Policy, error) {
+		return costprofile.New(profile, "", store.CostProfile{}, nil), nil
+	}
+	heard := func() (said []string) {
+		for _, name := range []string{"budget", "balanced", "all_in"} {
+			if strings.Count(b.opens[len(b.opens)-1].DeveloperInstructions, "\n"+costprofile.Policy{Name: name}.Told()) == 1 {
+				said = append(said, name)
+			}
+		}
+		return said
+	}
+	for role, hears := range map[string]bool{"lead": true, "worker": true, "narrow": true, "conflict": true, "reviewer": true, "tester": true, "intake": false, "ready": false} {
+		channel, err := b.open(t.Context(), t.TempDir(), role, "", "", false, turnScope{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if said := heard(); hears != slices.Equal(said, []string{"budget"}) || !hears && len(said) != 0 {
+			t.Errorf("%s heard %q", role, said)
+		}
+		if profile = "all_in"; hears {
+			if channel, err = Reopen(t.Context(), channel); err != nil || !slices.Equal(heard(), []string{"all_in"}) {
+				t.Errorf("%s, opened again, heard %q, %v", role, heard(), err)
+			}
+		}
+		profile = "budget"
+		Close(channel)
+	}
+}
+
 // limitedRunner is a provider of whose models only the last one asked for
 // still works.
 type limitedRunner struct {
