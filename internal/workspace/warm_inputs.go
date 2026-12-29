@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/TKrisee/slop-machine/internal/checkscratch"
+	"github.com/TKrisee/slop-machine/internal/fence"
 	"github.com/TKrisee/slop-machine/internal/platform"
 	"github.com/TKrisee/slop-machine/internal/store"
 )
@@ -48,26 +49,34 @@ func (m *Manager) PrepareWarmInputs(ctx context.Context, tree Worktree, folders 
 	return nil
 }
 
-// copyWhole copies a file or folder beside a worker copy first.
+// copyWhole copies a file or folder beside a worker copy first, in a folder
+// where commands may write what they may in the copy.
 func (m *Manager) copyWhole(ctx context.Context, source string, tree Worktree, path string) error {
 	set := m.set(tree.Path)
-	half := "half-" + rand.Text()
-	err := copyPath(ctx, source, set, half)
-	root, rootErr := os.OpenRoot(set)
-	if rootErr != nil {
-		return errors.Join(err, rootErr)
+	root, err := os.OpenRoot(set)
+	if err != nil {
+		return err
 	}
 	defer root.Close()
+	half := "half-" + rand.Text()
+	if err := root.Mkdir(half, 0o700); err != nil {
+		return err
+	}
+	whole := filepath.Join(half, "whole")
+	if err = fence.Share(tree.Path, filepath.Join(set, half)); err == nil {
+		err = copyPath(ctx, source, set, whole)
+	}
 	if err == nil {
 		var to string
 		if to, err = filepath.Rel(set, filepath.Join(tree.Path, path)); err == nil {
-			err = errors.Join(root.MkdirAll(filepath.Dir(to), 0o700), root.Rename(half, to))
+			err = errors.Join(root.MkdirAll(filepath.Dir(to), 0o700), root.Rename(whole, to))
 		}
 	}
+	left := checkscratch.RemoveIn(root, half)
 	if err != nil {
-		err = errors.Join(err, checkscratch.RemoveIn(root, half))
+		return errors.Join(err, left)
 	}
-	return err
+	return nil // an empty folder that stays goes with the copy
 }
 
 // KeepWarm moves a warm folder out of a copy whose work is done into the

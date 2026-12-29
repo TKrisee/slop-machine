@@ -48,6 +48,13 @@ func closeFolder(dir string) error {
 	return label(dir, mediumLabel)
 }
 
+func shareFolder(root, dir string) error {
+	if open, err := labelled(root, lowLabel); err != nil || !open {
+		return err
+	}
+	return label(dir, lowLabel)
+}
+
 func label(dir, as string) error {
 	if have, err := labelled(dir, as); err != nil || have {
 		return err

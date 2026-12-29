@@ -60,3 +60,10 @@ func Apply(cmd *exec.Cmd, writable ...string) error {
 func Close(dir string) error {
 	return closeFolder(dir)
 }
+
+// Share gives the right to write that Apply gave in root to dir too, a new
+// folder beside it. Only Windows needs that: what is made in root has the right
+// from there, but what is moved there keeps what it had.
+func Share(root, dir string) error {
+	return shareFolder(root, dir)
+}

@@ -102,3 +102,5 @@ func openSockets() (map[string]bool, error) {
 }
 
 func closeFolder(string) error { return nil }
+
+func shareFolder(string, string) error { return nil }

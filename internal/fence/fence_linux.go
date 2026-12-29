@@ -75,3 +75,5 @@ func apply(cmd *exec.Cmd, roots []string) error {
 }
 
 func closeFolder(string) error { return nil }
+
+func shareFolder(string, string) error { return nil }
