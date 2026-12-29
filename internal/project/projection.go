@@ -100,15 +100,6 @@ func (e *Engine) leadProgress(ctx context.Context, state *projectState, status, 
 	})
 }
 
-func (e *Engine) partReport(ctx context.Context, state *projectState, partID, runID, summary string, author store.Author) error {
-	if strings.TrimSpace(summary) == "" {
-		return nil
-	}
-	return e.cfg.Store.SendPartMessage(ctx, store.PartMessageInput{
-		ProjectID: state.ProjectID, PartID: partID, ClientID: "report:" + runID, Text: summary, Author: author,
-	})
-}
-
 // partID names a part in the store, by the milestone it is planned for.
 func (s *projectState) partID(part partSpec) string {
 	s.mu.Lock()

@@ -50,12 +50,16 @@ func (e *Engine) validatePrograms(ctx context.Context, next *plan) error {
 		}
 	}
 	_, missing, _ := e.programs(ctx, next.Parts...)
-	for _, name := range missing {
-		if _, err := e.cfg.Programs.Find(ctx, name); err != nil {
-			return err
-		}
+	return e.installable(ctx, missing...)
+}
+
+// installable says which of these programs the app can't install.
+func (e *Engine) installable(ctx context.Context, names ...string) (err error) {
+	for _, name := range names {
+		_, cant := e.cfg.Programs.Find(ctx, name)
+		err = errors.Join(err, cant)
 	}
-	return nil
+	return err
 }
 
 // programs are those that parts need and the app installs: the ones it may

@@ -34,8 +34,9 @@ const (
 )
 
 type readyReport struct {
-	Ready   bool    `json:"ready"`
-	Missing *string `json:"missing"`
+	Ready    bool     `json:"ready"`
+	Missing  *string  `json:"missing"`
+	Programs []string `json:"programs"` // all that is missing, when the app can install it
 }
 
 // trial is that question for one computer.
@@ -110,12 +111,13 @@ func (e *Engine) askThere(ctx context.Context, t trial) (report readyReport, err
 		}
 		ctx, untried := bench.Untried(ctx)
 		err := e.askValid(ctx, channel, nil, "Ready", input+"\n"+t.about, &report, func() error {
-			if report.Ready != absent(report.Missing) {
-				return errors.New("missing says what isn't there, and only when ready is false")
+			if report.Ready != (absent(report.Missing) && len(report.Programs) == 0) {
+				return errors.New("missing or programs says what isn't there, and only when ready is false")
 			}
-			return untried()
+			return errors.Join(untried(), e.installable(ctx, report.Programs...))
 		})
-		return err == nil && report.Ready, err
+		report.Ready = err == nil && (report.Ready || len(report.Programs) != 0)
+		return report.Ready, err
 	})
 	return report, err
 }
@@ -132,7 +134,7 @@ func (e *Engine) tryThere(ctx context.Context, t trial) error {
 		return nil // once it is back
 	case err != nil:
 		slog.Warn("An agent couldn't find out whether a project can be worked on", "project", t.projectID, "computer", t.on.Name, "error", err)
-		found.Ready, found.Missing = false, untriedThere
+		found.Missing = untriedThere
 	case !report.Ready:
 		found.Missing = *report.Missing
 	}

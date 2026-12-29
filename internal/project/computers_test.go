@@ -370,7 +370,7 @@ func sharedParts(t *testing.T, workers int, work func(ctx context.Context, w at)
 			return p.fake.Open(ctx, opts)
 		}
 		return scriptedChannel(func(ctx context.Context, turn runner.TurnOptions) (*runner.Turn, error) {
-			if strings.HasPrefix(turn.Input, "Find out whether") {
+			if strings.Contains(turn.Input, "Find out whether agents can work on the project") { // also when it corrects its answer
 				return triedTurn(pc.try(opts.CWD))
 			}
 			_, rest, _ := strings.Cut(turn.Input, "Your part is ")
@@ -1660,43 +1660,88 @@ func TestAnAnswerWithoutALookIsRefusedOnce(t *testing.T) {
 	}
 }
 
+// A program that the app installs once a worker there needs it is no reason
+// against a computer. One that it can't install is.
+func TestWhatTheAppInstallsIsNotMissing(t *testing.T) {
+	t.Parallel()
+	missing := "The tools aren't there."
+	for name, c := range map[string]struct {
+		programs []string
+		answers  int
+		found    store.Readiness
+	}{
+		"all of it can be installed": {[]string{"godot", "node@22"}, 1, store.Readiness{Ready: true}},
+		"one can't be":               {[]string{"godot", "nosuch"}, 2, store.Readiness{Missing: missing}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			p, pc := sharedParts(t, 1, nil, "p-one")
+			p.engine.cfg.Programs = &fakePrograms{}
+			answers := 0
+			pc.try = func(string) readyReport {
+				if answers++; answers > 1 {
+					return readyReport{Missing: &missing}
+				}
+				return readyReport{Programs: c.programs}
+			}
+			if err := p.db.AskAllAgain(t.Context(), "pc"); err != nil {
+				t.Fatal(err)
+			}
+			if err := p.engine.tryThere(t.Context(), p.engine.newTrials(t.Context(), p.state, nil, nil)[0]); err != nil {
+				t.Fatal(err)
+			}
+			all, err := p.db.ProjectReadiness(t.Context(), p.state.ProjectID)
+			if found := all["pc"]; err != nil || found.Ready != c.found.Ready || found.Missing != c.found.Missing || answers != c.answers {
+				t.Fatalf("after %d answers it is %+v, %v", answers, found, err)
+			}
+		})
+	}
+}
+
 // The first import of a large project takes long. So the first part begins with
 // what the trial built, and each one with what the part before left.
 func TestWorkElsewhereBeginsWithWhatTheTrialBuilt(t *testing.T) {
 	t.Parallel()
-	cache := func(folder string) string { return filepath.Join(folder, "cache", "built") }
-	began, atWork, tried := make(chan string, 4), make(chan struct{}), make(chan struct{})
-	p, pc := sharedParts(t, 1, func(ctx context.Context, w at) (*workerReport, error) {
-		if !w.there {
-			close(atWork)
-			select {
-			case <-tried:
-			case <-ctx.Done():
+	missing := "Node.js isn't there."
+	for name, answer := range map[string]readyReport{"ready": {Ready: true}, "ready once the app installs the rest": {Missing: &missing, Programs: []string{"node@22"}}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			cache := func(folder string) string { return filepath.Join(folder, "cache", "built") }
+			began, atWork, tried := make(chan string, 4), make(chan struct{}), make(chan struct{})
+			p, pc := sharedParts(t, 1, func(ctx context.Context, w at) (*workerReport, error) {
+				if !w.there {
+					close(atWork)
+					select {
+					case <-tried:
+					case <-ctx.Done():
+					}
+					return nil, nil
+				}
+				body, _ := os.ReadFile(cache(w.folder))
+				began <- string(body)
+				return nil, os.WriteFile(cache(w.folder), []byte(w.id), 0o600)
+			}, "p-one", "p-two after p-one", "p-three after p-two")
+			pc.try = func(folder string) readyReport {
+				<-atWork
+				gittest.Write(t, folder, "cache/.gitignore", "*\n")
+				gittest.Write(t, folder, "cache/built", "the trial")
+				return answer
 			}
-			return nil, nil
-		}
-		body, _ := os.ReadFile(cache(w.folder))
-		began <- string(body)
-		return nil, os.WriteFile(cache(w.folder), []byte(w.id), 0o600)
-	}, "p-one", "p-two after p-one", "p-three after p-two")
-	pc.try = func(folder string) readyReport {
-		<-atWork
-		gittest.Write(t, folder, "cache/.gitignore", "*\n")
-		gittest.Write(t, folder, "cache/built", "the trial")
-		return readyReport{Ready: true}
-	}
-	if err := p.db.AskAllAgain(t.Context(), "pc"); err != nil {
-		t.Fatal(err)
-	}
-	ctx := runEngine(t, p.engine)
-	waitFor(t, "the answer", func() bool {
-		found, err := p.db.ProjectReadiness(ctx, p.state.ProjectID)
-		return err == nil && found["pc"].Ready
-	})
-	close(tried)
-	delivered(t, p)
-	if two, three := next(t, began), next(t, began); two != "the trial" || three != "p-two" {
-		t.Fatalf("they began with %q and %q", two, three)
+			p.engine.cfg.Programs = &fakePrograms{}
+			if err := p.db.AskAllAgain(t.Context(), "pc"); err != nil {
+				t.Fatal(err)
+			}
+			ctx := runEngine(t, p.engine)
+			waitFor(t, "the answer", func() bool {
+				found, err := p.db.ProjectReadiness(ctx, p.state.ProjectID)
+				return err == nil && found["pc"].Ready
+			})
+			close(tried)
+			delivered(t, p)
+			if two, three := next(t, began), next(t, began); two != "the trial" || three != "p-two" {
+				t.Fatalf("they began with %q and %q", two, three)
+			}
+		})
 	}
 }
 

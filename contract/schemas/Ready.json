@@ -1,9 +1,10 @@
 {
   "type": "object",
   "additionalProperties": false,
-  "required": ["ready", "missing"],
+  "required": ["ready", "missing", "programs"],
   "properties": {
     "ready": { "type": "boolean", "description": "Whether agents can work on this project on this computer and check their work here." },
-    "missing": { "type": ["string", "null"], "description": "Only when ready is false: what isn't there, in one short plain sentence for the customer, who reads it on their main computer. Say \"there\", not \"this computer\": \"PHP and the project's database aren't there.\" Otherwise null." }
+    "missing": { "type": ["string", "null"], "description": "Only when ready is false, and needed when programs is null: what isn't there, in one short plain sentence for the customer, who reads it on their main computer. Say \"there\", not \"this computer\": \"PHP and the project's database aren't there.\" Otherwise null." },
+    "programs": { "type": ["array", "null"], "items": { "type": "string" }, "description": "Only when ready is false and programs are all that is missing: the name of each, such as node@22. The app installs them there once a task needs them, so the computer counts as ready. You needn't know whether it can: it tells you when it can't install one. Then this is null, as when anything else is missing too." }
   }
 }

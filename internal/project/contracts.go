@@ -519,8 +519,7 @@ func (e *Engine) validateReport(ctx context.Context, report workerReport, untrie
 		if err := untried(); err != nil || report.Blocker.Program == "" {
 			return err
 		}
-		_, err := e.cfg.Programs.Find(ctx, report.Blocker.Program)
-		return err
+		return e.installable(ctx, report.Blocker.Program)
 	}
 	return fmt.Errorf("worker status %q disagrees with blocker", report.Status)
 }

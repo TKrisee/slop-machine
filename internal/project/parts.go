@@ -299,8 +299,12 @@ func (e *Engine) runPart(ctx context.Context, s *projectState, part partSpec, be
 		}
 		s.known(part.ID, func(f *partFacts) { f.lost, f.moved = 0, false })
 		result.summary = strings.TrimSpace(result.summary + "\n" + report.Summary)
-		if err := e.partReport(ctx, s, partID, report.runID, report.Summary, author); err != nil {
-			return err
+		if strings.TrimSpace(report.Summary) != "" {
+			if err := e.cfg.Store.SendPartMessage(ctx, store.PartMessageInput{
+				ProjectID: s.ProjectID, PartID: partID, ClientID: "report:" + report.runID, Text: report.Summary, Author: author,
+			}); err != nil {
+				return err
+			}
 		}
 		if report.paused {
 			return errInputPending // whoever goes on reads the report
