@@ -64,6 +64,7 @@ type SettingsPatch struct {
 	DebugLogs            *bool                      `json:"debugLogs"`
 	CheckUpdates         *bool                      `json:"checkUpdates"`
 	BackupFolder         *string                    `json:"backupFolder"` // "" ends the daily backups
+	GoOn                 bool                       `json:"goOn"`         // here, and not where the backup was made
 }
 
 func readSettings(ctx context.Context, q querier) (Settings, error) {
@@ -146,6 +147,9 @@ func (s *Store) UpdateSettingsWithCatalog(ctx context.Context, patch SettingsPat
 		pushChanged := patch.AllowPush != nil && settings.AllowPush != *patch.AllowPush
 		setPreference(&settings.AllowPush, patch.AllowPush)
 		setPreference(&settings.CheckUpdates, patch.CheckUpdates)
+		if patch.GoOn {
+			settings.FromBackup = ""
+		}
 		if folder := patch.BackupFolder; folder != nil {
 			if *folder != settings.Backup.Folder {
 				settings.Backup = Backup{ID: cmp.Or(settings.Backup.ID, rand.Text()), Folder: *folder, Since: time.Now().UTC().Format(time.RFC3339)}

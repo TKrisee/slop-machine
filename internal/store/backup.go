@@ -19,8 +19,8 @@ import (
 
 // CopyTo writes the database as it is at this moment to a new file, while
 // others go on reading and writing. The copy is marked as a backup, and has
-// nothing of what holds only on this computer: signed-in browsers and the
-// computers that belong to it.
+// nothing of what holds only on this computer: signed-in browsers, the computers
+// that belong to it, and sign-ins, whose secrets aren't in the database.
 func (s *Store) CopyTo(ctx context.Context, file string) error {
 	from, err := openFile(s.path, "mode=ro&_busy_timeout=5000")
 	if err != nil {
@@ -43,8 +43,32 @@ func (s *Store) CopyTo(ctx context.Context, file string) error {
 		if err := writeSettings(ctx, tx, settings); err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, "DELETE FROM browser_session")
+		_, err = tx.ExecContext(ctx, `DELETE FROM browser_session;
+UPDATE mcp_servers SET data=json_set(CAST(data AS TEXT),'$.SignedIn',json('false')) WHERE json_extract(CAST(data AS TEXT),'$.SignedIn')`)
 		return err
+	})
+}
+
+// SignInTo keeps the browsers that are signed in here signed in on a copied
+// database, which is about to take this one's place.
+func (s *Store) SignInTo(ctx context.Context, file string) error {
+	type session struct {
+		verifier []byte
+		expires  int64
+	}
+	sessions, err := queryAll(ctx, s.db, func(scan scanner) (one session, err error) {
+		return one, scan.Scan(&one.verifier, &one.expires)
+	}, "SELECT verifier,expires FROM browser_session")
+	if err != nil {
+		return err
+	}
+	return change(ctx, file, func(tx *sql.Tx) error {
+		for _, one := range sessions {
+			if _, err := tx.ExecContext(ctx, "INSERT INTO browser_session(verifier,expires) VALUES(?,?)", one.verifier, one.expires); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 }
 
@@ -62,6 +86,9 @@ func (s *Store) backupFolder(ctx context.Context, folder string) (string, error)
 	}
 	real, err := filepath.EvalSymlinks(folder)
 	if err != nil || !filepath.IsAbs(folder) {
+		return "", ErrBackupFolder
+	}
+	if info, err := os.Stat(real); err != nil || !info.IsDir() {
 		return "", ErrBackupFolder
 	}
 	own, err := filepath.EvalSymlinks(filepath.Dir(s.path))

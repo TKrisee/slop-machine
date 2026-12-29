@@ -19,6 +19,7 @@ import (
 	"github.com/TKrisee/slop-machine/internal/project"
 	"github.com/TKrisee/slop-machine/internal/remote"
 	"github.com/TKrisee/slop-machine/internal/runner"
+	"github.com/TKrisee/slop-machine/internal/server"
 	"github.com/TKrisee/slop-machine/internal/skills"
 	"github.com/TKrisee/slop-machine/internal/tools"
 	"github.com/TKrisee/slop-machine/internal/update"
@@ -31,6 +32,7 @@ type agentRuns struct {
 	workspaces *workspace.Manager
 	computers  *remote.Computers
 	backups    *backup.Daily
+	beginning  *backup.Beginning
 }
 
 type mcpBinding struct {
@@ -111,6 +113,6 @@ func openAgentRuns(ctx context.Context, providers *providerRuntime, platformRunt
 		WorkActivity: platformRuntime.WorkActivity, AdmitWork: admit, Gate: gate,
 	})
 	keepProviders = true
-	backups := backup.NewDaily(backup.Source{Store: database, Workspaces: workspaces, Data: dataDirectory}, programs.Install)
-	return &agentRuns{engine: engine, workspaces: workspaces, computers: computers, backups: backups}, nil
+	app := backup.App{Version: server.Version, Store: database, Workspaces: workspaces, Data: dataDirectory, Install: programs.Install}
+	return &agentRuns{engine: engine, workspaces: workspaces, computers: computers, backups: backup.NewDaily(app), beginning: &backup.Beginning{App: app, Context: ctx}}, nil
 }

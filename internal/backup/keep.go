@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -54,7 +55,23 @@ const (
 	partial  = "partial"
 )
 
-func (k Keeper) folder() string { return filepath.Join(k.Place, FolderName) }
+// keeper has restic, which the app gets when it is first needed.
+func (a App) keeper(ctx context.Context, id, place string) (Keeper, error) {
+	if err := a.Install(ctx, Program); err != nil {
+		return Keeper{}, fmt.Errorf("the app couldn't get restic, the program that keeps the backups: %w", err)
+	}
+	restic, err := exec.LookPath("restic")
+	own := filepath.Join(a.Data, "backup")
+	return Keeper{Restic: restic, ID: id, Place: place, Own: own}, errors.Join(err, os.MkdirAll(own, 0o700))
+}
+
+// folder has the backups. The customer may have chosen it itself.
+func (k Keeper) folder() string {
+	if filepath.Base(k.Place) == FolderName {
+		return k.Place
+	}
+	return filepath.Join(k.Place, FolderName)
+}
 
 // run runs restic on the kept backups. Its answers are lines of JSON.
 func (k Keeper) run(ctx context.Context, args ...string) (out []byte, err error) {
@@ -120,7 +137,7 @@ func (k Keeper) Begin(ctx context.Context) error {
 // what couldn't be read. It can be interrupted at any time. It never makes the
 // place for backups: where that is gone, a network storage or a disk isn't
 // connected.
-func (k Keeper) Save(ctx context.Context, from Source) (left []string, err error) {
+func (k Keeper) Save(ctx context.Context, from App) (left []string, err error) {
 	if _, err := os.Stat(filepath.Join(k.folder(), "config")); err != nil {
 		return nil, fmt.Errorf("%s can't be reached. Is the disk or the network storage connected?", k.folder())
 	}
@@ -151,7 +168,7 @@ func (k Keeper) Save(ctx context.Context, from Source) (left []string, err error
 // copy brings a picture of this moment, and all that belongs to it, into the
 // kept backups. When Git tidies up meanwhile, or a file goes away, something may
 // have been missed, so it is done once more.
-func (k Keeper) copy(ctx context.Context, from Source) (id string, left []string, err error) {
+func (k Keeper) copy(ctx context.Context, from App) (id string, left []string, err error) {
 	var failed error
 	dir := filepath.Join(k.Own, "now")
 	defer func() { err = errors.Join(err, os.RemoveAll(dir)) }()
@@ -209,8 +226,10 @@ func (c Contents) packed() ([]string, error) {
 }
 
 // List names the finished backups, the latest first, also those of other apps.
+// Like all that only reads, it leaves the kept backups as they are: the computer
+// that made them may have ended in the middle of one, or use them now.
 func (k Keeper) List(ctx context.Context) ([]Kept, error) {
-	out, err := k.run(ctx, "snapshots", "--tag", complete, "--tag", partial)
+	out, err := k.run(ctx, "snapshots", "--no-lock", "--tag", complete, "--tag", partial)
 	if err != nil {
 		return nil, err
 	}
@@ -222,7 +241,16 @@ func (k Keeper) List(ctx context.Context) ([]Kept, error) {
 
 // Dir is the backup's own folder, by where it was.
 func (k Kept) Dir() string {
-	return k.Paths[slices.IndexFunc(k.Paths, func(path string) bool { return strings.HasSuffix(filepath.ToSlash(path), "/backup/now") })]
+	return k.Paths[slices.IndexFunc(k.Paths, func(path string) bool { return strings.HasSuffix(inside(path), "/backup/now") })]
+}
+
+// contents is what a backup says of itself.
+func (k Keeper) contents(ctx context.Context, kept Kept) (c Contents, err error) {
+	text, err := k.run(ctx, "dump", "--no-lock", kept.ID, inside(kept.Dir())+"/"+contentsFile)
+	if err == nil {
+		err = json.Unmarshal(text, &c)
+	}
+	return c, err
 }
 
 // Get brings a folder out of a backup to another one.
@@ -231,16 +259,19 @@ func (k Keeper) Get(kept Kept) Get {
 		if !slices.Contains(kept.Paths, from) {
 			return nil
 		}
-		_, err := k.run(ctx, "restore", kept.ID+":"+inside(from), "--target", to, "--exclude-xattr", "*")
+		_, err := k.run(ctx, "restore", "--no-lock", kept.ID+":"+inside(from), "--target", to, "--exclude-xattr", "*")
 		return err
 	}
 }
 
-// inside is how restic names a path in a backup, on every system with slashes
-// and a drive as a folder.
+// inside is how restic names a path in a backup: one from Windows with slashes,
+// and with the drive, or the computer and what it shares, as one folder.
 func inside(path string) string {
-	if drive := filepath.VolumeName(path); drive != "" {
-		path = "/" + strings.TrimSuffix(drive, ":") + path[len(drive):]
+	if strings.HasPrefix(path, "/") {
+		return path
 	}
-	return filepath.ToSlash(path)
+	drive := onWindows.FindString(path)
+	return "/" + strings.TrimSuffix(drive, ":") + strings.ReplaceAll(path[len(drive):], `\`, "/")
 }
+
+var onWindows = regexp.MustCompile(`^([A-Za-z]:|\\\\[^\\]+\\[^\\]+)`)

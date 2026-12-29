@@ -149,6 +149,11 @@ export interface ProviderUsage { provider: Provider; windows: { name: string; us
   /** When the windows were last read; with fresh=false they are the last known values. */
   observedAt?: string }
 export type Effort = 'low' | 'medium' | 'high' | 'xhigh';
+/** How far a new installation is with beginning from a backup, and the backups in the folder, the latest first. */
+export interface Beginning {
+  folder: string; doing: '' | 'looking' | 'bringing' | 'starting'; problem: string;
+  found: { id: string; made: string; projects: string[]; left: string[]; problem: string }[];
+}
 /** One folder level for the in-app folder browser. Hidden folders are left out. */
 export interface FolderListing { path: string; parent?: string; home: string; dirs: { name: string; path: string }[] }
 export type ProfileName = 'budget' | 'balanced' | 'all_in';
@@ -193,6 +198,8 @@ export interface Settings {
   providers: ProviderStatus[];
   /** The daily backups: the folder they go in ('' for none), when the last one there was begun, and what keeps it from being complete. */
   backup: { folder: string; made?: string; problem?: string; running?: boolean };
+  /** When the backup was made that all this comes from, until the operator says that it goes on here. */
+  fromBackup?: string;
   storage: { appDataGB: number; freeGB: number; freeFloorGB?: number; atFreeFloor?: boolean };
   /** What this computer is: the one with the projects, or one that belongs to it. Absent until the operator has chosen; one with projects is a main one. */
   role?: ComputerRole;
@@ -240,8 +247,8 @@ export interface ProviderStatus {
   models?: { id: string; label: string; isDefault?: boolean; efforts?: string[] }[];
 }
 export type EditableSettings = Pick<Settings, 'switchWorkersOnLimit' | 'reservePct' | 'workerLimit' | 'projectWorkers' | 'notifications' | 'startOnLogin' | 'keepAwake' | 'debugLogs' | 'projectsDir' | 'profile' | 'freeFloorGB' | 'port' | 'chatter' | 'checkUpdates' | 'allowPush' | 'role' | 'workAccess' | 'projectComputers'>;
-/** An empty `backupFolder` ends the daily backups. In `projectWorkers`, 0 takes a project's own limit away. In `projectComputers`, an empty one lets the app choose. In `profiles`, an empty cheapModel or leadModel is automatic; an omitted field is kept. */
-export type SettingsPatch = Partial<Omit<EditableSettings, 'reservePct'>> & { backupFolder?: string; reservePct?: Partial<Record<Provider, number>>; profiles?: Partial<Record<ProfileName, Partial<CostProfile>>> };
+/** An empty `backupFolder` ends the daily backups. `goOn` starts the agents after beginning from a backup. In `projectWorkers`, 0 takes a project's own limit away. In `projectComputers`, an empty one lets the app choose. In `profiles`, an empty cheapModel or leadModel is automatic; an omitted field is kept. */
+export type SettingsPatch = Partial<Omit<EditableSettings, 'reservePct'>> & { backupFolder?: string; goOn?: true; reservePct?: Partial<Record<Provider, number>>; profiles?: Partial<Record<ProfileName, Partial<CostProfile>>> };
 export interface SearchHit {
   messageId: string; channelId: string; projectId?: string; threadOf?: string; kind: MessageKind | 'file' | 'commit';
   at: string; snippet: string; file?: string; commit?: string;

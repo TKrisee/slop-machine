@@ -10,10 +10,13 @@ it('connects again from the last change when the app has gone silent', t => {
     close() { this.closed = true; }
     say(type, id = '') { this.dispatchEvent(Object.assign(new Event(type), { data: '{}', lastEventId: id })); }
   };
-  t.after(() => { delete globalThis.EventSource; });
+  globalThis.document = { querySelector: () => null };
+  globalThis.fetch = async () => new Response('');
+  t.after(() => { delete globalThis.EventSource; delete globalThis.document; delete globalThis.fetch; });
 
   const seen = [];
-  const stop = httpEngine().subscribe(7, seq => seen.push(seq));
+  const stop = httpEngine().subscribe(7, (seq, event) => seen.push(event.type === 'resync' ? 'everything again' : seq));
+  opened[0].say('open');
   opened[0].say('message.created', '8');
   for (let i = 0; i < 8; i++) { t.mock.timers.tick(15_000); opened[0].say('keepalive'); }
   assert.equal(opened.length, 1); // a quiet project is no lost connection
@@ -22,6 +25,8 @@ it('connects again from the last change when the app has gone silent', t => {
   assert.deepEqual(opened.map(c => [c.url, Boolean(c.closed)]), [['/api/events?since=7', true], ['/api/events?since=8', false]]);
   opened[1].say('message.updated', '9');
   assert.deepEqual(seen, [8, 9]);
+  opened[1].say('open'); // the app may be another one by now, with what a backup had
+  assert.deepEqual(seen, [8, 9, 'everything again']);
 
   stop();
   t.mock.timers.tick(90_000);

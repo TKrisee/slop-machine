@@ -27,7 +27,7 @@ func TestOneBackupIsMadeEachDay(t *testing.T) {
 		}
 		defer db.Close()
 		ctx, stop := context.WithCancel(t.Context())
-		d := NewDaily(Source{Store: db}, nil)
+		d := NewDaily(App{Store: db})
 		var tries atomic.Int32
 		var left atomic.Pointer[[]string]
 		var failed atomic.Pointer[error]

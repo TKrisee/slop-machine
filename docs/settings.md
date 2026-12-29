@@ -82,4 +82,19 @@ In a backup are your chats with their files, your projects with their plan and h
 
 A backup that doesn't work is tried again each hour, and the page says why it failed. When a project can't be read, for example because its disk isn't connected, the others are still backed up. After three days without a complete backup the Shop tells you.
 
-The backups are made with [restic](https://restic.net), which the app gets by itself. Until the app can begin from a backup by itself, `restic restore` gets the files out of one.
+The backups are made with [restic](https://restic.net), which the app gets by itself.
+
+## Move to another computer
+
+With a daily backup your projects can go on on another computer, for example when this one breaks or you get a new one.
+
+1. If the old computer still works, press **Back up now** there. When that is done, switch off **Start on login** in **Settings** > **App & storage** and press **Stop**.
+2. On the new one, install Slop Machine and what it needs (see [Requirements](install.md#requirements)), sign in to Codex or Claude Code, and connect the disk or the network storage with the backups.
+3. Open Slop Machine and choose **Begin from a backup**. Pick the folder with the backups. The page lists them with their date and their projects, and the latest one is chosen already. Press **Begin from this backup**. The app gets everything back and starts again by itself.
+4. The page then shows whether Codex and Claude are signed in. No agent works yet. Press **Go on here** when the old computer doesn't work on the projects any more: two computers with the same projects would undo each other's work.
+
+The projects go in the new computer's **Default projects folder**, each with its history, and the tasks go on from what the agents had last saved. Sign in to GitHub and to your MCP servers again in **Settings** > **MCP servers**. Programs that the app had installed for a project are installed again when a task needs them, and a card asks you first, as before. If other computers worked along, press **Disconnect** on each of them and [add them](computers.md#add-a-computer) to the new one. The new computer makes no backups until you choose a folder for them there; it can be the same one.
+
+When a project's folder couldn't be read for a backup, the page says so, and an older backup may have its files. If you begin without them, the Shop says where to put the folder.
+
+A backup from a Mac also goes on on Linux, and the other way round, but none goes between those and Windows. When it needs another version of Slop Machine, the page says which one: install that, begin from the backup, and update after that. Only an app without projects can begin from a backup. If you have already chosen what the new computer is for, **Begin from a backup** is in **Settings** > **App & storage** too. When it fails or you quit the app in the middle, the new installation is as it was before, and you can begin again. The backups themselves stay as they are.

@@ -23,6 +23,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/TKrisee/slop-machine/internal/backup"
 	"github.com/TKrisee/slop-machine/internal/costprofile"
 	"github.com/TKrisee/slop-machine/internal/debug"
 	"github.com/TKrisee/slop-machine/internal/mcpproxy"
@@ -73,6 +74,8 @@ type Config struct {
 	OnTheWay     func(projectID string) (behind int, notOnline string)
 	// BackUp makes a backup now, in the folder in the settings.
 	BackUp func()
+	// Beginning lets a new installation begin from a backup.
+	Beginning *backup.Beginning
 	// Returned hears that the operator is back at the page.
 	Returned func()
 	// ServerTools lists what an MCP server has for a project's agents.
@@ -187,6 +190,8 @@ func (s *Server) routes() *http.ServeMux {
 		"POST /api/quit":                    s.quit,
 		"POST /api/returned":                s.tell(s.Returned),
 		"POST /api/backup":                  s.tell(s.BackUp),
+		"GET /api/backup/begin":             queryRoute(s, func(context.Context, url.Values) (any, error) { return s.beginning() }),
+		"POST /api/backup/begin":            jsonRoute(s, s.begin),
 		"POST /api/update/check": func(w http.ResponseWriter, r *http.Request) {
 			s.updateStatus(w, r, func() { s.Updates.Check(r.Context()) })
 		},

@@ -27,6 +27,7 @@ You need Git, the Codex CLI, and an account for Codex or Claude. For Claude agen
 | [Checks and delivery](docs/delivery.md) | Checks, your uncommitted files, `Finished`, pushing and pull requests, opening the result |
 | [Settings](docs/settings.md) | Access levels, missing programs, usage limits, models, updates, storage |
 | [Several computers](docs/computers.md) | Adding one, and what runs where |
+| [Moving to another computer](docs/settings.md#move-to-another-computer) | Your projects and chats from a backup |
 | [MCP servers](docs/mcp-servers.md) | Setting them up, which tools agents may use, a browser for the agents |
 | [Skills](docs/skills.md) | Adding your own, and what agents learn |
 | [Safety](docs/safety.md) | What agents can and can't touch, and where passwords are kept |

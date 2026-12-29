@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"path/filepath"
 
 	"github.com/TKrisee/slop-machine/internal/costprofile"
 	"github.com/TKrisee/slop-machine/internal/store"
@@ -77,7 +78,7 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
 		s.writeStoreError(w, err)
 		return
 	}
-	if s.SettingsChanged != nil && (input.StartOnLogin != nil || input.KeepAwake != nil || input.DebugLogs != nil || input.BackupFolder != nil) {
+	if s.SettingsChanged != nil && (input.StartOnLogin != nil || input.KeepAwake != nil || input.DebugLogs != nil || input.BackupFolder != nil || input.GoOn) {
 		if err := s.SettingsChanged(r.Context(), input, settings); err != nil {
 			s.Logger.Error("could not apply app preference", "error", err)
 			writeError(w, http.StatusServiceUnavailable, "Preference saved. The system change could not be applied.")
@@ -86,6 +87,32 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
 	}
 	s.applyRuntime(r.Context(), &settings)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "settings": settings})
+}
+
+// beginning says how far a new installation is with beginning from a backup.
+func (s *Server) beginning() (any, error) {
+	if s.Beginning == nil {
+		return nil, store.ErrUnsupported
+	}
+	return s.Beginning.Now(), nil
+}
+
+type beginInput struct {
+	Folder string `json:"folder"` // to look for backups in
+	ID     string `json:"id"`     // of the one to begin from
+}
+
+func (s *Server) begin(_ context.Context, input beginInput) (any, error) {
+	switch {
+	case s.Beginning == nil:
+	case input.ID != "":
+		s.Beginning.Begin(input.ID)
+	case filepath.IsAbs(input.Folder):
+		s.Beginning.Look(input.Folder)
+	default:
+		return nil, store.ErrBackupFolder
+	}
+	return s.beginning()
 }
 
 type projectPreferencesInput struct {

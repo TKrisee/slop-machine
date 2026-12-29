@@ -9,6 +9,7 @@ import { ShopLive, ProjectPanel } from './Live';
 import { PartInfo, PartThread } from './Thread';
 import { SettingsView } from './Settings';
 import { ChooseRole } from './Computers';
+import { GoOnHere } from './BeginFromBackup';
 import { asksRole } from './computer-words';
 import { SearchOverlay, Viewer, type ViewerItem, type ViewerList } from './Overlays';
 import { slug } from './format';
@@ -100,8 +101,9 @@ export function App({ engine }: { engine: Engine }) {
       if (open && unread && s && open.id !== unreadHold.current) void engine.read(open.id, s.seq).catch(() => undefined);
     }, [engine, open?.id, unread, open && s?.messages[open.id]?.at(-1)?.id]);
   };
-  useRead(channel);
-  useRead(threadChannel);
+  const waits = Boolean(s?.settings.fromBackup); // and no chat is shown
+  useRead(waits ? undefined : channel);
+  useRead(waits ? undefined : threadChannel);
   const logging = !!(s?.settings.debugLogs || s?.settings.debugFlag);
   useEffect(() => reportPage(logging), [logging]);
   // Notifications for @you (09: deliveries, questions, problems), only while the tab is hidden.
@@ -152,7 +154,8 @@ export function App({ engine }: { engine: Engine }) {
     </main>;
   }
 
-  if (asksRole(s)) return <ChooseRole engine={engine} />;
+  if (waits) return <GoOnHere s={s} engine={engine} />;
+  if (asksRole(s)) return <ChooseRole s={s} engine={engine} />;
   // A computer that belongs to another one has no projects and no chat, only its settings.
   if (s.settings.role === 'helper') return <div class="app alone"><SettingsView s={s} engine={engine} update={update} projectId="" openProject={openSettings} go={go} /></div>;
 

@@ -1,6 +1,7 @@
 package store
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"os"
@@ -60,10 +61,11 @@ func TestACopiedDatabaseNamesTheFoldersWhereTheyAreNow(t *testing.T) {
 	}
 
 	backups := filepath.Join(root, "backups")
-	if err := errors.Join(os.Mkdir(backups, 0o700), os.MkdirAll(filepath.Join(shop, "Finished"), 0o700)); err != nil {
+	file := filepath.Join(root, "a file")
+	if err := errors.Join(os.Mkdir(backups, 0o700), os.MkdirAll(filepath.Join(shop, "Finished"), 0o700), os.WriteFile(file, nil, 0o600)); err != nil {
 		t.Fatal(err)
 	}
-	for _, folder := range []string{filepath.Join(shop, "Finished"), was, filepath.Join(root, "nowhere"), "backups"} {
+	for _, folder := range []string{filepath.Join(shop, "Finished"), was, filepath.Join(root, "nowhere"), "backups", file} {
 		if _, err := db.UpdateSettingsWithCatalog(ctx, SettingsPatch{BackupFolder: &folder}, nil); !errors.Is(err, ErrBackupFolder) {
 			t.Errorf("backups could be in %s: %v", folder, err)
 		}
@@ -73,8 +75,23 @@ func TestACopiedDatabaseNamesTheFoldersWhereTheyAreNow(t *testing.T) {
 		t.Fatalf("%+v, %v", chosen.Backup, err)
 	}
 
-	file := filepath.Join(root, "copy.sqlite3")
+	if _, err := db.db.ExecContext(ctx, `INSERT INTO mcp_servers VALUES('1','GitHub','{"URL":"https://one.test","SignedIn":true}','r'),('2','Other','{"URL":"https://two.test"}','r')`); err != nil {
+		t.Fatal(err)
+	}
+	old, page := sha256.Sum256([]byte("a page of the other computer")), sha256.Sum256([]byte("a page of this one"))
+	if err := db.SaveBrowserSession(ctx, old, time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	file = filepath.Join(root, "copy.sqlite3")
 	if err := db.CopyTo(ctx, file); err != nil {
+		t.Fatal(err)
+	}
+	here, err := Open(filepath.Join(root, "here.sqlite3"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer here.Close()
+	if err := errors.Join(here.SaveBrowserSession(ctx, page, time.Now().Add(time.Hour)), here.SignInTo(ctx, file)); err != nil {
 		t.Fatal(err)
 	}
 	if err := Relocate(ctx, file, was, now, placed, map[string]string{was: now, shop: there, there: there + " 2", core: filepath.Join(placed, "core")}); err != nil {
@@ -88,6 +105,17 @@ func TestACopiedDatabaseNamesTheFoldersWhereTheyAreNow(t *testing.T) {
 	settings, err := moved.Settings(ctx)
 	if made, timeErr := time.Parse(time.RFC3339, settings.FromBackup); err != nil || timeErr != nil || time.Since(made) > time.Minute {
 		t.Errorf("it isn't marked as a backup of now: %q, %v, %v", settings.FromBackup, err, timeErr)
+	}
+	if gone, err := moved.UpdateSettingsWithCatalog(ctx, SettingsPatch{GoOn: true}, nil); err != nil || gone.FromBackup != "" {
+		t.Errorf("it doesn't go on: %q, %v", gone.FromBackup, err)
+	}
+	for session, want := range map[[32]byte]bool{old: false, page: true} {
+		if used, err := moved.UseBrowserSession(ctx, session, time.Now(), time.Now().Add(time.Hour)); err != nil || used != want {
+			t.Errorf("a page is signed in: %t, %v", used, err)
+		}
+	}
+	if servers, err := moved.MCPServers(ctx); err != nil || len(servers) != 2 || servers[0].Auth != "oauth" || *servers[0].SignedIn || servers[1].Auth != "none" {
+		t.Errorf("the sign-ins aren't asked for again: %+v, %v", servers, err)
 	}
 	if settings.Backup != (Backup{}) {
 		t.Errorf("the copy would go on with the backups: %+v", settings.Backup)

@@ -1,4 +1,4 @@
-import type { FolderListing, SkillFile, Attachment, ControlAction, EngineEvent, LocalSkill, McpServer, McpSignIn, McpSignInStatus, McpTool, Message, ProjectFile, ProjectPatch, SearchHit, SendCommand, SettingsPatch, SkillRow, Snapshot, ToolDecision, UpdateStatus } from './contract';
+import type { Beginning, FolderListing, SkillFile, Attachment, ControlAction, EngineEvent, LocalSkill, McpServer, McpSignIn, McpSignInStatus, McpTool, Message, ProjectFile, ProjectPatch, SearchHit, SendCommand, SettingsPatch, SkillRow, Snapshot, ToolDecision, UpdateStatus } from './contract';
 
 const eventTypes = [
   'message.created', 'message.updated', 'project.updated', 'channel.updated',
@@ -101,6 +101,7 @@ export function httpEngine() {
       let latest = since;
       let heard = 0;
       let resyncing = false;
+      let opened = false;
       const resync = () => {
         if (resyncing) return;
         resyncing = true;
@@ -116,7 +117,12 @@ export function httpEngine() {
         connection.addEventListener('error', event => {
           if ((event.target as EventSource).readyState === EventSource.CLOSED) void signedIn(() => fetch('/api/update')).then(resync, () => undefined);
         });
-        connection.addEventListener('open', () => { if (connected) void renewPage(); connected = true; });
+        connection.addEventListener('open', () => {
+          if (connected) void renewPage();
+          connected = true;
+          if (opened) resync(); // the app may have started again, with what a backup had
+          opened = true;
+        });
         for (const type of eventTypes) connection.addEventListener(type, raw => take(type, raw as MessageEvent<string>));
       };
       const take = (type: typeof eventTypes[number], event: MessageEvent<string>) => {
@@ -151,6 +157,9 @@ export function httpEngine() {
     /** Tells the app that the operator is back at the page, so it sees at once what they did elsewhere. */
     returned: () => command('/api/returned'),
     backUp: () => command('/api/backup'),
+    beginning: () => get<Beginning>('/api/backup/begin'),
+    lookForBackups: (folder: string) => post<Beginning>('/api/backup/begin', { folder }),
+    beginFrom: (id: string) => post<Beginning>('/api/backup/begin', { id }),
     async send(command: SendCommand) {
       return (await post<{ message: Message }>('/api/send', command)).message;
     },

@@ -4,11 +4,13 @@
 package backup
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"maps"
 	"os"
 	"path/filepath"
@@ -16,16 +18,16 @@ import (
 	"runtime"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/TKrisee/slop-machine/internal/checkscratch"
+	"github.com/TKrisee/slop-machine/internal/platform"
 	"github.com/TKrisee/slop-machine/internal/store"
 	"github.com/TKrisee/slop-machine/internal/workspace"
 )
 
 // Contents says what a backup has. It is one of its files.
 type Contents struct {
-	Made     time.Time
+	App      string // its version
 	Version  int    // of the database
 	System   string // as in runtime.GOOS
 	Data     string // the app's data folder
@@ -55,22 +57,25 @@ const (
 // from chats and what agents were told, and the skills.
 var beside = []string{"context", "skills"}
 
-// Source is the app that a backup is made of.
-type Source struct {
+// App is an installation: one that backups are made of, or a new one that begins
+// from a backup.
+type App struct {
+	Version    string
 	Store      *store.Store
 	Workspaces *workspace.Manager
 	Data       string
+	Install    func(ctx context.Context, program string) error // and puts it on the PATH
 }
 
 // Take writes to dir, which it empties first, everything that changes. What
 // the rest of a backup consists of, Paths, never changes once it is there.
-func (s Source) Take(ctx context.Context, dir string) (Contents, error) {
-	data, err := filepath.EvalSymlinks(s.Data) // as Git names the folders in it
+func (a App) Take(ctx context.Context, dir string) (Contents, error) {
+	data, err := filepath.EvalSymlinks(a.Data) // as Git names the folders in it
 	if err != nil {
 		return Contents{}, err
 	}
-	now := Contents{Version: store.Version, System: runtime.GOOS, Data: data}
-	before, err := s.projects(ctx)
+	now := Contents{App: a.Version, Version: store.Version, System: runtime.GOOS, Data: data}
+	before, err := a.projects(ctx)
 	if err != nil {
 		return now, err
 	}
@@ -78,11 +83,10 @@ func (s Source) Take(ctx context.Context, dir string) (Contents, error) {
 		if err := errors.Join(checkscratch.RemoveAll(dir), os.MkdirAll(dir, 0o700)); err != nil {
 			return now, err
 		}
-		now.Made = time.Now()
-		if err := s.Store.CopyTo(ctx, filepath.Join(dir, databaseFile)); err != nil {
+		if err := a.Store.CopyTo(ctx, filepath.Join(dir, databaseFile)); err != nil {
 			return now, err
 		}
-		if now.Projects, err = s.projects(ctx); err != nil {
+		if now.Projects, err = a.projects(ctx); err != nil {
 			return now, err
 		}
 		if reflect.DeepEqual(before, now.Projects) {
@@ -97,14 +101,14 @@ func (s Source) Take(ctx context.Context, dir string) (Contents, error) {
 	return now, errors.New("the projects changed all the time")
 }
 
-func (s Source) projects(ctx context.Context) ([]Project, error) {
-	names, err := s.Store.ProjectNames(ctx)
+func (a App) projects(ctx context.Context) ([]Project, error) {
+	names, err := a.Store.ProjectNames(ctx)
 	if err != nil {
 		return nil, err
 	}
 	var projects []Project
 	for _, id := range slices.Sorted(maps.Keys(names)) {
-		folders, err := s.Store.ProjectFolders(ctx, id)
+		folders, err := a.Store.ProjectFolders(ctx, id)
 		if err != nil {
 			return nil, err
 		}
@@ -113,7 +117,7 @@ func (s Source) projects(ctx context.Context) ([]Project, error) {
 			folder := Folder{Path: f.Path}
 			if _, gone := os.Stat(f.Path); gone != nil {
 				folder.LeftOut = "the folder can't be reached"
-			} else if folder.Repository, err = s.Workspaces.Picture(ctx, id, f.Path); ctx.Err() != nil {
+			} else if folder.Repository, err = a.Workspaces.Picture(ctx, id, f.Path); ctx.Err() != nil {
 				return nil, ctx.Err()
 			} else if err != nil {
 				folder.LeftOut = err.Error()
@@ -133,7 +137,10 @@ func (c Contents) Paths() []string {
 	}
 	for _, project := range c.Projects {
 		for _, folder := range project.Folders {
-			paths = append(paths, filepath.Join(folder.Path, workspace.FinishedFolder))
+			finished := filepath.Join(folder.Path, workspace.FinishedFolder)
+			if _, err := os.ReadDir(finished); folder.LeftOut == "" || err == nil {
+				paths = append(paths, finished)
+			}
 			if folder.LeftOut != "" {
 				continue
 			}
@@ -167,44 +174,95 @@ func (c Contents) left() []string {
 // Where the backup doesn't have it, there is nothing to bring.
 type Get func(ctx context.Context, from, to string) error
 
-// Restore makes the projects of a backup in new folders in projectsDir, and in
-// data what belongs beside the database. dir is the backup's own folder. The
-// database in it is ready for the app when Restore returns nil, and otherwise
-// the new folders are gone again.
-func Restore(ctx context.Context, git *workspace.Manager, dir, data, projectsDir string, get Get) (err error) {
-	var c Contents
-	text, err := os.ReadFile(filepath.Join(dir, contentsFile))
-	if err != nil {
-		return err
-	}
-	if err := json.Unmarshal(text, &c); err != nil {
-		return err
-	}
+// fits says why the app can't begin from a backup on this computer.
+func (c Contents) fits() error {
 	if c.Version != store.Version {
-		return errors.New("the backup was made with another version of Slop Machine. Install that version on this computer, begin from the backup, and update then")
+		return fmt.Errorf("it was made with another version of Slop Machine, %s. Install that one on this computer, begin from the backup, and update after that", c.App)
 	}
 	if (c.System == "windows") != (runtime.GOOS == "windows") {
-		return errors.New("a backup made on Windows can only go on on Windows, and one from a Mac or Linux only on one of these")
+		return errors.New("a backup from Windows only goes on on Windows, and one from a Mac or Linux only on one of these")
 	}
-	if err := os.MkdirAll(projectsDir, 0o700); err != nil {
+	return nil
+}
+
+// While a backup comes, all but the projects is in one folder of the app's data,
+// which gets its other name when nothing is missing any more.
+const (
+	coming   = "backup-coming"
+	arrived  = "backup-arrived"
+	madeFile = "made.json" // the project folders that were made, each a line
+)
+
+// Restore brings a backup to a new installation: the projects to new folders,
+// and the rest beside the app's data, where Settle takes it from at the next
+// start. own is the backup's own folder. When it fails, nothing of it stays.
+func (a App) Restore(ctx context.Context, own string, get Get) (err error) {
+	if a.Data, err = filepath.EvalSymlinks(a.Data); err != nil {
 		return err
 	}
-	projectsDir, err = filepath.EvalSymlinks(projectsDir)
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, undo(a.Data))
+		}
+	}()
+	dir := filepath.Join(a.Data, coming)
+	if err := errors.Join(a.isNew(ctx), undo(a.Data)); err != nil {
+		return err
+	}
+	if err := a.bring(ctx, own, dir, get); err != nil {
+		return err
+	}
+	if err := a.isNew(ctx); err != nil { // still
+		return err
+	}
+	if err := a.Store.SignInTo(ctx, filepath.Join(dir, databaseFile)); err != nil {
+		return err
+	}
+	return platform.Rename(ctx, dir, filepath.Join(a.Data, arrived))
+}
+
+// isNew fails when a backup would take the place of projects.
+func (a App) isNew(ctx context.Context) error {
+	names, err := a.Store.ProjectNames(ctx)
+	if err == nil && len(names) != 0 {
+		err = errors.New("there are projects on this computer already, and only a new installation can begin from a backup")
+	}
+	return err
+}
+
+func (a App) bring(ctx context.Context, own, dir string, get Get) error {
+	if err := get(ctx, own, dir); err != nil {
+		return err
+	}
+	var c Contents
+	text, err := os.ReadFile(filepath.Join(dir, contentsFile))
 	if err == nil {
-		data, err = filepath.EvalSymlinks(data)
+		err = json.Unmarshal(text, &c)
+	}
+	if err == nil {
+		err = c.fits()
 	}
 	if err != nil {
 		return err
 	}
-	moved := map[string]string{c.Data: data}
-	var made []string
-	defer func() {
-		for _, folder := range made {
-			if err != nil {
-				err = errors.Join(err, checkscratch.RemoveAll(folder))
-			}
-		}
-	}()
+	settings, err := a.Store.Settings(ctx)
+	if err == nil {
+		err = os.MkdirAll(settings.ProjectsDir, 0o700)
+	}
+	if err != nil {
+		return err
+	}
+	projectsDir, err := filepath.EvalSymlinks(settings.ProjectsDir)
+	if err != nil {
+		return err
+	}
+	made, err := os.Create(filepath.Join(dir, madeFile))
+	if err != nil {
+		return err
+	}
+	defer made.Close()
+	moved := map[string]string{c.Data: a.Data}
+	var missing []string
 	for _, project := range c.Projects {
 		var paths []string
 		for _, folder := range project.Folders {
@@ -218,7 +276,9 @@ func Restore(ctx context.Context, git *workspace.Manager, dir, data, projectsDir
 		if err != nil {
 			return err
 		}
-		made = append(made, place)
+		if err := json.NewEncoder(made).Encode(place); err != nil {
+			return errors.Join(err, os.Remove(place))
+		}
 		for i, folder := range project.Folders {
 			at := place
 			if len(paths) > 1 {
@@ -229,10 +289,11 @@ func Restore(ctx context.Context, git *workspace.Manager, dir, data, projectsDir
 				return err
 			}
 			if folder.LeftOut != "" {
+				missing = append(missing, fmt.Sprintf("- **%s**: put the folder in the place of `%s`", project.Name, at))
 				continue
 			}
 			moved[folder.Repository.Folder] = at
-			if err := git.Rebuild(ctx, folder.Repository, at, func(old workspace.Picture, commonDir string) error {
+			if err := a.Workspaces.Rebuild(ctx, folder.Repository, at, func(old workspace.Picture, commonDir string) error {
 				moved[old.CommonDir] = commonDir
 				for _, objects := range workspace.Stores {
 					if err := get(ctx, filepath.Join(old.CommonDir, objects), filepath.Join(commonDir, objects)); err != nil {
@@ -246,11 +307,73 @@ func Restore(ctx context.Context, git *workspace.Manager, dir, data, projectsDir
 		}
 	}
 	for _, name := range beside {
-		if err := get(ctx, filepath.Join(c.Data, name), filepath.Join(data, name)); err != nil {
+		if err := get(ctx, filepath.Join(c.Data, name), filepath.Join(dir, name)); err != nil {
 			return err
 		}
 	}
-	return store.Relocate(ctx, filepath.Join(dir, databaseFile), c.Data, data, projectsDir, moved)
+	database := filepath.Join(dir, databaseFile)
+	if err := store.Relocate(ctx, database, c.Data, a.Data, projectsDir, moved); err != nil || len(missing) == 0 {
+		return err
+	}
+	db, err := store.Open(database, nil)
+	if err != nil {
+		return err
+	}
+	_, err = db.SendAppMessage(ctx, store.AppMessageInput{ChannelID: store.ShopID, ClientID: "not-in-the-backup", Title: "Files that weren't in the backup", MentionOperator: true,
+		Text: "The backup didn't have the files of these projects. Agents can work on them once the folder from the other computer, or from its disk, is there:\n\n" + strings.Join(missing, "\n")})
+	return errors.Join(err, db.Close())
+}
+
+// undo removes what there is of a backup that hasn't arrived. It forgets each
+// project folder that is gone: a new project may get that place.
+func undo(data string) error {
+	dir := filepath.Join(data, coming)
+	list := filepath.Join(dir, madeFile)
+	made, err := os.ReadFile(list)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	var left []byte
+	err = nil
+	for line := range bytes.Lines(made) {
+		var folder string
+		if json.Unmarshal(line, &folder) != nil { // it was cut off
+			break
+		}
+		if stays := checkscratch.RemoveAll(folder); stays != nil {
+			err, left = errors.Join(err, stays), append(left, line...)
+		}
+	}
+	if err != nil {
+		return errors.Join(err, os.WriteFile(list, left, 0o600))
+	}
+	return checkscratch.RemoveAll(dir)
+}
+
+// Settle puts a backup that has arrived in the place of a new installation's
+// data, and removes one that was cut off on the way. The app calls it at each
+// start, before it opens the database. It can be cut off too.
+func Settle(data string) error {
+	if err := undo(data); err != nil { // the installation is as it was, so it can start
+		slog.Warn("something is left of a backup that was cut off", "error", err)
+	}
+	from := filepath.Join(data, arrived)
+	for _, name := range append(slices.Clone(beside), databaseFile) {
+		if _, err := os.Stat(filepath.Join(from, name)); errors.Is(err, fs.ErrNotExist) {
+			continue // the backup has none, or it is in place
+		} else if err != nil {
+			return err
+		}
+		for _, old := range []string{name, name + "-wal", name + "-shm"} { // nothing goes before all is in place
+			if err := platform.Rename(context.Background(), filepath.Join(data, old), filepath.Join(from, "old-"+old)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return err
+			}
+		}
+		if err := platform.Rename(context.Background(), filepath.Join(from, name), filepath.Join(data, name)); err != nil {
+			return err
+		}
+	}
+	return checkscratch.RemoveAll(from)
 }
 
 // newFolder makes a folder that wasn't there, with a number after its name when

@@ -22,7 +22,7 @@ make build
 ./bin/slop-machine
 ```
 
-The app opens in your browser with a one-time sign-in link. A new installation first asks whether this is your main computer or works along with [another one](computers.md#several-computers). Starting it a second time makes the copy that is already running open your browser with a new link. When you start another version, or the same one from another folder, the running one stops and the one you opened takes over. **Settings** > **App & storage** > **Stop Slop Machine** ends it.
+The app opens in your browser with a one-time sign-in link. A new installation first asks whether this is your main computer, works along with [another one](computers.md#several-computers), or [goes on from a backup](settings.md#move-to-another-computer). Starting it a second time makes the copy that is already running open your browser with a new link. When you start another version, or the same one from another folder, the running one stops and the one you opened takes over. **Settings** > **App & storage** > **Stop Slop Machine** ends it.
 
 On a Mac, `make app` then packs that build as `bin/Slop Machine.app`. Move it to your Applications folder and open it like any other app. It runs in the background, without a window or an icon in the Dock, and writes what it has to say to `~/Library/Logs/Slop Machine.log`. `make app SIGN="Developer ID Application: …"` signs it with your own certificate.
 

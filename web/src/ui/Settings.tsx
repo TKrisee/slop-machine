@@ -10,11 +10,12 @@ import { RELEASES, updateWords, updating } from './update-words';
 import type { UpdateState } from './useUpdate';
 import { TAB_KEY, initialSettingsTab, settingsTabs, type SettingsTab } from './settings-tabs';
 import { BackupSection } from './Backup';
+import { ProviderRows } from './ProviderRows';
 import { ComputersSection, ThisComputer } from './Computers';
 import { McpSection } from './Mcp';
 import { ProjectList, ProjectPage } from './ProjectSettings';
 import { Switch } from './Switch';
-import { PROFILES, PROVIDERS, byProviderName, effortLabel, providerName } from './providers';
+import { PROFILES, PROVIDERS, effortLabel, providerName } from './providers';
 
 const EFFORTS: Effort[] = ['low', 'medium', 'high', 'xhigh'];
 /** Concrete models the providers offer, as `provider:model` with a readable label. */
@@ -111,13 +112,6 @@ export function SettingsView({ s, engine, update, projectId, openProject, go }: 
     if (!u.fresh) return { text, pill: '', state: 'Last seen' };
     return { text, pill: u.atReserve ? 'men' : 'ok', state: u.atReserve ? 'At reserve' : 'OK' };
   };
-  const provider = (p: ProviderStatus) => {
-    const signed = p.signInState;
-    return <div class="setting"><div><b>{providerName(p.provider)} CLI</b>
-      <p>{[p.installed ? `Installed, version ${p.version}.` : 'Not installed.', p.account && `Works with ${p.account}.`, p.note && `${p.note[0].toUpperCase()}${p.note.slice(1)}${/[.!?]$/.test(p.note) ? '' : '.'}`].filter(Boolean).join(' ')}</p></div>
-      <span class={`pill ${!p.installed || signed === 'signed_out' ? 'bad' : signed === 'signed_in' ? 'ok' : ''}`}>{!p.installed ? 'Missing' : signed === 'signed_in' ? 'Signed in' : signed === 'signed_out' ? 'Signed out' : 'Unknown'}</span></div>;
-  };
-  const providerRows = [...st.providers].sort((a, b) => byProviderName(a.provider, b.provider)).map(provider);
   const providerAlert = st.providers.some(p => !p.installed || p.signInState === 'signed_out')
     || s.usage.some(u => u.atReserve);
   const alerts: Partial<Record<SettingsTab, boolean>> = { providers: providerAlert, app: st.storage.atFreeFloor || !helper && Boolean(st.backup.problem), about: update.status?.state === 'available' || Boolean(update.status?.install),
@@ -160,11 +154,11 @@ export function SettingsView({ s, engine, update, projectId, openProject, go }: 
       </section>
     </>,
     projects: project ? <ProjectPage key={project.id} s={s} engine={engine} project={project} back={() => choose('projects')} go={go} /> : <ProjectList s={s} open={openProject} />,
-    computers: !s.computers ? <></> : helper ? <ThisComputer s={s} view={s.computers} engine={engine} signIns={providerRows} />
+    computers: !s.computers ? <></> : helper ? <ThisComputer s={s} view={s.computers} engine={engine} signIns={<ProviderRows providers={st.providers} />} />
       : <ComputersSection s={s} view={s.computers} engine={engine} openProjects={() => choose('projects')} />,
     models: <ProfileSection st={st} save={(patch, what) => void save(patch, what)} />,
     providers: <>
-      <section class="sectionbox"><h2>Provider CLIs</h2>{providerRows}
+      <section class="sectionbox"><h2>Provider CLIs</h2><ProviderRows providers={st.providers} />
         {st.providers.length === 0 && <p class="muted">No provider status yet.</p>}</section>
       <section class="sectionbox"><h2>Usage limits</h2><p>What happens when a provider runs out.</p>
         <div class="setting"><div><h2>Switch workers on limit</h2><p>New work goes to the other provider.</p></div>
@@ -204,7 +198,7 @@ export function SettingsView({ s, engine, update, projectId, openProject, go }: 
         <div class="setting"><div><h2>Stop Slop Machine</h2><p>{quit ? 'Slop Machine has stopped. You can close this page.' : 'Agents stop too. Their work goes on when you open the app again.'}</p></div>
           <button type="button" class="bt" disabled={quit} onClick={() => void engine.quit().then(() => setQuit(true), () => setProblem('Could not stop'))}>Stop</button></div>
       </section>
-      {!helper && <BackupSection backup={st.backup} agents={Boolean(s.agentRuns)} engine={engine} save={save} />}
+      {!helper && <BackupSection s={s} engine={engine} save={save} />}
       <section class="sectionbox"><h2>Storage</h2>
         <div class="setting"><div><h2>App data</h2><p>Project context, uploads, skills, database</p></div><span class="pill">{st.storage.appDataGB ? `${st.storage.appDataGB.toFixed(1)} GB` : 'Measuring…'}</span></div>
         <div class="setting"><div><h2>Free space floor <span class={`pill ${st.storage.atFreeFloor ? 'bad' : 'ok'}`} style="margin-left:8px">{st.storage.atFreeFloor ? 'Low' : 'OK'}</span></h2>

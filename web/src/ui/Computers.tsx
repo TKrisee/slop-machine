@@ -1,7 +1,8 @@
 import { Fragment, type ComponentChildren } from 'preact';
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import type { ComputerNow, ComputerRole, Computers, Engine, Project, Provider, Snapshot } from '../contract';
 import { AccessLevel } from './AccessLevel';
+import { BeginFromBackup } from './BeginFromBackup';
 import { SIGN_IN, STATES, accountsLine, busyLine, listed, lowHere, otherAccount, projectsOnlyOn, readiness, runsOnChoices, stateHelp, systemName } from './computer-words';
 import { Doing } from './Doing';
 import { time } from './format';
@@ -9,33 +10,25 @@ import { intoView } from './into-view';
 import { providerName } from './providers';
 import { McpSection } from './Mcp';
 import { Select } from './Select';
+import { useChange } from './useChange';
 import logo from '../logo.svg';
 
-/** Runs one change at a time and keeps what went wrong with it. */
-function useChange() {
-  const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState('');
-  const run = async (work: () => Promise<unknown>) => {
-    setBusy(true); setProblem('');
-    try { await work(); return true; }
-    catch (error) { setProblem(error instanceof Error ? error.message : 'That did not work'); return false; }
-    finally { setBusy(false); }
-  };
-  return { busy, problem, run };
-}
-
 /** On a new installation: what is this computer? */
-export function ChooseRole({ engine }: { engine: Engine }) {
+export function ChooseRole({ s, engine }: { s: Snapshot; engine: Engine }) {
   const { busy, problem, run } = useChange();
+  const [backup, setBackup] = useState(false);
+  useEffect(() => { void engine.beginning().then(b => setBackup(Boolean(b.doing)), () => undefined); }, [engine]); // it may be on its way
   const choice = (role: ComputerRole, title: string, text: string) =>
     <button type="button" class="record" disabled={busy} onClick={() => void run(() => engine.updateSettings({ role }))}><strong>{title}</strong><p>{text}</p></button>;
   return <main class="boot-screen choose-role">
     <h1><img class="logo" src={logo} alt="" /> Slop Machine</h1>
+    {backup ? <BeginFromBackup engine={engine} projectsDir={s.settings.projectsDir} onClose={() => setBackup(false)} /> : <>
     <p>How do you want to use this computer? You can change it in Settings as long as it has no projects.</p>
     <div class="list">
       {choice('main', 'This is my main computer', 'Your projects and the chat with the agents are here. Choose this if you have only one computer.')}
       {choice('helper', 'This computer works along with another one', 'Your projects are on another computer, and this one takes on tasks from there. You connect the two in the next step.')}
-    </div>
+      <button type="button" class="record" disabled={busy} onClick={() => setBackup(true)}><strong>Begin from a backup</strong><p>Your projects were on another computer, and you have its daily backup. They go on here.</p></button>
+    </div></>}
     {problem && <p class="send-error" role="alert">{problem}</p>}
   </main>;
 }

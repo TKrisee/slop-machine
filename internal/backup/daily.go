@@ -5,9 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"os"
-	"os/exec"
-	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -21,15 +18,14 @@ const late = 3 * 24 * time.Hour
 // Daily makes a backup every day in the folder that the operator chose, while
 // the agents go on working.
 type Daily struct {
-	from    Source
-	install func(ctx context.Context, program string) error // and puts it on the PATH
+	from    App
 	save    func(context.Context, store.Backup) (left []string, err error)
 	pressed chan struct{}
 	stop    atomic.Pointer[context.CancelFunc] // of the one that is being made
 }
 
-func NewDaily(from Source, install func(ctx context.Context, program string) error) *Daily {
-	d := &Daily{from: from, install: install, pressed: make(chan struct{}, 1)}
+func NewDaily(from App) *Daily {
+	d := &Daily{from: from, pressed: make(chan struct{}, 1)}
 	d.save = d.keep
 	return d
 }
@@ -122,17 +118,12 @@ func (d *Daily) once(ctx context.Context) error {
 	return errors.Join(failed, err)
 }
 
-// keep makes a backup with restic, which the app gets when it is first needed.
+// keep makes a backup.
 func (d *Daily) keep(ctx context.Context, b store.Backup) ([]string, error) {
-	if err := d.install(ctx, Program); err != nil {
-		return nil, fmt.Errorf("the app couldn't get restic, the program that makes the backups: %w", err)
-	}
-	restic, err := exec.LookPath("restic")
-	own := filepath.Join(d.from.Data, "backup")
-	if err := errors.Join(err, os.MkdirAll(own, 0o700)); err != nil {
+	k, err := d.from.keeper(ctx, b.ID, b.Folder)
+	if err != nil {
 		return nil, err
 	}
-	k := Keeper{Restic: restic, ID: b.ID, Place: b.Folder, Own: own}
 	if b.New {
 		if err := k.Begin(ctx); err != nil {
 			return nil, err

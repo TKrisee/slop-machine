@@ -67,6 +67,7 @@ The data folder is `<user config dir>/SlopMachine`, or the folder `--data-dir` n
 - `skills/`: the skill library, one folder per skill;
 - `tools/`: mise and the programs it installed;
 - `backup/`: restic's cache and, while a daily backup is made, its picture of the moment;
+- `backup-coming/` or `backup-arrived/`: a backup that this installation begins from, until the next start;
 - `debug/`: the debug logs, once they have been on.
 
 Each run and each agent turn gets its own temporary folder, `/tmp/ac-<hash of data folder>-…` (`internal/checkscratch`).
@@ -359,7 +360,9 @@ Lead and worker channels don't survive a restart. They reopen fresh.
 
 `backup.Keeper` has restic keep them: each has everything, what didn't change is there once, and an interrupted one harms no other. A new backup is tagged `making` until it is whole and a seventh of all kept data was read back. Only then do older ones go, seven days each of the complete ones and of those without some project, and only this installation's (`Backup.ID`), because several can share a folder. The place for backups is made only after the folder was chosen (`Backup.New`). Later a missing one means that a disk isn't connected, and a backup must not end up in the empty folder where it was.
 
-`backup.Restore` is the way back: it makes each repository in a new folder, and `store.Relocate` puts the new paths in the app's own data, never in the chat. The app then goes on as after a restart. Nothing in it calls `Restore` yet.
+`App.Restore` is the way back, on an installation without projects: it makes each repository in a new folder, and `store.Relocate` puts the new paths in the app's own data, never in the chat. All but the repositories comes to `backup-coming` in the data folder, with a list of the project folders that were made. When nothing is missing any more, that folder gets the name `backup-arrived`, and the app starts itself again. `backup.Settle` runs at each start before the database is opened: it puts what has arrived in the place of the new installation's data, or removes what is left of a restore that was cut off, with its project folders. `backup.Beginning` does this for the page, which asks each second how far it is.
+
+A folder that wasn't in the backup stays empty, and a Shop message says where it is, so the operator can put the files there. The database that comes back has `Settings.FromBackup`. While that is set, `main` doesn't start the project engine, and the page shows only **Go on here**, which clears it. After that the app goes on as after a restart. What a backup can't have ends where it does without one: a missing worker copy or another computer's is made again from the last saved commit, a session starts fresh, a missing program asks with its card, and a server that was signed in says that it isn't.
 
 ### The app reads only what it writes
 

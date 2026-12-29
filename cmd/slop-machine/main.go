@@ -13,9 +13,11 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"sync/atomic"
 	"syscall"
 	"time"
 
+	"github.com/TKrisee/slop-machine/internal/backup"
 	"github.com/TKrisee/slop-machine/internal/bench"
 	"github.com/TKrisee/slop-machine/internal/credential"
 	"github.com/TKrisee/slop-machine/internal/debug"
@@ -84,11 +86,15 @@ func runWithOptions(ctx context.Context, dataDirectory string, noBrowser, enable
 	}
 	var updates *update.Installer
 	var config server.Config
-	var chosen func() // tells that there is another folder for backups
+	var chosen func()          // tells that there is another folder for backups
+	var fromBackup atomic.Bool // a backup has arrived
 	port := 0
 	defer func() { // after everything below has ended
 		if updates != nil && updates.Replaced() {
 			err = errors.Join(err, startNew(updates, dataDirectory, port, config.AgentProblem))
+		} else if fromBackup.Load() {
+			_, _, startErr := start(updates.Program, restart{port: port})
+			err = errors.Join(err, startErr)
 		}
 	}()
 	lock, err := lockDirectory(dataDirectory)
@@ -113,6 +119,9 @@ func runWithOptions(ctx context.Context, dataDirectory string, noBrowser, enable
 	version, commit := server.AppVersion()
 	if err := debug.Open(dataDirectory, version, debugLogs); err != nil {
 		return fmt.Errorf("open the debug logs: %w", err)
+	}
+	if err := backup.Settle(dataDirectory); err != nil {
+		return fmt.Errorf("put the backup in its place: %w", err)
 	}
 	vault := credential.New(credentials, dataDirectory)
 	database, err := store.Open(filepath.Join(dataDirectory, "agentchat.sqlite3"), vault)
@@ -188,6 +197,10 @@ func runWithOptions(ctx context.Context, dataDirectory string, noBrowser, enable
 	}
 	providers := &providerRuntime{database: database, data: dataDirectory}
 	go providers.watchStorage(serviceContext)
+	goOn := make(chan struct{}, 1) // the projects may be worked on here
+	if prefs.FromBackup == "" {
+		goOn <- struct{}{}
+	}
 	config = server.Config{
 		Store: database, Host: address, Assets: web.Assets(), Logger: slog.Default(), StartPort: prefs.Port,
 		Updates: updates, Launches: projectLauncher, MCPOAuth: oauth, MCPProxy: proxy, Skills: library, OpenFolder: openOnScreen, Quit: quit,
@@ -207,6 +220,12 @@ func runWithOptions(ctx context.Context, dataDirectory string, noBrowser, enable
 			}
 			if patch.BackupFolder != nil && chosen != nil {
 				chosen()
+			}
+			if patch.GoOn {
+				select {
+				case goOn <- struct{}{}:
+				default:
+				}
 			}
 			return errors.Join(logs, login)
 		},
@@ -236,6 +255,8 @@ func runWithOptions(ctx context.Context, dataDirectory string, noBrowser, enable
 			config.Returned = agents.engine.LookOnline
 			config.Computers = agents.computers
 			config.BackUp, chosen = agents.backups.Now, agents.backups.Chosen
+			config.Beginning = agents.beginning
+			agents.beginning.Restart = func() { fromBackup.Store(true); quit() }
 			config.InspectFolder = func(inspectCtx context.Context, path string) (string, string, error) {
 				repo, err := agents.workspaces.InspectExisting(inspectCtx, path)
 				return repo.Folder, repo.CommonDir, err
@@ -245,19 +266,30 @@ func runWithOptions(ctx context.Context, dataDirectory string, noBrowser, enable
 			go func() {
 				defer close(backupsDone)
 				agents.backups.Run(serviceContext)
+				agents.beginning.Wait()
 			}()
 			updates.Main = func() (string, bool) { return mainVersion(agents.computers, updates.Current) }
 			go keepUp(serviceContext, agents.computers, updates)
 
 			done := make(chan error, 1)
 			agentDone = done
-			go func() { done <- agents.engine.Run(serviceContext); close(done) }()
+			go func() {
+				defer close(done)
+				select {
+				case <-goOn:
+					done <- agents.engine.Run(serviceContext)
+				case <-serviceContext.Done():
+				}
+			}()
 			defer func() {
 				cancelService()
 				<-done
 				agents.computers.Close()
 				<-runtimeDone
-				<-backupsDone
+				select {
+				case <-backupsDone:
+				case <-time.After(10 * time.Second): // a network storage that doesn't answer keeps nothing from ending
+				}
 				_ = providers.Close()
 			}()
 		}
@@ -288,7 +320,7 @@ func runWithOptions(ctx context.Context, dataDirectory string, noBrowser, enable
 	go updates.Run(serviceContext)
 
 	time.AfterFunc(time.Minute, updates.Tidy)
-	if updated.port != 0 {
+	if updated.port != 0 && prefs.FromBackup == "" {
 		go updates.Check(serviceContext) // for the page, which says at once what became of the update
 	}
 	if updated.port != 0 && updated.problem == "" {

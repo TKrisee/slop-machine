@@ -478,6 +478,14 @@ ul.seg-help{list-style:none;padding:0;display:grid;gap:6px;max-width:72ch;color:
 .choose-role h1{display:flex;align-items:center;gap:10px;color:var(--tx0);font-size:22px}
 .choose-role .record:hover:not(:disabled),.choose-role .record:focus-visible{border-color:var(--acc);outline:0}
 .choose-role .record p{margin:4px 0 0;color:var(--tx2);font-size:13px}
+.choose-role .btnrow{margin:14px 0 0}
+.choose-role .btnrow .field{flex:1;width:auto}
+.choose-role h2{color:var(--tx0);font-size:15px}
+.backups{margin-top:14px}
+.backups input{accent-color:var(--acc)}
+.backups .record{display:flex;gap:10px;align-items:baseline}
+.backups .record:has(:checked){border-color:var(--acc)}
+.backups .record p{margin:4px 0 0;font-size:13px;overflow-wrap:anywhere}
 .sectionbox .setting.computer{align-items:flex-start;margin-top:0}
 .computer .pill{margin-left:4px}
 .pane .send-error{color:var(--bad)}

@@ -3,6 +3,7 @@ package project
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -30,7 +31,7 @@ func backUp(t *testing.T, e *Engine, data, dir string) backedUp {
 	t.Helper()
 	b := backedUp{dir: dir, paths: map[string]string{}}
 	var err error
-	if b.contents, err = (backup.Source{Store: e.cfg.Store, Workspaces: e.cfg.Workspaces, Data: data}).Take(t.Context(), filepath.Join(dir, "own")); err != nil {
+	if b.contents, err = (backup.App{Store: e.cfg.Store, Workspaces: e.cfg.Workspaces, Data: data}).Take(t.Context(), filepath.Join(dir, "own")); err != nil {
 		t.Fatal(err)
 	}
 	for i, path := range b.contents.Paths() {
@@ -49,8 +50,18 @@ func (b backedUp) elsewhere(t *testing.T, was *Engine, root string) *Engine {
 	if err != nil {
 		t.Fatal(err)
 	}
+	data, projects := filepath.Join(root, "data"), filepath.Join(root, "projects")
+	file := filepath.Join(data, "agentchat.sqlite3")
+	fresh, err := store.Open(file, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fresh.UpdateSettingsWithCatalog(t.Context(), store.SettingsPatch{ProjectsDir: &projects}, nil); err != nil {
+		t.Fatal(err)
+	}
 	own := filepath.Join(b.dir, "own")
-	if err := backup.Restore(t.Context(), git, own, filepath.Join(root, "data"), filepath.Join(root, "projects"), func(_ context.Context, from, to string) error {
+	b.paths[own] = own
+	if err := (backup.App{Store: fresh, Workspaces: git, Data: data}).Restore(t.Context(), own, func(_ context.Context, from, to string) error {
 		if b.paths[from] == "" {
 			return nil
 		}
@@ -58,8 +69,7 @@ func (b backedUp) elsewhere(t *testing.T, was *Engine, root string) *Engine {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	file := filepath.Join(root, "data", "agentchat.sqlite3")
-	if err := os.Rename(filepath.Join(own, "agentchat.sqlite3"), file); err != nil {
+	if err := errors.Join(fresh.Close(), backup.Settle(data)); err != nil {
 		t.Fatal(err)
 	}
 	db, err := store.Open(file, nil)
