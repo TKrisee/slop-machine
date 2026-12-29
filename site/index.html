@@ -56,6 +56,20 @@
     <figcaption>Slop Machine with nine made-up projects.</figcaption>
   </figure>
 
+  <section class="gains">
+    <h2>What it does for you</h2>
+    <dl>
+      <div><dt>You try it early</dt><dd>The first milestone is a small version that you can already try, and each one after it adds to that. Say what should be different, and you hear when it comes. The work goes on meanwhile.</dd></div>
+      <div><dt>It learns with you</dt><dd>A tip of yours that helps in other projects too is kept for all of them. It also looks back at what worked and what didn’t. The chat says what it keeps, and if you don’t want that, say so.</dd></div>
+      <div><dt>Connect a service once</dt><dd>Connect your calendar or another service (over MCP), and both Codex and Claude agents can use it. For each project you decide which of its tools they may use, which they have to ask for, and which they never get.</dd></div>
+      <div><dt>Write the way you talk</dt><dd>A short message gets you started. The app looks at the project to work out what you mean and tells you how it understood you. It asks when it needs your yes to spend money, get access or do something that can’t be undone.</dd></div>
+      <div><dt>Start with what you have</dt><dd>Give it a project that you already have in Git. While one agent reads through it, another starts it, tries to use it and says what is broken or confusing.</dd></div>
+      <div><dt>It gets the programs it needs</dt><dd>With your OK, the app installs many programs that your project needs and you don’t have, in a folder of its own. For others, it tells you step by step what to do.</dd></div>
+      <div><dt>A model for each task</dt><dd>Small edits can go to a small model. When a task was too hard, the next try gets a stronger one or more time to think. You choose which models it may use.</dd></div>
+      <div><dt>All the way to GitHub</dt><dd>Connect GitHub and allow uploads, and finished tasks go online as pull requests. The app merges them once GitHub’s checks have passed, and the agents work on what fails.</dd></div>
+    </dl>
+  </section>
+
   <section class="start">
     <h2>Nothing is built before you say yes</h2>
     <p>Every project begins with a card like this one. Read what the app understood and what it assumes. If something is wrong, write it in the chat and you get a new card. Later requests in the same project start right away.</p>
@@ -71,7 +85,7 @@
     <div class="shots">
       <figure>
         <img src="app-plan.webp" width="598" height="1152" loading="lazy" alt="The Plan tab of a game. Two milestones are done, the third has 3 of 6 parts done and says when it is done, and the fourth comes next.">
-        <figcaption><b>The plan</b> Each milestone gives you something to try, and the plan says what has to work by then.</figcaption>
+        <figcaption><b>The plan</b> It shows each milestone, its parts and what has to work by then.</figcaption>
       </figure>
       <figure>
         <picture>
@@ -118,11 +132,11 @@
       <figcaption>The bakery’s cake order, tried out before you get it.</figcaption>
     </figure>
     <dl>
-      <div><dt>Somebody tries it out</dt><dd>After anything bigger than a small edit, another agent uses the result as a visitor would and sends back what goes wrong. If you have both, Codex tries what Claude built, and Claude what Codex built.</dd></div>
+      <div><dt>Somebody tries it out</dt><dd>After anything bigger than a small edit, another agent uses the result as a visitor would, if it can be started, and sends back what goes wrong. If you have both, Codex usually tries what Claude built, and Claude what Codex built.</dd></div>
       <div><dt>Done means checked</dt><dd>Every task has a check, and the app runs it itself. As long as it fails, the task isn't done, whatever the agent says.</dd></div>
-      <div><dt>Nothing to connect</dt><dd>To use Codex and Claude Code together by hand, you write scripts, make exceptions in their sandboxes and stop reviews that go round in circles, as <a href="https://stevekinney.com/courses/agentic-engineering-playbook/claude-code-and-codex-together">Steve Kinney's guide</a> shows. Here the app starts both and passes the work between them, and a review has two rounds at most.</dd></div>
+      <div><dt>Nothing to connect</dt><dd>With plugins, Codex and Claude Code can call each other, but you set that up yourself, and their reviews can go round in circles, as <a href="https://stevekinney.com/courses/agentic-engineering-playbook/claude-code-and-codex-together">Steve Kinney's guide</a> shows. Here the app starts both and passes the work between them, and a review has two rounds at most.</dd></div>
       <div><dt>They fill in for each other</dt><dd>If you have both and your Codex allowance is used up, Claude takes over the unfinished tasks, and the other way round.</dd></div>
-      <div><dt>Every computer helps</dt><dd>Connect a second computer in your network, set up like the first, and new tasks go to the one with the most room. If one drops out, another goes on with its tasks.</dd></div>
+      <div><dt>Every computer helps</dt><dd>Connect a second computer in your network, set up like the first, and new tasks go to the one with the most room. If it drops out, the first goes on with its tasks.</dd></div>
       <div><dt>It survives a restart</dt><dd>Close the app or restart the computer. The work goes on once the app is open again.</dd></div>
       <div><dt>Your folder stays whole</dt><dd>Agents work in copies of your project, several at a time. Your own folder gets their work after it has passed its checks.</dd></div>
     </dl>
@@ -132,7 +146,7 @@
     <h2>What you need first</h2>
     <ul>
       <li><a href="https://git-scm.com/downloads">Git</a>, 2.40 or newer. The one in Ubuntu 22.04 and Debian 12 is too old.</li>
-      <li><a href="https://developers.openai.com/codex/cli">Codex CLI</a>, 0.177.1 or newer. It has to be installed, because the app runs its checks in Codex’s sandbox. Sign in to it only if you want Codex agents: with Claude alone you need no OpenAI account.</li>
+      <li><a href="https://developers.openai.com/codex/cli">Codex CLI</a>, 0.177.1 or newer. The app needs it even if Claude does all the work. Sign in to it only if you want Codex agents: with Claude alone you need no OpenAI account.</li>
       <li><a href="https://code.claude.com/docs/en/setup">Claude Code</a>, 2.1.353 or newer, signed in, if you want Claude agents. At least one of the two has to be signed in. On Windows, install it with PowerShell, not with npm.</li>
       <li>A subscription or an API key, such as one from console.claude.com, which you pay for with credits. Both work, because Codex and Claude Code manage the sign-in themselves.</li>
       <li>On Linux, bubblewrap and socat from your package manager.</li>

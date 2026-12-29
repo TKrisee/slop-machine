@@ -63,6 +63,9 @@ section, footer { padding: 72px var(--side) 0; }
 .facts ul, .facts p, dd { max-width: 40em; }
 dl div { display: grid; grid-template-columns: 7em 1fr; }
 dl div + div { margin-top: 32px; }
+.gains dl { display: grid; grid-template-columns: repeat(4, 1fr); gap: 36px 3.2vw; margin-top: 32px; }
+.gains dl div { display: block; margin: 0; }
+.gains dd { margin-top: 6px; font-size: 17px; line-height: 1.5; }
 #why { row-gap: 32px; }
 #why img { border-radius: 12px; }
 #why figcaption { margin-top: 14px; }
@@ -74,6 +77,7 @@ footer { padding-bottom: 72px; }
 @media (max-width: 1200px) {
   .app img { width: 126.4%; max-width: none; } /* without the panel at the right */
   .start, .facts { display: block; }
+  .gains dl { grid-template-columns: 1fr 1fr; gap: 32px 5vw; }
   .start p { max-width: 40em; margin: 14px 0 26px; }
   .start img { max-width: 760px; }
   #why figure { max-width: 503px; margin: 32px 0; }
@@ -103,4 +107,5 @@ footer { padding-bottom: 72px; }
   .team p { font-size: 19px; }
   h2 { font-size: 28px; }
   dl div { display: block; }
+  .gains dl { grid-template-columns: 1fr; gap: 24px; }
 }
