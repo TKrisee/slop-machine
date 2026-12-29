@@ -253,9 +253,31 @@ func TestAMergeSaysWhatChanged(t *testing.T) {
 	s := &projectState{Plan: p, Completed: map[string]partReceipt{"p-main": {Summary: "The command takes input.", Review: "The Reviewer typed three words.",
 		Integration: workspace.Integration{Commit: "c2"}}}}
 	// The first is of an earlier milestone, whose part had the same title.
-	got := s.merged([]workspace.Commit{{ID: "c1", Subject: p.Parts[0].subject()}, {ID: "c2", Subject: p.Parts[0].subject()}, {ID: "c3", Subject: "Format the code"}})
+	_, got := s.merged([]workspace.Commit{{ID: "c1", Subject: p.Parts[0].subject()}, {ID: "c2", Subject: p.Parts[0].subject()}, {ID: "c3", Subject: "Format the code"}})
 	if want := "Build command\n\nBuild command\nThe command takes input.\nThe Reviewer typed three words.\n\nFormat the code"; got != want {
 		t.Fatalf("got %q", got)
+	}
+}
+
+// A folder that gets a milestone as one commit has the titles of its parts in
+// it, where the repository has a form for them. A part that changed nothing has none.
+func TestAMilestoneInOneCommitNamesItsParts(t *testing.T) {
+	t.Parallel()
+	p, _ := initialPlan()
+	done := func(commit string) partReceipt {
+		return partReceipt{Integration: workspace.Integration{Commit: commit}}
+	}
+	s := &projectState{Plan: p, Completed: map[string]partReceipt{"p-main": done("c1"), "p-tests": done("c2")}}
+	if got := s.deliveryMessage(memberState{}); got != "Runnable tool" {
+		t.Fatalf("without a form: %q", got)
+	}
+	p.Parts[0].CommitTitle, p.Parts[1].CommitTitle = "fix: read the input", "feat: say what is wrong"
+	if got := s.deliveryMessage(memberState{}); got != "fix: read the input\n\nfeat: say what is wrong" {
+		t.Fatalf("with a form: %q", got)
+	}
+	s.Completed["p-tests"] = done("")
+	if got := s.deliveryMessage(memberState{}); got != "fix: read the input" {
+		t.Fatalf("a part without a change: %q", got)
 	}
 }
 
@@ -273,15 +295,22 @@ func TestEachFinishedPartIsMergedAtOnce(t *testing.T) {
 			}
 		}
 	}
+	p.state.Plan.Parts[1].CommitTitle = "feat!: write the second\n\nBREAKING CHANGE: the first has to go" // the repository has a form for titles
 	p.run(t)
 	if got := strings.Join(p.github.merged, " "); got != "app#1 app#2" {
 		t.Fatalf("merged %q", got)
+	}
+	if second := p.github.opened[1]; second.Title != "feat!: write the second" || second.Body != "- **feat!: write the second**: Wrote p-two.txt.\n" {
+		t.Fatalf("the pull request with a title of the repository's form: %+v", second)
 	}
 	if first := p.github.opened[0]; first.Title != "Write p-one" || first.Body != "- **Write p-one**: Wrote p-one.txt.\n" || first.Base != "main" {
 		t.Fatalf("the pull request: %+v", first)
 	}
 	p.waitOnline(t, "p-two.txt")
 	expectDelivered(t, p.folder, "p-one.txt", "p-two.txt")
+	if titles := gittest.Git(t, p.online, "log", "--format=%B", "main"); !strings.Contains(titles, "\nfeat!: write the second\n\nBREAKING CHANGE: the first has to go\n") {
+		t.Fatalf("the commits online:\n%s", titles)
+	}
 	if gittest.Git(t, p.online, "merge-base", "main", gittest.Git(t, p.folder, "rev-parse", "HEAD")) != gittest.Git(t, p.folder, "rev-parse", "HEAD") {
 		t.Fatal("the folder has commits that aren't online")
 	}
@@ -293,7 +322,7 @@ func TestEachFinishedPartIsMergedAtOnce(t *testing.T) {
 		}
 	}
 	review := p.lead[len(p.lead)-1]
-	if !strings.Contains(review, "All finished parts are merged.") || !strings.Contains(review, "The customer's own project folder doesn't have these yet.") || !strings.Contains(review, "- Write p-two") {
+	if !strings.Contains(review, "All finished parts are merged.") || !strings.Contains(review, "The customer's own project folder doesn't have these yet.") || !strings.Contains(review, "- feat!: write the second") {
 		t.Fatalf("the Lead isn't told where the work is:\n%s", review)
 	}
 	if text := p.engine.whereWorkIs(t.Context(), p.state); !strings.Contains(text, "The customer's own project folder has all finished parts.") {

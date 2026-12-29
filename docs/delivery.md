@@ -28,7 +28,7 @@ When a milestone passes its checks and the lead's review, Slop Machine brings it
 - If Git refuses because of your uncommitted files, the lead judges exactly those files, as above. It commits real work and re-applies the milestone on top. It stashes leftovers and brings them back right after. When it isn't sure, it asks the same question. If your stashed files clash with the milestone, Git keeps them in its stash and the chat names the stash.
 - Any other refusal from Git goes to the lead as failed work, with Git's message. There is no "try again" card.
 - If your branch moved meanwhile, Slop Machine puts the milestone on its newest commit right before the delivery and runs the check once more. In a project with several folders, a folder the milestone didn't change is checked as you have it now. If the work no longer fits, it goes to the lead like any failed work, and the milestone starts over on your new branch.
-- With several folders, each folder gets its own commit. Git first tries the delivery in every folder, and only then do the folders change. If one still can't take its commit after others have, the project pauses with Git's message and **Resume** finishes the rest.
+- With several folders, each changed folder gets its own commits. Git first tries the delivery in every folder, and only then do the folders change. If one still can't take its commit after others have, the project pauses with Git's message and **Resume** finishes the rest.
 
 The delivery card shows the commit, how to run the result and what to try.
 
@@ -64,6 +64,8 @@ When pushing is allowed and your checked-out branch follows a branch on a remote
 - **In between.** When finished tasks, or changes others made online, aren't in your folder yet, **Now** in the project's sidebar says how many, and **Update my folder** brings them in. Files that you changed and didn't save in Git are listed first and put aside for the update only when you say so. They come back after it. When a program has the project open, such as an editor, it is named first too, so that you can save your work there. A finished milestone doesn't wait for that: its message names the program and says what to do when it asks about changed files. Slop Machine only sees programs that keep a file of the project open, as most big editors do, and none on Windows.
 - **Others change the upstream.** Their commits join the agents' work, and an agent brings conflicts together. The lead is told and looks at what it means for the plan. What others add to the tasks' own branch joins too, such as the commit of a GitHub job that formats the code. Slop Machine then uploads the work once more, because GitHub runs no checks for such a commit.
 
+When a release tool such as release-please or semantic-release reads the titles of your commits or pull requests, or a linter checks them, the lead looks for that in your repository's workflows, settings and latest commits, and titles the work in that form: `feat: export bookings to Excel`. The version number, the changelog and the release stay with that tool. In a repository without such a form, tasks are titled as in the chat.
+
 The lead knows what is merged and what your folder has, also when you merge or pull yourself, because Slop Machine asks Git each time. Every merge, failed merge and update of your folder is in the project's chat. The **Details** of a merge say what changed in each task and what the Reviewer tried. When something fails, the chat says why once (a lost connection only when the next try fails too), and Slop Machine tries again when you come back to its page, and every ten minutes.
 
 - Pushing uses plain `git push` and your own Git setup. Slop Machine pushes only its own branches, only forward, and never overwrites or deletes a branch. The first milestone starts from the remote version of your branch, so your unpushed local commits stay out unless you chose **Commit them**. When you allow pushing later, after a milestone was delivered on your computer only, what that work was built on goes online with it, your own commits included.
@@ -72,7 +74,7 @@ The lead knows what is merged and what your folder has, also when you merge or p
 - On GitHub, Slop Machine waits for the checks. When one fails, or GitHub refuses the merge, the lead gets the reviews, comments and check results and plans a fix.
 - GitHub needs the [Slop Machine MCP GitHub App](https://github.com/apps/slop-machine-mcp). Install it for the repository with **Choose repos** and sign in under **Settings** > **MCP servers**. It needs read and write access to **Contents** and **Pull requests**, and read access to **Checks** and **Commit statuses**. Slop Machine runs `gh` with that sign-in's token, so your own `gh` login isn't used or changed.
 
-With pushing off, or no upstream, every milestone is delivered into your project folder only.
+With pushing off, or no upstream, every milestone is delivered into your project folder only, as one commit. In a repository with a form for titles it is one for each task that changed files, unless you sign your commits or committed something yourself meanwhile: then it is one with all their titles.
 
 ## Opening the app
 

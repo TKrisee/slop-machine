@@ -419,6 +419,7 @@
                 "required": [
                   "id",
                   "title",
+                  "commit_title",
                   "goal",
                   "requirements",
                   "folder",
@@ -444,6 +445,10 @@
                   },
                   "title": {
                     "type": "string"
+                  },
+                  "commit_title": {
+                    "type": ["string", "null"],
+                    "description": "The title of the part's commit and pull request, when a release tool, a linter or the people of its repository expect a form of their own for those. One line, and what such a form wants below it after an empty line. Null when there is no such form, or the part changes no file"
                   },
                   "goal": {
                     "type": "string",

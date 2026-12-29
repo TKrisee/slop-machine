@@ -127,7 +127,7 @@ func TestEnsureOpensThePullRequestOnceWithTheAppsToken(t *testing.T) {
 
 func TestMergeOnlyAtTheCheckedCommit(t *testing.T) {
 	client, dir := fakeGH(t)
-	if err := client.Merge(t.Context(), repo, open, sha); err != nil || calls(t, dir)[0] != "pr merge 9 --repo=fixture/project --merge --match-head-commit="+sha {
+	if err := client.Merge(t.Context(), repo, open, sha); err != nil || calls(t, dir)[0] != "pr merge 9 --repo=fixture/project --merge --match-head-commit="+sha+" --subject=Merge pull request #9 --body=" {
 		t.Fatalf("merge: %v %q", err, calls(t, dir))
 	}
 	write(t, dir, "refuse", "Pull request is not mergeable")

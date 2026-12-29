@@ -241,8 +241,13 @@ func TestLocalDeliveryWithoutRemoteOrPushing(t *testing.T) {
 			}
 			before := gittest.Git(t, p.folder, "rev-parse", "HEAD")
 			p.run(t)
+			first := p.state.Plan.Milestone.Title
 			p.next(t)
+			p.state.Plan.Parts[0].CommitTitle = "feat: add the second file" // the repository has a form for titles
 			p.run(t)
+			if titles := gittest.Git(t, p.folder, "log", "-2", "--format=%s"); titles != "feat: add the second file\n"+first {
+				t.Fatalf("the milestones' commits: %q", titles)
+			}
 			if gittest.Git(t, p.folder, "rev-parse", "HEAD^^") != before || gittest.Git(t, p.folder, "status", "--porcelain") != "" {
 				t.Fatal("both milestones were not delivered into the operator's branch")
 			}

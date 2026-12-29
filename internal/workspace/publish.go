@@ -243,7 +243,7 @@ func (m *Manager) Join(ctx context.Context, p Project, tip, other string) (strin
 	return m.JoinResolved(ctx, p, tip, other, merged.Commit)
 }
 
-const joinSubject = "Bring in the newest work of others"
+const joinSubject = "Merge the newest work of others into this branch" // as Git words it, which linters of commit titles let pass
 
 // JoinResolved makes merged, a commit on tip with the files of both, a merge
 // of tip and other, in each submodule it changed as well, so that Git knows

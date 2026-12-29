@@ -65,6 +65,7 @@ type partSpec struct {
 	Folder         string          `json:"folder,omitempty"`
 	ID             string          `json:"id"`
 	Title          string          `json:"title"`
+	CommitTitle    string          `json:"commit_title,omitempty"` // when the repository has a form for those
 	Goal           string          `json:"goal"`
 	Requirements   []string        `json:"requirements"`
 	Dependencies   []string        `json:"depends_on"`

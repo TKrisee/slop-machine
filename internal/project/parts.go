@@ -63,7 +63,9 @@ func (s *projectState) building() bool {
 }
 
 // subject is the message of the part's commit.
-func (p partSpec) subject() string { return "Part " + p.ID + ": " + p.Title }
+func (p partSpec) subject() string {
+	return cmp.Or(strings.TrimSpace(p.CommitTitle), "Part "+p.ID+": "+p.Title)
+}
 
 // reopen makes a part of p count as not done, and with it every part that
 // built on it.

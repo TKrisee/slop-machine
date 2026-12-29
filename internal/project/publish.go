@@ -1,6 +1,7 @@
 package project
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -475,14 +476,15 @@ func (e *Engine) sayNews(ctx context.Context, s *projectState, member memberStat
 			where += " of " + member.Name
 		}
 		if len(ours) != 0 {
-			text := fmt.Sprintf("“%s” is merged into %s online", taskTitles(ours)[0], where)
+			titles, details := s.merged(ours)
+			text := fmt.Sprintf("“%s” is merged into %s online", titles[0], where)
 			if len(ours) > 1 { // others may have added to the finished tasks
-				text = fmt.Sprintf("“%s” and %d more are merged into %s online", taskTitles(ours)[0], len(ours)-1, where)
+				text = fmt.Sprintf("“%s” and %d more are merged into %s online", titles[0], len(ours)-1, where)
 			}
 			if link != "" {
 				text += ", " + link
 			}
-			if err := e.sayNew(ctx, s, "merged:"+pub.Main, "", text+".", s.merged(ours)); err != nil {
+			if err := e.sayNew(ctx, s, "merged:"+pub.Main, "", text+".", details); err != nil {
 				return err
 			}
 		}
@@ -502,7 +504,8 @@ func (e *Engine) sayNew(ctx context.Context, s *projectState, id, to, text, deta
 	return err
 }
 
-// taskTitles are the parts' titles, and the first lines of other commits.
+// taskTitles are the first lines of commits. Of a part whose repository has no
+// form for them, that is the part's title.
 func taskTitles(commits []workspace.Commit) []string {
 	titles := make([]string, len(commits))
 	for i, commit := range commits {
@@ -526,24 +529,27 @@ func listed(commits []workspace.Commit) string {
 	return "- " + strings.Join(titles, "\n- ") + more
 }
 
-// behind is what the plan's part that this commit came from left.
-func (s *projectState) behind(commit workspace.Commit) partReceipt {
+// behind is the plan's part that this commit came from, and what it left.
+func (s *projectState) behind(commit workspace.Commit) (partSpec, partReceipt) {
 	at := slices.IndexFunc(s.Plan.Parts, func(part partSpec) bool { return s.Completed[part.ID].Integration.Commit == commit.ID })
 	if at < 0 {
-		return partReceipt{}
+		return partSpec{}, partReceipt{}
 	}
-	return s.Completed[s.Plan.Parts[at].ID]
+	return s.Plan.Parts[at], s.Completed[s.Plan.Parts[at].ID]
 }
 
-// merged says of each of these commits what changed and what the Reviewer tried.
-func (s *projectState) merged(commits []workspace.Commit) string {
+// merged says of each of these commits, as the customer knows it, what it is,
+// and of all of them what changed and what the Reviewer tried.
+func (s *projectState) merged(commits []workspace.Commit) (titles []string, details string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	tasks := taskTitles(commits)
+	titles = taskTitles(commits)
 	for i, commit := range commits {
-		tasks[i] = strings.TrimSpace(tasks[i] + "\n" + s.behind(commit).Summary + "\n" + s.behind(commit).Review)
+		part, left := s.behind(commit)
+		titles[i] = cmp.Or(part.Title, titles[i])
+		details += strings.TrimSpace(titles[i]+"\n"+left.Summary+"\n"+left.Review) + "\n\n"
 	}
-	return strings.Join(tasks, "\n\n")
+	return titles, strings.TrimSpace(details)
 }
 
 // pullRequestText is the title and the description of a pull request with
@@ -558,7 +564,8 @@ func (s *projectState) pullRequestText(commits []workspace.Commit, child string)
 	}
 	for i, commit := range commits {
 		body += "- **" + titles[i] + "**"
-		if summary, _, _ := strings.Cut(strings.TrimSpace(s.behind(commit).Summary), "\n"); summary != "" {
+		_, left := s.behind(commit)
+		if summary, _, _ := strings.Cut(strings.TrimSpace(left.Summary), "\n"); summary != "" {
 			body += ": " + summary
 		}
 		body += "\n"

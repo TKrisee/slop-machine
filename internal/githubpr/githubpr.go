@@ -143,8 +143,12 @@ func (c *Client) Ensure(ctx context.Context, request Request) (PullRequest, erro
 	return pr, nil
 }
 
+// Merge writes the merge commit's text itself. GitHub would repeat the pull
+// request's title there, which release tools read as one more change.
 func (c *Client) Merge(ctx context.Context, repo Repository, pr PullRequest, head string) error {
-	_, err := c.run(ctx, "", "pr", "merge", strconv.Itoa(pr.Number), repo.flag(), "--merge", "--match-head-commit="+head)
+	number := strconv.Itoa(pr.Number)
+	_, err := c.run(ctx, "", "pr", "merge", number, repo.flag(), "--merge", "--match-head-commit="+head,
+		"--subject=Merge pull request #"+number, "--body=")
 	return err
 }
 

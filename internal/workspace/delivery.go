@@ -76,12 +76,18 @@ func (m *Manager) makeCandidate(ctx context.Context, project Project, delivery *
 	}
 	var err error
 	delivery.Candidate, delivery.Children, err = m.put(ctx, project, delivery.Parent, delivery.Anchor, delivery.Tip, onChild, func(folder, files, parent string) (string, error) {
-		if sign, _ := m.line(ctx, folder, "config", "--type=bool", "--get", "commit.gpgSign"); sign == "true" {
+		if m.Signs(ctx, folder) {
 			return m.commitTree(ctx, folder, files, parent, subject, "-S")
 		}
 		return m.commitTree(ctx, folder, files, parent, subject)
 	})
 	return err
+}
+
+// Signs reports whether the operator signs the commits made in this folder.
+func (m *Manager) Signs(ctx context.Context, folder string) bool {
+	sign, _ := m.line(ctx, folder, "config", "--type=bool", "--get", "commit.gpgSign")
+	return sign == "true"
 }
 
 // ChangedSubmodules lists the submodules the delivery changes.

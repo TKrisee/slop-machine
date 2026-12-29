@@ -130,10 +130,10 @@ func (e *Engine) prepareDelivery(ctx context.Context, s *projectState) error {
 		id, tip := member.ID, tips[member.ID]
 		var candidate workspace.Delivery
 		var err error
-		if s.online() || tip == member.Anchor {
+		if s.online() || tip == member.Anchor || len(s.titled(member)) != 0 && !e.cfg.Workspaces.Signs(ctx, member.Repository.Folder) { // the parts' own commits aren't signed
 			candidate, err = e.cfg.Workspaces.DeliverAsIs(ctx, member.Repository, member.Anchor, tip, tip)
 		} else {
-			candidate, err = e.cfg.Workspaces.PrepareDelivery(ctx, member.Repository, member.Anchor, tip, s.Plan.Milestone.Title)
+			candidate, err = e.cfg.Workspaces.PrepareDelivery(ctx, member.Repository, member.Anchor, tip, s.deliveryMessage(member))
 		}
 		if err != nil {
 			return fmt.Errorf("%s: %w", member.Name, err)
@@ -150,6 +150,22 @@ func (e *Engine) prepareDelivery(ctx context.Context, s *projectState) error {
 	}
 	s.Delivery = intent
 	return e.save(ctx, s)
+}
+
+// titled are the messages of the parts that changed this folder and have one in
+// the repository's own form.
+func (s *projectState) titled(member memberState) (messages []string) {
+	for _, part := range s.Plan.current().Parts {
+		if done := s.Completed[part.ID]; part.CommitTitle != "" && done.Integration.Commit != "" && done.Attempt.Project.Equal(member.Repository) {
+			messages = append(messages, part.subject())
+		}
+	}
+	return messages
+}
+
+// deliveryMessage is that of a milestone which this folder gets as one commit.
+func (s *projectState) deliveryMessage(member memberState) string {
+	return cmp.Or(strings.Join(s.titled(member), "\n\n"), s.Plan.Milestone.Title)
 }
 
 // gaveFiles says whether the customer got files out of this folder's parts.
@@ -181,7 +197,7 @@ func (e *Engine) catchUp(ctx context.Context, s *projectState) error {
 			candidate := d.Candidate
 			state, err := e.cfg.Workspaces.DeliveryState(ctx, member.Repository, candidate)
 			if err == nil && state == workspace.Moved {
-				candidate, err = e.cfg.Workspaces.CatchUp(ctx, member.Repository, candidate, s.Plan.Milestone.Title)
+				candidate, err = e.cfg.Workspaces.CatchUp(ctx, member.Repository, candidate, s.deliveryMessage(member))
 				caughtUp[id] = candidate
 			}
 			if conflict := (*workspace.ConflictError)(nil); errors.As(err, &conflict) {

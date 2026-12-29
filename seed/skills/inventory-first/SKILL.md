@@ -23,6 +23,7 @@ Your notes for later turns (`brief_md`) are the only record, so make them enough
 - what the project is, and how it is built, started and checked, with the exact commands you found;
 - where the parts that matter are, by path;
 - what works, what is missing or broken, each specific enough to plan;
+- what makes the releases, and whether commits and pull requests are titled in a form of their own (`commit-titles`);
 - decisions and conventions to respect, and what you couldn't verify.
 
 The operator sees only the start card: what is there today and what that means for their request, in plain words.
