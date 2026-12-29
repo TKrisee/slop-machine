@@ -199,7 +199,7 @@ func (e *Engine) readChat(ctx context.Context, s *projectState, at *seat) (chang
 	hears := at
 	var lines []string
 	if skill.ID != "" {
-		lines, hears = []string{e.chatLine(ctx, s.ProjectID, skill, asked)}, nil
+		lines, hears = []string{e.leadLine(ctx, s, skill, asked)}, nil
 	} else {
 		if err := e.forLead(ctx, s, at); err != nil {
 			return change, err
@@ -368,8 +368,12 @@ func (e *Engine) speak(ctx context.Context, s *projectState, out *leadTurn, key 
 			}
 		}
 	}
-	if err := e.letWait(ctx, s, out.Waiting, heard); err != nil {
-		return err
+	for _, wait := range out.Waiting {
+		if slices.Contains(s.stopped(heard), wait.Part) {
+			if err := e.rest(ctx, s, wait.Part, wait.On); err != nil {
+				return err
+			}
+		}
 	}
 	if out.pauses(heard) {
 		// The Lead took its time, so what counts is how the project is now.

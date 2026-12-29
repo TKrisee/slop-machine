@@ -166,16 +166,6 @@ func (e *Engine) settled(ctx context.Context, s *projectState, out leadTurn, hea
 	return err
 }
 
-// letWait has stopped parts wait for what the Lead says.
-func (e *Engine) letWait(ctx context.Context, s *projectState, parts []partWait, heard []store.Message) (err error) {
-	for _, wait := range parts {
-		if slices.Contains(s.stopped(heard), wait.Part) {
-			err = errors.Join(err, e.rest(ctx, s, wait.Part, wait.On))
-		}
-	}
-	return err
-}
-
 // rest has a part wait for another one or an answer, which its record keeps.
 func (e *Engine) rest(ctx context.Context, s *projectState, part, on string) error {
 	note := "Waits for “" + s.Plan.part(on).Title + "”"

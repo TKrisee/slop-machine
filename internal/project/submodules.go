@@ -16,16 +16,6 @@ type submoduleView struct {
 	Writable bool   `json:"writable"`
 }
 
-func submoduleViews(repo workspace.Project) []submoduleView {
-	out := make([]submoduleView, 0, len(repo.Submodules))
-	for _, child := range repo.Submodules {
-		out = append(out, submoduleView{
-			Name: child.Name, Path: child.Path, Writable: child.Repository.TargetRef != "",
-		})
-	}
-	return out
-}
-
 func validateSubmodulePart(repo workspace.Project, part partSpec) error {
 	writable := make(map[string]bool, len(repo.Submodules))
 	for _, child := range repo.Submodules {

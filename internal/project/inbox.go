@@ -1,7 +1,9 @@
 package project
 
 import (
+	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -185,22 +187,31 @@ func (e *Engine) give(ctx context.Context, s *projectState, live *liveTurn, mess
 	e.activeMu.Unlock()
 }
 
-// isUnheard reports a message of the customer's that a busy Lead didn't hear
-// in time: it thinks or writes, for minutes when it plans.
-func (e *Engine) isUnheard(message store.Message) bool {
-	e.activeMu.Lock()
-	defer e.activeMu.Unlock()
-	return e.unheard[message.ID]
-}
-
 // leadLine is a message as an agent reads it, with what the Lead has already
 // answered to it.
 func (e *Engine) leadLine(ctx context.Context, s *projectState, message store.Message, text string) string {
-	line := e.chatLine(ctx, s.ProjectID, message, text)
+	line := e.chatLine(ctx, s.ProjectID, e.quoted(ctx, s.ProjectID, message), text)
 	if said, err := e.cfg.Store.AnswerTo(ctx, message.ID, leadID(s.ProjectID)); err == nil && said != "" {
 		line += "\n(You have already answered this: “" + said + "” Don't say it again, only what is new. Do what the message still asks for.)"
 	}
 	return line
+}
+
+// quoted is a message with all of the one it is about, and with that one's
+// files: it can be from long ago, so that its reader no longer has it.
+func (e *Engine) quoted(ctx context.Context, projectID string, message store.Message) store.Message {
+	if message.ReplyTo != nil {
+		if old, err := e.cfg.Store.Message(ctx, message.ReplyTo.MessageID); err == nil {
+			about := *message.ReplyTo
+			if card, err := json.Marshal(old.Card); err == nil && old.Card != nil && old.Text == "" { // the plan's message has no other words
+				old.Text = fmt.Sprintf("%.2000s", card)
+			}
+			e.keepFiles(ctx, projectID, old.Attachments)
+			about.Excerpt = cmp.Or(old.Text, about.Excerpt) + e.attachedTo(projectID, old.Attachments)
+			message.ReplyTo = &about
+		}
+	}
+	return message
 }
 
 // Reacted tells the agents at work that the customer put an emoji on a message:
@@ -243,10 +254,7 @@ func (e *Engine) forLead(ctx context.Context, s *projectState, at *seat) error {
 	defer e.activeMu.Unlock()
 	for _, message := range pending {
 		if message.ChannelID != s.ChannelID || !message.ForAgent() || isNonWorkInput(message) || e.given[message.ID] ||
-			s.addressee(message) != at.member {
-			continue
-		}
-		if message.Skill != "" && len(at.heard) != 0 {
+			s.addressee(message) != at.member || message.Skill != "" && len(at.heard) != 0 {
 			continue
 		}
 		e.given[message.ID] = true

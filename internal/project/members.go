@@ -117,8 +117,11 @@ func (s *projectState) memberViews() []memberView {
 	}
 	out := make([]memberView, 0, len(members))
 	for _, member := range members {
-		out = append(out, memberView{ID: member.ID, Name: member.Name, Folder: member.Repository.Folder,
-			TargetRef: member.Repository.TargetRef, Submodules: submoduleViews(member.Repository)})
+		view := memberView{ID: member.ID, Name: member.Name, Folder: member.Repository.Folder, TargetRef: member.Repository.TargetRef}
+		for _, child := range member.Repository.Submodules {
+			view.Submodules = append(view.Submodules, submoduleView{Name: child.Name, Path: child.Path, Writable: child.Repository.TargetRef != ""})
+		}
+		out = append(out, view)
 	}
 	return out
 }

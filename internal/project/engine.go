@@ -474,10 +474,10 @@ func (e *Engine) Run(stop context.Context) (runErr error) {
 				if removals[message.ChannelID] || message.ChannelID == store.ShopID && len(removals) > 0 {
 					continue
 				}
-				if e.isUnheard(message) || isNonWorkInput(message) && !e.workerAnswers(states[message.ChannelID], message) {
+				state := states[message.ChannelID]
+				if e.aside(state, message) {
 					key := "reply:" + message.Skill + ":" + message.ChannelID
 					if !busy[key] && !failed[message.ID] {
-						state := states[message.ChannelID]
 						start(key, message.ID, false, func(jobCtx context.Context) error {
 							return e.answerOnce(jobCtx, state, message)
 						})
@@ -487,7 +487,6 @@ func (e *Engine) Run(stop context.Context) (runErr error) {
 				if controls[message.ChannelID] || failed[message.ID] {
 					continue
 				}
-				state := states[message.ChannelID]
 				switch {
 				case message.ChannelID == store.ShopID:
 					if busy[store.ShopID] {

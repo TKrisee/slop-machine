@@ -23,16 +23,18 @@ func isNonWorkInput(message store.Message) bool {
 	return slices.Contains([]string{"status", "how", "why", "teach", "learn", "approved"}, message.Skill)
 }
 
-// workerAnswers reports a /status for a worker that answers it itself, in the
-// turn it is running.
-func (e *Engine) workerAnswers(s *projectState, message store.Message) bool {
-	if s == nil || message.Skill != "status" {
-		return false
-	}
-	member := s.addressee(message)
+// aside reports a message that answerOnce answers: one of the customer's that a
+// busy Lead didn't hear in time, because it thinks or writes, for minutes when it
+// plans, and such a command, except a /status that a worker answers itself, in
+// the turn it is running.
+func (e *Engine) aside(s *projectState, message store.Message) bool {
 	e.activeMu.Lock()
 	defer e.activeMu.Unlock()
-	return e.given[message.ID] || member != leadID(s.ProjectID) && e.live[member] != nil
+	if s == nil || message.Skill != "status" {
+		return e.unheard[message.ID] || isNonWorkInput(message)
+	}
+	member := s.addressee(message)
+	return !e.given[message.ID] && (member == leadID(s.ProjectID) || e.live[member] == nil)
 }
 
 // answerOnce has the Lead answer such a command in one turn of its own, beside
@@ -83,10 +85,9 @@ func (e *Engine) leadAnswer(ctx context.Context, s *projectState, message store.
 	if err != nil {
 		return "", err
 	}
-	e.keepFiles(ctx, s.ProjectID, message.Attachments)
-	request += e.attachedTo(s.ProjectID, message.Attachments)
+	request = e.leadLine(ctx, s, message, request)
 	if !isNonWorkInput(message) {
-		request = "You are busy with a longer step, such as planning, and can't hear anyone. This is a short turn beside it, because the customer has just written:\n" + e.chatLine(ctx, s.ProjectID, message, message.Text) +
+		request = "You are busy with a longer step, such as planning, and can't hear anyone. This is a short turn beside it, because the customer has just written:\n" + request +
 			"\n\nThe longer step gets their message too, with your answer. Answer in one to three sentences. When they want something changed or made, say that you have it and take it up once that step is done, not how or when."
 	}
 	folders := s.folders()

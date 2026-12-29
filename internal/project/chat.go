@@ -372,31 +372,32 @@ func (e *Engine) workerChat(ctx context.Context, projectID, member string) (stri
 	if err != nil {
 		return "", err
 	}
-	log, err := e.chatLog(ctx, projectID, member, "", nil)
-	if err != nil || log == "" {
+	log, err := e.cfg.Store.ChatLog(ctx, projectID, member, "", 40)
+	if err != nil || len(log) == 0 {
 		return members, err
 	}
-	text, waiting := members+"\nYou start now, so any stop or pause before this is over, whoever wrote that it holds.\nWritten to and by you before now:\n"+log, false
+	pending = slices.DeleteFunc(pending, func(message store.Message) bool { return message.TargetMemberID != member || isNonWorkInput(message) })
+	asked := ""
 	for _, message := range pending {
-		if message.TargetMemberID != member || isNonWorkInput(message) {
-			continue
+		if at := slices.IndexFunc(log, func(said store.Message) bool { return said.ID == message.ID }); at >= 0 {
+			log[at] = e.quoted(ctx, projectID, log[at])
 		}
-		waiting = true
 		if message.Skill != "" {
-			_, asked, err := e.invocation(ctx, message)
+			_, request, err := e.invocation(ctx, message)
 			if err != nil {
 				return "", e.rejectSkillCommand(ctx, message, err)
 			}
-			text += "\n" + asked
+			asked += "\n" + request
 		}
 		if err := e.cfg.Store.MarkProjectInput(ctx, message.ID); err != nil {
 			return "", err
 		}
 	}
-	if waiting {
-		text += "\nThe last of these waited for you. Take them into account, and answer the ones that need it with " + postTool + "."
+	if len(pending) != 0 {
+		asked += "\nThe last of these waited for you. Take them into account, and answer the ones that need it with " + postTool + "."
 	}
-	return text, nil
+	return members + "\nYou start now, so any stop or pause before this is over, whoever wrote that it holds.\nWritten to and by you before now:\n" +
+		e.chatLines(ctx, projectID, log, nil) + asked, nil
 }
 
 // sayReport posts what a worker's report says to the customer, or to the

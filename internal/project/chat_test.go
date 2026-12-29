@@ -1246,6 +1246,53 @@ func TestAnAnswerNamesTheMessageItIsTo(t *testing.T) {
 	})
 }
 
+// A reply can be to a message from long ago, which its reader no longer has: it
+// gets all of it, and where its picture is, also when it only starts. The plan's
+// message has only its card.
+func TestAReplyBringsTheWholeMessageItIsTo(t *testing.T) {
+	t.Parallel()
+	f := newChatFixture(t)
+	picture, err := store.NewWorkerAttachment("doors.png", imageFixturePNG(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	words := strings.Repeat("A long word about the doors. ", 20) + "The third one is oak."
+	old, _, err := f.say(t.Context(), store.ChatPost{ProjectID: f.state.ProjectID, From: leadID(f.state.ProjectID), Text: words, Files: []store.WorkerAttachment{picture}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reply := func(on store.Message, text, to string) {
+		if _, err := f.cfg.Store.Send(t.Context(), store.SendInput{ChannelID: f.state.ChannelID, ClientID: text, ReplyTo: on.ID, Text: text, TargetMemberID: to}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	path := f.cfg.Store.AttachmentPath(f.state.ProjectID, old.Attachments[0])
+	want := fmt.Sprintf("Customer%%s (about #%d from Lead “%s [attached: %s]”): Take the third.", old.Seq, words, path)
+	reply(old, "Take the third.", f.worker("p-main"))
+	if _, _, err := f.say(t.Context(), store.ChatPost{ProjectID: f.state.ProjectID, From: f.worker("p-main"), Text: "The later one."}); err != nil {
+		t.Fatal(err)
+	}
+	if chat, err := f.workerChat(t.Context(), f.state.ProjectID, f.worker("p-main")); err != nil || !strings.Contains(chat, fmt.Sprintf(want, " → Worker 1")) || strings.Index(chat, "The later one.") < strings.LastIndex(chat, "Take the third.") {
+		t.Fatalf("the worker that starts sees: %s %v", chat, err)
+	}
+	reply(old, "Take the third. ", "")
+	messages, err := f.cfg.Store.FilterMessages(t.Context(), f.state.ChannelID, "", false, 0, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan := messages[slices.IndexFunc(messages, func(m store.Message) bool { return m.Card != nil && m.Card.PlanCard != nil })]
+	reply(plan, "The first one isn't needed.", "")
+	runEngine(t, f.Engine)
+	for _, want := range []string{fmt.Sprintf(want, ""), plan.Card.PlanCard.Parts[0].Title + `","status":`} {
+		f.waitFor("the Lead's turn", func() bool {
+			return slices.ContainsFunc(f.lead, func(prompt string) bool { return strings.Contains(prompt, want) })
+		})
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // The Lead and a worker react to messages of anyone, and read the reactions.
 func TestAgentsReactToMessages(t *testing.T) {
 	t.Parallel()
