@@ -73,8 +73,9 @@ const (
 
 // Busy is how much of a computer is in use, in percent.
 type Busy struct {
-	Processor int `json:"processor"`
-	Memory    int `json:"memory"`
+	Processor int  `json:"processor"`
+	Memory    int  `json:"memory"`
+	Small     bool `json:"small,omitempty"` // it has less memory in all than a task takes
 }
 
 // Work is one agent at work on a computer.

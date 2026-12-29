@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { accountsLine, asksRole, listed, otherAccount, readiness, runsOnChoices, stateHelp, worksOn } from '../ui/computer-words.ts';
+import { accountsLine, asksRole, busyLine, listed, otherAccount, readiness, runsOnChoices, stateHelp, worksOn } from '../ui/computer-words.ts';
 
 const pc = { id: 'pc', name: 'Studio PC', system: 'windows', state: 'connected', version: 'v0.5.0' };
 
@@ -18,12 +18,19 @@ describe('what a computer can do for a project', () => {
   const found = (entry, extra = {}) => readiness({ projectReadiness: entry ? { p: { pc: entry } } : {} }, 'p', { ...pc, ...extra });
   it('says what was found out, and offers another try only after a no', () => {
     assert.deepEqual(found(undefined), { text: 'hasn’t tried it yet. It does that in a copy, once the project has work.', again: false });
+    assert.deepEqual(found(undefined, { busy: { small: true } }), { text: 'gets no tasks, because it has too little memory.', again: false });
     assert.deepEqual(found(undefined, { trying: ['p'] }), { text: 'is trying it out now.', again: false });
     assert.deepEqual(found({ ready: true }), { text: 'can work on this project.', again: false });
     assert.deepEqual(found({ ready: false, missing: 'PHP isn’t there.' }), { text: 'can’t yet. PHP isn’t there.', again: true });
   });
   it('says when a computer that could is not connected', () =>
     assert.equal(found({ ready: true }, { state: 'away' }).text, 'can work on this project, but isn’t connected now.'));
+});
+
+it('says how busy a computer is, and whether it is too small for any task', () => {
+  assert.equal(busyLine(pc), '');
+  assert.equal(busyLine({ ...pc, busy: { processor: 7, memory: 40 } }), 'Processor 7%, memory 40%');
+  assert.match(busyLine({ ...pc, busy: { processor: 7, memory: 40, small: true } }), /less memory than the 3 GB/);
 });
 
 it('offers Automatic first, then every computer by name', () => {

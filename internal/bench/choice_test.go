@@ -15,9 +15,9 @@ func TestWhoGetsWork(t *testing.T) {
 	// The Mac is busy, the PC and the box are free, and the box has other things.
 	fresh := func() []Computer {
 		return []Computer{
-			{ID: store.MainComputer, Name: "Mac", System: "darwin", Reachable: true, Providers: []string{"codex"}, Room: 0.2, Disk: true},
-			{ID: "pc", Name: "PC", System: "windows", Reachable: true, Seen: now, Providers: []string{"codex"}, Room: 0.9, Disk: true},
-			{ID: "box", Name: "Box", System: "linux", Reachable: true, Seen: now, Access: store.AccessHigh, Servers: []string{"docs"}, Providers: []string{"codex", "claude"}, Room: 0.85, Disk: true},
+			{ID: store.MainComputer, Name: "Mac", System: "darwin", Reachable: true, Providers: []string{"codex"}, Room: 1, Disk: true},
+			{ID: "pc", Name: "PC", System: "windows", Reachable: true, Seen: now, Providers: []string{"codex"}, Room: 4.5, Disk: true},
+			{ID: "box", Name: "Box", System: "linux", Reachable: true, Seen: now, Access: store.AccessHigh, Servers: []string{"docs"}, Providers: []string{"codex", "claude"}, Room: 4.2, Disk: true},
 		}
 	}
 	for _, c := range []struct {
@@ -58,6 +58,8 @@ func TestWhoGetsWork(t *testing.T) {
 		{name: "no disk space", change: func(l []Computer) { l[1].Disk = false }, want: "box"},
 		{name: "no disk space on the main one", given: map[string]int{"pc": 9, "box": 9}, change: func(l []Computer) { l[0].Disk = false }, want: "pc"},
 		{name: "no disk space anywhere", change: func(l []Computer) { l[0].Disk, l[1].Disk, l[2].Disk = false, false, false }, want: "main"},
+		{name: "too little memory", change: func(l []Computer) { l[1].Small = true }, want: "box"},
+		{name: "too little memory, and nobody else has room", given: map[string]int{"main": 9}, change: func(l []Computer) { l[1].Small, l[2].Small = true, true }, want: "main"},
 		{name: "the operator's choice", only: "box", want: "box"},
 		{name: "the choice isn't asked", only: "box", ready: map[string]store.Readiness{"box": no}, demand: Demand{Not: map[string]string{"box": "no engine"}}, want: "box"},
 		{name: "the main one chosen", only: "main", want: "main"},
@@ -90,5 +92,39 @@ func TestWhoGetsWork(t *testing.T) {
 	}
 	if got := Choose(list, Demand{System: "plan9"}, Allocation{Since: now.Add(-time.Minute)}, now); got.ID != "" || got.Awaited.ID != "" {
 		t.Errorf("a part waits for a system that nobody has: %+v", got)
+	}
+}
+
+// A task takes the same of every computer, so what counts is how much of one is
+// free, and not which share of it.
+func TestRoomIsAnAmount(t *testing.T) {
+	t.Parallel()
+	const gb = 1 << 30
+	strong := func(free, memory float64) float64 { return Room(10*free, 6500, memory*gb) }
+	small := func(free, memory float64) float64 { return Room(4*free, 700, memory*gb) } // such as a Raspberry Pi 4
+	for _, c := range []struct {
+		name        string
+		main, other float64
+		given       map[string]int
+		want        string
+	}{
+		{name: "a strong one half busy, a small one idle", main: strong(0.5, 20), other: small(1, 7), want: "main"},
+		{name: "a small one half busy, a strong one half busy", main: small(0.5, 4), other: strong(0.5, 20), want: "other"},
+		{name: "two equal ones, the main one busier", main: strong(0.4, 30), other: strong(0.8, 30), want: "other"},
+		{name: "two equal ones, about as busy", main: strong(0.78, 30), other: strong(0.8, 30), want: "main"},
+		{name: "two equal ones that got tasks just now", main: strong(1, 30), other: strong(1, 30), given: map[string]int{"main": 2, "other": 1}, want: "other"},
+		{name: "a strong one whose processor is full", main: strong(0, 20), other: small(1, 7), want: "other"},
+		{name: "a strong one whose memory is full", main: strong(0.9, 0.2), other: small(1, 7), want: "other"},
+		{name: "a small one that has its task", main: strong(0, 20), other: small(1, 7), given: map[string]int{"other": 1}, want: "main"},
+	} {
+		list := []Computer{{ID: store.MainComputer, Reachable: true, Providers: []string{"codex"}, Room: c.main, Disk: true},
+			{ID: "other", Reachable: true, Providers: []string{"codex"}, Room: c.other, Disk: true}}
+		got := Choose(list, Demand{}, Allocation{Ready: map[string]store.Readiness{"other": {Ready: true}}, Given: c.given}, time.Now())
+		if got.ID != c.want {
+			t.Errorf("%s: %q gets it, with room for %.2f and %.2f tasks", c.name, got.ID, c.main, c.other)
+		}
+	}
+	if speed := CoreSpeed(); speed < 10 || speed > 1e6 {
+		t.Errorf("a core sorts %v times a second", speed)
 	}
 }

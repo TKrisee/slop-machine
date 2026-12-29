@@ -61,7 +61,7 @@ export const lowHere = (system: string) => (system === 'windows'
   ? 'Agents can only change their own copy of the project. On Windows they can also start your programs and read your files.'
   : 'Agents work in a sandbox with the project.') + ' A task that needs more goes to another computer.';
 
-export const busyLine = (c: ComputerNow) => c.busy ? `Processor ${c.busy.processor}%, memory ${c.busy.memory}%` : '';
+export const busyLine = (c: ComputerNow) => c.busy ? `Processor ${c.busy.processor}%, memory ${c.busy.memory}%${c.busy.small ? '. It has less memory than the 3 GB that a task takes.' : ''}` : '';
 
 /** Where an agent works, or nothing while there is only this computer. */
 export const worksOn = (view: Computers | undefined, name = 'this computer') => (view?.computers.length ?? 0) > 1 ? `on ${name}` : '';
@@ -72,6 +72,7 @@ export const runsOnChoices = (view: Computers) => [{ value: '', label: 'Automati
 /** Whether another computer can work on a project, as a sentence that goes on after its name. `again` offers to try once more. */
 export function readiness(st: Pick<Settings, 'projectReadiness'>, projectId: string, c: ComputerNow): { text: string; again: boolean } {
   if (c.trying?.includes(projectId)) return { text: 'is trying it out now.', again: false };
+  if (c.busy?.small) return { text: 'gets no tasks, because it has too little memory.', again: false };
   const found = st.projectReadiness[projectId]?.[c.id];
   if (found) {
     if (!found.ready) return { text: `can’t yet. ${found.missing}`, again: true };

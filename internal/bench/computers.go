@@ -15,7 +15,8 @@ type Computer struct {
 	Access           store.Access // what its owner allows there; the main computer goes by the project's own
 	Servers          []string     // names of the MCP servers its workers can use; the main computer goes by the project's own
 	Providers        []string     // signed in there
-	Room             float64      // the smaller of its free shares of processor time and memory, 0 to 1
+	Room             float64      // how many more tasks it has room for, see the function Room
+	Small            bool         // it has less memory in all than a task takes
 	Disk             bool         // it has enough free space for another copy
 }
 

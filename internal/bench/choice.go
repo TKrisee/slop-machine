@@ -11,11 +11,8 @@ import (
 const (
 	// AwayLimit is how long work waits for a computer that can't be reached.
 	AwayLimit = 10 * time.Minute
-	// taskShare is what a task that was just given takes of a computer's room
-	// until the measurement can show what it really takes.
-	taskShare = 0.2
-	// nearlyEqual is a difference in room that matters less than having the
-	// project's files already.
+	// nearlyEqual is the share of its room, or of one task's, that matters less
+	// than having the project's files already.
 	nearlyEqual = 0.1
 )
 
@@ -82,9 +79,9 @@ func Choose(list []Computer, d Demand, a Allocation, now time.Time) (c Chosen) {
 			c.Why = append(c.Why, computer.Name+": "+why)
 			continue
 		}
-		room := computer.Room - taskShare*float64(a.Given[computer.ID])
+		room := computer.Room - float64(a.Given[computer.ID])
 		if i == 0 || slices.Contains(a.Files, computer.ID) {
-			room += nearlyEqual
+			room += nearlyEqual * max(room, 1)
 		}
 		if c.ID == "" || room > best {
 			c.Computer, best = computer, room
@@ -136,6 +133,8 @@ func (d Demand) Lacks(c Computer) string {
 		return "it couldn't do this before: " + d.Not[c.ID]
 	case !slices.ContainsFunc(c.Providers, func(name string) bool { return name != d.Avoid && (d.Provider == "" || d.Provider == name) }):
 		return "nobody is signed in there who could do it"
+	case c.Small:
+		return "it has less memory than a task takes"
 	case !c.Disk:
 		return "it doesn't have enough free disk space"
 	}

@@ -77,6 +77,7 @@ type Computers struct {
 	attempts map[string]*attempt
 	adding   *store.Invitation
 	busy     store.Busy
+	speed    float64 // of one core, the best that was measured
 	room     float64
 	disk     bool                             // there is enough space here
 	work     map[string][]store.Work          // by computer
@@ -513,7 +514,7 @@ func (c *Computers) now() (store.ComputersView, []bench.Computer) {
 		view.Main = &store.ComputerNow{Computer: *c.mine, State: store.ComputerConnecting, Version: c.cfg.Version}
 	}
 	view.Computers = append(view.Computers, here)
-	list := []bench.Computer{{ID: here.ID, Name: here.Name, System: here.System, Reachable: true, Seen: time.Now(), Providers: slices.Sorted(maps.Keys(accounts)), Room: c.room, Disk: c.disk}}
+	list := []bench.Computer{{ID: here.ID, Name: here.Name, System: here.System, Reachable: true, Seen: time.Now(), Providers: slices.Sorted(maps.Keys(accounts)), Room: c.room, Small: c.busy.Small, Disk: c.disk}}
 	var clients []link.ClientState
 	if c.main != nil {
 		clients = c.main.Clients()
@@ -548,7 +549,7 @@ func (c *Computers) now() (store.ComputersView, []bench.Computer) {
 		}
 		list = append(list, bench.Computer{ID: id, Name: computer.Name, System: there.System, Bench: &away{c, id},
 			Reachable: computer.State == store.ComputerConnected, Seen: client.Seen,
-			Access: there.Access, Servers: there.Servers, Room: there.Room, Disk: there.Disk,
+			Access: there.Access, Servers: there.Servers, Room: there.Room, Small: there.Busy.Small, Disk: there.Disk,
 			// Nobody works with an account that may turn out to be another one.
 			Providers: slices.DeleteFunc(slices.Sorted(maps.Keys(computer.Accounts)), func(name string) bool {
 				mine, both := accounts[name]
@@ -607,6 +608,7 @@ func (c *Computers) measure() {
 	used, err := cpu.Percent(0, false) // since the last time
 	memory, memoryErr := mem.VirtualMemory()
 	work, workErr := c.store.AtWork(c.ctx)
+	speed := bench.CoreSpeed()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if workErr == nil {
@@ -617,6 +619,7 @@ func (c *Computers) measure() {
 		return
 	}
 	free := float64(memory.Available) / float64(memory.Total)
-	c.busy = store.Busy{Processor: int(used[0] + 0.5), Memory: int(100*(1-free) + 0.5)}
-	c.room = min(1-used[0]/100, free)
+	c.busy = store.Busy{Processor: int(used[0] + 0.5), Memory: int(100*(1-free) + 0.5), Small: bench.Small(memory.Total)}
+	c.speed = max(c.speed, speed)
+	c.room = bench.Room((1-used[0]/100)*float64(runtime.NumCPU()), c.speed, float64(memory.Available))
 }

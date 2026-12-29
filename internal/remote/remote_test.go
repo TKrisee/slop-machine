@@ -1521,7 +1521,7 @@ func TestAHostileComputer(t *testing.T) {
 	})
 	list := o.reachable()
 	i := slices.IndexFunc(list, func(c bench.Computer) bool { return c.Bench != nil && c.ID != others.On })
-	if there := list[i]; there.System != "" || there.Room != 1 || there.Servers[0] != "ab" || len(there.Providers) != 0 {
+	if there := list[i]; there.System != "" || there.Room != 100 || there.Servers[0] != "ab" || len(there.Providers) != 0 {
 		t.Errorf("%+v", there)
 	}
 	tree, err := list[i].Bench.Folder(t.Context(), o.job())

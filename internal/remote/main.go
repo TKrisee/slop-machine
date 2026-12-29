@@ -23,7 +23,6 @@ import (
 	"github.com/TKrisee/slop-machine/internal/costprofile"
 	"github.com/TKrisee/slop-machine/internal/link"
 	"github.com/TKrisee/slop-machine/internal/mcpproxy"
-	"github.com/TKrisee/slop-machine/internal/store"
 	"github.com/TKrisee/slop-machine/internal/transfer"
 	"github.com/TKrisee/slop-machine/internal/workspace"
 )
@@ -166,8 +165,8 @@ func (c *Computers) note(peer *link.Peer, said about, first bool) {
 	}
 	said.Servers = few(said.Servers, 100, 100)
 	slices.Sort(said.Servers)
-	said.Room = min(max(said.Room, 0), 1)
-	said.Busy = store.Busy{Processor: min(max(said.Busy.Processor, 0), 100), Memory: min(max(said.Busy.Memory, 0), 100)}
+	said.Room = min(max(said.Room, 0), 100)
+	said.Busy.Processor, said.Busy.Memory = min(max(said.Busy.Processor, 0), 100), min(max(said.Busy.Memory, 0), 100)
 	id := peer.Fingerprint
 	c.mu.Lock()
 	was := c.others[id]

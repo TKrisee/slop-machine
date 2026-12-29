@@ -105,7 +105,7 @@ func (l *computerList) add(t *testing.T, e *Engine, s *projectState, id, name st
 	pc := &elsewhere{Local: bench.New(&cfg), programs: programs, id: id, computerList: l, t: t, e: e, project: s.ProjectID, there: attachRepo(t, ws, folder), main: s.Repository,
 		off: make(chan struct{}), mine: map[string]workspace.Worktree{}}
 	l.mu.Lock()
-	l.list = append(l.list, bench.Computer{ID: id, Name: name, System: runtime.GOOS, Bench: pc, Reachable: true, Seen: time.Now(), Access: store.AccessLow, Providers: []string{"codex"}, Room: 1, Disk: true})
+	l.list = append(l.list, bench.Computer{ID: id, Name: name, System: runtime.GOOS, Bench: pc, Reachable: true, Seen: time.Now(), Access: store.AccessLow, Providers: []string{"codex"}, Room: 5, Disk: true})
 	l.mu.Unlock()
 	if err := e.cfg.Store.SaveComputer(t.Context(), store.Computer{ID: id, Name: name, System: runtime.GOOS}); err != nil {
 		t.Fatal(err)
@@ -439,7 +439,7 @@ func TestPartsThatStartTogetherSpreadOut(t *testing.T) {
 	t.Parallel()
 	p := pausableParts(t, 1, nil, "p-one")
 	pc := withPC(t, p.engine, p.state)
-	pc.change(func(c *bench.Computer) { pc.list[0].Room, c.Room = 0.6, 1 })
+	pc.change(func(c *bench.Computer) { pc.list[0].Room = 3 })
 	got := map[string]int{}
 	var mu sync.Mutex
 	var all sync.WaitGroup
@@ -753,7 +753,7 @@ func TestAPartThatCantLeaveGoesOn(t *testing.T) {
 	w := newTurns(t, "p-one", "p-two", "p-three")
 	withPC(t, w.engine, w.state)
 	box := w.engine.cfg.Computers.(*computerList).add(t, w.engine, w.state, "box", "Box")
-	box.change(func(c *bench.Computer) { c.Room = 0.5 })
+	box.change(func(c *bench.Computer) { c.Room = 2.5 })
 	if !w.moves(0, errBlocked) || !w.moves(1, errBlocked) {
 		t.Fatal("two computers are free")
 	}

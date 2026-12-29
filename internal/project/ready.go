@@ -64,7 +64,7 @@ func (e *Engine) newTrials(ctx context.Context, s *projectState, busy map[string
 		key := trialPrefix + c.ID + ":" + s.ChannelID
 		found, tried := settings.ProjectReadiness[s.ProjectID][c.ID]
 		working := func(other string) bool { return strings.HasPrefix(other, trialPrefix+c.ID+":") }
-		if slices.ContainsFunc(slices.Collect(maps.Keys(busy)), working) || !c.Reachable || !c.Disk || tried && found.Missing != untriedThere {
+		if slices.ContainsFunc(slices.Collect(maps.Keys(busy)), working) || !c.Reachable || !c.Disk || c.Small || tried && found.Missing != untriedThere {
 			continue
 		}
 		if later := found.At.Add(untriedAgain); time.Now().Before(later) {
