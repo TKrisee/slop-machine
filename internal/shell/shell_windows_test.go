@@ -12,18 +12,22 @@ import (
 // The test binary is also the shell, as the app is.
 func TestShOptions(t *testing.T) {
 	for line, want := range map[string]string{
-		`bash -lc 'echo login'`:                                        "login",
-		`sh -ec 'false; echo on' || echo stopped`:                      "stopped",
-		`bash -euo pipefail -c 'false | true; echo on'; :`:             "",
-		`sh -c 'echo "$0 $1"' name first`:                              "sh first",
-		`echo 'echo piped' | sh`:                                       "piped",
-		`echo found; ! cat missing`:                                    "found",
-		`printf 'echo "$1"\n' > "$TMP/s.sh"; sh "$TMP/s.sh" given`:     "given",
-		`grep -c 16-bit < /c/Windows/win.ini`:                          "1",
-		`sh -c 'exec > "$TMP/f"; echo kept'; cat "$TMP/f"`:             "kept",
-		"cat <<'E'\n\\\\ \\\\n \\$x /\\\\/g\nE\ncat <<E\n\\\\ \\$x\nE": "\\\\ \\\\n \\$x /\\\\/g\n\\ $x",
-		`/c/Windows/System32/cmd.exe /c 'echo found'`:                  "found",
-		`cd /c/Windows/System32 && cd .. && echo "at $(pwd -W)"`:       "at C:/Windows",
+		`bash -lc 'echo login'`:                                              "login",
+		`sh -ec 'false; echo on' || echo stopped`:                            "stopped",
+		`bash -euo pipefail -c 'false | true; echo on'; :`:                   "",
+		`sh -c 'echo "$0 $1"' name first`:                                    "sh first",
+		`echo 'echo piped' | sh`:                                             "piped",
+		`echo found; ! cat missing`:                                          "found",
+		`printf 'echo "$1"\n' > "$TMP/s.sh"; sh "$TMP/s.sh" given`:           "given",
+		`grep -c 16-bit < /c/Windows/win.ini`:                                "1",
+		`sh -c 'exec > "$TMP/f"; echo kept'; cat "$TMP/f"`:                   "kept",
+		"cat <<'E'\n\\\\ \\\\n \\$x /\\\\/g\nE\ncat <<E\n\\\\ \\$x\nE":       "\\\\ \\\\n \\$x /\\\\/g\n\\ $x",
+		`/c/Windows/System32/cmd.exe /c 'echo found'`:                        "found",
+		`cd /c/Windows/System32 && cd .. && echo "at $(pwd -W)"`:             "at C:/Windows",
+		`d=$(mktemp -d "$TMP/x.XXXXXX") && echo kept > "$d/f" && cat "$d/f"`: "kept",
+		`f=$(mktemp "$TMP/x.XXXXXX") && test -f "$f" && case "$f" in "$TMP"*x.*X*) ;; "$TMP"*x.*) echo made;; esac`: "made",
+		`mkdir "$TMP/XXX" && d=$(mktemp -d -p "$TMP/XXX" x.XXXXXX) && case "$d" in *XXX*x.*) echo x.;; esac`:                    "x.",
+		`cd "$TMP" && mkdir sub && cd sub && mktemp -d ../x.XXXXXX > ../name && test -d "$(cat ../name)" && ls`:     "",
 	} {
 		argv, err := Argv(line)
 		if err != nil {

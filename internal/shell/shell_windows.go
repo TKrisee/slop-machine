@@ -176,10 +176,28 @@ func full(tools string) func(interp.ExecHandlerFunc) interp.ExecHandlerFunc {
 						args = append([]string{tool}, args[1:]...)
 					}
 				}
+			case "mktemp":
+				args = inItsFolder(args, interp.HandlerCtx(ctx).Dir)
 			}
 			return next(ctx, args)
 		}
 	}
+}
+
+// inItsFolder names the folder of mktemp's template by itself, as this shell's
+// mktemp takes only the end of a name there: mktemp -d "$TMPDIR/x.XXXXXX". Git's
+// would answer with paths that only its own tools know.
+func inItsFolder(args []string, dir string) []string {
+	last := len(args) - 1
+	folder, name := filepath.Split(onDrive(args[last]))
+	named := func(arg string) bool { return strings.HasPrefix(arg, "-p") || strings.HasPrefix(arg, "--tmpdir") }
+	if folder == "" || !strings.Contains(name, "XXX") || slices.ContainsFunc(args, named) {
+		return args
+	}
+	if !filepath.IsAbs(folder) {
+		folder = filepath.Join(dir, folder)
+	}
+	return append(slices.Clone(args[:last]), "-p", folder, name)
 }
 
 // unix starts Git's tools and others of their kind. When another program does,
