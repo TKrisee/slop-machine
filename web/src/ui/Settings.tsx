@@ -187,7 +187,8 @@ export function SettingsView({ s, engine, update, projectId, openProject, go }: 
             <input name="port" class="field" type="number" min={1024} max={65535} defaultValue={String(st.port)} aria-label="Port" required />
             <button type="submit" class="bt" aria-label="Save port">Save</button>
           </form></div>
-        <div class="setting"><div><h2>Start on login</h2><p>Work goes on after a restart. Your system may ask once.</p></div>
+        <div class="setting"><div><h2>Start on login</h2><p>Work goes on after a restart. Your system may ask once.</p>
+          {st.loginFails && <p class="send-error" role="alert">Your system refuses this. After a restart, open the app yourself.</p>}</div>
           <Switch on={st.startOnLogin} label="Start on login" set={v => void save({ startOnLogin: v }, 'Start on login')} /></div>
         <div class="setting"><div><h2>Keep the computer awake while working</h2><p>Only while agents work. Closing the lid still puts it to sleep.</p></div>
           <Switch on={st.keepAwake} label="Keep the computer awake" set={v => void save({ keepAwake: v }, 'Keep awake')} /></div>

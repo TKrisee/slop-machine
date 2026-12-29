@@ -10,7 +10,8 @@ import (
 )
 
 // loginItem is the system's own start-at-login entry: a launchd agent on
-// macOS, an XDG autostart entry on Linux, a Run key value on Windows.
+// macOS, an XDG autostart entry or a systemd service on Linux, a Run key value
+// on Windows.
 type loginItem interface {
 	IsEnabled() bool
 	Enable() error

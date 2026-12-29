@@ -218,7 +218,11 @@ func runWithOptions(ctx context.Context, dataDirectory string, noBrowser, enable
 		Updates: updates, Launches: projectLauncher, MCPOAuth: oauth, MCPProxy: proxy, Skills: library, OpenFolder: openOnScreen, Quit: quit,
 		ServerTools: (&bench.Config{Store: database, MCPProxy: proxy}).ServerTools,
 		UsageView:   providers.usageView,
-		RuntimeView: providers.view,
+		RuntimeView: func(ctx context.Context) store.RuntimeView {
+			view := providers.view(ctx)
+			view.LoginFails = platformRuntime.LoginFails()
+			return view
+		},
 		SettingsChanged: func(_ context.Context, patch store.SettingsPatch, settings store.Settings) error {
 			if patch.KeepAwake != nil {
 				platformRuntime.KeepAwake(settings.KeepAwake)

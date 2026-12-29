@@ -3,6 +3,7 @@
 package platform
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -35,7 +36,11 @@ func TestStartOnLoginAddsAndRemovesTheSystemsEntry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("PATH", "/fixture/bin"+string(os.PathListSeparator)+os.Getenv("PATH"))
+	bin := filepath.Join(home, "bin") // Linux without a desktop asks loginctl
+	if err := errors.Join(os.Mkdir(bin, 0o700), os.WriteFile(filepath.Join(bin, "loginctl"), []byte("#!/bin/sh\n"), 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	// A test build and its data sit in temporary folders: no entry may point there.
 	runtime := New(Config{Executable: executable, DataDirectory: data, ManageLogin: true})
 	if err := runtime.SetLoginPreference(true); err != nil {
@@ -90,7 +95,7 @@ func TestStartOnLoginAddsAndRemovesTheSystemsEntry(t *testing.T) {
 func loginEntries(home string) []string {
 	var entries []string
 	_ = filepath.WalkDir(home, func(path string, entry os.DirEntry, err error) error {
-		if err == nil && strings.HasPrefix(entry.Name(), "com.agentchat.local.") {
+		if err == nil && entry.Type().IsRegular() && strings.HasPrefix(entry.Name(), "com.agentchat.local.") {
 			entries = append(entries, path)
 		}
 		return nil

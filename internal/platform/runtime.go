@@ -22,6 +22,7 @@ type Runtime struct {
 	active, awake, closed bool
 	sleepAgain            func() // ends what keeps the computer awake, or nil
 	loginMu               sync.Mutex
+	loginFails            bool
 }
 
 func New(config Config) *Runtime {
@@ -123,5 +124,14 @@ func (r *Runtime) SetLoginPreference(enabled bool) error {
 	}
 	r.loginMu.Lock()
 	defer r.loginMu.Unlock()
-	return setLogin(r.cfg, enabled)
+	err := setLogin(r.cfg, enabled)
+	r.loginFails = enabled && err != nil
+	return err
+}
+
+// LoginFails reports whether the app should start by itself but can't here.
+func (r *Runtime) LoginFails() bool {
+	r.loginMu.Lock()
+	defer r.loginMu.Unlock()
+	return r.loginFails
 }

@@ -501,6 +501,7 @@ type Settings struct {
 	ProjectWorkers       map[string]int         `json:"projectWorkers"` // each project's own worker limit
 	Notifications        string                 `json:"notifications"`
 	StartOnLogin         bool                   `json:"startOnLogin"`
+	LoginFails           bool                   `json:"loginFails,omitempty"` // the system refuses to start the app by itself
 	KeepAwake            bool                   `json:"keepAwake"`
 	DebugLogs            bool                   `json:"debugLogs"`
 	DebugFlag            bool                   `json:"debugFlag,omitempty"` // this run was started with --debug, so it logs either way
@@ -611,4 +612,6 @@ type RuntimeView struct {
 	Providers []ProviderStatus
 	Storage   Storage
 	Usage     []ProviderUsage
+	// LoginFails is that of the settings.
+	LoginFails bool
 }

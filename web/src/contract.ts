@@ -173,6 +173,8 @@ export interface Settings {
   switchWorkersOnLimit: boolean; /** Per provider: stop starting new turns when a window has less than this % left. */ reservePct: Record<Provider, number>;
   workerLimit: number; /** Each project's own worker limit, by id. Together never more than workerLimit; a project without one shares what is left. */ projectWorkers: Record<string, number>; notifications: 'mentions_deliveries' | 'off';
   startOnLogin: boolean; keepAwake: boolean;
+  /** The system refuses to start the app by itself. */
+  loginFails?: boolean;
   /** Write down everything the app and its agents do, for finding a fault. Default off. */
   debugLogs: boolean;
   /** This run was started with --debug, so it writes the logs either way. */

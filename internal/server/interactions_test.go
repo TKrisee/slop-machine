@@ -160,7 +160,7 @@ func TestProjectInteractionHTTP(t *testing.T) {
 		t.Fatal("the app never heard that the debug logs go on")
 	}
 	handler.RuntimeView = func(context.Context) store.RuntimeView {
-		return store.RuntimeView{Providers: []store.ProviderStatus{
+		return store.RuntimeView{LoginFails: true, Providers: []store.ProviderStatus{
 			{Provider: "codex", Installed: true, Models: []store.ProviderModel{{ID: "gpt-6.1-terra", Efforts: []string{"low", "medium"}}, {ID: "catalog-default", IsDefault: true, Efforts: []string{"low", "medium", "high"}}}},
 		}}
 	}
@@ -168,6 +168,9 @@ func TestProjectInteractionHTTP(t *testing.T) {
 	output(post("/api/settings", map[string]any{"profile": "budget", "profiles": map[string]any{
 		"budget": map[string]any{"models": []string{"codex:gpt-6.1-terra"}, "leadEffort": "low", "leadModel": "codex:gpt-6.1-terra", "cheapModel": "codex:gpt-6.1-terra"},
 	}}, 200), "settings", &configured)
+	if !configured.LoginFails {
+		t.Error("the page is not told that the app can't start by itself")
+	}
 	if configured.Profile != "budget" || configured.Profiles["budget"].CheapModel != "codex:gpt-6.1-terra" ||
 		configured.Profiles["budget"].LeadModel != "codex:gpt-6.1-terra" || configured.Profiles["budget"].LeadModelAuto ||
 		configured.Profiles["balanced"].LeadModel != "codex:catalog-default" || !configured.Profiles["balanced"].LeadModelAuto {
