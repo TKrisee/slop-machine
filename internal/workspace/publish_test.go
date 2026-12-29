@@ -39,7 +39,7 @@ func addOnline(t *testing.T, bare string, files gittest.Files) string {
 
 func publications(t *testing.T, m *Manager, p Project, tip string) []Publication {
 	t.Helper()
-	pubs, err := m.Publications(t.Context(), p, tip, "app/work")
+	pubs, err := m.Publications(t.Context(), p, tip, "app/work", "app/work")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +60,7 @@ func TestFinishedWorkGoesOnlineSubmodulesFirst(t *testing.T) {
 	}
 	for _, pub := range pubs {
 		for _, moved := range []bool{true, false} {
-			if got, err := m.Push(ctx, pub, "app/work"); err != nil || got != moved {
+			if got, err := m.Push(ctx, pub); err != nil || got != moved {
 				t.Fatalf("push %q: moved=%t %v", pub.Path, got, err)
 			}
 		}
@@ -84,7 +84,7 @@ func TestPushNeverReplacesOthersCommits(t *testing.T) {
 	other := addOnline(t, remotes[""], gittest.Files{"other.txt": "other\n"})
 	gittest.Git(t, remotes[""], "branch", "app/work", other)
 	pub := publications(t, m, p, integratePart(t, m, p, gittest.Files{"scene.txt": "scene\n"}))[0]
-	if _, err := m.Push(t.Context(), pub, "app/work"); err == nil || gittest.Git(t, remotes[""], "rev-parse", "app/work") != other {
+	if _, err := m.Push(t.Context(), pub); err == nil || gittest.Git(t, remotes[""], "rev-parse", "app/work") != other {
 		t.Fatalf("a branch of somebody else was moved: %v", err)
 	}
 }

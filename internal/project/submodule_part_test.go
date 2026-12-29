@@ -252,6 +252,12 @@ func TestTheProjectNeverRecordsASubmoduleThatIsNotOnline(t *testing.T) {
 		t.Fatal(err)
 	}
 	integrateFiles(t, engine.cfg.Workspaces, state.Repository, gittest.Files{"art/more.txt": "more\n", "audio/more.txt": "more\n"}, "art", "audio")
+	// Somebody adds to a submodule's branch, and the next milestone begins.
+	art, clone := filepath.Join(github.root, "example/art.git"), t.TempDir()
+	gittest.Git(t, clone, "clone", "--quiet", "--template=", "--branch="+gittest.Git(t, art, "for-each-ref", "--format=%(refname:short)", "refs/heads/slop-machine"), art, ".")
+	gittest.Commit(t, clone, gittest.Files{"theirs.txt": "theirs\n"})
+	gittest.Git(t, clone, "push", "--quiet", "origin", "HEAD")
+	state.BranchMode.Number++
 	github.checks = githubpr.ChecksPassed
 	engine.publish(t.Context(), state, func(step func() error) error { return step() })
 	for _, name := range []string{"art", "audio"} {

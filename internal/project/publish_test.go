@@ -535,6 +535,58 @@ func TestWhatIsAddedToTheAppsBranchComesIn(t *testing.T) {
 	}
 }
 
+// A pull request that isn't merged when its milestone ends is the next one's
+// too, with what others added to it: none stays open behind one that is merged.
+// Once it is in, the work has a branch of its own milestone again.
+func TestTheNextMilestoneGoesOnInAnOpenPullRequest(t *testing.T) {
+	t.Parallel()
+	p := newOnlineProject(t, onGitHub)
+	look := func() { p.engine.publish(t.Context(), p.state, func(step func() error) error { return step() }) }
+	p.github.checks = githubpr.ChecksPending
+	p.run(t)
+	branch, clone := gittest.Git(t, p.online, "for-each-ref", "--format=%(refname:short)", "refs/heads/slop-machine"), t.TempDir()
+	gittest.Git(t, clone, "clone", "--quiet", "--template=", "--branch="+branch, p.online, ".")
+	p.github.unchecked = gittest.Commit(t, clone, gittest.Files{"formatted.txt": "formatted\n"})
+	gittest.Git(t, clone, "push", "--quiet", "origin", "HEAD")
+	p.next(t)
+	p.run(t)
+	p.github.checks = githubpr.ChecksPassed
+	look()
+	for _, opened := range p.github.opened {
+		if opened.Head != branch {
+			t.Errorf("a pull request of %s was opened beside the one of %s", opened.Head, branch)
+		}
+	}
+	integrateFiles(t, p.engine.cfg.Workspaces, p.state.Repository, gittest.Files{"later.txt": "later\n"})
+	look()
+	if files := gittest.Git(t, p.online, "ls-tree", "--name-only", "main"); files != "README.md\nformatted.txt\nlater.txt\nm1.txt\nm2.txt" {
+		t.Errorf("main holds %q online:\n%s", files, p.chat(t))
+	}
+	if last := p.github.opened[len(p.github.opened)-1].Head; len(p.github.open) != 0 || !strings.HasPrefix(last, "slop-machine/milestone-2-") {
+		t.Errorf("the last pull request is of %s, and %+v is still open", last, p.github.open)
+	}
+}
+
+// The next milestone can wait for the customer's answer for days. What was
+// delivered before it is merged meanwhile.
+func TestADeliveredPullRequestIsMergedWhileTheNextMilestoneWaits(t *testing.T) {
+	t.Parallel()
+	p := newOnlineProject(t, onGitHub, "p-one")
+	p.github.checks = githubpr.ChecksPending
+	p.run(t)
+	p.next(t)
+	if err := p.engine.saveQuestions(t.Context(), p.state, []question{{Text: "Which colour?", Blocking: true, Parts: []string{p.state.Plan.Parts[0].ID}}}, "test"); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.engine.save(t.Context(), p.state); err != nil {
+		t.Fatal(err)
+	}
+	p.github.checks = githubpr.ChecksPassed
+	runEngine(t, p.engine)
+	p.engine.LookOnline()
+	p.waitOnline(t, "p-one.txt")
+}
+
 // Nothing goes on top of work that waits only for a permission.
 func TestWorkThatMayNotBeMergedStaysAsItIs(t *testing.T) {
 	t.Parallel()

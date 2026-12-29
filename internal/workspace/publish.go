@@ -25,6 +25,7 @@ var githubName = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,99}$`)
 type Publication struct {
 	Path, Remote string
 	Owner, Repo  string   // on GitHub only
+	Branch       string   // the app's own branch there
 	Upstream     string   // the remote branch it goes into
 	Commit       string   // the finished work
 	Main         string   // where the upstream is now
@@ -144,11 +145,13 @@ func (m *Manager) fetchLinks(ctx context.Context, p Project, commit string) erro
 
 // Publications says for the project, and before it for each submodule whose
 // recorded commit its upstream doesn't record, how the work at tip compares
-// with the upstream and the app's own branch online now.
-func (m *Manager) Publications(ctx context.Context, p Project, tip, branch string) ([]Publication, error) {
+// with the upstream and the app's own branch online now: branch in the project,
+// inModules in a submodule.
+func (m *Manager) Publications(ctx context.Context, p Project, tip, branch, inModules string) ([]Publication, error) {
 	own, err := m.Upstream(ctx, p)
 	if err == nil {
-		err = m.compare(ctx, p, &own, tip, branch)
+		own.Branch = branch
+		err = m.compare(ctx, p, &own, tip)
 	}
 	if err != nil || own.In || len(p.Submodules) == 0 {
 		return []Publication{own}, err
@@ -164,7 +167,8 @@ func (m *Manager) Publications(ctx context.Context, p Project, tip, branch strin
 		}
 		child, err := m.fetchUpstream(ctx, s.Repository)
 		if err == nil {
-			err = m.compare(ctx, s.Repository, &child, links[s.Path], branch)
+			child.Branch = inModules
+			err = m.compare(ctx, s.Repository, &child, links[s.Path])
 		}
 		if err != nil {
 			return nil, branchError(s.Path, err)
@@ -175,7 +179,7 @@ func (m *Manager) Publications(ctx context.Context, p Project, tip, branch strin
 	return append(out, own), nil
 }
 
-func (m *Manager) compare(ctx context.Context, p Project, pub *Publication, work, branch string) error {
+func (m *Manager) compare(ctx context.Context, p Project, pub *Publication, work string) error {
 	has := func(tip, commit string) bool { return m.isAncestor(ctx, pub.folder, commit, tip) }
 	pub.Commit, pub.Others, pub.In = work, []string{pub.Main}, has(pub.Main, work)
 	if pub.In {
@@ -185,7 +189,7 @@ func (m *Manager) compare(ctx context.Context, p Project, pub *Publication, work
 	if pub.New, err = m.Missing(ctx, p, work, pub.Main); err != nil {
 		return err
 	}
-	out, err := m.remote(ctx, pub.folder, "ls-remote", pub.Remote, "refs/heads/"+branch)
+	out, err := m.remote(ctx, pub.folder, "ls-remote", pub.Remote, "refs/heads/"+pub.Branch)
 	there, _, _ := strings.Cut(out, "\t")
 	if err != nil || there == "" || there == work || has(pub.Main, there) {
 		return err
@@ -194,7 +198,7 @@ func (m *Manager) compare(ctx context.Context, p Project, pub *Publication, work
 		pub.Pushed = there
 		return nil
 	}
-	added, err := m.fetch(ctx, *pub, branch)
+	added, err := m.fetch(ctx, *pub, pub.Branch)
 	if err == nil {
 		err = m.fetchLinks(ctx, p, added)
 	}
@@ -216,8 +220,8 @@ func (m *Manager) compare(ctx context.Context, p Project, pub *Publication, work
 // Push moves the branch on the remote forward to the work, and reports
 // whether it wasn't there yet. Git refuses a branch of that name that has
 // other commits.
-func (m *Manager) Push(ctx context.Context, pub Publication, branch string) (bool, error) {
-	out, err := m.remote(ctx, pub.folder, "push", "--porcelain", "--no-follow-tags", "--recurse-submodules=no", pub.Remote, pub.Commit+":refs/heads/"+branch)
+func (m *Manager) Push(ctx context.Context, pub Publication) (bool, error) {
+	out, err := m.remote(ctx, pub.folder, "push", "--porcelain", "--no-follow-tags", "--recurse-submodules=no", pub.Remote, pub.Commit+":refs/heads/"+pub.Branch)
 	return !strings.Contains(out, "\n=\t"), branchError(pub.Path, err)
 }
 

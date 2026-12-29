@@ -568,7 +568,7 @@ func (e *Engine) Run(stop context.Context) (runErr error) {
 				}
 				if !failed[state.ProjectID] && runnable {
 					start(key, state.ProjectID, true, func(jobCtx context.Context) error { return e.execute(jobCtx, state) })
-				} else if state.online() && state.BranchMode.Left && !state.onHold() {
+				} else if mode := state.BranchMode; mode != nil && mode.Enabled && mode.Left && !state.onHold() { // also while the next milestone waits to begin
 					if at := e.publishesAt(state); at.After(now) {
 						wakeAt(at)
 						continue

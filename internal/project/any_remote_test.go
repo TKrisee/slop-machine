@@ -214,8 +214,8 @@ func TestPushingToAnyGitHostNeedsNoGitHub(t *testing.T) {
 	p.next(t)
 	p.run(t)
 	expectDelivered(t, p.folder, "m1.txt", "m2.txt")
-	if gittest.Git(t, p.online, "rev-parse", "slop-machine/milestone-2-"+branch[len(branch)-6:]+"^") != first {
-		t.Fatal("the second milestone doesn't build on the first one")
+	if gittest.Git(t, p.online, "rev-parse", branch+"^") != first || gittest.Git(t, p.online, "for-each-ref", "--format=%(refname:short)", "refs/heads/slop-machine") != branch {
+		t.Fatal("the second milestone doesn't go on where the first one waits for the customer")
 	}
 	if gittest.Git(t, p.online, "rev-parse", "main") != before {
 		t.Fatal("the app moved main itself")
