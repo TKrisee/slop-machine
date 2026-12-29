@@ -86,7 +86,7 @@ func (s *Store) AttachmentPath(projectID string, a Attachment) string {
 }
 
 // AttachmentContent reads a file from the database, or from where
-// MoveAttachment put it.
+// GiveAttachment put it.
 func (s *Store) AttachmentContent(ctx context.Context, id string) (Attachment, []byte, error) {
 	var a Attachment
 	var data []byte
@@ -103,9 +103,19 @@ WHERE a.id=? AND (m.id IS NULL OR NOT m.deleted)`, id).
 	return a, data, recordError(err)
 }
 
-// MoveAttachment moves a file's content out of the database to
-// AttachmentPath, for the project's agents to open, so that it is stored once.
-func (s *Store) MoveAttachment(ctx context.Context, projectID string, a Attachment) error {
+// CopyAttachment puts a file from another chat into this one, for a message there.
+func (s *Store) CopyAttachment(ctx context.Context, channel, id string) (Attachment, error) {
+	a, data, err := s.AttachmentContent(ctx, id)
+	if err != nil {
+		return a, err
+	}
+	return s.SaveAttachment(ctx, channel, a.Name, a.MIME, a.Kind, data)
+}
+
+// GiveAttachment puts a file's content at AttachmentPath, for the project's
+// agents to open. When it came with a message in the project's own chat it
+// leaves the database, so that it is stored once.
+func (s *Store) GiveAttachment(ctx context.Context, projectID string, a Attachment) error {
 	s.filesMu.Lock()
 	defer s.filesMu.Unlock()
 	var data []byte
@@ -128,7 +138,7 @@ func (s *Store) MoveAttachment(ctx context.Context, projectID string, a Attachme
 		return errors.Join(err, os.Remove(half))
 	}
 	if err = os.Rename(half, path); err == nil {
-		_, err = s.db.ExecContext(ctx, "UPDATE attachments SET data=x'' WHERE id=?", a.ID)
+		_, err = s.db.ExecContext(ctx, "UPDATE attachments SET data=x'' WHERE id=? AND channel_id IN (SELECT id FROM channels WHERE project_id=?)", a.ID, projectID)
 	}
 	return err
 }

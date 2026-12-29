@@ -266,20 +266,16 @@ func (e *Engine) askLead(ctx context.Context, channel runner.Channel, s *project
 	}
 	ctx, clear := e.activity(ctx, "Lead", "Lead is "+strings.ToLower(doing), s.ChannelID)
 	defer clear()
-	servers, err := e.cfg.Store.MCPPermissionServers(ctx, s.ProjectID)
-	if err != nil {
-		return err
-	}
-	prompt += connectorPlanningNote(servers) + e.personalSkillPlanningNote()
-	access, err := e.cfg.Store.ProjectWorkspace(ctx, s.ProjectID)
-	if err != nil {
+	connectors, connectorsErr := e.connectorNote(ctx, s.ProjectID, "lead", "worker")
+	access, accessErr := e.cfg.Store.ProjectWorkspace(ctx, s.ProjectID)
+	if err := errors.Join(connectorsErr, accessErr); err != nil {
 		return err
 	}
 	chat, err := e.leadChat(ctx, s, at)
 	if err != nil {
 		return err
 	}
-	prompt += chat
+	prompt += connectors + e.personalSkillPlanningNote() + chat
 	prompt += fmt.Sprintf("\nWhat the project's workers may use: outside_sandbox=%t, home_folder=%t, full_access=%t.", access.Access.Programs(), access.Access >= store.AccessHigh, access.Access == store.AccessFull)
 	ask := func(current runner.Channel) error {
 		if err := e.leadProgress(ctx, s, "running", doing, current); err != nil {

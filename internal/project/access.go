@@ -46,20 +46,19 @@ func connectorOff(server store.MCPPermissionServer, role string) bool {
 	return server.Roles.Of(role) == store.MCPOff
 }
 
-func connectorPlanningNote(servers []store.MCPPermissionServer) string {
-	var offers []connectorNeed
+// connectorNote says which of the customer's connectors are off, by role.
+func (e *Engine) connectorNote(ctx context.Context, projectID string, roles ...string) (string, error) {
+	servers, err := e.cfg.Store.MCPPermissionServers(ctx, projectID)
+	off := map[string][]string{}
 	for _, server := range servers {
-		for _, role := range []string{"lead", "worker"} {
+		for _, role := range roles {
 			if connectorOff(server, role) {
-				offers = append(offers, connectorNeed{Server: server.Name, Role: role})
+				off[role] = append(off[role], server.Name)
 			}
 		}
 	}
-	if len(offers) == 0 {
-		return "\nNo disabled project connectors are offered for a plan need."
-	}
-	data, _ := json.Marshal(offers)
-	return "\nConfigured project connectors currently off, by exact name and role: " + string(data)
+	data, _ := json.Marshal(off)
+	return "\nThe customer's connectors that are off in this project, by role and exact name: " + string(data), err
 }
 
 // partAccess returns the first need of the part that is off. The highest access

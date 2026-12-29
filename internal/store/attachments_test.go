@@ -57,7 +57,7 @@ func TestAFileOfTheChatIsStoredOnce(t *testing.T) {
 		at := st.AttachmentPath(project.ID, saved)
 		for _, moved := range []bool{false, true, true} {
 			if moved {
-				if err := st.MoveAttachment(ctx, project.ID, saved); err != nil {
+				if err := st.GiveAttachment(ctx, project.ID, saved); err != nil {
 					t.Fatal(err)
 				}
 			}

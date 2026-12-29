@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/TKrisee/slop-machine/internal/bench"
-	"github.com/TKrisee/slop-machine/internal/platform"
 	"github.com/TKrisee/slop-machine/internal/store"
 	"github.com/TKrisee/slop-machine/internal/workspace"
 )
@@ -220,14 +219,11 @@ func sameRepository(states map[string]*projectState, repo workspace.Project) *pr
 func (e *Engine) forwardIntake(ctx context.Context, message store.Message, n int, state *projectState, request store.Message) error {
 	var ids []string
 	for _, file := range request.Attachments {
-		_, data, err := e.cfg.Store.AttachmentContent(ctx, file.ID)
+		copied, err := e.cfg.Store.CopyAttachment(ctx, state.ChannelID, file.ID)
 		if err != nil {
 			return err
 		}
-		if file, err = e.cfg.Store.SaveAttachment(ctx, state.ChannelID, file.Name, file.MIME, file.Kind, data); err != nil {
-			return err
-		}
-		ids = append(ids, file.ID)
+		ids = append(ids, copied.ID)
 	}
 	_, err := e.cfg.Store.Send(ctx, store.SendInput{ClientID: fmt.Sprintf("shop-forward-%s-%d", safeID(message.ID), n), ChannelID: state.ChannelID, Text: request.Text, Skill: request.Skill, AttachmentIDs: ids})
 	return err
@@ -299,16 +295,7 @@ func (e *Engine) openProject(ctx context.Context, message store.Message, out des
 	if err != nil {
 		return err
 	}
-	// The request stays in the Shop with its files, and the project has its own.
-	for _, file := range files {
-		_, data, err := e.cfg.Store.AttachmentContent(ctx, file.ID)
-		if path := e.cfg.Store.AttachmentPath(project.ID, file); err == nil {
-			err = errors.Join(os.MkdirAll(filepath.Dir(path), 0o700), platform.Replace(path, data))
-		}
-		if err != nil {
-			slog.Warn("Agents can't open a file of the request", "file", file.Name, "error", err)
-		}
-	}
+	e.keepFiles(ctx, project.ID, files) // the request stays in the Shop with its own
 	return nil
 }
 

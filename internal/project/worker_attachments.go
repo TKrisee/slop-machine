@@ -34,7 +34,7 @@ func (e *Engine) attachedTo(projectID string, files []store.Attachment) string {
 // keepFiles puts the files where attachedTo says they are.
 func (e *Engine) keepFiles(ctx context.Context, projectID string, files []store.Attachment) {
 	for _, file := range files {
-		if err := e.cfg.Store.MoveAttachment(ctx, projectID, file); err != nil {
+		if err := e.cfg.Store.GiveAttachment(ctx, projectID, file); err != nil {
 			slog.Warn("Agents can't open a file from the chat", "file", file.Name, "error", err)
 		}
 	}
