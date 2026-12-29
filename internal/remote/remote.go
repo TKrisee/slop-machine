@@ -585,34 +585,45 @@ func (c *Computers) watch() {
 		case <-c.ctx.Done():
 			return
 		case <-ticker.C:
-		}
-		main, helper := c.ends()
-		if main != nil {
-			main.Renew()
-		}
-		if main != nil && len(main.Clients()) != 0 || helper != nil {
-			c.measure()
-			c.update()
-		}
-		if helper != nil {
-			helper.client.Renew()
-			helper.tellAbout()
-		}
-		c.mu.Lock()
-		over := c.adding != nil && time.Now().After(c.adding.Until)
-		c.mu.Unlock()
-		if over {
-			c.StopAdding()
+			c.look()
 		}
 	}
 }
 
-// measure looks how much this computer has to do, and who works on what.
+// look is what the app does for its computers every few seconds, also when this
+// is the only one: the page shows how busy it is.
+func (c *Computers) look() {
+	main, helper := c.ends()
+	if main != nil {
+		main.Renew()
+	}
+	c.measure()
+	c.update()
+	if helper != nil {
+		helper.client.Renew()
+		helper.tellAbout()
+	}
+	c.mu.Lock()
+	over := c.adding != nil && time.Now().After(c.adding.Until)
+	c.mu.Unlock()
+	if over {
+		c.StopAdding()
+	}
+}
+
+// measure looks how much this computer has to do, and who works on what. How
+// fast it is takes a while to find out, and without others once is enough.
 func (c *Computers) measure() {
 	used, err := cpu.Percent(0, false) // since the last time
 	memory, memoryErr := mem.VirtualMemory()
 	work, workErr := c.store.AtWork(c.ctx)
-	speed := bench.CoreSpeed()
+	main, helper := c.ends()
+	c.mu.Lock()
+	speed := c.speed
+	c.mu.Unlock()
+	if speed == 0 || helper != nil || main != nil && len(main.Clients()) != 0 {
+		speed = max(speed, bench.CoreSpeed())
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if workErr == nil {
@@ -624,6 +635,6 @@ func (c *Computers) measure() {
 	}
 	free := float64(memory.Available) / float64(memory.Total)
 	c.busy = store.Busy{Processor: int(used[0] + 0.5), Memory: int(100*(1-free) + 0.5), Small: bench.Small(memory.Total)}
-	c.speed = max(c.speed, speed)
+	c.speed = speed
 	c.room = bench.Room((1-used[0]/100)*float64(runtime.NumCPU()), c.speed, float64(memory.Available))
 }

@@ -1554,6 +1554,21 @@ func (o *office) stranger(methods map[string]link.Handler) (*link.Client, *link.
 	return client, <-conversation
 }
 
+// The page of a computer that works alone doesn't go on showing how busy it was
+// when the app started.
+func TestAComputerWorkingAloneShowsHowBusyItIs(t *testing.T) {
+	c := newComputer(t)
+	c.mu.Lock()
+	c.busy = store.Busy{Processor: 1000, Memory: 1000}
+	c.mu.Unlock()
+	changed := c.Changed()
+	c.look()
+	<-changed
+	if busy := c.View().Computers[0].Busy; busy.Processor > 100 || busy.Memory > 100 {
+		t.Errorf("%+v", busy)
+	}
+}
+
 func TestAComputerThatCantBegin(t *testing.T) {
 	t.Parallel()
 	o := newOffice(t)
