@@ -15,7 +15,7 @@ description: "Apply when writing a part's check command. One shell command, exit
 - **Pick a timeout that fits:** most part checks are 60–300 s.
 
 ## Never
-- A check that can't fail: `true`, `echo ok`, `ls`, `exit 0`, a test file with no assertions.
+- A check that can't fail: `true`, `echo ok`, `ls`, `exit 0`, a test file with no assertions. Only a part that changes nothing in the project, because it just finds something out for the customer, has `true`: there is nothing to check.
 - A check that needs an outside service, a browser window, a GPU, the operator's accounts or files outside the worktree.
 - A check that passes because the test was skipped or deleted.
 
