@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"crypto/rand"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -42,38 +41,36 @@ func (n *accessNeed) Error() string {
 	return strings.TrimSpace(fmt.Sprintf("the work needs access: %s %s %s", n.access, cmp.Or(n.program, n.server), n.role))
 }
 
-func connectorOff(server store.MCPPermissionServer, role string) bool {
-	return server.Roles.Of(role) == store.MCPOff
-}
-
-// connectorNote says which of the customer's connectors are off, by role.
-func (e *Engine) connectorNote(ctx context.Context, projectID string, roles ...string) (string, error) {
+// connectorsOff are the customer's connectors that an agent doesn't have, by role:
+// they are off, or it works on another computer that they aren't set up on.
+func (e *Engine) connectorsOff(ctx context.Context, projectID, on string, roles ...string) (map[string][]string, error) {
 	servers, err := e.cfg.Store.MCPPermissionServers(ctx, projectID)
+	there, _ := e.computer(on)
 	off := map[string][]string{}
 	for _, server := range servers {
 		for _, role := range roles {
-			if connectorOff(server, role) {
+			if (server.Roles.Of(role) == store.MCPOff || on != "" && !server.Web) && !slices.Contains(there.Servers, server.Name) {
 				off[role] = append(off[role], server.Name)
 			}
 		}
 	}
-	data, _ := json.Marshal(off)
-	return "\nThe customer's connectors that are off in this project, by role and exact name: " + string(data), err
+	return off, err
 }
 
 // partAccess returns the first need of the part that is off. The highest access
 // level comes first (their names sort that way), because it includes the others:
 // one card is enough. For a part on another computer, which was chosen because it
-// has the rest, only the yes to a program and the Lead's connections count.
+// has the rest, only the yes to a program and to a connection count.
 func (e *Engine) partAccess(ctx context.Context, s *projectState, part partSpec, on string) error {
 	var needs []*accessNeed
+	there, _ := e.computer(on)
 	for _, need := range part.AccessNeeds {
 		if need.Program == "" && on == "" || need.Program != "" && e.cfg.Programs.Missing(ctx, need.Program) {
 			needs = append(needs, &accessNeed{access: need.Access, what: need.What, program: need.Program})
 		}
 	}
 	for _, need := range part.Needs {
-		if on == "" || need.Role == "lead" {
+		if need.Role == "lead" || !slices.Contains(there.Servers, need.Server) { // one that is set up there needs no yes
 			needs = append(needs, &accessNeed{access: "mcp", server: need.Server, role: need.Role})
 		}
 	}
@@ -136,7 +133,7 @@ func (e *Engine) accessWait(ctx context.Context, s *projectState, need *accessNe
 			return nil, err
 		}
 		index := slices.IndexFunc(servers, func(server store.MCPPermissionServer) bool {
-			return (server.Name == need.server || server.ID == need.server) && connectorOff(server, need.role)
+			return (server.Name == need.server || server.ID == need.server) && server.Roles.Of(need.role) == store.MCPOff
 		})
 		if index < 0 {
 			return nil, nil

@@ -95,14 +95,15 @@ func (e *Engine) computers() []bench.Computer {
 }
 
 // ownRules fills in what the project's workers may use on the main computer, and
-// its web servers on the others, where they win over one of the same name.
+// its web servers on the others, where they win over one of the same name. One
+// that is off counts too, because a card asks for it (partAccess).
 func (e *Engine) ownRules(ctx context.Context, projectID string, list []bench.Computer) error {
 	own, err := e.cfg.Store.ProjectWorkspace(ctx, projectID)
 	servers, serversErr := e.cfg.Store.MCPPermissionServers(ctx, projectID)
 	list[0].Access, list[0].Servers = own.Access, nil
 	for _, server := range servers {
 		for i, c := range list {
-			if server.Roles.Worker != store.MCPOff && (i == 0 || server.Web) {
+			if i == 0 || server.Web {
 				list[i].Servers = append(slices.DeleteFunc(slices.Clone(c.Servers), func(own string) bool { return strings.EqualFold(own, server.Name) }), server.Name)
 			}
 		}
@@ -368,6 +369,13 @@ func (s *projectState) alsoNeeds(part string, need *accessNeed) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	i := slices.IndexFunc(s.Plan.Parts, func(planned partSpec) bool { return planned.ID == part })
+	if server := (connectorNeed{need.server, need.role}); need.access == "mcp" {
+		added := i >= 0 && !slices.Contains(s.Plan.Parts[i].Needs, server)
+		if added {
+			s.Plan.Parts[i].Needs = append(slices.Clone(s.Plan.Parts[i].Needs), server)
+		}
+		return added
+	}
 	also := accessRequest{Access: need.access, What: need.what, Program: need.program}
 	if i < 0 || (also.Access == "program") != (also.Program != "") || slices.ContainsFunc(s.Plan.Parts[i].AccessNeeds, func(known accessRequest) bool { return known.Access == also.Access && known.Program == also.Program }) {
 		return false
@@ -387,7 +395,15 @@ func (e *Engine) notThere(ctx context.Context, s *projectState, item *startedPar
 		return true, errors.Join(e.save(ctx, s), e.partProgress(ctx, s, r.part, "queued", "", r.tree, r.provider, r.model))
 	}
 	var need *accessNeed
-	card := errors.As(err, &need) && (need.access == "mcp" || need.program != "" && e.cfg.Programs.Missing(ctx, need.program))
+	card := errors.As(err, &need) && need.program != "" && e.cfg.Programs.Missing(ctx, need.program)
+	if need != nil && need.access == "mcp" { // one that is on may only be missing on that computer
+		wait, err := e.accessWait(ctx, s, need)
+		if err != nil {
+			return false, err
+		}
+		card = wait != nil
+		s.alsoNeeds(r.part.ID, need)
+	}
 	// The app installs a program where the part is. The yes to one that was
 	// known may just have come.
 	if need != nil && need.program != "" && (s.alsoNeeds(r.part.ID, need) || r.workerName == "") && !card {

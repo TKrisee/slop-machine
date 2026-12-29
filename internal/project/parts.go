@@ -180,8 +180,8 @@ func (e *Engine) runPart(ctx context.Context, s *projectState, part partSpec, be
 	tree, resumed := begins.tree, begins.resumed
 	result.part, result.tree = part, tree
 	at, err := e.benchOf(tree)
-	if err != nil {
-		result.err = err
+	off, offErr := e.connectorsOff(ctx, s.ProjectID, tree.On, "worker")
+	if result.err = errors.Join(err, offErr); result.err != nil {
 		return
 	}
 	if result.err = e.partAccess(ctx, s, part, tree.On); result.err != nil {
@@ -270,7 +270,7 @@ func (e *Engine) runPart(ctx context.Context, s *projectState, part partSpec, be
 			if err != nil {
 				return err
 			}
-			brief := workerPartInput(packet, tree.Path, s.needs(part), part) + workerSubmoduleContext(tree, part) + "\n" + chat
+			brief := workerPartInput(packet, tree.Path, s.needs(part), part) + workerSubmoduleContext(tree, part) + fmt.Sprintf("\nConnectors of the customer's that you don't have yet and can ask for, by exact name (blocked, with access mcp): %q\n", off["worker"]) + chat
 			if siblings := tree.SiblingFolders(); len(siblings) != 0 {
 				brief += "\nRead-only sibling checkouts at frozen integration tips:\n" + strings.Join(siblings, "\n")
 			}
@@ -281,7 +281,7 @@ func (e *Engine) runPart(ctx context.Context, s *projectState, part partSpec, be
 				brief += "\nThe last report on it, which may be older than some of what is in the folder: " + last
 			}
 			if moved {
-				brief += "\nThis part was begun in another folder, maybe on another computer. What Git doesn't keep isn't here: do again what this part needs of it, such as installed packages and files for the customer."
+				brief += "\nThis part was begun in another folder, maybe on another computer. A program or connector that was missing there may be here, so look yourself. What Git doesn't keep isn't here: do again what this part needs of it, such as installed packages and files for the customer."
 			}
 			input, briefed = strings.TrimSpace(brief+part.waited+"\n"+input), true
 		}
@@ -294,7 +294,7 @@ func (e *Engine) runPart(ctx context.Context, s *projectState, part partSpec, be
 			check = fmt.Sprintf("call the project tool run_check with the command that proves on this computer what the planned check proves, which is `%s`,", part.Check.Command)
 		}
 		input += rules + "\nAfter your final edit, " + check + " and wait for its result. Do not separately run the planned check in a shell. Only report completion after the tool confirms success."
-		if err := e.askValid(turnCtx, channel, s, "WorkerReport", input, &report, func() error { return e.validateReport(turnCtx, report, untried) }); err != nil {
+		if err := e.askValid(turnCtx, channel, s, "WorkerReport", input, &report, func() error { return e.validateReport(turnCtx, report, off["worker"], untried) }); err != nil {
 			return err
 		}
 		s.known(part.ID, func(f *partFacts) { f.lost, f.moved = 0, false })
@@ -314,7 +314,7 @@ func (e *Engine) runPart(ctx context.Context, s *projectState, part partSpec, be
 			result.awaits, result.turn = report.Blocker.WaitsFor, report.Blocker.TurnHere && report.Blocker.Access == ""
 			err := fmt.Errorf("%w: %s", errBlocked, report.Summary)
 			if need := report.Blocker; need.Access != "" {
-				err = errors.Join(err, &accessNeed{access: need.Access, what: cmp.Or(need.What, need.Program), program: need.Program})
+				err = errors.Join(err, &accessNeed{access: need.Access, what: cmp.Or(need.What, need.Program, need.Server), program: need.Program, server: need.Server, role: "worker"})
 			}
 			return err
 		}

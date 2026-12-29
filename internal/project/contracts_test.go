@@ -79,6 +79,18 @@ func TestTheLeadHearsThatACheckIsTooLong(t *testing.T) {
 	}
 }
 
+// A card can only ask for a connection that there is, and that the worker
+// doesn't have already.
+func TestAWorkerAsksForAConnectionByItsName(t *testing.T) {
+	t.Parallel()
+	for server, fits := range map[string]bool{"board": true, "Board": false, "": false} {
+		report := workerReport{Status: "blocked", Blocker: blocker{Access: "mcp", Server: server}}
+		if err := (&Engine{}).validateReport(t.Context(), report, []string{"board"}, func() error { return nil }); (err == nil) != fits {
+			t.Errorf("%q: %v", server, err)
+		}
+	}
+}
+
 func TestAPartStartsAgainWithTheOneItBuildsOn(t *testing.T) {
 	t.Parallel()
 	previous, target := initialPlan()

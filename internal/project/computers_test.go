@@ -1153,7 +1153,11 @@ func TestARevisedPartForgetsWhereItFailed(t *testing.T) {
 	next.Parts = slices.Clone(next.Parts)
 	next.Changes = planChanges{Keep: []string{"p-two"}, Cancel: []string{"p-one"}}
 	s.alsoNeeds("p-two", &accessNeed{access: "program", program: "godot"})
+	s.alsoNeeds("p-two", &accessNeed{access: "mcp", server: "board", role: "worker"})
 	applyRevision(s, next)
+	if needs := s.Plan.part("p-two").Needs; !slices.Equal(needs, []connectorNeed{{"board", "worker"}}) {
+		t.Fatalf("it needs %+v", needs)
+	}
 	if needs := s.Plan.part("p-two").AccessNeeds; len(needs) != 1 || needs[0].Program != "godot" {
 		t.Fatalf("it needs %+v", needs)
 	}
@@ -1337,6 +1341,94 @@ func TestAWorkerFindsAProgramMissing(t *testing.T) {
 	}
 }
 
+// A worker can find out that it needs a connection of the customer's that it
+// doesn't have. One that is off is asked for, and one that only another computer
+// has takes the part there. The worker goes on with what it had.
+func TestAWorkerFindsAConnectionMissing(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		server      store.MCPEdit
+		planned     bool   // the Lead named it
+		on          bool   // for the project's workers already
+		chosen      string // the computer that the operator chose for the project
+		there, then bool   // where it is before and after
+	}{
+		"off":                           {server: store.MCPEdit{Command: "board-tool"}, chosen: store.MainComputer},
+		"off, on another computer":      {server: store.MCPEdit{URL: "https://board.example.com"}, there: true, then: true},
+		"off, planned for it":           {server: store.MCPEdit{URL: "https://board.example.com"}, planned: true, chosen: "pc", there: true, then: true},
+		"only the main computer has it": {server: store.MCPEdit{Command: "board-tool"}, on: true, there: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			turns, asked := make(chan at, 4), false
+			p, _ := sharedParts(t, 1, func(_ context.Context, w at) (*workerReport, error) {
+				turns <- w
+				if w.id != "p-film" || asked {
+					return nil, nil
+				}
+				asked = true
+				gittest.Write(t, w.folder, "half.txt", "half")
+				if c.planned {
+					return nil, nil
+				}
+				if !strings.Contains(w.input, `(blocked, with access mcp): ["board"]`) {
+					t.Errorf("the worker doesn't read what isn't there for it: %s", w.input)
+				}
+				return &workerReport{Status: "blocked", Summary: "Half of it.", Blocker: blocker{Access: "mcp", Server: "board"}}, nil
+			}, "p-film", "p-end after p-film")
+			if _, err := p.db.SaveMCPServers(t.Context(), "", map[string]store.MCPEdit{"board": c.server}); err != nil {
+				t.Fatal(err)
+			}
+			if c.on {
+				servers, err := p.db.MCPPermissionServers(t.Context(), p.state.ProjectID)
+				if err != nil || len(servers) != 1 {
+					t.Fatalf("%d servers, %v", len(servers), err)
+				}
+				if _, err := p.db.UpdateProjectSettings(t.Context(), p.state.ProjectID, nil, map[string]store.MCPRoles{servers[0].ID: {Worker: store.MCPAll}}, nil, nil); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := p.db.UpdateSettingsWithCatalog(t.Context(), store.SettingsPatch{ProjectComputers: map[string]string{p.state.ProjectID: c.chosen}}, nil); err != nil {
+				t.Fatal(err)
+			}
+			var before at
+			if c.planned {
+				p.state.Plan.Parts[0].Needs = []connectorNeed{{Server: "board", Role: "worker"}}
+				if err := p.engine.save(t.Context(), p.state); err != nil {
+					t.Fatal(err)
+				}
+			}
+			runEngine(t, p.engine)
+			if !c.planned {
+				before = next(t, turns)
+			}
+			if !c.on {
+				waitFor(t, "the card", func() bool {
+					wait := loadState(t, p.engine, p.state.ChannelID).Wait
+					return wait.asks() && wait.CardID != "" && wait.Payload.Question == "This project needs your connection to board. Allow it?"
+				})
+				replyOnCard(t, p.engine, openCard(t, p.engine, p.state.ChannelID), "", "allow_permission")
+				p.engine.Wake()
+			}
+			after, end := next(t, turns), next(t, turns)
+			if c.planned {
+				before = after
+			}
+			if before.there != c.there || after.there != c.then || (after.folder == before.folder) != (c.there == c.then) {
+				t.Fatalf("it began in %s and went on in %s", before.folder, after.folder)
+			}
+			news := map[bool]string{false: "Allow it?”. It is: Allow", true: "missing there may be here"}[c.on]
+			if strings.Contains(after.input, `["board"]`) || !strings.Contains(after.input, news) {
+				t.Fatalf("the worker doesn't read that it is there now: %s", after.input)
+			}
+			delivered(t, p)
+			if body, err := os.ReadFile(filepath.Join(p.folder, "half.txt")); err != nil || string(body) != "half" || end.id != "p-end" || len(turns) != 0 {
+				t.Fatalf("what it had done before: %q, %v, and %d more turns after %s", body, err, len(turns), end.id)
+			}
+		})
+	}
+}
+
 // When no other computer can take the part, the Lead hears why this one can't.
 func TestTheLeadHearsWhyAProgramIsMissing(t *testing.T) {
 	t.Parallel()
@@ -1489,8 +1581,8 @@ func TestAProjectIsTriedOnAnotherComputer(t *testing.T) {
 }
 
 // The main computer calls a project's web servers for agents anywhere, so a
-// part that needs one can go to any computer. A server that is a program runs
-// where it is set up.
+// part that needs one can go to any computer, where a card asks for one that is
+// off. A server that is a program runs where it is set up.
 func TestAProjectsWebServersCountOnEveryComputer(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -1512,7 +1604,7 @@ func TestAProjectsWebServersCountOnEveryComputer(t *testing.T) {
 	if _, err := p.db.UpdateProjectSettings(ctx, p.state.ProjectID, nil, roles, nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	for server, there := range map[string]bool{"docs": true, "design": true, "Design": false, "plans": false, "editor": false} {
+	for server, there := range map[string]bool{"docs": true, "design": true, "Design": false, "plans": true, "editor": false} {
 		c, err := p.engine.chooseFor(ctx, p.state.ProjectID, bench.Demand{Servers: []string{server}, Not: map[string]string{store.MainComputer: "no server"}}, nil, false)
 		if err != nil || (c.ID == "pc") != there {
 			t.Errorf("a part that needs %s went to %q: %v %q", server, c.ID, err, c.Why)
@@ -1520,7 +1612,7 @@ func TestAProjectsWebServersCountOnEveryComputer(t *testing.T) {
 	}
 	settings, err := p.db.Settings(ctx)
 	views, viewsErr := p.engine.computerViews(ctx, p.state, settings)
-	if err := errors.Join(err, viewsErr); err != nil || len(views) != 2 || !slices.Equal(views[1].Connections, []string{"design", "docs"}) {
+	if err := errors.Join(err, viewsErr); err != nil || len(views) != 2 || !slices.Equal(views[1].Connections, []string{"design", "docs", "plans"}) {
 		t.Errorf("the Lead reads %+v %v", views, err)
 	}
 	// Only what is set up there says something about that computer.

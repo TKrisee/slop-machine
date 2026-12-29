@@ -2,6 +2,7 @@ package project
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -212,7 +213,8 @@ func applyRevision(s *projectState, next plan) {
 	// it needs now (prepareWavePart, bringIn).
 	for i, part := range next.Parts {
 		if slices.Contains(next.Changes.Keep, part.ID) { // they may have changed while the Lead wrote
-			next.Parts[i].AccessNeeds = s.Plan.part(part.ID).AccessNeeds
+			was := s.Plan.part(part.ID)
+			next.Parts[i].AccessNeeds, next.Parts[i].Needs = was.AccessNeeds, was.Needs
 		}
 		tree, unfinished := s.Attempts[part.ID]
 		if !unfinished {
@@ -266,16 +268,17 @@ func (e *Engine) askLead(ctx context.Context, channel runner.Channel, s *project
 	}
 	ctx, clear := e.activity(ctx, "Lead", "Lead is "+strings.ToLower(doing), s.ChannelID)
 	defer clear()
-	connectors, connectorsErr := e.connectorNote(ctx, s.ProjectID, "lead", "worker")
+	off, offErr := e.connectorsOff(ctx, s.ProjectID, "", "lead", "worker")
 	access, accessErr := e.cfg.Store.ProjectWorkspace(ctx, s.ProjectID)
-	if err := errors.Join(connectorsErr, accessErr); err != nil {
+	if err := errors.Join(offErr, accessErr); err != nil {
 		return err
 	}
 	chat, err := e.leadChat(ctx, s, at)
 	if err != nil {
 		return err
 	}
-	prompt += connectors + e.personalSkillPlanningNote() + chat
+	connectors, _ := json.Marshal(off)
+	prompt += "\nThe customer's connectors that are off in this project, by role and exact name: " + string(connectors) + e.personalSkillPlanningNote() + chat
 	prompt += fmt.Sprintf("\nWhat the project's workers may use: outside_sandbox=%t, home_folder=%t, full_access=%t.", access.Access.Programs(), access.Access >= store.AccessHigh, access.Access == store.AccessFull)
 	ask := func(current runner.Channel) error {
 		if err := e.leadProgress(ctx, s, "running", doing, current); err != nil {

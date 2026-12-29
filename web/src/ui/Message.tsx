@@ -7,6 +7,7 @@ import type { Message as M, Card, ChannelKind, Engine, Project } from '../contra
 import { bytes, fmt, partLabel, partPill, time } from './format';
 import { Markdown, isBlock } from './Markdown';
 import { answeredByYou, changedFiles, grantCard, startLines } from './cards';
+import { SetupSteps } from './SetupSteps';
 import { withDay } from './when';
 
 const avClass = (k: M['author']['kind']) => k === 'operator' ? 'op' : k === 'lead' ? 'lead' : k === 'intake' ? 'in' : k === 'worker' ? 'w' : 'sysav';
@@ -77,8 +78,8 @@ function StartCardView({ c, start, project, onChannel, onAnswer, onChooseFolder,
   </div>;
 }
 
-function CardView({ c, onChannel, onAnswer, onChooseFolder, onOpenPart, onLaunch, received, project, notOnline }: {
-  received?: string; project?: Project; notOnline?: string;
+function CardView({ c, engine, onChannel, onAnswer, onChooseFolder, onOpenPart, onLaunch, received, project, notOnline }: {
+  engine: Engine; received?: string; project?: Project; notOnline?: string;
   c: Card; onChannel: (s: string) => void; onAnswer: (optionId?: string) => void | Promise<unknown>; onChooseFolder?: () => void;
   onOpenPart?: (id: string) => (() => void) | undefined; onLaunch?: () => void;
 }) {
@@ -107,7 +108,7 @@ function CardView({ c, onChannel, onAnswer, onChooseFolder, onOpenPart, onLaunch
           : c.assumption && <p>{!c.blocking && 'Until you answer, I go on with this: '}{fmt(c.assumption, onChannel)}</p>}
         {c.permission?.about && <p class="muted">{c.permission.about}</p>}
         {c.permission?.arguments && <pre class="call-arguments">{c.permission.arguments}</pre>}
-        {!c.answered && c.setup && <ol>{c.setup.map(step => <li key={step.text} class={step.done ? 'done' : ''}>{fmt(step.text, onChannel)}{step.done && <b> ✓ Done</b>}</li>)}</ol>}
+        {!c.answered && c.setup && <SetupSteps steps={c.setup} engine={engine} project={project} onChannel={onChannel} />}
         {!c.answered && explained && <ul>{c.options?.map(o => <li key={o.id}><b>{o.label}:</b> {fmt(o.detail, onChannel)}</li>)}</ul>}
         {c.answered
           ? <div class="note" style="margin-top:8px">{answeredByYou(c) && '✓ '}{fmt(c.answered, onChannel)}</div>
@@ -168,6 +169,7 @@ export interface MessageActions extends ReturnType<typeof messageActions> {
 /** The actions every message list offers: answer, react, edit, delete, pin, mark unread and open attachments. Failures go to onError. */
 export function messageActions(engine: Engine, markUnread: (m: M) => Promise<void>, openAttachment: (m: M, index: number) => void, onError: (error: unknown) => void) {
   return {
+    engine,
     onAnswer: (m: M, optionId: string) => engine.answer(m.id, undefined, optionId).catch(error => { onError(error); throw error; }), // the card restores its buttons
     onReact: (m: M, emoji: string, on: boolean) => void engine.react(m.id, emoji, on).catch(onError),
     onEdit: (m: M, text: string) => engine.edit(m.id, text),
@@ -284,7 +286,7 @@ function Enclosed({ m, actions, onChannel, onOpenPart }: { m: M; actions: Messag
   return <>
     <AttachmentList m={m} onOpen={i => actions.onOpenAttachment(m, i)} />
     {m.collection && <Collection m={{ ...m, attachments: m.collection }} actions={actions} />}
-    {m.card && <CardView c={m.card} notOnline={actions.notOnline} onChannel={onChannel} onAnswer={optionId => optionId ? actions.onAnswer(m, optionId) : actions.onReply?.(m)} onChooseFolder={actions.onChooseFolder && (() => actions.onChooseFolder?.(m))} onOpenPart={onOpenPart} onLaunch={m.card.type === 'delivery' ? actions.onLaunch : undefined} project={actions.project} received={actions.answerReceived?.(m)} />}
+    {m.card && <CardView c={m.card} engine={actions.engine} notOnline={actions.notOnline} onChannel={onChannel} onAnswer={optionId => optionId ? actions.onAnswer(m, optionId) : actions.onReply?.(m)} onChooseFolder={actions.onChooseFolder && (() => actions.onChooseFolder?.(m))} onOpenPart={onOpenPart} onLaunch={m.card.type === 'delivery' ? actions.onLaunch : undefined} project={actions.project} received={actions.answerReceived?.(m)} />}
     {m.detail && <details class="sys-detail"><summary>Details</summary><pre>{m.detail}</pre></details>}
   </>;
 }

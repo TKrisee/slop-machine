@@ -76,7 +76,7 @@ func (e *Engine) newTrials(ctx context.Context, s *projectState, busy map[string
 			about: "What the customer asked for, also to see which language they write:\n" + s.Request + "\n\nAbout the project:\n" + s.Brief}
 		planned, fits := "", []partSpec(nil)
 		for _, part := range s.Plan.Parts { // one that can't go there says nothing about the project
-			if _, waits, _ := e.programs(ctx, part); len(waits) == 0 && s.demand(part).Lacks(fit[i+1]) == "" {
+			if e.partAccess(ctx, s, part, c.ID) == nil && s.demand(part).Lacks(fit[i+1]) == "" {
 				fits = append(fits, part)
 				planned += fmt.Sprintf("\n- %s: %s Its check on the main computer: `%s`", part.Title, part.Goal, part.Check.Command)
 			}

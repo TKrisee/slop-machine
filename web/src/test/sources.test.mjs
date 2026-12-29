@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
-import { mcpDraft, parseMcpConfig, serverTools } from '../ui/sources.ts';
+import { allowable, mcpDraft, parseMcpConfig, serverTools, switchedOn } from '../ui/sources.ts';
 
 it('accepts the standard mcpServers object and nothing else', () => {
   assert.deepEqual(parseMcpConfig('{"mcpServers":{"boost":{"command":"php","args":["artisan","boost:mcp"]}}}'),
@@ -20,4 +20,16 @@ it('lists a tool once, also one that was decided about and is gone', () => {
   const decided = (role, tool) => ({ server: 'a', role, tool, allow: true });
   assert.deepEqual(serverTools([{ name: 'open', about: 'Opens a card' }, { name: 'add' }], [decided('lead', 'open'), decided('worker', 'old'), decided('lead', 'old')]),
     [{ name: 'add' }, { name: 'old' }, { name: 'open', about: 'Opens a card' }]);
+});
+
+it('offers one press for a server that is there, at the last step for it', () => {
+  const steps = [{ text: 'Add it', server: 'Trello' }, { text: 'Use it', server: 'trello' }, { text: 'Install a program' }];
+  const server = { id: 'a', name: 'trello', transport: 'http' };
+  assert.deepEqual(allowable(steps, []), [undefined, undefined, undefined]);
+  assert.deepEqual(allowable(steps, [server]), [undefined, 'a', undefined]);
+  assert.deepEqual(allowable(steps, [{ ...server, auth: 'oauth', signedIn: false }]), [undefined, undefined, undefined]);
+  assert.deepEqual(allowable(steps, [{ ...server, auth: 'oauth', signedIn: true }]), [undefined, 'a', undefined]);
+  assert.deepEqual(allowable(steps.map(step => ({ ...step, done: true })), [server]), [undefined, undefined, undefined]);
+  assert.deepEqual(switchedOn(), { lead: 'ask', worker: 'ask' });
+  assert.deepEqual(switchedOn({ lead: 'all', worker: 'off' }), { lead: 'all', worker: 'ask' });
 });

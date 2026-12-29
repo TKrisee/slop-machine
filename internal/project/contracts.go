@@ -200,6 +200,7 @@ type blocker struct {
 	Access   string `json:"access,omitempty"`
 	What     string `json:"what,omitempty"`
 	Program  string `json:"program,omitempty"`   // that the app can install
+	Server   string `json:"server,omitempty"`    // a connection of the customer's that the worker doesn't have
 	WaitsFor string `json:"waits_for,omitempty"` // another worker's name
 	TurnHere bool   `json:"turn_here,omitempty"` // it waits for what others use on this computer
 }
@@ -507,10 +508,13 @@ func validateCheck(check checkSpec) error {
 }
 
 // validateReport refuses that a worker can't go on when it hasn't tried, or
-// needs a program that the app can't install.
-func (e *Engine) validateReport(ctx context.Context, report workerReport, untried func() error) error {
+// needs a program that the app can't install or a connector that isn't in off.
+func (e *Engine) validateReport(ctx context.Context, report workerReport, off []string, untried func() error) error {
 	if report.Status != "blocked" || report.paused {
 		return nil
+	}
+	if need := report.Blocker; need.Access == "mcp" && !slices.Contains(off, need.Server) {
+		return fmt.Errorf("server must be the exact name of a connector that isn't there for you now, one of %q", off)
 	}
 	if err := untried(); err != nil || report.Blocker.Program == "" {
 		return err
