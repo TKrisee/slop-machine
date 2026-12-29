@@ -13,12 +13,13 @@ import (
 	"time"
 
 	"github.com/TKrisee/slop-machine/internal/checkscratch"
+	"github.com/TKrisee/slop-machine/internal/store"
 )
 
-// FinishedFolder has what a project gives out as files, such as a packed game,
-// an installer or a film. A worker puts them there in its copy, and HandOver
-// brings them into the folder of the same name in the project folder.
-const FinishedFolder = "Finished"
+// FinishedFolder is where a worker puts what the customer gets as files, in its
+// copy. HandOver brings them into the folder of the same name in the project
+// folder.
+const FinishedFolder = store.FinishedFolder
 
 // Handed is what HandOver brought into the project folder.
 type Handed struct {
@@ -119,6 +120,20 @@ func (m *Manager) HandOver(ctx context.Context, tree Worktree, title string) (Ha
 		return Handed{}, errors.Join(err, checkscratch.RemoveAll(half))
 	}
 	return handed, nil
+}
+
+// Given is what HandOver brought into the project folder the last five times and
+// is still there, as paths in it, with the newest at the end.
+func Given(folder string) []string {
+	given, _ := fs.Glob(os.DirFS(folder), FinishedFolder+"/[^.]*/[^.]*")
+	for i, times := len(given)-1, 1; i > 0; i-- {
+		if path.Dir(given[i-1]) != path.Dir(given[i]) {
+			if times++; times > 5 {
+				return given[i:]
+			}
+		}
+	}
+	return given
 }
 
 // folderName makes a title one that every system takes for a folder.

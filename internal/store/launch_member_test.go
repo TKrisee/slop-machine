@@ -1,6 +1,7 @@
 package store
 
 import (
+	"errors"
 	"path/filepath"
 	"testing"
 )
@@ -31,6 +32,21 @@ func TestMultiFolderLaunchResolvesExactDeliveredMember(t *testing.T) {
 	target, err := s.ProjectLaunchTarget(ctx, project.ID)
 	if err != nil || target.Folder != extra || target.Spec.Folder != app.ID {
 		t.Fatalf("wrong launch target %+v %v", target, err)
+	}
+	// A finished file opens there also after a milestone that left the folder alone.
+	input.Commit, input.Check.TreeID, input.Folders = "next", "next", nil
+	input.Launch.Path = "Finished/2026-01-02 The app/App.app"
+	if _, err = s.SaveDelivery(ctx, input); err != nil {
+		t.Fatal(err)
+	}
+	if target, err = s.ProjectLaunchTarget(ctx, project.ID); err != nil || target.Folder != extra || target.Preview().Label != "Open App.app" {
+		t.Fatalf("wrong target for a finished file: %+v %v", target, err)
+	}
+	if _, err = s.db.ExecContext(ctx, "DELETE FROM project_folders WHERE id=?", app.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.ProjectLaunchTarget(ctx, project.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("a folder that isn't in the project any more: %v", err)
 	}
 }
 

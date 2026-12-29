@@ -59,10 +59,13 @@ func (c *Controller) Launch(ctx context.Context, target store.LaunchTarget) (sto
 		if _, err := os.Stat(file); err != nil {
 			return store.LaunchResult{}, fmt.Errorf("launch file is missing: %w", err)
 		}
+		if platform.ProgramFor(file) == "linux" { // the opener there starts no program
+			return store.LaunchResult{}, show(filepath.Dir(file), file)
+		}
 		return store.LaunchResult{}, c.open(ctx, file)
 	case "run":
 		if spec.URL == "" {
-			return store.LaunchResult{}, show(target)
+			return store.LaunchResult{}, show(target.Folder, spec.Command...)
 		}
 		return c.run(ctx, target)
 	default:
@@ -134,10 +137,9 @@ func (c *Controller) run(ctx context.Context, target store.LaunchTarget) (store.
 
 // show starts a program with a window of its own, such as a game. It isn't
 // tracked: the operator closes the window.
-func show(target store.LaunchTarget) error {
-	command := target.Spec.Command
+func show(folder string, command ...string) error {
 	cmd := exec.Command(command[0], command[1:]...)
-	cmd.Dir = target.Folder
+	cmd.Dir = folder
 	group := platform.NewGroup(cmd)
 	output := &platform.Tail{}
 	cmd.Stdout, cmd.Stderr = output, output

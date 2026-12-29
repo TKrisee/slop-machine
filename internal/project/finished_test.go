@@ -6,10 +6,13 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
+	"github.com/TKrisee/slop-machine/internal/gittest"
 	"github.com/TKrisee/slop-machine/internal/runner"
+	"github.com/TKrisee/slop-machine/internal/store"
 	"github.com/TKrisee/slop-machine/internal/workspace"
 )
 
@@ -53,7 +56,7 @@ func TestAMilestoneThatOnlyPacksIsDelivered(t *testing.T) {
 				}), err
 			})}}
 			p.run(t)
-			if workers != 1 || !strings.Contains(review, "the folder Finished of their project folder: Game.zip") || strings.Contains(review, "changed no file") {
+			if workers != 1 || !strings.Contains(review, " Build command/Game.zip.") || strings.Contains(review, "changed no file") {
 				t.Fatalf("%d worker turns, and the Lead reviewed:\n%s", workers, review)
 			}
 			if started {
@@ -77,6 +80,22 @@ func TestAMilestoneThatOnlyPacksIsDelivered(t *testing.T) {
 				t.Fatalf("the chat leads to %q with %q: %v", given, data, err)
 			}
 		})
+	}
+}
+
+// What the button on the delivery opens can be a file the customer got, also
+// from an earlier milestone, when it is there and made for this computer.
+func TestALaunchCanOpenAFinishedFile(t *testing.T) {
+	t.Parallel()
+	_, s, _ := checkedDelivery(t)
+	others := map[string]string{"linux": "MZ\x90\x00", "darwin": "MZ\x90\x00", "windows": "\x7fELF"}[runtime.GOOS]
+	gittest.Write(t, s.Repository.Folder, "Finished/2026-01-02 Game/Tower.txt", "MZ is how it begins")
+	gittest.Write(t, s.Repository.Folder, "Finished/2026-01-02 Game/Other", others+" program")
+	for name, ok := range map[string]bool{"Finished/2026-01-02 Game/Tower.txt": true, "Finished/2026-01-02 Game/Other": false, "Finished/2026-01-02 Game/Gone.txt": false, "Finished/2026-01-02 Game": false, "result.txt": false} {
+		err := s.validateLaunch(&deliveryIntent{}, &review{Verdict: "accept", Launch: &store.LaunchSpec{Kind: "open", Path: name}})
+		if (err == nil) != ok {
+			t.Errorf("%s can open: %v, want %v", name, err, ok)
+		}
 	}
 }
 

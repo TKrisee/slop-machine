@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/TKrisee/slop-machine/internal/checks"
+	"github.com/TKrisee/slop-machine/internal/platform"
 	"github.com/TKrisee/slop-machine/internal/store"
 	"github.com/TKrisee/slop-machine/internal/workspace"
 )
@@ -377,6 +378,13 @@ func (e *Engine) reviewDelivery(ctx context.Context, s *projectState) error {
 	for _, m := range intent.Members {
 		roots = append(roots, m.Candidate.Worktree.Path)
 	}
+	finished := ""
+	for _, member := range s.Members {
+		if given := workspace.Given(member.Repository.Folder); len(given) != 0 {
+			finished += fmt.Sprintf("\nThe customer has these finished files in their project folder %s, the newest last: %s.", member.Repository.Folder, strings.Join(given, ", "))
+			roots = append(roots, filepath.Join(member.Repository.Folder, workspace.FinishedFolder))
+		}
+	}
 	channel, at, err := e.lead(ctx, s, filepath.Dir(packet), roots...)
 	if err != nil {
 		return err
@@ -391,21 +399,19 @@ func (e *Engine) reviewDelivery(ctx context.Context, s *projectState) error {
 	}
 	var unchanged []string
 	for _, part := range s.Plan.current().Parts {
-		if receipt := s.Completed[part.ID]; len(receipt.Files) != 0 {
-			evidence += fmt.Sprintf("\nThe customer has these files of %s in the folder %s of their project folder: %s.", part.ID, workspace.FinishedFolder, strings.Join(receipt.Files, ", "))
-		} else if receipt.Integration.Commit == "" {
+		if receipt := s.Completed[part.ID]; len(receipt.Files) == 0 && receipt.Integration.Commit == "" {
 			unchanged = append(unchanged, fmt.Sprintf("%s (%s)", part.ID, part.Title))
 		}
 	}
 	if len(unchanged) != 0 {
 		evidence += "\nThese parts changed no file, whatever their summary says: " + strings.Join(unchanged, ", ") + ". That is right for a part that only tests or tries something. If one was meant to change something, ask for rework."
 	}
-	evidence += s.reviews()
+	evidence += finished + s.reviews()
 	goal := ""
 	if done := s.Roadmap[s.Plan.Milestone.Number-1].Goal; done != "" {
 		goal = "\nIt's done when: " + done
 	}
-	prompt := fmt.Sprintf("Review milestone %d revision %d against the candidate: %s. Context: %s.%s\n%s\nReturn review with the exact current revision. On acceptance include launch when the project can be tried: kind open with the path of a file to open, or kind run with the start command as argv (run in the project folder) and the local http://127.0.0.1:PORT URL it serves, and the folder it is in. Otherwise set launch to null. On accept and remaining milestones, return the very next plan with revision+1 and current based_on_revision. Its parts that are planned already go on by themselves, so write only those that are missing. To change one, write it again with the same id; to drop one, put it in changes.cancel. On final success use done=true and plan=null. On rework return a new revision of the same milestone.",
+	prompt := fmt.Sprintf("Review milestone %d revision %d against the candidate: %s. Context: %s.%s\n%s\nReturn review with the exact current revision. On acceptance include launch when the project can be tried: kind open with the path of a file to open, also a finished one, or kind run with the start command as argv (run in the project folder) and the local http://127.0.0.1:PORT URL it serves, and the folder it is in. Otherwise set launch to null. On accept and remaining milestones, return the very next plan with revision+1 and current based_on_revision. Its parts that are planned already go on by themselves, so write only those that are missing. To change one, write it again with the same id; to drop one, put it in changes.cancel. On final success use done=true and plan=null. On rework return a new revision of the same milestone.",
 		s.Plan.Milestone.Number, s.Plan.Revision, intent.describe(s), packet, goal, evidence)
 	var output leadTurn
 	key := fmt.Sprintf("review:%d:%s", s.Plan.Revision, intent.Members[0].Candidate.Candidate)
@@ -432,8 +438,9 @@ func (e *Engine) reviewDelivery(ctx context.Context, s *projectState) error {
 	return err
 }
 
-// validateLaunch checks the Lead's launch against the candidate of the
-// folder it names: its shape, and that the file to open is there.
+// validateLaunch checks the Lead's launch against the candidate of the folder
+// it names, or against what the customer has in their Finished folder: its
+// shape, and that the file to open is there and opens on this computer.
 func (s *projectState) validateLaunch(intent *deliveryIntent, review *review) error {
 	if review == nil || review.Launch == nil {
 		return nil
@@ -442,11 +449,14 @@ func (s *projectState) validateLaunch(intent *deliveryIntent, review *review) er
 	if err != nil {
 		return err
 	}
-	d := intent.member(member.ID)
-	if d == nil {
-		return errors.New("launch must name a folder this milestone changes")
+	spec, folder := review.Launch, member.Repository.Folder
+	if !strings.HasPrefix(spec.Path, workspace.FinishedFolder+"/") {
+		d := intent.member(member.ID)
+		if d == nil {
+			return errors.New("launch must name a folder this milestone changes")
+		}
+		folder = d.Candidate.Worktree.Path
 	}
-	spec := review.Launch
 	spec.Folder = member.ID
 	if review.Verdict != "accept" {
 		return errors.New("a review can describe a launch only for an accepted checked candidate")
@@ -454,8 +464,17 @@ func (s *projectState) validateLaunch(intent *deliveryIntent, review *review) er
 	if err := store.ValidateLaunch(*spec); err != nil || spec.Kind == "run" {
 		return err
 	}
-	if _, err := os.Stat(filepath.Join(d.Candidate.Worktree.Path, filepath.FromSlash(spec.Path))); err != nil {
-		return errors.New("launch.open must name a file in the checked candidate")
+	file := filepath.Join(folder, filepath.FromSlash(spec.Path))
+	info, err := os.Stat(file)
+	if err != nil {
+		return errors.New("launch.open must name a file in the checked candidate, or one of the customer's finished files with its whole path from " + workspace.FinishedFolder + "/ on")
+	}
+	system := platform.ProgramFor(file)
+	if info.IsDir() && system == "" {
+		return errors.New("launch.open names a folder; name the file in it that the customer starts or opens")
+	}
+	if system != "" && system != runtime.GOOS {
+		return fmt.Errorf("launch.open names a program for %s, which can't start on this computer (%s)", system, runtime.GOOS)
 	}
 	return nil
 }

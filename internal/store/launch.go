@@ -6,10 +6,15 @@ import (
 	"errors"
 	"io/fs"
 	"net/url"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
 )
+
+// FinishedFolder in a project folder has what the project gives out as files,
+// such as a packed game, an installer or a film.
+const FinishedFolder = "Finished"
 
 type LaunchSpec struct {
 	Folder  string   `json:"folder,omitempty"`
@@ -80,7 +85,11 @@ func ValidateLaunch(spec LaunchSpec) error {
 // Preview is the header button for the newest delivery's launch.
 func (t LaunchTarget) Preview() *LaunchPreview {
 	if t.Spec.Kind == "open" {
-		return &LaunchPreview{Kind: "open", Label: "Open project", MergedCheckSkipped: t.MergedCheckSkipped}
+		label := "Open project"
+		if strings.HasPrefix(t.Spec.Path, FinishedFolder+"/") {
+			label = "Open " + path.Base(t.Spec.Path)
+		}
+		return &LaunchPreview{Kind: "open", Label: label, MergedCheckSkipped: t.MergedCheckSkipped}
 	}
 	kind := "run"
 	if t.Spec.URL == "" {
@@ -119,24 +128,11 @@ WHERE p.id=? ORDER BY m.seq DESC LIMIT 1`, projectID).
 	if target.Spec == nil {
 		return LaunchTarget{}, ErrNotFound
 	}
-	// A multi-folder launch runs in the delivered folder, while it is still
-	// one of the project's folders.
-	for _, folder := range delivery.Folders {
-		if folder.ID != target.Spec.Folder {
-			continue
-		}
-		if folder.ID != MainFolderID {
-			var member bool
-			if err := s.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM project_folders WHERE project_id=? AND id=?)", projectID, folder.ID).Scan(&member); err != nil {
-				return LaunchTarget{}, err
-			}
-			if !member {
-				return LaunchTarget{}, ErrNotFound
-			}
-		}
-		target.Folder = folder.Path
+	// A launch in another folder of the project is there while that is still one.
+	if folder := target.Spec.Folder; folder != "" && folder != MainFolderID {
+		err = s.db.QueryRowContext(ctx, "SELECT path FROM project_folders WHERE project_id=? AND id=?", projectID, folder).Scan(&target.Folder)
 	}
-	return target, nil
+	return target, recordError(err)
 }
 
 // NotifyProject tells clients that something changed that the server adds to

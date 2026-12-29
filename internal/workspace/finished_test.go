@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -47,6 +48,17 @@ func TestPackedFilesGoToTheCustomerWhole(t *testing.T) {
 	}
 	expectFile(t, folders[0], "Game.app/start", "Pack: the game\n")
 	expectFile(t, folder, "Finished/mine.txt", "mine\n")
+	gittest.Write(t, folders[1], ".DS_Store", "")
+	if given := Given(folder); len(given) != 2 || !slices.Contains(given, "Finished/"+filepath.Base(folders[0])+"/Game.app") {
+		t.Fatalf("the customer has %q", given)
+	}
+	for i := range 5 {
+		gittest.Write(t, folder, fmt.Sprintf("Finished/3%d later/a.dll", i), "")
+		gittest.Write(t, folder, fmt.Sprintf("Finished/3%d later/tower.exe", i), "")
+	}
+	if given := Given(folder); len(given) != 10 || given[0] != "Finished/30 later/a.dll" || given[9] != "Finished/34 later/tower.exe" {
+		t.Fatalf("the last five times gave %q", given)
+	}
 	if name := filepath.Base(folders[0]); !strings.HasSuffix(name, " Pack the game") {
 		t.Fatalf("the folder is called %q", name)
 	}

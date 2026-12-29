@@ -3,7 +3,9 @@ package server
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"net/http"
+	"path"
 
 	"github.com/TKrisee/slop-machine/internal/store"
 )
@@ -64,6 +66,8 @@ func (s *Server) launch(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		if errors.Is(err, store.ErrUnsupported) || errors.Is(err, store.ErrInvalid) || errors.Is(err, store.ErrNotFound) {
 			s.writeStoreError(w, err)
+		} else if target.Spec.Kind == "open" && errors.Is(err, fs.ErrNotExist) {
+			writeError(w, http.StatusConflict, path.Base(target.Spec.Path)+" isn't in your project folder any more. It was moved or deleted. Ask for it again in the chat.")
 		} else {
 			s.Logger.Error("project launch operation failed", "error", err)
 			writeError(w, http.StatusConflict, "Could not open or run the delivered project.")

@@ -49,6 +49,19 @@ func TestOpenLaunchOpensTheNamedFile(t *testing.T) {
 	}
 }
 
+// The opener on Linux starts no program, so the app does it. This one only
+// looks like a program, so it can't start anywhere.
+func TestOpenLaunchStartsALinuxProgramItself(t *testing.T) {
+	target := launchFolder(t, map[string]string{"Finished/Tower/tower": "\x7fELF"})
+	target.Spec = &store.LaunchSpec{Kind: "open", Path: "Finished/Tower/tower"}
+	c := New()
+	defer c.Close()
+	c.open = func(_ context.Context, file string) error { t.Errorf("%s went to the opener", file); return nil }
+	if _, err := c.Launch(t.Context(), target); err == nil || !strings.Contains(err.Error(), "start ") {
+		t.Fatalf("it wasn't started: %v", err)
+	}
+}
+
 // A program with a window of its own has no URL: it just starts, and one that
 // can't says why.
 func TestRunLaunchWithoutAURLStartsTheProgram(t *testing.T) {

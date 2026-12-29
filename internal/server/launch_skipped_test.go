@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"fmt"
+	"io/fs"
 	"strings"
 	"testing"
 
@@ -11,11 +12,12 @@ import (
 
 type manualLaunchRecorder struct {
 	targets []store.LaunchTarget
+	err     error
 }
 
 func (r *manualLaunchRecorder) Launch(_ context.Context, target store.LaunchTarget) (store.LaunchResult, error) {
 	r.targets = append(r.targets, target)
-	return store.LaunchResult{}, nil
+	return store.LaunchResult{}, r.err
 }
 
 func (*manualLaunchRecorder) Stop(string) {}
@@ -49,6 +51,14 @@ func TestExplicitlySkippedCheckPreviewRequiresManualLaunch(t *testing.T) {
 	apiCall(t, handler, cookie, "POST", "/api/launch", command, 200)
 	if len(controller.targets) != 1 || !controller.targets[0].MergedCheckSkipped {
 		t.Fatal("manual launch did not use latest explicit skipped-check receipt")
+	}
+	input.Commit, input.Launch.Path = "packed", "Finished/2026-01-02 Game/Tower.app"
+	if _, err := st.SaveDelivery(ctx, input); err != nil {
+		t.Fatal(err)
+	}
+	controller.targets, controller.err = nil, fmt.Errorf("launch file is missing: %w", fs.ErrNotExist)
+	if said := apiCall(t, handler, cookie, "POST", "/api/launch", command, 409).Body.String(); !strings.Contains(said, "Tower.app isn't in your project folder any more") {
+		t.Fatalf("a finished file that is gone: %s", said)
 	}
 	input.Commit, input.Milestone, input.MergedCheckSkipped, input.Launch = "newer", 2, false, nil
 	if _, err := st.SaveDelivery(ctx, input); err != nil {
