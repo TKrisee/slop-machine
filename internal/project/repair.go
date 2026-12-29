@@ -146,7 +146,7 @@ func (e *Engine) settled(ctx context.Context, s *projectState, out leadTurn, hea
 		worker, memberErr := e.cfg.Store.Member(ctx, s.ProjectID, workerID(s.partID(s.Plan.part(id))))
 		if waits[id] != "" {
 			if !s.canWait(waits, id, open) && e.came(ctx, s, waits[id]) == "" {
-				err = errors.Join(err, fmt.Errorf("the part %s can't wait for %q: name an unfinished part of this milestone that doesn't wait for this one or need it, or the ID of an open question. When two wait for each other, write to the worker who goes first", id, waits[id]))
+				err = errors.Join(err, fmt.Errorf("the part %s can't wait for %q: name an unfinished part of this milestone that doesn't wait for this one or need it, or the number of an open question. When two wait for each other, write to the worker who goes first", id, waits[id]))
 			}
 			if writes(worker.Name) {
 				err = errors.Join(err, fmt.Errorf("a reply to %s starts the part %s again: send it, or let the part wait", worker.Name, id))

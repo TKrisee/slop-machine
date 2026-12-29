@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -300,12 +301,11 @@ func (e *Engine) leadChat(ctx context.Context, s *projectState, at *seat) (strin
 		kind := "A card that only its buttons answer, not the chat"
 		switch {
 		case card.Card.Start != nil:
-			kind = "The start card that waits for the customer (ID " + card.ID + ")"
+			kind = fmt.Sprintf("The start card that waits for the customer (#%d)", card.Seq)
+		case card.Author.Kind == "worker":
+			kind = fmt.Sprintf("Open question of %[1]s to the customer (#%[2]d). When they answer it here in the chat, put its number in answered and tell %[1]s", card.Author.Name, card.Seq)
 		case card.Card.AgentQuestion():
-			kind = "Open question to the customer (ID " + card.ID + ")"
-			if card.Author.Kind == "worker" {
-				kind = "Open question of " + card.Author.Name + " to the customer (ID " + card.ID + "). When they answer it here in the chat, put this ID in answered and tell " + card.Author.Name
-			}
+			kind = fmt.Sprintf("Open question to the customer (#%d)", card.Seq)
 		}
 		text += "\n" + kind + ": " + card.Card.QuestionCard.Question
 		for _, step := range card.Card.Setup {
@@ -326,11 +326,11 @@ func (e *Engine) leadChat(ctx context.Context, s *projectState, at *seat) (strin
 // agents' questions, and the start card.
 func (e *Engine) openQuestions(ctx context.Context, s *projectState) ([]store.Message, error) {
 	cards, err := e.cfg.Store.OpenQuestions(ctx, s.ChannelID)
-	return slices.DeleteFunc(cards, func(message store.Message) bool { return !message.Card.AgentQuestion() && message.Card.Start == nil }), err
+	return slices.DeleteFunc(cards, func(card store.Message) bool { return !card.Card.Answerable() }), err
 }
 
-// validateReplies checks that replies go to agents who are here and that the
-// answered questions are open.
+// validateReplies checks that replies go to agents who are here and that
+// numbers named as questions are some. One may have been settled meanwhile.
 func (e *Engine) validateReplies(ctx context.Context, s *projectState, out *leadTurn) error {
 	members, err := e.cfg.Store.ChatMembers(ctx, s.ProjectID)
 	if err != nil {
@@ -349,13 +349,15 @@ func (e *Engine) validateReplies(ctx context.Context, s *projectState, out *lead
 			}
 		}
 	}
-	questions, err := e.openQuestions(ctx, s)
-	if err != nil {
-		return err
+	for _, number := range out.Answered {
+		if card, err := e.cfg.Store.Numbered(ctx, s.ProjectID, number); err != nil || !card.Card.Answerable() && (card.Kind != "text" || card.Author.Kind == "operator") {
+			return fmt.Errorf("answered: #%d is not a question that the chat can answer", number)
+		}
 	}
-	for _, id := range out.Answered {
-		if !slices.ContainsFunc(questions, func(question store.Message) bool { return question.ID == id }) {
-			return fmt.Errorf("answered: %q is not the ID of an open question", id)
+	for i, wait := range out.Waiting {
+		number, _ := strconv.ParseInt(strings.TrimPrefix(wait.On, "#"), 10, 64)
+		if card, err := e.cfg.Store.Numbered(ctx, s.ProjectID, number); err == nil && card.Card.Answerable() {
+			out.Waiting[i].On = card.ID
 		}
 	}
 	return nil

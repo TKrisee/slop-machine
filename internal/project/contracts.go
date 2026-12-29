@@ -166,7 +166,7 @@ type roadmapChange struct {
 type leadTurn struct {
 	Replies     []reply        `json:"replies"`
 	Questions   []question     `json:"questions"`
-	Answered    []string       `json:"answered"` // the open questions the chat answered, by ID
+	Answered    []int64        `json:"answered"` // the questions the chat answered, by their number in it
 	Rules       []string       `json:"rules_added"`
 	Assumptions []string       `json:"assumptions_changed"`
 	Dropped     []string       `json:"assumptions_dropped"` // rules and earlier notes that no longer hold, by ID
@@ -187,7 +187,7 @@ func (t *leadTurn) pauses(heard []store.Message) bool {
 }
 
 // partWait is a stopped part that goes on with another part or with the answer
-// to an open question, whose ID on is.
+// to an open question. On is that one's ID; the Lead gives a question's number.
 type partWait struct {
 	Part string `json:"part"`
 	On   string `json:"on"`

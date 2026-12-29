@@ -114,7 +114,7 @@ func TestAnAcceptanceIsSavedLast(t *testing.T) {
 	t.Parallel()
 	e, s, _ := checkedDelivery(t)
 	accepted := s.Delivery.Review
-	accepted.Answered, s.Delivery.Review = []string{"gone"}, leadTurn{}
+	accepted.Answered, s.Delivery.Review = []int64{-1}, leadTurn{}
 	if err := e.cfg.Workspaces.Deliver(t.Context(), s.Repository, s.Delivery.Members[0].Candidate); err != nil {
 		t.Fatal(err)
 	}

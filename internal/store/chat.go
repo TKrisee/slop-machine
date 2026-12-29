@@ -57,7 +57,7 @@ func (s *Store) Post(ctx context.Context, in ChatPost) (Message, *Member, error)
 	}
 	var answers *ReplyRef
 	if in.On != 0 {
-		on, err := queryMessage(ctx, s.db, "WHERE m.seq=? AND NOT m.deleted AND m.channel_id=(SELECT id FROM channels WHERE project_id=? AND part_id IS NULL)", in.On, in.ProjectID)
+		on, err := s.Numbered(ctx, in.ProjectID, in.On)
 		if err == nil && on.Action != nil && on.Action.OptionID != "" { // the chat shows a press on its card
 			on, err = s.Message(ctx, on.Action.SourceMessageID)
 		}
@@ -137,6 +137,11 @@ func (s *Store) Post(ctx context.Context, in ChatPost) (Message, *Member, error)
 		return message, err
 	})
 	return message, target, err
+}
+
+// Numbered is the message with this number in a project's chat.
+func (s *Store) Numbered(ctx context.Context, projectID string, number int64) (Message, error) {
+	return queryMessage(ctx, s.db, "WHERE m.seq=? AND NOT m.deleted AND m.channel_id=(SELECT id FROM channels WHERE project_id=? AND part_id IS NULL)", number, projectID)
 }
 
 // AnswerTo is what a member, or the operator, last wrote on a message, or empty.

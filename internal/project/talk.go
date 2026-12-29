@@ -1,7 +1,6 @@
 package project
 
 import (
-	"cmp"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -231,7 +230,7 @@ func (e *Engine) readChat(ctx context.Context, s *projectState, at *seat) (chang
 	change = leadChange{revision: s.Plan.Revision, done: s.Done, starting: s.Starting, held: s.paused() || s.Control != "" && operatorMessage(at.heard).Seq > s.ControlSeq}
 	switch {
 	case s.Starting:
-		prompt += "\n" + s.startPrompt() + "\nIf the messages change anything, return the whole start card and plan again with the correction in it. If they only ask something, answer in replies and leave the card as it is. If the customer says to start with the card as it stands, put the card's ID in answered."
+		prompt += "\n" + s.startPrompt() + "\nIf the messages change anything, return the whole start card and plan again with the correction in it. If they only ask something, answer in replies and leave the card as it is. If the customer says to start with the card as it stands, put the card's number in answered."
 	case s.Done && !bare:
 		prompt += fmt.Sprintf("\nEverything planned so far is delivered. For more work, return a roadmap that goes on with milestone %d, and the plan for that milestone, based on revision %d with revision %d. Leave the changes lists empty.", len(s.Roadmap)+1, s.Plan.Revision, s.Plan.Revision+1)
 	case s.Delivery != nil:
@@ -361,11 +360,10 @@ func (e *Engine) speak(ctx context.Context, s *projectState, out *leadTurn, key 
 			}
 		}
 	}
-	if answer := cmp.Or(operatorMessage(heard).ID, latestFrom(heard, "app").ID); answer != "" {
-		for _, id := range out.Answered {
-			if err := e.cfg.Store.AnswerQuestion(ctx, id, answer); err != nil {
-				return err
-			}
+	for _, number := range out.Answered {
+		card, err := e.cfg.Store.Numbered(ctx, s.ProjectID, number)
+		if err = errors.Join(err, e.cfg.Store.AnswerQuestion(ctx, card.ID, heard)); err != nil {
+			return err
 		}
 	}
 	for _, wait := range out.Waiting {
@@ -392,12 +390,8 @@ func (e *Engine) speak(ctx context.Context, s *projectState, out *leadTurn, key 
 
 // operatorMessage is the customer's latest of these messages.
 func operatorMessage(messages []store.Message) store.Message {
-	return latestFrom(messages, "operator")
-}
-
-func latestFrom(messages []store.Message, kind string) store.Message {
 	for i := len(messages) - 1; i >= 0; i-- {
-		if messages[i].Author.Kind == kind {
+		if messages[i].Author.Kind == "operator" {
 			return messages[i]
 		}
 	}

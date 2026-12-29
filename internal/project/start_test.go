@@ -1,6 +1,7 @@
 package project
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -161,7 +162,7 @@ func TestAProjectWithNothingToDoRestsUntilTheCustomerWrites(t *testing.T) {
 			if len(first) > 1 {
 				agents.answers["lead"] = []any{ready}
 				if name == "said to a question" { // a reply alone would leave the project without one, and the app would ask again
-					answered := leadTurn{Answered: []string{openCard(t, e, s.ChannelID).ID}, Replies: ready.Replies}
+					answered := leadTurn{Answered: []int64{openCard(t, e, s.ChannelID).Seq}, Replies: ready.Replies}
 					rests := answered
 					rests.Done = true
 					agents.answers["lead"] = []any{answered, rests}
@@ -340,7 +341,7 @@ func TestSayingYesInTheChatStartsTheWork(t *testing.T) {
 	handled(t, e.execute(ctx, s))
 	leadReads(t, e, s, "does it work on a phone?")
 	card := openCard(t, e, s.ChannelID)
-	yes := leadTurn{Answered: []string{card.ID}, Replies: []reply{{Text: "I'm starting."}}, Assumptions: []string{"Metric units."}}
+	yes := leadTurn{Answered: []int64{card.Seq}, Replies: []reply{{Text: "I'm starting."}}, Assumptions: []string{"Metric units."}}
 	agents.answers["lead"] = []any{yes, yes}
 	handled(t, e.cfg.Store.UpdateMember(ctx, store.Member{ID: testerID(s.ProjectID), ProjectID: s.ProjectID, Name: "Tester", Kind: "tester", State: "running"}))
 	if _, _, err := e.say(ctx, store.ChatPost{ProjectID: s.ProjectID, From: testerID(s.ProjectID), To: "Lead", Text: "Start it."}); err != nil {
@@ -351,7 +352,7 @@ func TestSayingYesInTheChatStartsTheWork(t *testing.T) {
 		t.Fatal("another agent started the work")
 	}
 	leadReads(t, e, s, "looks good, go ahead, in metric units")
-	if !strings.Contains(agents.inputs[len(agents.inputs)-1], card.ID) || s.Starting || e.parked(ctx, s) || loadState(t, e, s.ChannelID).Starting {
+	if !strings.Contains(agents.inputs[len(agents.inputs)-1], fmt.Sprintf("(#%d)", card.Seq)) || s.Starting || e.parked(ctx, s) || loadState(t, e, s.ChannelID).Starting {
 		t.Fatal("the customer's yes didn't start the work")
 	}
 	if notes := loadState(t, e, s.ChannelID).Assumptions; !slices.Equal(notes, []string{"Metric units."}) {

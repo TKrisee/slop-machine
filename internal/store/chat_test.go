@@ -203,8 +203,23 @@ func TestAMessageCanAnswerTheLeadsQuestion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	more, err := s.Send(ctx, SendInput{ChannelID: room.ID, ClientID: "more", Text: "And smaller letters."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := s.SaveQuestion(ctx, QuestionInput{ChannelID: room.ID, ClientID: "other", Question: "Which day?", Assumption: "None", Options: []QuestionOption{{ID: "1", Label: "Friday"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	press, err := s.QueueAnswer(ctx, other.ID, "press", "", "1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.EditMessage(ctx, more.ID, "And larger letters."); err != nil {
+		t.Fatal(err)
+	}
 	for range 2 {
-		if err := s.AnswerQuestion(ctx, card.ID, said.ID); err != nil {
+		if err := s.AnswerQuestion(ctx, card.ID, []Message{said, more, press}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -212,7 +227,7 @@ func TestAMessageCanAnswerTheLeadsQuestion(t *testing.T) {
 		t.Fatalf("question still open: %+v %v", open, err)
 	}
 	answers, err := s.Answers(ctx, p.ID)
-	if err != nil || len(answers) != 1 || answers[0].Answered != "Green, please" {
+	if err != nil || len(answers) != 2 || answers[0].Answered != "Green, please\nAnd larger letters." {
 		t.Fatalf("answers: %+v %v", answers, err)
 	}
 	// The app's own news can close one too. The Inbox doesn't call that the operator's answer.
@@ -224,11 +239,11 @@ func TestAMessageCanAnswerTheLeadsQuestion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.AnswerQuestion(ctx, asks.ID, news.ID); err != nil {
+	if err := s.AnswerQuestion(ctx, asks.ID, []Message{news}); err != nil {
 		t.Fatal(err)
 	}
 	inbox, err := listInbox(ctx, s.db, room.ID, 0, 0)
-	if err != nil || len(inbox) != 2 || !inbox[0].Resolved || inbox[0].Answer != "" || inbox[1].Answer != "Green, please" {
+	if err != nil || len(inbox) != 3 || !inbox[0].Resolved || inbox[0].Answer != "" || inbox[2].Answer != "Green, please And larger letters." {
 		t.Fatalf("inbox: %+v %v", inbox, err)
 	}
 }

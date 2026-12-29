@@ -751,7 +751,7 @@ func TestAWaitingWorkerGetsTheAnswer(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.answer = func(string) leadTurn {
-		return leadTurn{Answered: []string{openCard(t, f.Engine, f.state.ChannelID).ID}, Assumptions: []string{"The buttons are teal."}}
+		return leadTurn{Answered: []int64{openCard(t, f.Engine, f.state.ChannelID).Seq}, Assumptions: []string{"The buttons are teal."}}
 	}
 	runEngine(t, f.Engine)
 	f.waitFor("the other worker", func() bool { return len(f.workers) == 1 && f.workers["p-tests"] != "" })
@@ -760,6 +760,39 @@ func TestAWaitingWorkerGetsTheAnswer(t *testing.T) {
 	context, err := os.ReadFile(filepath.Join(f.cfg.Store.ProjectDir(f.state.ProjectID), "context.json"))
 	if err != nil || !strings.Contains(string(context), "Teal, like my logo.") || !strings.Contains(string(context), "The buttons are teal.") {
 		t.Fatalf("the answer isn't there: %v\n%s", err, context)
+	}
+}
+
+// A question has one name for the Lead, its number in the chat. One that was
+// settled while the Lead was thinking is no reason to ask it again.
+func TestTheLeadNamesAQuestionByItsNumber(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	f := newChatFixture(t)
+	handled(t, f.saveQuestions(ctx, f.state, []question{{Text: "Which colour?", Blocking: true}}, leadSource{key: "test"}))
+	card, said := openCard(t, f.Engine, f.state.ChannelID), f.send("Teal.", "")
+	if chat, err := f.leadChat(ctx, f.state, nil); err != nil || strings.Count(chat, fmt.Sprintf("#%d", card.Seq)) != 2 || strings.Contains(chat, card.ID) {
+		t.Errorf("the open question and the chat name it differently: %v\n%s", err, chat)
+	}
+	out := leadTurn{Answered: []int64{card.Seq}, Waiting: []partWait{{Part: "p-main", On: fmt.Sprintf("#%d", card.Seq)}, {Part: "p-main", On: "p-tests"}}}
+	if err := f.validateReplies(ctx, f.state, &out); err != nil || out.Waiting[0].On != card.ID || out.Waiting[1].On != "p-tests" {
+		t.Errorf("%v, it waits for %+v", err, out.Waiting)
+	}
+	handled(t, f.cfg.Store.CloseQuestion(ctx, card.ID, "No longer needed."))
+	if err := f.validateReplies(ctx, f.state, &out); err != nil {
+		t.Errorf("it was settled meanwhile: %v", err)
+	}
+	asked, _, err := f.say(ctx, store.ChatPost{ProjectID: f.state.ProjectID, From: f.worker("p-main"), Text: "Is teal fine?"})
+	handled(t, err)
+	if err := f.validateReplies(ctx, f.state, &leadTurn{Answered: []int64{asked.Seq}}); err != nil {
+		t.Errorf("a question that a worker asked without a card: %v", err)
+	}
+	news, err := f.cfg.Store.SendAppMessage(ctx, store.AppMessageInput{ChannelID: f.state.ChannelID, ClientID: "news", Text: "It is delivered."})
+	handled(t, err)
+	for _, message := range []store.Message{said, news} {
+		if err := f.validateReplies(ctx, f.state, &leadTurn{Answered: []int64{message.Seq}}); err == nil || !strings.Contains(err.Error(), "not a question") {
+			t.Errorf("%q counts as a question: %v", message.Text, err)
+		}
 	}
 }
 
@@ -814,7 +847,7 @@ func TestAStoppedPartGoesOnWhileTheOthersRun(t *testing.T) {
 		case strings.Contains(prompt, "Validation errors"):
 			return leadTurn{Replies: []reply{{To: []string{name}, Text: "Take teal."}}}
 		case strings.Contains(prompt, "Round, please."):
-			return leadTurn{Answered: []string{openCard(t, f.Engine, f.state.ChannelID).ID}}
+			return leadTurn{Answered: []int64{openCard(t, f.Engine, f.state.ChannelID).Seq}}
 		case strings.Contains(prompt, "Round or square?"):
 			return leadTurn{Questions: []question{{Text: "Which shape do you like?", Blocking: true, Parts: []string{"p-main"}}}}
 		}
@@ -1045,7 +1078,7 @@ func TestTheNewsOfAConnectionSettlesTheCardThatAskedForIt(t *testing.T) {
 		if !strings.Contains(input, steps[0].Text+"\n- "+steps[1].Text+"\n") {
 			t.Errorf("the Lead doesn't see what the card says to do:\n%s", input)
 		}
-		return leadTurn{Answered: []string{card.ID}}
+		return leadTurn{Answered: []int64{card.Seq}}
 	}
 	servers, err := f.cfg.Store.SaveMCPServers(ctx, "", map[string]store.MCPEdit{"levels": {Command: "fixture"}})
 	if err != nil {
@@ -1075,7 +1108,7 @@ func TestASettledQuestionLeavesNoWaitBehind(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.answer = func(string) leadTurn {
-		return leadTurn{Answered: []string{openCard(t, f.Engine, f.state.ChannelID).ID}}
+		return leadTurn{Answered: []int64{openCard(t, f.Engine, f.state.ChannelID).Seq}}
 	}
 	f.send("Never mind.", "")
 	if err := answerChat(t, f.Engine, f.state); err != nil {
@@ -1432,7 +1465,7 @@ func TestAPartWaitsForTheAnswerToItsWorker(t *testing.T) {
 			t.Errorf("the Lead heard of it %d times", len(f.lead))
 		}
 		delete(f.workers, "p-main")
-		f.answer = func(string) leadTurn { return leadTurn{Answered: []string{question.ID}} }
+		f.answer = func(string) leadTurn { return leadTurn{Answered: []int64{question.Seq}} }
 		f.mu.Unlock()
 		if typed {
 			f.send("The door is fine.", "")
@@ -1477,7 +1510,9 @@ func TestAStoppedPartWaitsForAnotherOne(t *testing.T) {
 			}
 			if ends == "answer" || ends == "last" {
 				f.mu.Lock()
-				f.answer = func(string) leadTurn { return leadTurn{Waiting: []partWait{{Part: "p-main", On: question.ID}}} }
+				f.answer = func(string) leadTurn {
+					return leadTurn{Waiting: []partWait{{Part: "p-main", On: fmt.Sprint(question.Seq)}}}
+				}
 				f.mu.Unlock()
 			}
 			if ends == "card" { // the Lead asks the customer itself

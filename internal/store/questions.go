@@ -232,17 +232,40 @@ func (c *MessageCard) AgentQuestion() bool {
 	return c != nil && c.QuestionCard != nil && c.Permission == nil && c.Start == nil && !c.FolderPicker && len(c.Changes) == 0
 }
 
-// AnswerQuestion closes a question of an agent with the message that answered
-// it: the operator's, or the app's news that what it asked for can be used.
-func (s *Store) AnswerQuestion(ctx context.Context, questionID, messageID string) error {
+// Answerable reports a card that the chat can answer too: an agent's question,
+// or the start card.
+func (c *MessageCard) Answerable() bool {
+	return c.AgentQuestion() || c != nil && c.QuestionCard != nil && c.Start != nil
+}
+
+// AnswerQuestion closes a question of an agent with what an agent has just read:
+// all that the operator wrote, as it is now, or else a press on another card or
+// the app's news that what it asked for can be used.
+func (s *Store) AnswerQuestion(ctx context.Context, questionID string, heard []Message) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
 		question, err := queryMessage(ctx, tx, "WHERE m.id=?", questionID)
-		if err != nil {
-			return err
-		}
-		answer, err := queryMessage(ctx, tx, "WHERE m.id=? AND m.channel_id=? AND m.author_id IN (?,?)", messageID, question.ChannelID, OperatorID, appAuthor.ID)
 		if err != nil || !question.Card.AgentQuestion() || question.Card.Answered != "" {
 			return err
+		}
+		var answer Message
+		var written []string
+		for _, message := range heard {
+			message, err := queryMessage(ctx, tx, "WHERE m.id=? AND NOT m.deleted AND m.author_id IN (?,?)", message.ID, OperatorID, appAuthor.ID)
+			if errors.Is(err, ErrNotFound) {
+				continue
+			} else if err != nil {
+				return err
+			}
+			if message.Author.ID == OperatorID && message.Action == nil {
+				written = append(written, message.Text)
+				message.Text = strings.TrimSpace(strings.Join(written, "\n"))
+			} else if len(written) != 0 {
+				continue
+			}
+			answer = message
+		}
+		if answer.ID == "" {
+			return nil
 		}
 		return answerAgentQuestion(ctx, tx, question, answer)
 	})

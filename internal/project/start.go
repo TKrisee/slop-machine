@@ -72,7 +72,7 @@ func (e *Engine) validateStartTurn(ctx context.Context, s *projectState, out lea
 	}
 	// A start card that is named as answered starts the work.
 	waits := slices.ContainsFunc(open, func(card store.Message) bool {
-		return card.Card.Start != nil || !slices.Contains(out.Answered, card.ID)
+		return card.Card.Start != nil || !slices.Contains(out.Answered, card.Seq)
 	})
 	switch {
 	case out.Review != nil:
@@ -164,7 +164,7 @@ func (e *Engine) saidStart(ctx context.Context, s *projectState, out leadTurn, h
 		return ""
 	}
 	for _, card := range cards {
-		if card.Card.Start != nil && slices.Contains(out.Answered, card.ID) {
+		if card.Card.Start != nil && slices.Contains(out.Answered, card.Seq) {
 			return card.ID
 		}
 	}
