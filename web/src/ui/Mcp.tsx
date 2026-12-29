@@ -103,7 +103,7 @@ export function McpSection({ engine, everywhere = false }: {
           {s.locked ? <span class="pill men" style="margin-left:6px">locked</span>
             : s.auth === 'oauth' && <span class={`pill ${s.signedIn ? 'ok' : 'men'}`} style="margin-left:6px">{s.signedIn ? 'signed in' : 'not signed in'}</span>}</h2>
           <p><code class="mcp-target" title={target(s)}>{shown(s)}</code></p>
-          {s.locked && <p class="d">Slop Machine can't read this server's secrets. Unlock your system's password store and restart Slop Machine, or enter them again.</p>}
+          {s.locked && <p class="d">Slop Machine can’t read this server’s secrets. Unlock your system’s password store and restart Slop Machine, or enter them again.</p>}
           {Boolean(s.envKeys?.length || s.headerKeys?.length) && <p class="d">Secrets: {[...(s.envKeys ?? []), ...(s.headerKeys ?? [])].map(k => `${k} ••••`).join(', ')}</p>}
           {s.installUrl && s.signedIn && device?.serverId !== s.id && <p class="d">Choose which private repositories the app can access. <a href={s.installUrl} target="_blank" rel="noopener noreferrer">Choose repos</a></p>}
           {device?.serverId === s.id && <div class="mcp-device" role="status">
@@ -127,7 +127,7 @@ export function McpSection({ engine, everywhere = false }: {
           ? `Secrets you leave out stay as they are; null removes one. A new command or address needs every secret again${everywhere ? '' : ' and switches the server off in every project'}.`
           : 'Paste the mcpServers text from the tool\'s own instructions. Secrets go only in env or headers. If it needs a sign-in, a button appears here.'}</p>
         <textarea class="field mcp-json" rows={editing ? Math.min(24, Math.max(12, text.split('\n').length + 2)) : 7} spellcheck={false} placeholder={EXAMPLE} value={text} onInput={e => setText((e.target as HTMLTextAreaElement).value)} />
-        {text.trim() && !config && <p class="send-error">That isn't an {'{ "mcpServers": { … } }'} object with at least one server.</p>}
+        {text.trim() && !config && <p class="send-error">That isn’t an {'{ "mcpServers": { … } }'} object with at least one server.</p>}
         <div class="btnrow">{editing && <button type="button" class="bt" onClick={() => { setEditing(null); setText(''); }}>Cancel</button>}
           <button type="button" class="bt pri" disabled={!config} onClick={() => void save()}>{editing ? 'Save' : 'Add'}</button></div>
       </div></>}
@@ -189,7 +189,7 @@ export function ProjectMcp({ engine, project, tools }: { engine: Engine; project
   return <section class="sectionbox">
     <div class="mcp-head"><h2>MCP servers</h2>{servers.length > 0 && <><span>Lead</span><span>Workers</span></>}</div>
     {servers.length === 0 ? <p>None yet. Add them in the MCP servers section first.</p>
-      : <p>With <b>Ask first</b>, a card asks you when an agent wants to use a tool you haven't decided about.</p>}
+      : <p>With <b>Ask first</b>, a card asks you when an agent wants to use a tool you haven’t decided about.</p>}
     {servers.map(s => {
       const decided = tools.filter(t => t.server === s.id);
       return <Fragment key={s.id}><div class="mcp-switches">

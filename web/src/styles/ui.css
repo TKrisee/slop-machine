@@ -1,6 +1,7 @@
 /* Slop Machine — shared design system (Claude + Codex).
    Dark, clean, original. Layout: sidebar | chat | right panel. */
 :root{
+  color-scheme:dark; /* the browser's own checkboxes, fields and scrollbars too */
   --bg0:#0d0f14; --bg1:#12151c; --bg2:#171b24; --bg3:#1e2330; --bg4:#262c3b;
   --line:#252b38; --line2:#303748;
   --tx0:#eef1f6; --tx1:#c3c9d5; --tx2:#8c94a6; --tx3:#626a7c;

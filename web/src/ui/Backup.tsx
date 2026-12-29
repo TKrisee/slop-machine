@@ -14,7 +14,7 @@ export function BackupSection({ s, engine, save }: { s: Snapshot; engine: Engine
   const [beginning, setBeginning] = useState(false);
   const choose = (to: string) => void save({ backupFolder: to }, 'Backup');
   return <><section class="sectionbox"><h2>Daily backup</h2>
-    <p>Your chats, projects, rules, settings and skills, copied once a day while the agents go on working. The last seven days are kept. Sign-ins and files that Git ignores, such as .env, don't come back from it.</p>
+    <p>Your chats, projects, rules, settings and skills, copied once a day while the agents go on working. The last seven days are kept. Sign-ins and files that Git ignores, such as .env, don’t come back from it.</p>
     <div class="setting stack"><div><h2>Folder</h2><p>Best on another disk or on your network storage. Anyone who can open it can read your chats and your projects.</p></div>
       <form class="btnrow" key={folder} onSubmit={e => {
         e.preventDefault();

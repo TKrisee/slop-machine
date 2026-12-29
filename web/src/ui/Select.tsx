@@ -14,7 +14,7 @@ export function Select({ value, options, onChange, label, class: className = '' 
 }) {
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
-  const [pos, setPos] = useState<{ left: number; top?: number; bottom?: number; width: number; maxHeight: number } | null>(null);
+  const [pos, setPos] = useState<{ left?: string; right?: string; top?: string; bottom?: string; minWidth: string; maxHeight: string } | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const typed = useRef({ text: '', at: 0 });
@@ -25,7 +25,9 @@ export function Select({ value, options, onChange, label, class: className = '' 
     const r = trigger.current!.getBoundingClientRect();
     const below = innerHeight - r.bottom - 8, above = r.top - 8;
     const up = below < 220 && above > below;
-    setPos({ left: r.left, width: r.width, maxHeight: Math.min(320, up ? above : below) - 4, ...(up ? { bottom: innerHeight - r.top + 4 } : { top: r.bottom + 4 }) });
+    setPos({ minWidth: `${r.width}px`, maxHeight: `${Math.min(320, up ? above : below) - 4}px`,
+      ...(up ? { bottom: `${innerHeight - r.top + 4}px` } : { top: `${r.bottom + 4}px` }),
+      ...(r.left + r.right > innerWidth ? { right: `${innerWidth - r.right}px` } : { left: `${r.left}px` }) }); // a long choice goes towards the middle
   };
   const show = () => {
     place();
@@ -78,9 +80,7 @@ export function Select({ value, options, onChange, label, class: className = '' 
       <Icon name="chevron" size={14} />
     </button>
     {open && pos && <div ref={list} id={id} class="sel-list" role="listbox" tabIndex={-1} aria-label={label}
-      aria-activedescendant={active >= 0 ? `${id}-${active}` : undefined} onKeyDown={onKey}
-      style={{ left: `${pos.left}px`, minWidth: `${pos.width}px`, maxHeight: `${pos.maxHeight}px`,
-        ...(pos.top !== undefined ? { top: `${pos.top}px` } : { bottom: `${pos.bottom}px` }) }}>
+      aria-activedescendant={active >= 0 ? `${id}-${active}` : undefined} onKeyDown={onKey} style={pos}>
       {options.map((o, i) => <div key={o.value} id={`${id}-${i}`} role="option" aria-selected={o.value === value}
         class={`sel-item${i === active ? ' active' : ''}`} data-active={i === active || undefined}
         onMouseMove={() => i !== active && setActive(i)} onMouseDown={e => e.preventDefault()} onClick={() => pick(i)}>
