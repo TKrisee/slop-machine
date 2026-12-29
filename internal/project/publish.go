@@ -32,6 +32,9 @@ type onlineMode struct {
 	// all that went there is merged. Later milestones go on there meanwhile, so
 	// that no pull request is left behind.
 	Branch int `json:",omitempty"`
+	// Why says for each folder what keeps its finished work from being online, in
+	// words for the chat.
+	Why map[string]string `json:",omitempty"`
 }
 
 const (
@@ -78,7 +81,8 @@ func (e *Engine) prepareMilestoneMode(ctx context.Context, s *projectState) erro
 		}
 		s.setStart(member.ID, base, start)
 	}
-	s.BranchMode = &onlineMode{Number: s.Plan.Milestone.Number, Enabled: online, Branch: cmp.Or(s.BranchMode, &onlineMode{}).Branch}
+	before := cmp.Or(s.BranchMode, &onlineMode{})
+	s.BranchMode = &onlineMode{Number: s.Plan.Milestone.Number, Enabled: online, Branch: before.Branch, Why: before.Why}
 	if err := e.save(ctx, s); err != nil {
 		return err
 	}
@@ -146,14 +150,16 @@ func (e *Engine) join(ctx context.Context, s *projectState, repo workspace.Proje
 
 // notOnline is why finished work can't go online now, in words for the chat.
 // The Lead acts on what an agent can fix, the customer on the rest. What may
-// pass by itself is said only when the next look fails too.
+// pass by itself is said only when the next look fails too. With wait, which is
+// when to look again, nothing failed: it only takes its time.
 type notOnline struct {
 	text             string
 	forLead, passing bool
+	wait             time.Duration
 	cause            error
 }
 
-func (n *notOnline) Error() string { return n.text + " " + n.cause.Error() }
+func (n *notOnline) Error() string { return fmt.Sprintf("%s %v", n.text, n.cause) }
 func (n *notOnline) Unwrap() error { return n.cause }
 
 // inTurn runs a step that reads or changes the project's state between two
@@ -178,24 +184,22 @@ func (e *Engine) publish(ctx context.Context, s *projectState, turn inTurn) {
 		return
 	}
 	var again time.Duration
+	why := map[string]string{}
 	for _, member := range folders {
-		wait, err := e.publishFolder(ctx, s, member, mode, turn)
+		err := e.publishFolder(ctx, s, member, mode, turn)
 		if ctx.Err() != nil || errors.Is(err, errInputPending) || errors.Is(err, errPushingOff) {
 			return // it goes on after the Stop or Pause, or once it is allowed
 		}
-		if err != nil {
-			wait = publishRetry
-		}
-		e.sayNotOnline(ctx, s, member, mode.Number, err)
-		if wait != 0 && (again == 0 || wait < again) {
-			again = wait
+		if left := e.sayNotOnline(ctx, s, member, mode.Number, err); left != nil {
+			wait := cmp.Or(left.wait, publishRetry)
+			again, why[member.ID] = min(cmp.Or(again, wait), wait), left.text
 		}
 	}
 	e.publishAgain(s, again)
 	_ = turn(func() error {
-		e.noteFolders(ctx, s)
+		defer e.noteFolders(ctx, s)
 		return e.change(ctx, s, func() {
-			if s.BranchMode.Left = again != 0; !s.BranchMode.Left {
+			if s.BranchMode.Left, s.BranchMode.Why = again != 0, why; again == 0 {
 				s.BranchMode.Branch = 0
 			}
 		})
@@ -227,9 +231,9 @@ func (e *Engine) publishesAt(s *projectState) time.Time {
 	return e.publishAt[s.ChannelID]
 }
 
-// publishFolder brings one folder's finished parts online, and says how long
-// to wait before the next look when GitHub isn't done with them.
-func (e *Engine) publishFolder(ctx context.Context, s *projectState, member memberState, mode onlineMode, turn inTurn) (time.Duration, error) {
+// publishFolder brings one folder's finished parts online. What keeps them from
+// it is a notOnline.
+func (e *Engine) publishFolder(ctx context.Context, s *projectState, member memberState, mode onlineMode, turn inTurn) error {
 	git, repo, link := e.cfg.Workspaces, member.Repository, ""
 	branch := func(milestone int) string {
 		return fmt.Sprintf("slop-machine/milestone-%d-%s", milestone, safeID(s.ProjectID)[:6])
@@ -237,32 +241,31 @@ func (e *Engine) publishFolder(ctx context.Context, s *projectState, member memb
 	for {
 		tip, err := git.InternalTip(ctx, repo)
 		if err != nil {
-			return 0, err
+			return err
 		}
 		// What others add to the branch in a submodule isn't taken in, and then
 		// nothing more can go there. So each milestone has a new one there.
 		pubs, err := git.Publications(ctx, repo, tip, branch(mode.Branch), branch(mode.Number))
 		if err != nil {
-			return 0, &notOnline{text: "The app couldn't look at the project online. It tries again by itself.", passing: true, cause: err}
+			return &notOnline{text: "The app couldn't look at the project online. It tries again by itself.", passing: true, cause: err}
 		}
 		own := pubs[len(pubs)-1]
 		if err := e.sayNews(ctx, s, member, own, link); err != nil {
-			return 0, err
+			return err
 		}
 		for _, other := range own.Others {
 			if tip, err = e.takeIn(ctx, s, member, other, turn); err != nil {
-				return 0, err
+				return err
 			}
 		}
 		if git.Contains(ctx, repo, own.Main, tip) {
-			return 0, nil
+			return nil
 		}
 		if tip != own.Commit {
 			continue // with what others changed, or a part that finished meanwhile
 		}
-		var wait time.Duration
-		if link, wait, err = e.mergeOnline(ctx, s, pubs, mode.Number, turn); err != nil || link == "" {
-			return wait, err
+		if link, err = e.mergeOnline(ctx, s, pubs, mode.Number, turn); err != nil || link == "" {
+			return err
 		}
 	}
 }
@@ -299,25 +302,26 @@ func (e *Engine) takeIn(ctx context.Context, s *projectState, member memberState
 }
 
 // mergeOnline brings the finished work into the upstream, submodules first.
-// link is that of the last pull request, "" while the work isn't merged; wait
-// is when to look again.
-func (e *Engine) mergeOnline(ctx context.Context, s *projectState, pubs []workspace.Publication, number int, turn inTurn) (link string, wait time.Duration, err error) {
+// link is that of the last pull request.
+func (e *Engine) mergeOnline(ctx context.Context, s *projectState, pubs []workspace.Publication, number int, turn inTurn) (link string, err error) {
+	var theirs error // what the operator merges themselves
 	for _, pub := range pubs {
 		if pub.In {
 			continue
 		}
 		if pub.Owner == "" {
 			if _, err := e.upload(ctx, s, pub); err != nil {
-				return "", 0, err
+				return "", err
 			}
-			wait = publishRetry // to see when it is merged
-			if err := e.sayOnce(ctx, s, number, "", fmt.Sprintf("The finished tasks go online on the branch %s. The app can merge them only on GitHub, so merge them into %s where the project is hosted.", pub.Branch, pub.Upstream), ""); err != nil {
-				return "", 0, err
+			text := fmt.Sprintf("The finished tasks go online on the branch %s. The app can merge them only on GitHub, so merge them into %s where the project is hosted.", pub.Branch, pub.Upstream)
+			if err := e.sayOnce(ctx, s, number, "", text, ""); err != nil {
+				return "", err
 			}
+			theirs = &notOnline{text: text, wait: publishRetry}
 			continue
 		}
-		if wait != 0 {
-			return "", wait, nil // its submodule isn't merged yet
+		if theirs != nil {
+			return "", theirs // its submodule isn't merged yet
 		}
 		// What was uploaded before is merged first, once its checks have passed:
 		// work on top of it would start them again each time.
@@ -325,23 +329,21 @@ func (e *Engine) mergeOnline(ctx context.Context, s *projectState, pubs []worksp
 		if pub.Pushed != "" { // when they can't be read, the upload below says why
 			checks, _ = e.cfg.PullRequests.Checks(ctx, githubpr.Repository{Owner: pub.Owner, Name: pub.Repo}, pub.Pushed)
 		}
-		switch checks {
-		case githubpr.ChecksPending:
-			return "", checksLook, nil
-		case githubpr.ChecksPassed:
+		if checks == githubpr.ChecksPending || checks == githubpr.ChecksPassed {
 			first := pub
 			first.Commit = pub.Pushed
-			if link, wait, err := e.mergePull(ctx, s, first, link, turn); err == nil || errors.Is(err, githubpr.ErrNotAllowed) {
-				return link, wait, err // the rest is compared again
+			link, err := e.mergePull(ctx, s, first, link, turn)
+			if refused := (*notOnline)(nil); !errors.As(err, &refused) || !refused.forLead {
+				return link, err // the rest is compared again
 			}
 			// It doesn't go in as it is, such as when others changed the same.
 			// The newest work has theirs in it.
 		}
-		if link, wait, err = e.mergePull(ctx, s, pub, link, turn); err != nil || link == "" {
-			return "", wait, err
+		if link, err = e.mergePull(ctx, s, pub, link, turn); err != nil {
+			return "", err
 		}
 	}
-	return link, wait, nil
+	return link, theirs
 }
 
 // errPushingOff is the customer turning uploading off in the middle of a pass.
@@ -363,59 +365,59 @@ const (
 )
 
 // mergePull pushes the work and merges its pull request on GitHub.
-func (e *Engine) mergePull(ctx context.Context, s *projectState, pub workspace.Publication, child string, turn inTurn) (link string, wait time.Duration, err error) {
+func (e *Engine) mergePull(ctx context.Context, s *projectState, pub workspace.Publication, child string, turn inTurn) (link string, err error) {
 	repo, github := githubpr.Repository{Owner: pub.Owner, Name: pub.Repo}, e.cfg.PullRequests
 	moved, err := e.upload(ctx, s, pub)
 	if err != nil {
-		return "", 0, err
+		return "", err
 	}
 	var title, body string
 	if err := turn(func() error { title, body = s.pullRequestText(pub.New, child); return nil }); err != nil {
-		return "", 0, err
+		return "", err
 	}
 	pr, err := github.Ensure(ctx, githubpr.Request{Repository: repo, Base: pub.Upstream, Head: pub.Branch, Title: title, Body: body})
 	switch {
 	case errors.Is(err, githubpr.ErrNoProgram):
-		return "", 0, &notOnline{text: "The finished tasks are uploaded, but the app can't merge them because GitHub's program gh isn't installed on this computer. Get it from https://cli.github.com. " + triesAgain, cause: err}
+		return "", &notOnline{text: "The finished tasks are uploaded, but the app can't merge them because GitHub's program gh isn't installed on this computer. Get it from https://cli.github.com. " + triesAgain, cause: err}
 	case errors.Is(err, githubpr.ErrSignedOut):
-		return "", 0, &notOnline{text: "The finished tasks are uploaded, but the app can't merge them because it isn't signed in to GitHub. Open the app's settings with the gear at the bottom left, then MCP servers, and sign in to GitHub. " + triesAgain, cause: err}
+		return "", &notOnline{text: "The finished tasks are uploaded, but the app can't merge them because it isn't signed in to GitHub. Open the app's settings with the gear at the bottom left, then MCP servers, and sign in to GitHub. " + triesAgain, cause: err}
 	case err != nil && !errors.Is(err, githubpr.ErrNotAllowed):
-		return "", 0, &notOnline{text: "The app couldn't open a pull request for the finished tasks on GitHub. It tries again by itself.", passing: true, cause: err}
+		return "", &notOnline{text: "The app couldn't open a pull request for the finished tasks on GitHub. It tries again by itself.", passing: true, cause: err}
 	case err != nil:
-		return "", 0, &notOnline{text: fmt.Sprintf("The finished tasks are uploaded, but GitHub didn't let the app open a pull request in %s/%s. ", pub.Owner, pub.Repo) + allowOnGitHub, cause: err}
+		return "", &notOnline{text: fmt.Sprintf("The finished tasks are uploaded, but GitHub didn't let the app open a pull request in %s/%s. ", pub.Owner, pub.Repo) + allowOnGitHub, cause: err}
 	}
 	if moved { // GitHub starts the checks of a new commit a moment later
 		select {
 		case <-time.After(e.settling):
 		case <-pausing(ctx):
-			return "", 0, errInputPending
+			return "", errInputPending
 		case <-ctx.Done():
-			return "", 0, ctx.Err()
+			return "", ctx.Err()
 		}
 	}
 	at := fmt.Sprintf("[#%d](%s)", pr.Number, pr.URL)
 	checks, err := github.Checks(ctx, repo, pub.Commit)
 	if errors.Is(err, githubpr.ErrNotAllowed) {
-		return "", 0, &notOnline{text: "GitHub doesn't let the app read the checks of pull request " + at + ", so it isn't merged yet. " + allowOnGitHub, cause: err}
+		return "", &notOnline{text: "GitHub doesn't let the app read the checks of pull request " + at + ", so it isn't merged yet. " + allowOnGitHub, cause: err}
 	} else if err != nil {
-		return "", 0, &notOnline{text: "The app couldn't read GitHub's checks of pull request " + at + ", so it isn't merged yet. The app tries again by itself.", passing: true, cause: err}
+		return "", &notOnline{text: "The app couldn't read GitHub's checks of pull request " + at + ", so it isn't merged yet. The app tries again by itself.", passing: true, cause: err}
 	}
 	switch checks {
 	case githubpr.ChecksPending:
-		return "", checksLook, nil
+		return "", &notOnline{text: "GitHub still runs its checks on pull request " + at + ". The app merges it once they pass.", wait: checksLook}
 	case githubpr.ChecksFailed:
-		return "", 0, e.refusedOnline(ctx, repo, pr, pub.Commit, "GitHub's checks failed on pull request "+at+", so the finished tasks in it aren't merged yet. The Lead looks at it.",
+		return "", e.refusedOnline(ctx, repo, pr, pub.Commit, "GitHub's checks failed on pull request "+at+", so the finished tasks in it aren't merged yet. The Lead looks at it.",
 			fmt.Errorf("commit %.8s", pub.Commit)) // said again when a repair fails the same way
 	}
 	if !e.pushAllowed(ctx, s) { // turned off meanwhile
-		return "", 0, errPushingOff
+		return "", errPushingOff
 	}
 	if err := github.Merge(ctx, repo, pr, pub.Commit); errors.Is(err, githubpr.ErrNotAllowed) {
-		return "", 0, &notOnline{text: "GitHub doesn't let the app merge pull request " + at + ". " + allowOnGitHub, cause: err}
+		return "", &notOnline{text: "GitHub doesn't let the app merge pull request " + at + ". " + allowOnGitHub, cause: err}
 	} else if err != nil {
-		return "", 0, e.refusedOnline(ctx, repo, pr, pub.Commit, "GitHub didn't merge pull request "+at+" yet. The app tries again by itself.", err)
+		return "", e.refusedOnline(ctx, repo, pr, pub.Commit, "GitHub didn't merge pull request "+at+" yet. The app tries again by itself.", err)
 	}
-	return at, 0, nil
+	return at, nil
 }
 
 // refusedOnline gives the Lead what reviewers and checks said on GitHub.
@@ -427,8 +429,9 @@ func (e *Engine) refusedOnline(ctx context.Context, repo githubpr.Repository, pr
 }
 
 // sayNotOnline says why finished work isn't online, each reason once per
-// milestone. Without an error it only notes that the look went well.
-func (e *Engine) sayNotOnline(ctx context.Context, s *projectState, member memberState, number int, err error) {
+// milestone, and returns it. Without an error it only notes that the look went
+// well.
+func (e *Engine) sayNotOnline(ctx context.Context, s *projectState, member memberState, number int, err error) *notOnline {
 	why, to, folder := &notOnline{}, "", s.ProjectID+"/"+member.ID
 	if err != nil && !errors.As(err, &why) {
 		why = &notOnline{text: "The app couldn't bring the finished tasks online. It tries again by itself.", passing: true, cause: err}
@@ -437,13 +440,16 @@ func (e *Engine) sayNotOnline(ctx context.Context, s *projectState, member membe
 	before := e.offline[folder]
 	e.offline[folder] = why.passing
 	e.activeMu.Unlock()
-	if err == nil || why.passing && !before {
-		return
+	if err == nil {
+		return nil
+	} else if why.wait != 0 || why.passing && !before {
+		return why
 	}
 	if why.forLead {
 		to = leadID(s.ProjectID)
 	}
 	_ = e.sayOnce(ctx, s, number, to, why.text, member.Name+": "+bench.Tail(why.cause.Error(), 4000))
+	return why
 }
 
 // onlineNote begins the ID of a note about finished work that isn't online.
@@ -579,7 +585,7 @@ func (s *projectState) pullRequestText(commits []workspace.Commit, child string)
 
 // whereWorkIs tells the Lead which finished parts aren't online or in the
 // customer's folder, as Git shows it now, so also after they merged or pulled
-// something themselves.
+// something themselves, and what the last look said keeps them from it.
 func (e *Engine) whereWorkIs(ctx context.Context, s *projectState) string {
 	if !s.online() {
 		return ""
@@ -596,7 +602,7 @@ func (e *Engine) whereWorkIs(ctx context.Context, s *projectState) string {
 		}
 		if seen := git.Seen(ctx, repo); seen != "" {
 			if left, err := git.Missing(ctx, repo, tip, seen); err == nil && len(left) != 0 {
-				text += " Not merged yet" + at + ":\n" + listed(left) + "\n"
+				text += " Not merged yet" + at + ":\n" + listed(left) + "\n" + s.BranchMode.Why[member.ID]
 			} else if err == nil {
 				text += " All finished parts" + at + " are merged."
 			}

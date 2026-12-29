@@ -127,29 +127,44 @@ func loadAgain(programs []string) string {
 	return fmt.Sprintf(" The project was open in %s. If it asks about changed files, have them loaded again. If you have something there that isn't saved yet, save it under another name first.", strings.Join(programs, ", "))
 }
 
-// FolderBehind is how many finished parts and changes of others the customer's
-// own folder doesn't have yet, as far as they go online.
-func (e *Engine) FolderBehind(projectID string) int {
-	e.activeMu.Lock()
-	defer e.activeMu.Unlock()
-	return e.behind[projectID]
+// onTheWay is work that goes online and isn't everywhere yet: how many finished
+// parts and changes of others the customer's own folder lacks, and why delivered
+// work isn't merged online.
+type onTheWay struct {
+	behind    int
+	notOnline string
 }
 
-// noteFolders counts them again and tells the page when that changed.
+func (e *Engine) OnTheWay(projectID string) (behind int, notOnline string) {
+	e.activeMu.Lock()
+	defer e.activeMu.Unlock()
+	now := e.onTheWay[projectID]
+	return now.behind, now.notOnline
+}
+
+// noteFolders looks again and tells the page when that changed.
 func (e *Engine) noteFolders(ctx context.Context, s *projectState) {
-	behind := 0
-	if s.online() {
+	var now onTheWay
+	if s.BranchMode != nil && s.BranchMode.Enabled {
 		for _, member := range s.Members {
 			news, err := e.cfg.Workspaces.Missing(ctx, member.Repository, member.start(), member.Repository.TargetRef)
 			if err != nil {
 				return
 			}
-			behind += len(news)
+			now.behind += len(news)
+			// What was delivered last is in the anchor, with what others put online.
+			left, err := e.cfg.Workspaces.Missing(ctx, member.Repository, member.Anchor, e.cfg.Workspaces.Seen(ctx, member.Repository))
+			if err != nil {
+				return
+			}
+			if len(left) != 0 {
+				now.notOnline = strings.TrimSpace(now.notOnline + " " + s.BranchMode.Why[member.ID])
+			}
 		}
 	}
 	e.activeMu.Lock()
-	changed := e.behind[s.ProjectID] != behind
-	e.behind[s.ProjectID] = behind
+	changed := e.onTheWay[s.ProjectID] != now
+	e.onTheWay[s.ProjectID] = now
 	e.activeMu.Unlock()
 	if changed {
 		_ = e.cfg.Store.NotifyProject(ctx, s.ProjectID)

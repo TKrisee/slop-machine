@@ -98,6 +98,7 @@ function Opened({ s, engine, go, onChannel, onOpenAttachment, onMarkUnread, item
     favorites: s.reactions,
     project,
     onLaunch: project?.launch && latest ? launch : undefined,
+    notOnline: latest ? project?.notOnline : undefined,
     onChooseFolder: () => setChoosing(true),
     answerReceived: q => receivedAnswers(s.messages[item.channelId] ?? []).get(q.id),
     onReact: (q, emoji, on) => void engine.react(q.id, emoji, on).then(() => { if (!live) void load(); }).catch(fail),

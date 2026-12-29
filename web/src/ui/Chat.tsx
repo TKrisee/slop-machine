@@ -104,11 +104,12 @@ export function Chat({ s, engine, channelId, onChannel, onOpenChannel, onOpenPar
     onChooseFolder: m => setFolderQuestion(m),
     onDirect: id => setTarget(members.find(x => x.id === id) ?? null),
     onLaunch: project?.launch ? launch : undefined,
+    notOnline: project?.notOnline,
     project,
   };
-  // Launch always runs the latest delivery, so only the newest delivery card offers it.
+  // Launch always runs the latest delivery, so only the newest delivery card offers it. What isn't online yet is said there too.
   const latestDelivery = [...msgs].reverse().find(m => m.card?.type === 'delivery')?.id;
-  const olderActions: MessageActions = { ...actions, onLaunch: undefined };
+  const olderActions: MessageActions = { ...actions, onLaunch: undefined, notOnline: undefined };
   const openPins = async () => {
     if (pinsOpen) { setPinsOpen(false); return; }
     setPinsOpen(true);

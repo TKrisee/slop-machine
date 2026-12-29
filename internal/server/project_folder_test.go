@@ -17,7 +17,7 @@ func TestTheCustomersFolderIsUpdatedFromThePage(t *testing.T) {
 	}
 	s := newHandler(t, db, "127.0.0.1:8412")
 	cookie := signIn(t, s)
-	s.FolderBehind = func(string) int { return 3 }
+	s.OnTheWay = func(string) (int, string) { return 3, "GitHub's checks failed." }
 	s.UpdateFolder = func(_ context.Context, id string, anyway bool, seen []string) (store.FolderUpdate, error) {
 		if id != project.ID {
 			return store.FolderUpdate{}, store.ErrNotFound
@@ -27,8 +27,12 @@ func TestTheCustomersFolderIsUpdatedFromThePage(t *testing.T) {
 		}
 		return store.FolderUpdate{Note: "Updated."}, nil
 	}
-	if out := apiCall(t, s, cookie, "GET", "/api/snapshot", "", 200); !strings.Contains(out.Body.String(), `"folderBehind":3`) {
-		t.Fatal("the page doesn't learn what the folder lacks")
+	if out := apiCall(t, s, cookie, "GET", "/api/snapshot", "", 200).Body.String(); !strings.Contains(out, `"folderBehind":3`) || strings.Contains(out, "notOnline") {
+		t.Fatal("the page doesn't learn what the folder lacks, or hears of merges without uploading")
+	}
+	apiCall(t, s, cookie, "POST", "/api/project", `{"projectId":"`+project.ID+`","push":"allowed"}`, 200)
+	if out := apiCall(t, s, cookie, "GET", "/api/snapshot", "", 200).Body.String(); !strings.Contains(out, `"notOnline":"GitHub's checks failed."`) {
+		t.Fatal("the page doesn't learn why delivered work isn't merged")
 	}
 	apiCall(t, s, cookie, "POST", "/api/project/folder", `{"projectId":"unknown"}`, 404)
 	for body, want := range map[string]string{`"anyway":false`: `"files":["notes.txt"]`, `"anyway":true,"files":["notes.txt"]`: `"note":"Updated."`} {

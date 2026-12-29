@@ -18,6 +18,8 @@ export interface Project {
     mergedCheckSkipped?: boolean };
   /** How many finished tasks and changes others made online the project's own folder doesn't have yet. */
   folderBehind?: number;
+  /** Why delivered work isn't in the main branch online yet, with the pull request (markdown). Absent once it is, and without uploading. */
+  notOnline?: string;
   /** Raw technical detail behind statusText (shown collapsed). */
   detail?: string;
   /** What each role may do with an MCP server, by server id. A missing server is off. */

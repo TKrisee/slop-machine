@@ -66,10 +66,11 @@ type Config struct {
 	RulesChanged  func(ctx context.Context, channelID, news string)
 	RemoveProject func(context.Context, string) error
 	FolderRemoved func(ctx context.Context, projectID string)
-	// UpdateFolder brings the finished work into the project's folder, and
-	// FolderBehind counts what isn't in there yet.
+	// UpdateFolder brings the finished work into the project's folder. OnTheWay
+	// counts what isn't in there yet, and says why delivered work isn't merged
+	// online.
 	UpdateFolder func(ctx context.Context, projectID string, anyway bool, seen []string) (store.FolderUpdate, error)
-	FolderBehind func(projectID string) int
+	OnTheWay     func(projectID string) (behind int, notOnline string)
 	// Returned hears that the operator is back at the page.
 	Returned func()
 	// ServerTools lists what an MCP server has for a project's agents.

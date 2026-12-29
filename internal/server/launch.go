@@ -18,8 +18,11 @@ type LaunchController interface {
 
 // applyLive adds what the running program knows about a project.
 func (s *Server) applyLive(ctx context.Context, project *store.Project) {
-	if s.FolderBehind != nil {
-		project.FolderBehind = s.FolderBehind(project.ID)
+	if s.OnTheWay != nil {
+		project.FolderBehind, project.NotOnline = s.OnTheWay(project.ID)
+		if !project.PushAllowed {
+			project.NotOnline = ""
+		}
 	}
 	target, err := s.Store.ProjectLaunchTarget(ctx, project.ID)
 	if err != nil {

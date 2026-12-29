@@ -236,6 +236,12 @@ func (p *onlineProject) lookBeforeTheSecond() {
 	}
 }
 
+// behind is how much of the finished work the customer's folder lacks.
+func (p *onlineProject) behind() int {
+	behind, _ := p.engine.OnTheWay(p.state.ProjectID)
+	return behind
+}
+
 // said returns the app's messages with this text.
 func (p *onlineProject) said(t *testing.T, text string) []store.Message {
 	t.Helper()
@@ -466,6 +472,55 @@ func TestTheLeadSaysWhatItFoundAboutAFailedCheck(t *testing.T) {
 	}
 	if said := p.said(t, "couldn't load a package"); len(said) != 1 || said[0].Author.Kind != "lead" {
 		t.Fatalf("the last word is the app's:\n%s", p.chat(t))
+	}
+}
+
+// A milestone is delivered although its work isn't merged online yet. The Lead
+// reviews it knowing why, and the page says so until that work is in, also once
+// the next milestone has begun. Newer work that waits is no matter of the delivery.
+func TestADeliveryThatIsNotMergedYetSaysWhy(t *testing.T) {
+	t.Parallel()
+	p := newOnlineProject(t, onGitHub, "p-one")
+	expect := func(when, want string) {
+		t.Helper()
+		if _, why := p.engine.OnTheWay(p.state.ProjectID); !strings.HasPrefix(why, want) || want == "" && why != "" {
+			t.Errorf("%s, the page says %q", when, why)
+		}
+	}
+	look := func(checks githubpr.Checks) {
+		p.github.checks = checks
+		p.engine.publish(t.Context(), p.state, func(step func() error) error { return step() })
+	}
+	p.github.checks = githubpr.ChecksPending
+	p.run(t)
+	runs, failed := "GitHub still runs its checks on pull request [#1](https://github.com/example/app/pull/1).", "GitHub's checks failed on pull request [#1](https://github.com/example/app/pull/1)"
+	expect("with the checks still running", runs)
+	if review := p.lead[len(p.lead)-1]; !strings.Contains(review, "Not merged yet:\n- Write p-one\n"+runs) {
+		t.Errorf("the Lead reviews with: %s", review)
+	}
+	look(githubpr.ChecksPending)
+	expect("a minute later", runs)
+	look(githubpr.ChecksFailed)
+	expect("after they failed", failed)
+	p.next(t)
+	p.engine.noteFolders(t.Context(), p.state)
+	expect("before the next milestone", failed)
+	p.addOnline(t, "theirs.txt", "theirs\n")
+	if err := p.engine.prepareMilestoneMode(t.Context(), p.state); err != nil {
+		t.Fatal(err)
+	}
+	p.engine.noteFolders(t.Context(), p.state)
+	expect("in the next milestone", failed)
+	integrateFiles(t, p.engine.cfg.Workspaces, p.state.Repository, gittest.Files{"later.txt": "later\n"})
+	for branch, pr := range p.github.open { // the customer merges it
+		if err := p.github.Merge(t.Context(), githubpr.Repository{Owner: "example", Name: "app"}, pr, gittest.Git(t, p.online, "rev-parse", strings.TrimPrefix(branch, "app:"))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	look(githubpr.ChecksPending)
+	expect("once it is merged, with newer work on its way", "")
+	if why := p.state.BranchMode.Why[p.state.Members[0].ID]; !strings.Contains(why, "[#2]") {
+		t.Errorf("the newer work waits because %q", why)
 	}
 }
 
@@ -740,7 +795,7 @@ func TestTheCustomerUpdatesTheirFolder(t *testing.T) {
 			return
 		}
 		p.waitOnline(t, "p-one.txt")
-		for end := time.Now().Add(20 * time.Second); p.engine.FolderBehind(p.state.ProjectID) != 1 && time.Now().Before(end); {
+		for end := time.Now().Add(20 * time.Second); p.behind() != 1 && time.Now().Before(end); {
 			time.Sleep(20 * time.Millisecond)
 		}
 		gittest.Write(t, p.folder, "p-one.txt", "mine\n")
@@ -751,20 +806,20 @@ func TestTheCustomerUpdatesTheirFolder(t *testing.T) {
 			}
 			return got
 		}
-		if got := update(false); !slices.Equal(got.Files, []string{"p-one.txt"}) || !slices.Equal(got.Programs, []string{"Editor"}) || p.engine.FolderBehind(p.state.ProjectID) != 1 {
+		if got := update(false); !slices.Equal(got.Files, []string{"p-one.txt"}) || !slices.Equal(got.Programs, []string{"Editor"}) || p.behind() != 1 {
 			t.Errorf("files in the way: %+v", got)
 		}
-		if got := update(true, "other.txt"); !slices.Equal(got.Files, []string{"p-one.txt"}) || p.engine.FolderBehind(p.state.ProjectID) != 1 {
+		if got := update(true, "other.txt"); !slices.Equal(got.Files, []string{"p-one.txt"}) || p.behind() != 1 {
 			t.Errorf("a file the customer hasn't seen named was put aside: %+v", got)
 		}
 		if err := os.Remove(filepath.Join(p.folder, "p-one.txt")); err != nil {
 			t.Error(err)
 		}
 		gittest.Write(t, p.folder, "README.md", "mine\nseed\n")
-		if got := update(false); len(got.Files) != 0 || len(got.Programs) != 1 || p.engine.FolderBehind(p.state.ProjectID) != 1 {
+		if got := update(false); len(got.Files) != 0 || len(got.Programs) != 1 || p.behind() != 1 {
 			t.Errorf("an open program: %+v", got)
 		}
-		if got := update(true); !strings.HasPrefix(got.Note, "Your project folder is up to date now. The project was open in Editor.") || p.engine.FolderBehind(p.state.ProjectID) != 0 {
+		if got := update(true); !strings.HasPrefix(got.Note, "Your project folder is up to date now. The project was open in Editor.") || p.behind() != 0 {
 			t.Errorf("the update: %+v", got)
 		}
 		if got := update(false); got.Note != "Your folder already has everything that is finished." {

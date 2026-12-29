@@ -228,7 +228,7 @@ func runWithOptions(ctx context.Context, dataDirectory string, noBrowser, enable
 			config.RemoveProject = agents.engine.RemoveProject
 			config.FolderRemoved = agents.engine.FolderRemoved
 			config.UpdateFolder = agents.engine.UpdateFolder
-			config.FolderBehind = agents.engine.FolderBehind
+			config.OnTheWay = agents.engine.OnTheWay
 			config.Returned = agents.engine.LookOnline
 			config.Computers = agents.computers
 			config.InspectFolder = func(inspectCtx context.Context, path string) (string, string, error) {

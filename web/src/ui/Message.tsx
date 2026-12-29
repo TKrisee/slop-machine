@@ -77,8 +77,8 @@ function StartCardView({ c, start, project, onChannel, onAnswer, onChooseFolder,
   </div>;
 }
 
-function CardView({ c, onChannel, onAnswer, onChooseFolder, onOpenPart, onLaunch, received, project }: {
-  received?: string; project?: Project;
+function CardView({ c, onChannel, onAnswer, onChooseFolder, onOpenPart, onLaunch, received, project, notOnline }: {
+  received?: string; project?: Project; notOnline?: string;
   c: Card; onChannel: (s: string) => void; onAnswer: (optionId?: string) => void | Promise<unknown>; onChooseFolder?: () => void;
   onOpenPart?: (id: string) => (() => void) | undefined; onLaunch?: () => void;
 }) {
@@ -122,6 +122,7 @@ function CardView({ c, onChannel, onAnswer, onChooseFolder, onOpenPart, onLaunch
           <span class="pill ok">delivered</span> <b>{f.name}</b><code>{f.commit.slice(0, 7)}</code></li>)}</ul>}
         {c.tryIt.length > 0 && <div class="delivery-steps"><div class="lbl">What to try</div><ul>{c.tryIt.map(step => <li key={step}>{fmt(step, onChannel)}</li>)}</ul></div>}
         {onLaunch && <div class="answer-row"><button type="button" class="btn pri" onClick={onLaunch}><Icon name="play" size={14} /> Open the app</button>{launch?.command && <span class="runs">Runs: <code>{launch.command}</code></span>}</div>}
+        {notOnline && <p><b>Not in the main branch online yet.</b> {fmt(notOnline, onChannel)}</p>}
         {c.mergedCheckSkipped && <p class="muted">Each part passed its own check. There was no separate check of everything together.</p>}
         <details class="card-details"><summary>Details</summary>
           <div class="kv">
@@ -158,6 +159,8 @@ export interface MessageActions extends ReturnType<typeof messageActions> {
   onDirect?: (memberId: string) => void;
   /** Opens the project's delivered app; Chat passes it to the latest delivery card only. */
   onLaunch?: () => void;
+  /** Why delivered work isn't merged online yet; Chat passes it to the latest delivery card only. */
+  notOnline?: string;
   /** The chat's project; its start card shows the folder, and its delivery what onLaunch opens or runs. */
   project?: Project;
 }
@@ -281,7 +284,7 @@ function Enclosed({ m, actions, onChannel, onOpenPart }: { m: M; actions: Messag
   return <>
     <AttachmentList m={m} onOpen={i => actions.onOpenAttachment(m, i)} />
     {m.collection && <Collection m={{ ...m, attachments: m.collection }} actions={actions} />}
-    {m.card && <CardView c={m.card} onChannel={onChannel} onAnswer={optionId => optionId ? actions.onAnswer(m, optionId) : actions.onReply?.(m)} onChooseFolder={actions.onChooseFolder && (() => actions.onChooseFolder?.(m))} onOpenPart={onOpenPart} onLaunch={m.card.type === 'delivery' ? actions.onLaunch : undefined} project={actions.project} received={actions.answerReceived?.(m)} />}
+    {m.card && <CardView c={m.card} notOnline={actions.notOnline} onChannel={onChannel} onAnswer={optionId => optionId ? actions.onAnswer(m, optionId) : actions.onReply?.(m)} onChooseFolder={actions.onChooseFolder && (() => actions.onChooseFolder?.(m))} onOpenPart={onOpenPart} onLaunch={m.card.type === 'delivery' ? actions.onLaunch : undefined} project={actions.project} received={actions.answerReceived?.(m)} />}
     {m.detail && <details class="sys-detail"><summary>Details</summary><pre>{m.detail}</pre></details>}
   </>;
 }

@@ -60,7 +60,7 @@ type Engine struct {
 	settling  time.Duration                   // how long GitHub gets to start a new commit's checks
 	publishAt map[string]time.Time            // when finished work that isn't online yet is tried again, by channel
 	offline   map[string]bool                 // folders whose last look online failed in a way that may pass, by project and member
-	behind    map[string]int                  // finished changes the customer's folder doesn't have, by project
+	onTheWay  map[string]onTheWay             // finished work that isn't online or in the customer's folder yet, by project
 	tasks     map[string][]time.Time          // when each computer was given work lately
 }
 
@@ -228,7 +228,7 @@ func New(cfg Config) *Engine {
 		leads: map[string]runner.Channel{}, leadMCP: map[string]string{}, active: map[string]func(string){},
 		live: map[string]*liveTurn{}, given: map[string]bool{}, unheard: map[string]bool{}, patience: 20 * time.Second, grace: update.Grace, seats: map[string]bool{},
 		handed: map[string][]stateChange{}, builds: map[string]chan struct{}{}, reviews: map[string]int{}, idle: map[string]time.Time{},
-		settling: 15 * time.Second, publishAt: map[string]time.Time{}, offline: map[string]bool{}, behind: map[string]int{}, tasks: map[string][]time.Time{}, since: time.Now(),
+		settling: 15 * time.Second, publishAt: map[string]time.Time{}, offline: map[string]bool{}, onTheWay: map[string]onTheWay{}, tasks: map[string][]time.Time{}, since: time.Now(),
 	}
 	engine.local = bench.New(&engine.cfg.Config)
 	return engine

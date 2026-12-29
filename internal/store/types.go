@@ -42,8 +42,11 @@ type Project struct {
 	Launch       *LaunchPreview      `json:"launch,omitempty"`
 	// FolderBehind is how many finished changes the project's folder doesn't
 	// have yet. The server adds it.
-	FolderBehind int    `json:"folderBehind,omitempty"`
-	Detail       string `json:"detail,omitempty"`
+	FolderBehind int `json:"folderBehind,omitempty"`
+	// NotOnline says why delivered work isn't in the main branch online yet. The
+	// server adds it.
+	NotOnline string `json:"notOnline,omitempty"`
+	Detail    string `json:"detail,omitempty"`
 	// Folders lists every member, the main folder first.
 	Folders []ProjectFolder `json:"folders"`
 	// Rules hold for all work on the project, the oldest first.
