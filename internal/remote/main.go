@@ -353,8 +353,8 @@ func (c *Computers) program(ctx context.Context, at *desk, asked server) (string
 	return c.cfg.Bench.ProgramFor(ctx, how.Command)
 }
 
-// noStart is how long a server that didn't start on a computer isn't tried
-// there again.
+// noStart is how long a server that didn't start on a computer, or a program
+// that couldn't be installed there, isn't tried there again.
 const noStart = time.Hour
 
 // broke notes that a server doesn't start on the other computer.
@@ -624,11 +624,43 @@ func (b *away) Install(ctx context.Context, tree workspace.Worktree, program str
 	if err != nil {
 		return err
 	}
-	program, err = b.c.cfg.Bench.Programs.Exact(ctx, program)
-	if err == nil {
-		_, err = ask[none](ctx, a.talk(), "install", install{attemptID{a.name}, program}, nil)
+	exact, err := b.c.cfg.Bench.Programs.Exact(ctx, program)
+	if err != nil {
+		return err
+	}
+	_, err = ask[none](ctx, a.talk(), "install", install{attemptID{a.name}, exact}, nil)
+	if ctx.Err() == nil && !errors.Is(err, bench.ErrAway) && !errors.Is(err, bench.ErrGone) && !errors.Is(err, context.Canceled) {
+		b.c.installed(b.id, program, err == nil)
 	}
 	return err
+}
+
+// installed notes whether a program could be installed on another computer: some
+// aren't made for every kind of computer.
+func (c *Computers) installed(computer, program string, is bool) {
+	c.mu.Lock()
+	if is {
+		delete(c.unmade[computer], program)
+	} else {
+		if c.unmade[computer] == nil {
+			c.unmade[computer] = map[string]time.Time{}
+		}
+		c.unmade[computer][program] = time.Now()
+	}
+	c.mu.Unlock()
+	c.update()
+}
+
+// noPrograms are those that couldn't be installed on a computer in the last
+// hour. The caller holds mu.
+func (c *Computers) noPrograms(computer string) (names []string) {
+	for name, at := range c.unmade[computer] {
+		if time.Since(at) < noStart {
+			names = append(names, name)
+		}
+	}
+	slices.Sort(names) // the list must not look new each time
+	return names
 }
 
 // Save returns the folder with the base that its work has now: the connection

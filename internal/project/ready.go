@@ -75,18 +75,19 @@ func (e *Engine) newTrials(ctx context.Context, s *projectState, busy map[string
 		run := trial{on: c, projectID: s.ProjectID, channelID: s.ChannelID, members: slices.Clone(s.Members), key: key,
 			about: "What the customer asked for, also to see which language they write:\n" + s.Request + "\n\nAbout the project:\n" + s.Brief}
 		planned, fits := "", []partSpec(nil)
+		fit[i+1].NoPrograms = nil           // the app tries again to install them
 		for _, part := range s.Plan.Parts { // one that can't go there says nothing about the project
 			if e.partAccess(ctx, s, part, c.ID) == nil && s.demand(part).Lacks(fit[i+1]) == "" {
 				fits = append(fits, part)
 				planned += fmt.Sprintf("\n- %s: %s Its check on the main computer: `%s`", part.Title, part.Goal, part.Check.Command)
+				if programs, _, _ := e.programs(ctx, part); len(programs) != 0 {
+					planned += " It needs " + strings.Join(programs, ", ") + "."
+				}
 			}
 		}
 		if planned != "" {
 			run.programs, _, _ = e.programs(ctx, fits...)
 			run.about += "\n\nWhat is being built now:" + planned
-			if len(run.programs) != 0 {
-				run.about += "\nThe app installs these before each task that needs them, so when one isn't there yet, go by the rest: " + strings.Join(run.programs, ", ")
-			}
 		}
 		trials = append(trials, run)
 	}
@@ -109,12 +110,13 @@ func (e *Engine) askThere(ctx context.Context, t trial) (report readyReport, err
 		if roots := place.Tree().SiblingFolders(); len(roots) != 0 {
 			input += " Its other folders, read-only: " + strings.Join(roots, ", ") + "."
 		}
+		on, _ := e.computer(t.on.ID) // after the app tried to install them
 		ctx, untried := bench.Untried(ctx)
-		err := e.askValid(ctx, channel, nil, "Ready", input+"\n"+t.about, &report, func() error {
+		err := e.askValid(ctx, channel, nil, "Ready", input+"\n"+t.about+on.AboutPrograms(t.programs), &report, func() error {
 			if report.Ready != (absent(report.Missing) && len(report.Programs) == 0) {
 				return errors.New("missing or programs says what isn't there, and only when ready is false")
 			}
-			return errors.Join(untried(), e.cfg.Installable(ctx, report.Programs...))
+			return errors.Join(untried(), e.cfg.Installable(ctx, report.Programs...), on.Installable(report.Programs))
 		})
 		report.Ready = err == nil && (report.Ready || len(report.Programs) != 0)
 		return report.Ready, err

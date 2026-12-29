@@ -23,6 +23,7 @@ type Demand struct {
 	Asked           string // the name of the computer that the operator asked for in the chat, or ""
 	Access          store.Access
 	Servers         []string          // names of MCP servers
+	Programs        []string          // that the app installs for it
 	Provider, Avoid string            // whose model it is, and whose it can't be. "" is anyone
 	Not             map[string]string // why a computer turned out not to be able to do it, by its ID
 }
@@ -72,7 +73,7 @@ func Choose(list []Computer, d Demand, a Allocation, now time.Time) (c Chosen) {
 		only = 0
 	}
 	if only >= 0 {
-		d.Not = nil // it may be able to by now
+		d.Not, d.Programs = nil, nil // it may be able to by now
 	}
 	best := 0.0
 	for i, computer := range list {
@@ -132,6 +133,7 @@ func (d Demand) Lacks(c Computer) string {
 		access = max(access, store.AccessMedium)
 	}
 	missing := slices.IndexFunc(d.Servers, func(name string) bool { return !slices.Contains(c.Servers, name) })
+	program := slices.IndexFunc(d.Programs, func(name string) bool { return slices.Contains(c.NoPrograms, name) })
 	switch {
 	case d.System != "" && d.System != c.System:
 		return "it has another system"
@@ -143,6 +145,8 @@ func (d Demand) Lacks(c Computer) string {
 		return "it can't be reached"
 	case d.Not[c.ID] != "":
 		return "it couldn't do this before: " + d.Not[c.ID]
+	case program >= 0:
+		return "the app couldn't install " + d.Programs[program] + " there"
 	case !slices.ContainsFunc(c.Providers, func(name string) bool { return name != d.Avoid && (d.Provider == "" || d.Provider == name) }):
 		return "nobody is signed in there who could do it"
 	case c.Small:

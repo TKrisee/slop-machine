@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/TKrisee/slop-machine/internal/mcpproxy"
@@ -45,4 +46,35 @@ func (c *Config) Installable(ctx context.Context, names ...string) (err error) {
 		err = errors.Join(err, cant)
 	}
 	return err
+}
+
+// Installable says which of these programs the app couldn't install on a
+// computer a short while ago.
+func (c Computer) Installable(names []string) (err error) {
+	for _, name := range names {
+		if slices.Contains(c.NoPrograms, name) {
+			err = errors.Join(err, fmt.Errorf("the app couldn't install %s on this computer", name))
+		}
+	}
+	return err
+}
+
+// AboutPrograms tells the Scout what the app does there about the programs that
+// the planned tasks need.
+func (c Computer) AboutPrograms(names []string) (text string) {
+	var installs, not []string
+	for _, name := range names {
+		if c.Installable([]string{name}) == nil {
+			installs = append(installs, name)
+		} else {
+			not = append(not, name)
+		}
+	}
+	if len(not) != 0 {
+		text = "\nThe app couldn't install these on this computer: " + strings.Join(not, ", ") + ". The tasks that need them go to another computer, so leave them out and go by the others."
+	}
+	if len(installs) != 0 {
+		text += "\nThe app installs these before each task that needs them, so when one isn't there yet, go by the rest: " + strings.Join(installs, ", ")
+	}
+	return text
 }

@@ -929,13 +929,27 @@ func TestAProgramIsInstalledThere(t *testing.T) {
 		}
 		return nil
 	}
+	works := o.helper.install
 	if err := there.Install(t.Context(), tree, "engine"); err != nil {
 		t.Fatal(err)
+	}
+	// The choice of a computer goes by what it couldn't install.
+	not := func(want ...string) {
+		t.Helper()
+		if now := o.main.List()[1].NoPrograms; !slices.Equal(now, want) {
+			t.Errorf("it can't install %q", now)
+		}
 	}
 	o.helper.install = func(context.Context, string) error { return errors.New("not made for this computer") }
 	if err := there.Install(t.Context(), tree, "engine"); err == nil || err.Error() != "not made for this computer" {
 		t.Fatalf("it fails with %v", err)
 	}
+	not("engine")
+	o.helper.install = works
+	if err := there.Install(t.Context(), tree, "engine"); err != nil {
+		t.Fatal(err)
+	}
+	not()
 	loads, ended := make(chan bool), make(chan bool)
 	o.helper.install = func(ctx context.Context, _ string) error {
 		loads <- true
@@ -954,6 +968,7 @@ func TestAProgramIsInstalledThere(t *testing.T) {
 	ctx, stop := context.WithCancel(t.Context())
 	fails(ctx, stop, context.Canceled)
 	fails(t.Context(), func() { o.cable.set(true) }, bench.ErrAway)
+	not() // that says nothing about the program
 }
 
 func TestBreaksAndRestarts(t *testing.T) {

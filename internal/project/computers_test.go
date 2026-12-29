@@ -42,6 +42,7 @@ type elsewhere struct {
 	off   chan struct{}                 // closes when it gets out of reach
 	mine  map[string]workspace.Worktree // its folders, by path
 	drops int
+	asked []string // the questions of the trials
 	// beforeFiles runs once before the files for the customer are sent, and
 	// try finds out whether the project can be worked on in a folder there.
 	beforeFiles func()
@@ -230,7 +231,11 @@ func (pc *elsewhere) Install(ctx context.Context, tree workspace.Worktree, progr
 	if err != nil {
 		return err
 	}
-	return pc.Local.Install(ctx, tree, program)
+	err = pc.Local.Install(ctx, tree, program)
+	if err != nil {
+		pc.change(func(c *bench.Computer) { c.NoPrograms = append(slices.Clone(c.NoPrograms), program) })
+	}
+	return err
 }
 
 func (pc *elsewhere) Save(ctx context.Context, _ bench.Job, tree workspace.Worktree) (workspace.Worktree, error) {
@@ -372,6 +377,9 @@ func sharedParts(t *testing.T, workers int, work func(ctx context.Context, w at)
 		}
 		return scriptedChannel(func(ctx context.Context, turn runner.TurnOptions) (*runner.Turn, error) {
 			if strings.Contains(turn.Input, "Find out whether agents can work on the project") { // also when it corrects its answer
+				pc.mu.Lock()
+				pc.asked = append(pc.asked, turn.Input)
+				pc.mu.Unlock()
 				return triedTurn(pc.try(opts.CWD))
 			}
 			_, rest, _ := strings.Cut(turn.Input, "Your part is ")
@@ -1286,10 +1294,12 @@ func TestAWorkerFindsAProgramMissing(t *testing.T) {
 		allowed     bool   // for something else, before
 		there, then bool   // where it is before and after
 		again       bool   // it isn't found there once it is installed either
+		known       bool   // that it can't be installed there
 	}{
 		"allowed before":             {program: "godot", allowed: true, there: true, then: true},
 		"asked for":                  {program: "godot", there: true, then: true},
 		"not for that computer":      {program: "nosuch", allowed: true, there: true},
+		"known not to be for it":     {program: "nosuch", allowed: true, there: true, known: true},
 		"installed and not found":    {program: "godot", allowed: true, there: true, again: true},
 		"on the main computer":       {program: "godot", on: store.MainComputer},
 		"on the only one for it all": {program: "godot", on: "pc", allowed: true, there: true, then: true},
@@ -1305,6 +1315,9 @@ func TestAWorkerFindsAProgramMissing(t *testing.T) {
 				gittest.Write(t, w.folder, "half.txt", "half")
 				return &workerReport{Status: "blocked", Summary: "Half of it.", Blocker: blocker{Access: "program", What: "A tool", Program: c.program}}, nil
 			}, "p-film", "p-end after p-film")
+			if c.known {
+				pc.change(func(on *bench.Computer) { on.NoPrograms = []string{c.program} })
+			}
 			if c.allowed {
 				main.Allow(c.program)
 			}
@@ -1331,7 +1344,7 @@ func TestAWorkerFindsAProgramMissing(t *testing.T) {
 			if before.there != c.there || after.there != c.then || (after.folder == before.folder) != (c.there == c.then) {
 				t.Fatalf("it began in %s and went on in %s", before.folder, after.folder)
 			}
-			if has := pc.programs.has(); c.there && !slices.Contains(has, c.program) || !c.then && !slices.Contains(main.has(), c.program) {
+			if has := pc.programs.has(); c.there && slices.Contains(has, c.program) == c.known || !c.then && !slices.Contains(main.has(), c.program) {
 				t.Fatalf("installed there %q and here %q", has, main.has())
 			}
 			delivered(t, p)
@@ -1881,7 +1894,7 @@ func TestATrialIsAboutWorkThatCanGoThere(t *testing.T) {
 		t.Errorf("it is asked about %s", text)
 	}
 	programs.Allow("blender")
-	if text := about(); !strings.Contains(text, "p-program") {
+	if text := about(); !strings.Contains(text, "p-program") || !strings.Contains(text, "It needs blender.") {
 		t.Errorf("it isn't asked about work whose program the app installs: %s", text)
 	}
 	programs.allowed, p.state.Plan.Parts = nil, parts[1:]
@@ -1976,6 +1989,49 @@ func TestWhatTheAppInstallsIsNotMissing(t *testing.T) {
 				t.Fatalf("after %d answers it is %+v, %v", answers, found, err)
 			}
 		})
+	}
+}
+
+// Some programs aren't made for every computer. That is no reason against one
+// while there is other work: the Scout goes by the rest, and what needs the
+// program goes elsewhere at once.
+func TestWhatCantBeInstalledThereIsDoneElsewhere(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	p, pc := sharedParts(t, 1, nil, "p-one", "p-two", "p-three")
+	p.engine.cfg.Programs = installsAll{&fakePrograms{allowed: []string{"godot", "nosuch"}}}
+	parts := p.state.Plan.Parts
+	parts[0], parts[1] = needing(parts[0], "nosuch", "A tool"), needing(parts[1], "godot", "An engine")
+	missing := "The tool isn't there."
+	answers := []readyReport{{Missing: &missing, Programs: []string{"nosuch"}}, {Ready: true}}
+	pc.try = func(string) readyReport {
+		answer := answers[0]
+		answers = answers[1:]
+		return answer
+	}
+	goesTo := func(want ...string) {
+		t.Helper()
+		for i, part := range parts {
+			if c, err := p.engine.partComputer(ctx, p.state, part, false); err != nil || c.ID != want[i] {
+				t.Errorf("%s goes to %q, %v", part.ID, c.ID, err)
+			}
+		}
+	}
+	goesTo("pc", "pc", "pc")
+	handled(t, p.db.AskAllAgain(ctx, "pc"))
+	handled(t, p.engine.tryThere(ctx, p.engine.newTrials(ctx, p.state, nil, nil)[0]))
+	all, err := p.db.ProjectReadiness(ctx, p.state.ProjectID)
+	if found := all["pc"]; err != nil || !found.Ready || len(answers) != 0 {
+		t.Fatalf("it is %+v with %d answers left, %v", found, len(answers), err)
+	}
+	if text := pc.asked[0]; !strings.Contains(text, "couldn't install these on this computer: nosuch.") || !strings.Contains(text, "go by the rest: godot") {
+		t.Errorf("the Scout is asked %s", text)
+	}
+	goesTo(store.MainComputer, "pc", "pc")
+	// The next trial finds out whether that is still so.
+	handled(t, p.db.AskAllAgain(ctx, "pc"))
+	if again := p.engine.newTrials(ctx, p.state, nil, nil); len(again) != 1 || !slices.Contains(again[0].programs, "nosuch") {
+		t.Errorf("%+v", again)
 	}
 }
 

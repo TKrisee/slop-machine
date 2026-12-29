@@ -44,6 +44,9 @@ func (s *projectState) demand(part partSpec) bench.Demand {
 	}
 	for _, need := range part.AccessNeeds {
 		d.Access = max(d.Access, map[string]store.Access{"outside_sandbox": store.AccessMedium, "home_folder": store.AccessHigh, "full_access": store.AccessFull}[need.Access])
+		if need.Program != "" {
+			d.Programs = append(d.Programs, need.Program)
+		}
 	}
 	for _, need := range part.Needs {
 		if need.Role == "worker" && need.Command == "" { // one that isn't there yet can be anywhere
@@ -281,7 +284,7 @@ func (e *Engine) stays(ctx context.Context, s *projectState, part partSpec, tree
 		return false, nil
 	}
 	return tree.Path != "" && tree.Path != known.gone && (part.System == "" || part.System == on.System) &&
-		(chosen.ID == on.ID || known.not[on.ID] == ""), nil
+		(chosen.ID == on.ID || known.not[on.ID] == "" && on.Installable(s.demand(part).Programs) == nil), nil
 }
 
 // chosen is the computer that the customer chose for a part, in the chat or for

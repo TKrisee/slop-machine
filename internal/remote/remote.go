@@ -84,6 +84,7 @@ type Computers struct {
 	work     map[string][]store.Work          // by computer
 	trying   map[string]map[string]store.Work // that agents find out about, by computer and project
 	broken   map[string]map[string]noServer   // by computer and revision
+	unmade   map[string]map[string]time.Time  // programs that couldn't be installed, by computer and name
 	view     store.ComputersView              // as the pages have it
 	list     []bench.Computer                 // as the engine has it
 	viewed   chan struct{}
@@ -118,7 +119,7 @@ func goesOn(peer *link.Peer) bool {
 // New connects this computer as it was when the app ran last.
 func New(ctx context.Context, cfg Config) (*Computers, error) {
 	c := &Computers{cfg: cfg, store: cfg.Bench.Store, room: 1, others: map[string]*other{}, attempts: map[string]*attempt{},
-		work: map[string][]store.Work{}, trying: map[string]map[string]store.Work{}, broken: map[string]map[string]noServer{}, viewed: make(chan struct{}), listed: make(chan struct{}),
+		work: map[string][]store.Work{}, trying: map[string]map[string]store.Work{}, broken: map[string]map[string]noServer{}, unmade: map[string]map[string]time.Time{}, viewed: make(chan struct{}), listed: make(chan struct{}),
 		// 20 GB is more than a part should ever make, and less than would fill a disk.
 		files: transfer.Main{Root: filepath.Join(cfg.Data, "away"), Workspaces: cfg.Bench.Workspaces, Limit: 20 << 30}}
 	c.ctx, c.stop = context.WithCancel(ctx)
@@ -555,7 +556,7 @@ func (c *Computers) now() (store.ComputersView, []bench.Computer) {
 		}
 		list = append(list, bench.Computer{ID: id, Name: computer.Name, System: there.System, Bench: &away{c, id},
 			Reachable: computer.State == store.ComputerConnected, Seen: client.Seen,
-			Access: there.Access, Servers: there.Servers, Broken: broken, Room: there.Room, Small: there.Busy.Small, Disk: there.Disk,
+			Access: there.Access, Servers: there.Servers, Broken: broken, NoPrograms: c.noPrograms(id), Room: there.Room, Small: there.Busy.Small, Disk: there.Disk,
 			// Nobody works with an account that may turn out to be another one.
 			Providers: slices.DeleteFunc(slices.Sorted(maps.Keys(computer.Accounts)), func(name string) bool {
 				mine, both := accounts[name]

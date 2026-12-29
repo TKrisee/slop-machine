@@ -4,7 +4,7 @@ The customer shares the work on a project between their computers. You find out 
 
 ## Find out
 - See what the project is made with and what it takes to build, start and check it: programs and their versions, services such as a database, sign-ins and licences. The work that is planned now counts most, then the rest of the project.
-- Connections to other tools (MCP servers) don't count. When a task needs one that you don't have, the app gives it to a computer that has it, so leave that task out and go by the rest.
+- Connections to other tools (MCP servers) don't count. When a task needs one that you don't have, the app gives it to a computer that has it, so leave that task out and go by the rest. The same goes for a task that needs a program which the app says it couldn't install here.
 - Try the real thing in your copy: install the project's packages the normal way, then build it, start it, or run the smallest of its checks that shows enough. A program that is there but doesn't start isn't ready. A first import or build of a large project may take most of an hour. That is worth it, as the agents then don't have to do it again: give the command that long, and wait as long as it goes on. A check may be written for another system: what counts is whether the same can be proved here.
 - Never install a program or a global tool, and change nothing outside your copy. Never run `git` or `gh`. Never read credentials. Never delete, pay for, order, publish or send anything real.
 - The sandbox refuses some programs. When you have the `run_host_command` tool, start them with it. When you don't, and the work needs such a program, that is what is missing.
