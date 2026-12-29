@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -114,14 +115,20 @@ func (t *Tools) Allow(names ...string) {
 	}
 }
 
-func (t *Tools) yes() string { return filepath.Join(t.dir, "allowed.json") }
+// AllowedFolder is in the app's data beside the programs. It belongs in a
+// backup, and nothing that is installed can write there.
+const AllowedFolder = "allowed"
+
+func (t *Tools) yes() string {
+	return filepath.Join(filepath.Dir(t.dir), AllowedFolder, "programs.json")
+}
 
 func (t *Tools) note(name, version string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.allowed[name] = cmp.Or(version, t.allowed[name])
 	data, err := json.Marshal(t.allowed)
-	if err = errors.Join(err, platform.Replace(t.yes(), data)); err != nil {
+	if err = errors.Join(err, os.MkdirAll(filepath.Dir(t.yes()), 0o700), platform.Replace(t.yes(), data)); err != nil {
 		slog.Warn("the app will ask again for a program", "program", name, "error", err)
 	}
 }
@@ -138,7 +145,7 @@ func (t *Tools) Exact(ctx context.Context, name string) (string, error) {
 			return "", err
 		}
 		if where, err := t.run(ctx, "where", name); err == nil {
-			version = filepath.Base(where)
+			version, allowed = filepath.Base(where), true // or it wouldn't be here
 		} else if version, err = t.run(ctx, "latest", name); err != nil {
 			return "", err
 		}
@@ -176,6 +183,26 @@ func (t *Tools) Install(ctx context.Context, name string) error {
 		return err
 	}
 	return t.usePath(ctx)
+}
+
+// InstallAll installs what a task needed before, on a computer that goes on from
+// a backup: what was delivered may need it to open.
+func (t *Tools) InstallAll(ctx context.Context) {
+	t.mu.Lock()
+	allowed := maps.Clone(t.allowed)
+	t.mu.Unlock()
+	for name, version := range allowed {
+		if version == "" || ctx.Err() != nil { // no task has needed it yet
+			continue
+		}
+		exact, err := t.Exact(ctx, name)
+		if err == nil {
+			err = t.Install(ctx, exact)
+		}
+		if err != nil {
+			slog.Warn("A program of the backup couldn't be installed", "program", name, "error", err)
+		}
+	}
 }
 
 func (t *Tools) lock(ctx context.Context) (func(), error) {

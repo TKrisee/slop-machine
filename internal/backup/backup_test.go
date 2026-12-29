@@ -70,6 +70,7 @@ func TestABackupArrivesWholeOrNotAtAll(t *testing.T) {
 		}
 	}
 	gittest.Write(t, from.Data, "context/said.txt", "hello")
+	gittest.Write(t, from.Data, "allowed/programs.json", "{}")
 	if _, _, err := from.Store.CreateProject(t.Context(), "", store.ProjectInput{Name: "far", Folder: filepath.Join(was, "on a disk that isn't connected")}); err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +135,7 @@ func TestABackupArrivesWholeOrNotAtAll(t *testing.T) {
 		if err != nil || len(said) != 1 || !strings.Contains(said[0].Text, "**far**") || !strings.Contains(said[0].Text, filepath.Join("projects", "on a disk that isn't connected")) {
 			t.Errorf("it doesn't say where the missing folder goes: %+v, %v", said, err)
 		}
-		for name, want := range map[string]string{"projects/one/mine.txt": "a folder of the operator's", "projects/one 2/a.txt": "one", "projects/two/a.txt": "two", "data/context/said.txt": "hello"} {
+		for name, want := range map[string]string{"projects/one/mine.txt": "a folder of the operator's", "projects/one 2/a.txt": "one", "projects/two/a.txt": "two", "data/context/said.txt": "hello", "data/allowed/programs.json": "{}"} {
 			if text, err := os.ReadFile(filepath.Join(root, name)); err != nil || string(text) != want {
 				t.Errorf("%s has %q, %v", name, text, err)
 			}

@@ -22,6 +22,7 @@ import (
 	"github.com/TKrisee/slop-machine/internal/checkscratch"
 	"github.com/TKrisee/slop-machine/internal/platform"
 	"github.com/TKrisee/slop-machine/internal/store"
+	"github.com/TKrisee/slop-machine/internal/tools"
 	"github.com/TKrisee/slop-machine/internal/workspace"
 )
 
@@ -54,8 +55,9 @@ const (
 )
 
 // beside are the folders beside the database that belong in a backup: files
-// from chats and what agents were told, and the skills.
-var beside = []string{"context", "skills"}
+// from chats and what agents were told, the skills, and which programs the app
+// may install.
+var beside = []string{"context", "skills", tools.AllowedFolder}
 
 // App is an installation: one that backups are made of, or a new one that begins
 // from a backup.

@@ -66,6 +66,7 @@ The data folder is `<user config dir>/SlopMachine`, or the folder `--data-dir` n
 - `checks/`: the scratch folder of each check run;
 - `skills/`: the skill library, one folder per skill;
 - `tools/`: mise and the programs it installed;
+- `allowed/`: which programs the operator said yes to, and the version of each;
 - `backup/`: restic's cache and, while a daily backup is made, its picture of the moment;
 - `backup-coming/` or `backup-arrived/`: a backup that this installation begins from, until the next start;
 - `debug/`: the debug logs, once they have been on.
@@ -362,7 +363,7 @@ Lead and worker channels don't survive a restart. They reopen fresh.
 
 `App.Restore` is the way back, on an installation without projects: it makes each repository in a new folder, and `store.Relocate` puts the new paths in the app's own data, never in the chat. All but the repositories comes to `backup-coming` in the data folder, with a list of the project folders that were made. When nothing is missing any more, that folder gets the name `backup-arrived`, and the app starts itself again. `backup.Settle` runs at each start before the database is opened: it puts what has arrived in the place of the new installation's data, or removes what is left of a restore that was cut off, with its project folders. `backup.Beginning` does this for the page, which asks each second how far it is.
 
-A folder that wasn't in the backup stays empty, and a Shop message says where it is, so the operator can put the files there. The database that comes back has `Settings.FromBackup`. While that is set, `main` doesn't start the project engine, and the page shows only **Go on here**, which clears it. After that the app goes on as after a restart. What a backup can't have ends where it does without one: a missing worker copy or another computer's is made again from the last saved commit, a session starts fresh, a missing program asks with its card, and a server that was signed in says that it isn't.
+A folder that wasn't in the backup stays empty, and a Shop message says where it is, so the operator can put the files there. The database that comes back has `Settings.FromBackup`. While that is set, `main` doesn't start the project engine, and the page shows only **Go on here**, which clears it. After that the app goes on as after a restart. What a backup can't have ends where it does without one: a missing worker copy or another computer's is made again from the last saved commit, a session starts fresh, the programs that tasks had needed are installed again before any agent works (`tools.InstallAll`), and a server that was signed in says that it isn't.
 
 ### The app reads only what it writes
 
@@ -430,7 +431,7 @@ A worker's command uses the turn's own home and TMPDIR and the project's package
 
 A part names a program the computer doesn't have in `access_needs`, with access `program`. The Lead finds the name with its `find_programs` tool, and `validatePrograms` refuses a plan with one the app can't install. The start card lists them, and Start is the yes to exactly those; a later milestone asks on one access card for all of its parts (`programs`). `runPart` installs them just before the worker starts, on the computer that has the part's folder (`Bench.Install`). A failed installation goes to the Lead like a failed part, and on another computer it sends the part elsewhere (`notThere`). `prepareDelivery` installs the milestone's programs on the main computer as well, because checks can run again and the result is opened there.
 
-`internal/tools` has mise do it. The app downloads the pinned release, checked against its checksum, when the first program is asked about. mise runs behind the write fence, with only `tools/` to write to while it installs something and otherwise only a temporary folder of its own there. It sees none of the operator's own settings, and takes only names from its own list, from sources with ready-made, checksummed programs. `tools/allowed.json` keeps the yes, which counts for every project and computer, and the version: `Exact` takes the one that is on the main computer, or the newest when a program is first needed, and from then on all computers get that one.
+`internal/tools` has mise do it. The app downloads the pinned release, checked against its checksum, when the first program is asked about. mise runs behind the write fence, with only `tools/` to write to while it installs something and otherwise only a temporary folder of its own there. It sees none of the operator's own settings, and takes only names from its own list, from sources with ready-made, checksummed programs. `allowed/programs.json` keeps the yes, which counts for every project and computer, and the version: `Exact` takes the one that is on the main computer, or the newest when a program is first needed, and from then on all computers get that one. It lies beside `tools/`, so that a backup takes it along and nothing that mise installs can add to it.
 
 The installed programs come first on the app's own `PATH`, and every session, command and check that starts afterwards gets it from there. Checks in the sandbox can read `tools/`.
 

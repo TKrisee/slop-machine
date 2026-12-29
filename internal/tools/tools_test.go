@@ -159,9 +159,9 @@ func TestInstalledProgramsComeFirstOnThePath(t *testing.T) {
 }
 
 // The customer's yes and the version last: another computer that needs the
-// program later gets the same one.
+// program later gets the same one, also one that goes on from a backup.
 func TestAllComputersGetTheSameVersion(t *testing.T) {
-	tools := withInstaller(t, t.TempDir())
+	tools := withInstaller(t, filepath.Join(t.TempDir(), "tools"))
 	tools.Allow("godot")
 	if exact, err := tools.Exact(t.Context(), "godot"); err != nil || exact != "godot@4.8" {
 		t.Fatalf("the newest is %q, %v", exact, err)
@@ -176,12 +176,22 @@ func TestAllComputersGetTheSameVersion(t *testing.T) {
 	if exact, err := again.Exact(t.Context(), "godot"); err != nil || exact != "godot@4.8" || again.Missing(t.Context(), "godot") {
 		t.Fatalf("after a restart it is %q, %v", exact, err)
 	}
-	helper := withInstaller(t, t.TempDir())
+	helper := withInstaller(t, filepath.Join(t.TempDir(), "tools"))
 	if err := helper.Install(t.Context(), "godot@4.8"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(helper.dir, "installs", "godot", "4.8")); err != nil {
 		t.Fatal(err)
+	}
+	if exact, err := helper.Exact(t.Context(), "godot"); err != nil || exact != "godot@4.8" { // an older app didn't note the yes
+		t.Fatalf("what is installed is %q, %v", exact, err)
+	}
+	if err := os.RemoveAll(helper.dir); err != nil { // a backup doesn't have the programs
+		t.Fatal(err)
+	}
+	helper = withInstaller(t, helper.dir)
+	if helper.InstallAll(t.Context()); helper.Missing(t.Context(), "godot") || !helper.installed(t.Context(), "godot@4.8") {
+		t.Fatal("what was there isn't installed again")
 	}
 	for _, name := range []string{"../godot", "--help"} {
 		if err := helper.Install(t.Context(), name); err == nil {

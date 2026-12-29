@@ -31,6 +31,7 @@ type agentRuns struct {
 	engine     *project.Engine
 	workspaces *workspace.Manager
 	computers  *remote.Computers
+	programs   *tools.Tools
 	backups    *backup.Daily
 	beginning  *backup.Beginning
 }
@@ -114,5 +115,5 @@ func openAgentRuns(ctx context.Context, providers *providerRuntime, platformRunt
 	})
 	keepProviders = true
 	app := backup.App{Version: server.Version, Store: database, Workspaces: workspaces, Data: dataDirectory, Install: programs.Install}
-	return &agentRuns{engine: engine, workspaces: workspaces, computers: computers, backups: backup.NewDaily(app), beginning: &backup.Beginning{App: app, Context: ctx}}, nil
+	return &agentRuns{engine: engine, workspaces: workspaces, computers: computers, programs: programs, backups: backup.NewDaily(app), beginning: &backup.Beginning{App: app, Context: ctx}}, nil
 }

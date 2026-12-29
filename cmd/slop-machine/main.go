@@ -275,6 +275,9 @@ func runWithOptions(ctx context.Context, dataDirectory string, noBrowser, enable
 			agentDone = done
 			go func() {
 				defer close(done)
+				if prefs.FromBackup != "" { // meanwhile the operator signs in again
+					agents.programs.InstallAll(serviceContext)
+				}
 				select {
 				case <-goOn:
 					done <- agents.engine.Run(serviceContext)
