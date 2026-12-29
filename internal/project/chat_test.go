@@ -66,6 +66,7 @@ type chatFixture struct {
 	writes  string                 // what every worker writes to notes.txt, after its part's ID; someone resolves the conflicts then
 	seed    string                 // a folder that Git ignores and every worker begins with, also who resolves a conflict
 	stopped map[string]bool        // workers whose turn was cancelled
+	needs   string                 // the access that a worker that waits asks for, or ""
 	finish  map[string]chan string // ends a part's worker turn with a message; one with a question mark says that it waits for the answer
 	answer  func(prompt string) leadTurn
 	uses    func(ctx context.Context, id string, opts runner.SessionOptions) // what a part's worker does first, or nil
@@ -141,7 +142,7 @@ func (f *chatFixture) agents() *testRouter {
 					select {
 					case message := <-finish:
 						if strings.HasSuffix(message, "?") {
-							return triedTurn(workerReport{Status: "blocked", Summary: "It waits.", Message: &message, Blocker: &blocker{Detail: message}})
+							return triedTurn(workerReport{Status: "blocked", Summary: "It waits.", Message: &message, Blocker: &blocker{Detail: message, Access: f.needs}})
 						}
 						if err := callRunCheck(ctx, opts); err != nil {
 							return nil, err
@@ -746,7 +747,7 @@ func TestTheChatGoesOnWhileAPauseWaits(t *testing.T) {
 func TestAWaitingWorkerGetsTheAnswer(t *testing.T) {
 	t.Parallel()
 	f := newChatFixture(t)
-	if err := f.saveQuestions(t.Context(), f.state, []question{{Text: "Which colour?", Blocking: true, Parts: []string{"p-main"}}}, "test"); err != nil {
+	if err := f.saveQuestions(t.Context(), f.state, []question{{Text: "Which colour?", Blocking: true, Parts: []string{"p-main"}}}, leadSource{key: "test"}); err != nil {
 		t.Fatal(err)
 	}
 	f.answer = func(string) leadTurn {
@@ -915,7 +916,7 @@ func TestWhatTheLeadOwesPartsThatStopped(t *testing.T) {
 		t.Fatal("the third failure doesn't pause the project")
 	}
 	f.state.resume()
-	if err := f.saveQuestions(ctx, f.state, []question{{Text: "Which colour?", Blocking: true}}, "test"); err != nil {
+	if err := f.saveQuestions(ctx, f.state, []question{{Text: "Which colour?", Blocking: true}}, leadSource{key: "test"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.settled(ctx, f.state, leadTurn{}, notes); err != nil {
@@ -1033,7 +1034,7 @@ func TestTheNewsOfAConnectionSettlesTheCardThatAskedForIt(t *testing.T) {
 	f := newChatFixture(t)
 	server := "levels"
 	steps := []store.SetupStep{{Text: "Add the levels server in Settings.", Server: &server}, {Text: "Switch it on for this project.", Server: &server}}
-	if err := f.saveQuestions(ctx, f.state, []question{{Text: "Can you connect the level editor?", Setup: steps, Blocking: true, Parts: []string{"p-main"}}}, "test"); err != nil {
+	if err := f.saveQuestions(ctx, f.state, []question{{Text: "Can you connect the level editor?", Setup: steps, Blocking: true, Parts: []string{"p-main"}}}, leadSource{key: "test"}); err != nil {
 		t.Fatal(err)
 	}
 	card := openCard(t, f.Engine, f.state.ChannelID)
@@ -1070,7 +1071,7 @@ func TestASettledQuestionLeavesNoWaitBehind(t *testing.T) {
 	ctx := t.Context()
 	f := newChatFixture(t)
 	f.state.Done = true
-	if err := f.saveQuestions(ctx, f.state, []question{{Text: "Which colour next?", Blocking: true}}, "test"); err != nil {
+	if err := f.saveQuestions(ctx, f.state, []question{{Text: "Which colour next?", Blocking: true}}, leadSource{key: "test"}); err != nil {
 		t.Fatal(err)
 	}
 	f.answer = func(string) leadTurn {
@@ -1439,9 +1440,10 @@ func TestAPartWaitsForTheAnswerToItsWorker(t *testing.T) {
 			t.Fatal(err)
 		}
 		f.Wake()
-		f.waitFor("the worker to go on", func() bool { return f.workers["p-main"] != "" })
+		answer := map[bool]string{false: "Looks good", true: "The door is fine."}[typed]
+		f.waitFor("the worker to go on with the answer", func() bool { return strings.Contains(f.workers["p-main"], "It is: "+answer) })
 		context, err := os.ReadFile(filepath.Join(f.cfg.Store.ProjectDir(f.state.ProjectID), "context.json"))
-		if err != nil || !strings.Contains(string(context), map[bool]string{false: "Looks good", true: "The door is fine."}[typed]) {
+		if err != nil || !strings.Contains(string(context), answer) {
 			t.Fatalf("the answer isn't there: %v", err)
 		}
 	}
@@ -1451,11 +1453,16 @@ func TestAPartWaitsForTheAnswerToItsWorker(t *testing.T) {
 // part is finished, the question is answered or someone writes to its worker.
 func TestAStoppedPartWaitsForAnotherOne(t *testing.T) {
 	t.Parallel()
-	for _, ends := range []string{"finished", "message", "answer", "last"} {
+	asks := leadTurn{Questions: []question{{Text: "Shall it run again?", Blocking: true, Parts: []string{"p-main"}, Options: []choice{{Label: "Run it again"}}}}}
+	for _, ends := range []string{"finished", "message", "answer", "last", "card", "access"} {
 		t.Run(ends, func(t *testing.T) {
 			t.Parallel()
 			f := newChatFixture(t)
 			f.answer = func(string) leadTurn { return leadTurn{Waiting: []partWait{{Part: "p-main", On: "p-tests"}}} }
+			turns := 1
+			if ends == "access" { // the app asks the customer by itself
+				f.needs, turns = "outside_sandbox", 0
+			}
 			runEngine(t, f.Engine)
 			f.waitFor("both workers", func() bool { return len(f.workers) == 2 })
 			// The other worker's turn runs on when its question is answered.
@@ -1473,6 +1480,11 @@ func TestAStoppedPartWaitsForAnotherOne(t *testing.T) {
 				f.answer = func(string) leadTurn { return leadTurn{Waiting: []partWait{{Part: "p-main", On: question.ID}}} }
 				f.mu.Unlock()
 			}
+			if ends == "card" { // the Lead asks the customer itself
+				f.mu.Lock()
+				f.answer = func(string) leadTurn { return asks }
+				f.mu.Unlock()
+			}
 			f.mu.Lock()
 			delete(f.workers, "p-main")
 			f.mu.Unlock()
@@ -1486,11 +1498,11 @@ func TestAStoppedPartWaitsForAnotherOne(t *testing.T) {
 				time.Sleep(20 * time.Millisecond)
 			}
 			f.mu.Lock()
-			if len(f.lead) != 1 || f.workers["p-main"] != "" {
+			if len(f.lead) != turns || f.workers["p-main"] != "" {
 				t.Errorf("it goes round: %d turns of the Lead, the worker got %q", len(f.lead), f.workers["p-main"])
 			}
 			f.mu.Unlock()
-			brief := map[string]string{"finished": "which is finished now", "message": "Take the second door.", "answer": "It is: Looks good", "last": "It is: Looks good"}[ends]
+			brief := map[string]string{"finished": "which is finished now", "message": "Take the second door.", "answer": "It is: Looks good", "last": "It is: Looks good", "card": "the answer to “Shall it run again?”. It is: Run it again", "access": "Allow it?”. It is: Allow"}[ends]
 			if ends == "last" {
 				waitFor(t, "the project to say so", func() bool {
 					status, err := f.cfg.Store.ProjectStatus(t.Context(), f.state.ProjectID)
@@ -1506,6 +1518,14 @@ func TestAStoppedPartWaitsForAnotherOne(t *testing.T) {
 				err = errors.Join(memberErr, err)
 			case "answer", "last":
 				_, err = f.cfg.Store.QueueAnswer(t.Context(), question.ID, "press", "", "1")
+			case "card", "access":
+				f.mu.Lock()
+				f.answer = func(string) leadTurn { return leadTurn{} }
+				f.mu.Unlock()
+				cards, openErr := f.cfg.Store.OpenQuestions(t.Context(), f.state.ChannelID)
+				card := cards[len(cards)-1]
+				_, err = f.cfg.Store.QueueAnswer(t.Context(), card.ID, "press", "", card.Card.Options[0].ID)
+				err = errors.Join(openErr, err)
 			}
 			if err != nil {
 				t.Fatal(err)

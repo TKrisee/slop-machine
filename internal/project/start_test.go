@@ -371,7 +371,7 @@ func TestAQuestionHoldsOnlyTheWorkThatDependsOnIt(t *testing.T) {
 	if validateQuestions([]question{{Text: "Which colour?", Blocking: true, Parts: []string{"p-gone"}}}, s.Plan) == nil {
 		t.Fatal("a question may name a part that isn't in the plan")
 	}
-	handled(t, e.saveQuestions(ctx, s, []question{{Text: "Which colour?", Blocking: true, Parts: []string{"p-main"}}}, "test"))
+	handled(t, e.saveQuestions(ctx, s, []question{{Text: "Which colour?", Blocking: true, Parts: []string{"p-main"}}}, leadSource{key: "test"}))
 	if held, all := e.heldParts(ctx, s); all || !slices.Equal(held, []string{"p-main"}) || e.parked(ctx, s) {
 		t.Fatalf("the question holds more than its part: %v %v", held, all)
 	}
@@ -395,7 +395,7 @@ func TestADeliveredProjectShowsThatItWaitsForAnAnswer(t *testing.T) {
 	next.Parts[0].ID, next.Parts[0].Dependencies = "p-online", nil
 	s.Roadmap = append(s.Roadmap, next.Milestone)
 	s.Delivery.Review.Done, s.Delivery.Review.Plan = false, &next
-	handled(t, e.saveQuestions(ctx, s, []question{{Text: "Is $8 a month OK?", Blocking: true, Parts: []string{"p-online"}}}, "test"))
+	handled(t, e.saveQuestions(ctx, s, []question{{Text: "Is $8 a month OK?", Blocking: true, Parts: []string{"p-online"}}}, leadSource{key: "test"}))
 	handled(t, e.deliver(ctx, s))
 	snapshot, err := e.cfg.Store.Snapshot(ctx)
 	if err != nil {

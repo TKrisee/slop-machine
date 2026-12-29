@@ -516,7 +516,7 @@ func TestBlockingQuestionHoldsTheDeliveryUntilItIsAnswered(t *testing.T) {
 	e, state, path := checkedDelivery(t)
 	candidate := candidateOf(state).Candidate
 	for range 2 {
-		if err := e.saveQuestions(ctx, state, []question{{Text: "Which output format should be used?", Blocking: true, Options: []choice{{Label: "Use plain text"}}}}, "checked-review"); err != nil {
+		if err := e.saveQuestions(ctx, state, []question{{Text: "Which output format should be used?", Blocking: true, Options: []choice{{Label: "Use plain text"}}}}, leadSource{key: "checked-review"}); err != nil {
 			t.Fatal(err)
 		}
 	}

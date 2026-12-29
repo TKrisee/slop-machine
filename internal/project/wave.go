@@ -276,7 +276,11 @@ func (e *Engine) settlePart(ctx context.Context, s *projectState, item startedPa
 			return err
 		}
 		if asked && s.Wait.asks() {
-			return e.partProgress(ctx, s, result.part, "queued", "Waits for your Allow or Deny", result.tree, result.provider, result.model)
+			err := e.partProgress(ctx, s, result.part, "queued", "Waits for your answer", result.tree, result.provider, result.model)
+			if err == nil && slices.Contains(s.Wait.Payload.Parts, result.part.ID) {
+				err = e.rest(ctx, s, result.part.ID, s.Wait.CardID)
+			}
+			return err
 		}
 		if asked {
 			return nil

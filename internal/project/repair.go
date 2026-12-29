@@ -74,8 +74,8 @@ func (e *Engine) partStopped(ctx context.Context, s *projectState, r partResult)
 			note = "It is ready, and comes in when its milestone begins"
 		}
 		asks, err := e.cfg.Store.WaitForAnswer(ctx, s.ChannelID, workerID(s.partID(r.part)), r.part.ID)
-		if asks { // the card holds it
-			note, on = "Waits for your answer", ""
+		if asks != "" {
+			note, on = "Waits for your answer", asks
 		}
 		return errors.Join(err, e.cfg.Store.UpdatePart(ctx, store.Part{ID: s.partID(r.part), ProjectID: s.ProjectID, Status: "queued", Note: note, WaitsFor: on}))
 	}
@@ -158,7 +158,10 @@ func (e *Engine) settled(ctx context.Context, s *projectState, out leadTurn, hea
 			!writes(worker.Name) &&
 			!slices.ContainsFunc(pending, func(m store.Message) bool { return m.TargetMemberID == worker.ID && !isNonWorkInput(m) }) {
 			asked, askedErr := e.cfg.Store.WaitForAnswer(ctx, s.ChannelID, worker.ID, id)
-			if err = errors.Join(err, askedErr); !asked {
+			if asked != "" {
+				askedErr = errors.Join(askedErr, e.rest(ctx, s, id, asked))
+			}
+			if err = errors.Join(err, askedErr); asked == "" {
 				err = errors.Join(err, fmt.Errorf("say how the stopped part %s goes on: a reply to %s, a revised plan, what it waits for in waiting, or a blocking question that names it in parts", id, worker.Name))
 			}
 		}
@@ -185,10 +188,10 @@ func (e *Engine) came(ctx context.Context, s *projectState, on string) string {
 		return "\nYour part waited for “" + s.Plan.part(on).Title + "”, which is finished now. get_finished_work brings it into your folder."
 	}
 	if question, err := e.cfg.Store.Message(ctx, on); err == nil && question.Card != nil && question.Card.Answered != "" {
-		if question.Card.AnswerMessageID == "" {
+		if question.Card.AnswerMessageID == "" && !question.Card.PermissionGranted {
 			return "\nYour part waited for the answer to “" + question.Card.Question + "”. The question was closed without one."
 		}
-		return fmt.Sprintf("\nYour part waited for the answer to “%s”. It is: %s", question.Card.Question, question.Card.Answered)
+		return fmt.Sprintf("\nYour part waited for the answer to “%s”. It is: %s\nThat is newer than your assignment and your last report, so where they differ, it counts. Go on by it now.", question.Card.Question, question.Card.Answered)
 	}
 	return ""
 }

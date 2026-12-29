@@ -134,33 +134,30 @@ func (s *projectState) canWait(waits map[string]string, id string, open []store.
 	return !slices.Contains(needs, id)
 }
 
-func (e *Engine) saveQuestions(ctx context.Context, s *projectState, questions []question, source string) error {
+// saveQuestions puts the Lead's questions on cards. A part that stopped and
+// waits for one of them hears the answer when it goes on.
+func (e *Engine) saveQuestions(ctx context.Context, s *projectState, questions []question, source leadSource) error {
 	for _, question := range questions {
-		key := "question-" + safeID(source+"\n"+question.Text)
+		key := "question-" + safeID(source.key+"\n"+question.Text)
 		assumption := *cmp.Or(question.Assumption, new(string))
-		continuing := "Work can continue while we wait."
-		if question.Blocking {
-			continuing = "The work waits for this."
-			if len(question.Parts) != 0 {
-				continuing = "Only the work that depends on this waits."
-			}
-		}
 		if assumption != "" && !question.Blocking {
 			s.assume(assumption)
 		}
-		_, err := e.cfg.Store.SaveQuestion(ctx, store.QuestionInput{
+		card, err := e.cfg.Store.SaveQuestion(ctx, store.QuestionInput{
 			ChannelID: s.ChannelID, ClientID: key,
-			Question: question.Text, Assumption: assumption, Continuing: continuing, Blocking: question.Blocking,
+			Question: question.Text, Assumption: assumption, Continuing: store.Continuing(question.Blocking, question.Parts), Blocking: question.Blocking,
 			Setup: question.Setup, Options: questionOptions(question.Options), WaitingParts: question.Parts, Replaces: s.Starting,
 		})
+		for _, part := range s.stopped(source.messages) {
+			if err == nil && question.Blocking && (len(question.Parts) == 0 || slices.Contains(question.Parts, part)) {
+				err = e.rest(ctx, s, part, card.ID)
+			}
+		}
 		if err != nil {
 			return err
 		}
 	}
-	if e.hasOpenQuestion(ctx, s) {
-		return e.showQuestion(ctx, s)
-	}
-	return nil
+	return e.showRest(ctx, s)
 }
 
 // showQuestion shows that the project waits for the customer's answer, or for

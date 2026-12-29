@@ -248,23 +248,34 @@ func (s *Store) AnswerQuestion(ctx context.Context, questionID, messageID string
 	})
 }
 
+// Continuing says on an agent's question what goes on without the answer.
+func Continuing(blocking bool, parts []string) string {
+	switch {
+	case !blocking:
+		return "Work can continue while we wait."
+	case len(parts) != 0:
+		return "Only the work that depends on this waits."
+	}
+	return "The work waits for this."
+}
+
 // WaitForAnswer makes a part wait for what its worker still asks the operator,
-// and reports whether there is such a question.
-func (s *Store) WaitForAnswer(ctx context.Context, channelID, worker, part string) (waits bool, err error) {
+// and returns the ID of its question, or "".
+func (s *Store) WaitForAnswer(ctx context.Context, channelID, worker, part string) (on string, err error) {
 	err = s.write(ctx, func(tx *sql.Tx) error {
 		open, err := openQuestions(ctx, tx, channelID)
 		for _, question := range open {
 			if question.Author.ID != worker {
 				continue
 			}
-			waits = true
+			on = question.ID
 			question.Card.Blocking, question.Card.WaitingParts = true, []string{part}
-			question.Card.Continuing = "Only the work that depends on this waits."
+			question.Card.Continuing = Continuing(true, question.Card.WaitingParts)
 			err = errors.Join(err, saveQuestionCard(ctx, tx, question))
 		}
 		return err
 	})
-	return waits, err
+	return on, err
 }
 
 // CloseQuestion closes an open card without an answer; note says why.

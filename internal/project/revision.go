@@ -30,7 +30,7 @@ type leadSource struct {
 // milestone's: it waits for that delivery.
 // The turn's messages count as handled once this is saved.
 func (e *Engine) applyLead(ctx context.Context, s *projectState, out leadTurn, source leadSource) error {
-	if err := e.saveQuestions(ctx, s, out.Questions, source.key); err != nil {
+	if err := e.saveQuestions(ctx, s, out.Questions, source); err != nil {
 		return err
 	}
 	if err := e.speak(ctx, s, &out, source.key, source.messages); err != nil {

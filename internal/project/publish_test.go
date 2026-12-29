@@ -651,7 +651,7 @@ func TestADeliveredPullRequestIsMergedWhileTheNextMilestoneWaits(t *testing.T) {
 	p.github.checks = githubpr.ChecksPending
 	p.run(t)
 	p.next(t)
-	if err := p.engine.saveQuestions(t.Context(), p.state, []question{{Text: "Which colour?", Blocking: true, Parts: []string{p.state.Plan.Parts[0].ID}}}, "test"); err != nil {
+	if err := p.engine.saveQuestions(t.Context(), p.state, []question{{Text: "Which colour?", Blocking: true, Parts: []string{p.state.Plan.Parts[0].ID}}}, leadSource{key: "test"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := p.engine.save(t.Context(), p.state); err != nil {
