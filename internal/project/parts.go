@@ -267,6 +267,13 @@ func (e *Engine) runPart(ctx context.Context, s *projectState, part partSpec, be
 	// turn has the worker work until its check passes. Its message is for the
 	// customer, or for the member it answers.
 	turn := func(input, to string) error {
+		defer func() { // told last, so that nothing it does then changes anything about its part
+			ctx, cancel := context.WithTimeout(turnCtx, 2*time.Minute)
+			defer cancel()
+			if owed, err := e.cfg.Store.Remind(ctx, member); err == nil && len(owed) != 0 {
+				_ = e.ask(ctx, channel, s, "WorkerReport", "The customer still waits for your answer to "+strings.Join(owed, ", ")+". Give it now with "+postTool+", in a sentence or two and with their message's number as `on`. If you have answered already, or if it needs no words, an emoji on their message is enough. Do nothing else, and then return your last report again.", &workerReport{})
+			}
+		}()
 		// Before it counts as told what waits for it.
 		e.cfg.Gate.Admit(ctx)
 		defer func() { result.tree = place.Tree() }() // it may have been brought up to date

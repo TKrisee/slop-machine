@@ -200,6 +200,16 @@ func (f *chatFixture) waitFor(what string, done func() bool) {
 	})
 }
 
+// look has the chat say who answers what waits, and gives it to them.
+func (f *chatFixture) look(ctx context.Context, s *projectState) (talk bool) {
+	f.t.Helper()
+	inputs, err := f.cfg.Store.InputsFor(ctx, func(m store.Message) string { return f.whoAnswers(s, m) })
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return f.handOver(ctx, s, inputs)
+}
+
 func (f *chatFixture) waiting() []store.Message {
 	f.t.Helper()
 	pending, err := f.cfg.Store.PendingProjectInputs(f.t.Context())
@@ -942,6 +952,16 @@ func TestWhatTheLeadOwesPartsThatStopped(t *testing.T) {
 	if f.state.Failures != 1 || owed == nil || !strings.Contains(owed.Error(), parts[0].ID) || !strings.Contains(owed.Error(), parts[1].ID) {
 		t.Fatalf("%d failures, and the Lead owes: %v", f.state.Failures, owed)
 	}
+	// A message starts its worker's part again, but not one that the Lead answers.
+	asked := f.send("Use blue.", f.worker(parts[1].ID))
+	for told := range 3 {
+		if owed := f.settled(ctx, f.state, leadTurn{}, notes); strings.Contains(owed.Error(), parts[1].ID) != (told == 2) {
+			t.Errorf("with a message that its worker was told %d times, the Lead owes: %v", told, owed)
+		}
+		handled(t, f.cfg.Store.TakenByWorker(ctx, asked.ID))
+		f.finishPartWorker(ctx, f.state, f.state.partID(parts[1]))
+	}
+	handled(t, f.cfg.Store.MarkProjectInput(ctx, asked.ID))
 	f.state.Plan.Parts = parts[1:]
 	if held := f.state.stopped(notes); !slices.Equal(held, []string{parts[1].ID}) {
 		t.Fatalf("held after the plan dropped one: %v", held)
@@ -1161,7 +1181,7 @@ func TestAMessageSaysWhyTheLeadAnswersIt(t *testing.T) {
 	looks := func() { // as the engine does whenever something has changed
 		t.Helper()
 		handled(t, f.save(ctx, f.state))
-		f.handOver(ctx, loadState(t, f.Engine, f.state.ChannelID), f.waiting())
+		f.look(ctx, loadState(t, f.Engine, f.state.ChannelID))
 	}
 	says := func(message store.Message, want string) {
 		t.Helper()
@@ -1224,13 +1244,14 @@ func TestTheLeadReadsAMessageToSeveralOnce(t *testing.T) {
 	look := func() {
 		t.Helper()
 		handled(t, f.save(ctx, f.state))
-		f.handOver(ctx, loadState(t, f.Engine, f.state.ChannelID), f.waiting())
+		f.look(ctx, loadState(t, f.Engine, f.state.ChannelID))
 	}
 	says := func(want ...string) {
 		t.Helper()
-		log, err := f.cfg.Store.ChatLog(ctx, f.state.ProjectID, "", "", len(want))
+		log, err := f.cfg.Store.ChatLog(ctx, f.state.ProjectID, "", "", 40)
 		handled(t, err)
-		for i, message := range log {
+		log = slices.DeleteFunc(log, func(m store.Message) bool { return m.Author.Kind != "operator" })
+		for i, message := range log[len(log)-len(want):] {
 			if message.Instead != want[i] || message.Waiting {
 				t.Errorf("row %d says %q instead of %q and waits: %t", i+1, message.Instead, want[i], message.Waiting)
 			}
@@ -1249,6 +1270,8 @@ func TestTheLeadReadsAMessageToSeveralOnce(t *testing.T) {
 	if len(busy.inputs) != 1 || len(works.inputs) != 1 {
 		t.Fatalf("the Lead heard %q and the worker %q", busy.inputs, works.inputs)
 	}
+	_, _, err := f.say(ctx, store.ChatPost{ProjectID: f.state.ProjectID, From: first, Text: "Blue it is.", On: at.heard[0].Seq})
+	handled(t, err)
 	handled(t, f.cfg.Store.MarkProjectInput(ctx, messageIDs(at.heard)...))
 	says("", "has finished", "")
 	f.leave(at)
@@ -1318,9 +1341,7 @@ func TestAWorkerThatGoesOnWhileTheLeadAnswersForIt(t *testing.T) {
 	look := func() {
 		t.Helper()
 		handled(t, f.save(ctx, f.state))
-		for range 2 { // the first one says who answers
-			f.handOver(ctx, loadState(t, f.Engine, f.state.ChannelID), f.waiting())
-		}
+		f.look(ctx, loadState(t, f.Engine, f.state.ChannelID))
 	}
 	for _, answers := range []bool{true, false} {
 		f.state.Control = "pause"
@@ -1381,7 +1402,12 @@ func TestAWorkerThatGoesOnWhileTheLeadAnswersForIt(t *testing.T) {
 	asked, err := f.cfg.Store.Send(ctx, store.SendInput{ClientID: "status", ChannelID: f.state.ChannelID, Skill: "status", TargetMemberIDs: []string{first, lead}})
 	handled(t, err)
 	f.given[asked.ID] = true
-	_, err = f.cfg.Store.AnsweredInstead(ctx, asked, "isn't at work right now")
+	_, err = f.cfg.Store.InputsFor(ctx, func(m store.Message) string {
+		if m.ID == asked.ID {
+			return "isn't at work right now"
+		}
+		return m.Instead
+	})
 	handled(t, err)
 	look()
 	handled(t, f.cfg.Store.MarkProjectInput(ctx, asked.ID))
@@ -1428,6 +1454,222 @@ func TestTheLeadAnswersOnceForSeveral(t *testing.T) {
 		if n := strings.Count(f.read(), "“Which doors?”): It is made"); n != 1 || len(turn.heard) != 0 {
 			t.Errorf("/%s to %q gets %d answers, and the busy Lead hears it %d times more:\n%s", skill, to, n, len(turn.heard), f.read())
 		}
+	}
+}
+
+// The Lead's one answer covers all the agents that can't, and the chat says so
+// before the Lead begins.
+func TestTheLeadKnowsForWhomItAnswers(t *testing.T) {
+	t.Parallel()
+	f := newChatFixture(t)
+	f.cfg.Skills = seedSkills(t)
+	f.state.Control = "pause"
+	handled(t, f.save(t.Context(), f.state))
+	message, err := f.cfg.Store.Send(t.Context(), store.SendInput{ClientID: "status", ChannelID: f.state.ChannelID, Skill: "status", TargetMemberIDs: []string{f.worker("p-main"), f.worker("p-tests")}})
+	handled(t, err)
+	var said []string
+	f.answer = func(string) leadTurn { return leadTurn{} }
+	agents := f.cfg.Runner
+	f.cfg.Runner = &testRouter{Providers: map[string]runner.Runner{"codex": scriptedRunner(func(ctx context.Context, opts runner.SessionOptions) (runner.Channel, error) {
+		for _, row := range f.waiting() {
+			said = append(said, row.Instead)
+		}
+		return agents.Open(ctx, opts)
+	})}}
+	runEngine(t, f.Engine)
+	waitFor(t, "the answer", func() bool { return len(f.waiting()) == 0 })
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.lead) != 1 || !strings.Contains(f.lead[0], fmt.Sprintf("#%d ", message.Seq)) || !strings.Contains(f.lead[0], "Customer → Worker 1, Worker 2: ") {
+		t.Errorf("the Lead reads %q", f.lead)
+	}
+	if !slices.Equal(said, []string{"is paused", "is paused"}) {
+		t.Errorf("while it answers, the chat says %q", said)
+	}
+}
+
+// What the customer writes to a worker waits until that worker has answered it, with
+// its number, or put an emoji on it. One that ends its turn without is told once more. When that
+// doesn't help either, the Lead answers.
+func TestAWorkerOwesTheCustomerAnAnswer(t *testing.T) {
+	t.Parallel()
+	for _, answers := range []string{"at once", "in its report", "when told again", "with an emoji", "never", "not, as that turn fails"} {
+		t.Run(answers, func(t *testing.T) {
+			t.Parallel()
+			f := newChatFixture(t)
+			worker := f.worker("p-main")
+			var asked store.Message
+			var inputs []string
+			post := func(text string, on int64) {
+				_, _, err := f.say(t.Context(), store.ChatPost{ProjectID: f.state.ProjectID, From: worker, Text: text, On: on})
+				handled(t, err)
+			}
+			waits := func() bool {
+				message, err := f.cfg.Store.Message(t.Context(), asked.ID)
+				handled(t, err)
+				return message.Waiting
+			}
+			agents := f.cfg.Runner
+			f.cfg.Runner = &testRouter{Providers: map[string]runner.Runner{"codex": scriptedRunner(func(ctx context.Context, opts runner.SessionOptions) (runner.Channel, error) {
+				if opts.Role == "lead" {
+					return agents.Open(ctx, opts)
+				}
+				return scriptedChannel(func(ctx context.Context, turn runner.TurnOptions) (*runner.Turn, error) {
+					if strings.Contains(turn.Input, "Your part is p-tests ") {
+						if err := callRunCheck(ctx, opts); err != nil {
+							return nil, err
+						}
+						return jsonTurn(workerReport{Status: "done", Summary: "Done."})
+					}
+					inputs = append(inputs, turn.Input)
+					if len(inputs) == 2 {
+						if !waits() {
+							t.Error("it is told again of a message that doesn't wait")
+						}
+						switch answers {
+						case "when told again":
+							post("Blue it is.", asked.Seq)
+						case "with an emoji", "in its report": // which can be about anything
+							post("👍", asked.Seq)
+						case "not, as that turn fails":
+							return nil, errors.New("the model is out of order")
+						}
+						return jsonTurn(workerReport{Status: "blocked", Summary: "Something else."})
+					}
+					if !strings.Contains(turn.Input, "Use blue.") || !waits() {
+						t.Errorf("the message waits: %t, and the worker starts with %s", waits(), turn.Input)
+					}
+					report := workerReport{Status: "done", Summary: "Done."}
+					switch text := "The door is blue now."; answers {
+					case "at once":
+						post(text, asked.Seq)
+					case "in its report":
+						report.Message = &text
+					}
+					if err := callRunCheck(ctx, opts); err != nil {
+						return nil, err
+					}
+					return jsonTurn(report)
+				}), nil
+			})}}
+			asked = f.send("Use blue.", worker)
+			runEngine(t, f.Engine)
+			waitFor(t, "the part, and an answer", func() bool { return f.workersDone("p-main") && !waits() })
+			turns, instead := map[string]int{"at once": 1}[answers], map[string]string{"never": "hasn't answered", "not, as that turn fails": "hasn't answered"}[answers]
+			if message, err := f.cfg.Store.Message(t.Context(), asked.ID); err != nil || message.Instead != instead {
+				t.Errorf("the chat says %q, %v", message.Instead, err)
+			}
+			if turns = cmp.Or(turns, 2); len(inputs) != turns || turns == 2 && (!strings.Contains(inputs[1], fmt.Sprintf("answer to #%d.", asked.Seq)) || strings.Contains(inputs[1], "Your part is")) {
+				t.Errorf("it has %d turns: %q", len(inputs), inputs[1:])
+			}
+			waitFor(t, "the Lead's answer", func() bool { return strings.Contains(f.read(), "Lead: It goes well.") == (instead != "") })
+		})
+	}
+}
+
+// What a worker was told of twice is the Lead's, also when that worker starts again
+// before the Lead has it. And what a look finds waiting goes to nobody when
+// something has changed since.
+func TestAnUnansweredMessageIsTheLeads(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	f := newChatFixture(t)
+	worker, lead := f.worker("p-main"), leadID(f.state.ProjectID)
+	asked := f.send("Use blue.", worker)
+	heard, leads := &recordedSteer{}, &recordedSteer{}
+	leaveLead := f.listen(&seat{member: lead, name: "Lead", channelID: f.state.ChannelID}, leads)
+	inputs := f.waiting()
+	f.state.Control = "pause"
+	f.handOver(ctx, f.state, inputs)
+	leaveLead()
+	if len(leads.inputs) != 0 {
+		t.Errorf("before the chat says so, the Lead hears %q", leads.inputs)
+	}
+	f.state.Control = ""
+
+	for _, want := range []bool{true, true, false} {
+		chat, err := f.workerChat(ctx, f.state.ProjectID, worker)
+		if err != nil || strings.Contains(chat, "These waited for you") != want {
+			t.Errorf("the worker is told of it: %t, %v", !want, err)
+		}
+		if want {
+			f.finishPartWorker(ctx, f.state, strings.TrimPrefix(worker, "worker:"))
+		}
+	}
+	leave := f.listen(&seat{member: worker, channelID: f.state.ChannelID}, heard)
+	if talk := f.look(ctx, f.state); !talk {
+		t.Error("the Lead isn't asked")
+	}
+	leave()
+	if row, err := f.cfg.Store.Message(ctx, asked.ID); err != nil || row.Instead != "hasn't answered" || !row.Waiting || len(heard.inputs) != 0 {
+		t.Errorf("the chat says %q, and the worker hears %q, %v", row.Instead, heard.inputs, err)
+	}
+}
+
+// A part that rests for another one goes on with a message to its worker, whatever
+// held it when the build began, but not with one that the Lead answers.
+func TestAMessageEndsTheWaitOfItsPart(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	f := newChatFixture(t)
+	part := f.state.partID(f.state.Plan.part("p-main"))
+	handled(t, f.cfg.Store.UpdatePart(ctx, store.Part{ID: part, ProjectID: f.state.ProjectID, Status: "blocked", WaitsFor: "p-tests"}))
+	f.state.held = map[string]string{"p-main": "waits for the Lead"}
+	asked := f.send("Use blue.", workerID(part))
+	for told := range 3 {
+		waits, err := f.waits(ctx, f.state)
+		if err != nil || (waits["p-main"] != "") != (told == 2) {
+			t.Errorf("told %d times, it waits for %q, %v", told, waits["p-main"], err)
+		}
+		handled(t, f.cfg.Store.TakenByWorker(ctx, asked.ID))
+		f.Wake() // so that there is one to take
+		<-f.wake
+		f.finishPartWorker(ctx, f.state, part)
+		select {
+		case <-f.wake:
+		default:
+			t.Error("nobody looks at the message that waits again")
+		}
+	}
+}
+
+// A message whose worker's run fails before it answers is the Lead's to answer, and
+// doesn't start that part again and again.
+func TestAMessageOutlivesAFailedRun(t *testing.T) {
+	t.Parallel()
+	f := newChatFixture(t)
+	f.answer = func(string) leadTurn { // it may read of the part and of the message at once
+		return leadTurn{Replies: []reply{{Text: "It goes well."}}, Questions: []question{{Text: "What now?", Blocking: true, Parts: []string{"p-main"}}}}
+	}
+	agents, runs := f.cfg.Runner, 0
+	f.cfg.Runner = &testRouter{Providers: map[string]runner.Runner{"codex": scriptedRunner(func(ctx context.Context, opts runner.SessionOptions) (runner.Channel, error) {
+		if opts.Role == "lead" {
+			return agents.Open(ctx, opts)
+		}
+		return scriptedChannel(func(ctx context.Context, turn runner.TurnOptions) (*runner.Turn, error) {
+			if strings.Contains(turn.Input, "Your part is p-main ") {
+				f.mu.Lock()
+				runs++
+				f.mu.Unlock()
+				return nil, errors.New("the model is out of order")
+			}
+			if err := callRunCheck(ctx, opts); err != nil {
+				return nil, err
+			}
+			return jsonTurn(workerReport{Status: "done", Summary: "Done."})
+		}), nil
+	})}}
+	asked := f.send("Use blue.", f.worker("p-main"))
+	runEngine(t, f.Engine)
+	waitFor(t, "the message to be handled", func() bool {
+		message, err := f.cfg.Store.Message(t.Context(), asked.ID)
+		handled(t, err)
+		return !message.Waiting
+	})
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if message, err := f.cfg.Store.Message(t.Context(), asked.ID); err != nil || message.Instead != "hasn't answered" || runs != 1 || !strings.Contains(f.read(), "Lead: It goes well.") {
+		t.Errorf("the chat says %q after %d runs, %v:\n%s", message.Instead, runs, err, f.read())
 	}
 }
 
@@ -1495,7 +1737,7 @@ func TestTheLeadAnswersForWhoCannot(t *testing.T) {
 	handled(t, err)
 	reply, err := f.cfg.Store.Send(ctx, store.SendInput{ClientID: "reply", ChannelID: f.state.ChannelID, Text: "Show me.", ReplyTo: found.ID, Ping: true})
 	handled(t, err)
-	f.handOver(ctx, loadState(t, f.Engine, f.state.ChannelID), f.waiting())
+	f.look(ctx, loadState(t, f.Engine, f.state.ChannelID))
 	if reply, err = f.cfg.Store.Message(ctx, reply.ID); err != nil || reply.Instead != "doesn't read messages" {
 		t.Errorf("a reply to the Reviewer says %q, %v", reply.Instead, err)
 	}
@@ -1504,8 +1746,9 @@ func TestTheLeadAnswersForWhoCannot(t *testing.T) {
 			message, err := f.cfg.Store.Send(ctx, store.SendInput{ClientID: skill + to, ChannelID: f.state.ChannelID, Skill: skill, TargetMemberIDs: tagged(to)})
 			handled(t, err)
 			s := loadState(t, f.Engine, f.state.ChannelID)
-			if !f.aside(s, message) {
-				t.Fatalf("/%s isn't answered at once", skill)
+			f.look(ctx, s)
+			if message, err = f.cfg.Store.Message(ctx, message.ID); err != nil || !f.aside(message) {
+				t.Fatalf("/%s isn't answered at once, %v", skill, err)
 			}
 			handled(t, f.answerOnce(ctx, s, message))
 			if message, err = f.cfg.Store.Message(ctx, message.ID); err != nil || message.Instead != want {
@@ -1530,11 +1773,12 @@ func TestAStatusIsAnsweredOnce(t *testing.T) {
 		return scriptedChannel(func(ctx context.Context, _ runner.TurnOptions) (*runner.Turn, error) {
 			answers++
 			leave := f.listen(&seat{member: worker, name: "Worker 1", channelID: f.state.ChannelID}, turn)
-			f.handOver(ctx, loadState(t, f.Engine, f.state.ChannelID), f.waiting())
+			f.look(ctx, loadState(t, f.Engine, f.state.ChannelID))
 			leave()
 			return jsonTurn(map[string]string{"answer": "It begins with the door."})
 		}), nil
 	})}}
+	f.look(ctx, loadState(t, f.Engine, f.state.ChannelID))
 	handled(t, f.answerOnce(ctx, loadState(t, f.Engine, f.state.ChannelID), message))
 	if message, err = f.cfg.Store.Message(ctx, message.ID); err != nil || answers != 1 || len(turn.inputs) != 0 || message.Instead != "isn't at work right now" || message.Waiting {
 		t.Fatalf("the worker heard %q, and the message says %q, %v", turn.inputs, message.Instead, err)
@@ -1556,14 +1800,19 @@ func TestATagGoesToThatAgentAlone(t *testing.T) {
 	// A real turn takes the message at its next step.
 	turn := &recordedSteer{}
 	leave := f.listen(&seat{member: f.worker(first), channelID: f.state.ChannelID}, turn)
-	f.send("Make it blue.", f.worker(first))
+	blue := f.send("Make it blue.", f.worker(first))
 	early := f.send("Add my logo.", f.worker(second))
+	answer := func(worker string, message store.Message) {
+		_, _, err := f.say(t.Context(), store.ChatPost{ProjectID: f.state.ProjectID, From: f.worker(worker), Text: "👍", On: message.Seq})
+		handled(t, err)
+	}
 	waitFor(t, "the running worker to get its message", func() bool {
 		return !slices.ContainsFunc(f.waiting(), func(m store.Message) bool { return m.ID != early.ID })
 	})
 	if len(turn.inputs) != 1 || !strings.Contains(turn.inputs[0], "Make it blue.") || len(f.waiting()) != 1 {
 		t.Fatalf("running worker heard %q, waiting: %+v", turn.inputs, f.waiting())
 	}
+	answer(first, blue)
 	leave()
 	f.finish[first] <- "The command works."
 	f.waitFor("the second worker", func() bool { return f.workers[second] != "" })
@@ -1573,6 +1822,7 @@ func TestATagGoesToThatAgentAlone(t *testing.T) {
 	}
 	f.mu.Unlock()
 	waitFor(t, "its message to be handled", func() bool { return len(f.waiting()) == 0 })
+	answer(second, early)
 
 	// The first worker has finished, so the Lead answers for it.
 	f.send("Can it be darker?", f.worker(first))
@@ -1685,7 +1935,7 @@ func TestNothingGoesOnOverAnUnheardMessage(t *testing.T) {
 	// A turn that begins while it is answered doesn't answer it for another agent.
 	f.state.Control = "pause"
 	red := f.send("Stop using red.", f.worker("p-main"), f.worker("p-tests"))
-	f.handOver(t.Context(), f.state, f.waiting())
+	f.look(t.Context(), f.state)
 	f.given[red.ID], f.unheard[red.ID] = true, true
 	at := f.takeLead(f.state)
 	if err := f.forLead(t.Context(), f.state, at); err != nil || len(at.heard) != 0 {
@@ -1859,7 +2109,7 @@ func TestAWorkerGetsTheAnswerToItsQuestion(t *testing.T) {
 	if len(f.wake) == 0 {
 		t.Fatal("the answer waits until something else happens")
 	}
-	f.handOver(t.Context(), f.state, f.waiting())
+	f.look(t.Context(), f.state)
 	leave()
 	if len(turn.inputs) != 1 || !strings.Contains(turn.inputs[0], " “Is this door right?”): 👍") {
 		t.Fatalf("heard %q", turn.inputs)
@@ -2342,7 +2592,7 @@ func TestANewConnectionGetsALeadTurnThatHasIt(t *testing.T) {
 	if _, err := f.cfg.Store.UpdateProjectSettings(ctx, f.state.ProjectID, nil, map[string]store.MCPRoles{servers[0].ID: {Lead: store.MCPAll}}, nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	if talk := f.handOver(ctx, f.state, f.waiting()); !talk || len(turn.inputs) != 0 {
+	if talk := f.look(ctx, f.state); !talk || len(turn.inputs) != 0 {
 		t.Fatalf("talk=%v; the running turn heard %q", talk, turn.inputs)
 	}
 }
@@ -2355,7 +2605,7 @@ func TestAMessageDuringALeadTurnGoesIntoIt(t *testing.T) {
 	turn := &recordedSteer{}
 	leave := f.listen(at, turn)
 	message := f.send("One more thing", "")
-	if f.handOver(ctx, f.state, f.waiting()) {
+	if f.look(ctx, f.state) {
 		t.Fatal("the message asks for another turn")
 	}
 	leave()
@@ -2367,7 +2617,7 @@ func TestAMessageDuringALeadTurnGoesIntoIt(t *testing.T) {
 		t.Fatalf("handled before the turn's result: %+v", pending)
 	}
 	f.leave(at)
-	if !f.handOver(ctx, f.state, f.waiting()) {
+	if !f.look(ctx, f.state) {
 		t.Fatal("the message was lost with the turn")
 	}
 }

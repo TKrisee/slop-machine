@@ -5,7 +5,7 @@ description: "Answer /status: where the project stands right now, in a few plain
 
 # Status
 
-The operator sent `/status`. Answer from the facts you have now: the plan, each part's state, the latest check results and any open question. Don't answer from memory of earlier turns. If you were tagged (`@Worker 2`), cover only your own part.
+The operator sent `/status`. Answer from the facts you have now: the plan, each part's state, the latest check results and any open question. Don't answer from memory of earlier turns. If you were tagged (`@Worker 2`), cover only your own part. If you are the Lead and answer for tagged agents, cover the part of each one it names.
 
 Say, in this order, and skip any line that has nothing to say:
 

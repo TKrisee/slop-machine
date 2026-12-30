@@ -162,6 +162,8 @@ type Message struct {
 	// Instead is why the Lead answers and not the target, in words that follow its name.
 	Instead string         `json:"instead,omitempty"`
 	With    string         `json:"-"` // the row of the same message that the Lead answers this one with
+	Told    int            `json:"-"` // how often its worker was told of it, until it answers
+	handled bool           // it is no longer in the queue
 	Action  *ProjectAction `json:"action,omitempty"`
 	// Waiting is an operator message or press in a project chat that isn't handled yet.
 	Waiting bool         `json:"waiting,omitempty"`

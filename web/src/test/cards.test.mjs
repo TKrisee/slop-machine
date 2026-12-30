@@ -54,8 +54,9 @@ it('shows the operator\'s message to several agents once, and one that they sent
 it('stops waiting for an answer once an agent has given one', () => {
   const said = (id, kind, replyTo, reactions = []) => ({ id, author: { kind }, replyTo: replyTo && { messageId: replyTo }, waiting: kind === 'operator', reactions });
   const seen = unanswered([said('a', 'operator'), said('b', 'operator'), said('c', 'operator', undefined, [{ emoji: '👍', by: 'Worker 1' }]),
-    said('d', 'operator', 'b', [{ emoji: '🎉' }]), said('e', 'lead', 'a'), { ...said('f', 'worker', 'b'), targetMemberId: 'lead:1' }]);
-  assert.deepEqual(seen.filter(m => m.waiting).map(m => m.id), ['b', 'd']);
+    said('d', 'operator', 'b', [{ emoji: '🎉' }]), said('e', 'lead', 'a'), { ...said('f', 'worker', 'b'), targetMemberId: 'lead:1' },
+    { ...said('g', 'operator', undefined, [{ emoji: '👀', by: 'Worker 2' }]), targetMemberId: 'worker:1' }]);
+  assert.deepEqual(seen.filter(m => m.waiting).map(m => m.id), ['b', 'd', 'g']);
 });
 
 it('counts a question in the Inbox until it is answered, not until it is read', () => {

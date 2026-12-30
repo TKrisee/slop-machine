@@ -116,4 +116,5 @@ func (e *Engine) finishPartWorker(ctx context.Context, state *projectState, part
 	finish, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 	_, _ = e.cfg.Store.SetPartWorker(finish, state.ProjectID, partID, false, "", "", "", "")
+	e.Wake() // what it hasn't answered waits again
 }

@@ -1,7 +1,9 @@
 package store
 
 import (
+	"database/sql"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -196,8 +198,8 @@ func TestTheLeadHasAMessageToSeveralOnce(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got, err := s.AnsweredInstead(ctx, row, why); err != nil || got != had {
-			t.Errorf("the Lead has had it: %t instead of %t, %v", got, had, err)
+		if err := s.write(ctx, func(tx *sql.Tx) error { return answeredInstead(ctx, tx, row.ID, why) }); err != nil {
+			t.Error(err)
 		}
 		if row, err = s.Message(ctx, row.ID); err != nil || row.Instead != why || row.Waiting == had {
 			t.Errorf("the row says %q and waits: %t, %v", row.Instead, row.Waiting, err)
@@ -209,8 +211,8 @@ func TestTheLeadHasAMessageToSeveralOnce(t *testing.T) {
 	if err := s.TakenByWorker(ctx, rows[0].ID); err != nil {
 		t.Fatal(err)
 	}
-	if row, err := s.Message(ctx, rows[0].ID); err != nil || row.Instead != "" || row.Waiting {
-		t.Errorf("the row says %q and waits: %t, %v", row.Instead, row.Waiting, err)
+	if row, err := s.Message(ctx, rows[0].ID); err != nil || row.Instead != "" || !row.Waiting {
+		t.Errorf("the row says %q and waits for its answer: %t, %v", row.Instead, row.Waiting, err)
 	}
 	if got := waitingIDs(t, s); !slices.Equal(got, []string{rows[1].ID, rows[2].ID}) {
 		t.Errorf("the first worker has it, and these wait: %v", got)
@@ -275,8 +277,8 @@ func TestTheLeadHasAMessageToSeveralOnce(t *testing.T) {
 	if err := s.MarkProjectInput(ctx, grey[1].ID); err != nil {
 		t.Fatal(err)
 	}
-	if had, err := s.AnsweredInstead(ctx, before, "has finished"); err != nil || !had {
-		t.Errorf("it was handled: %t, %v", had, err)
+	if err := s.write(ctx, func(tx *sql.Tx) error { return answeredInstead(ctx, tx, before.ID, "has finished") }); err != nil {
+		t.Error(err)
 	}
 	if after, err := s.Message(ctx, grey[1].ID); err != nil || after.Instead != "" {
 		t.Errorf("a handled row says %q, %v", after.Instead, err)
@@ -289,4 +291,148 @@ func TestTheLeadHasAMessageToSeveralOnce(t *testing.T) {
 	if said, err := s.AnswerTo(ctx, rows[3].ID, "lead:"+room.ProjectID); err != nil || said != "Blue it is." {
 		t.Errorf("the Lead has answered %q, %v", said, err)
 	}
+}
+
+// A message that a worker has waits for its answer: until it writes to the operator,
+// or puts an emoji on it. Once the worker's run ends, someone else gets it, and the
+// Lead when the worker was told of it twice.
+func TestAWorkersAnswerIsOwed(t *testing.T) {
+	ctx := t.Context()
+	s, p, room, workers := severalFixture(t)
+	worker := workers[0]
+	part := strings.TrimPrefix(worker, "worker:")
+	give := func(name string) string {
+		t.Helper()
+		message, err := s.Send(ctx, SendInput{ChannelID: room.ID, ClientID: name, Text: name, TargetMemberIDs: []string{worker}})
+		if err == nil {
+			err = s.TakenByWorker(ctx, message.ID)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		return message.ID
+	}
+	stands := func(id string, waits, queued bool, told int) {
+		t.Helper()
+		message, err := s.Message(ctx, id)
+		if err != nil || message.Waiting != waits || slices.Contains(waitingIDs(t, s), id) != queued || message.Told != told {
+			t.Errorf("%q waits: %t, in the queue %t, told %d times, %v", message.Text, message.Waiting, message.handled, message.Told, err)
+		}
+	}
+	post := func(to, text string, on int64) {
+		t.Helper()
+		if _, _, err := s.Post(ctx, ChatPost{ProjectID: p.ID, From: worker, To: to, Text: text, On: on}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first, second := give("first"), give("second")
+	stands(first, true, false, 1)
+	post("lead:"+p.ID, "What does blue mean?", 0)
+	stands(first, true, false, 1)
+	if row, err := s.Message(ctx, second); err != nil {
+		t.Fatal(err)
+	} else {
+		post("", "👍", row.Seq)
+	}
+	stands(first, true, false, 1)
+	stands(second, false, false, 0)
+	for _, want := range []int{1, 0} {
+		if numbers, err := s.Remind(ctx, worker); err != nil || len(numbers) != want {
+			t.Errorf("it is told of %q instead of %d, %v", numbers, want, err)
+		}
+	}
+	stands(first, true, false, 2)
+	post("", "My part is done.", 0) // which answers nothing
+	stands(first, true, false, 2)
+	number := func(id string) int64 {
+		t.Helper()
+		row, err := s.Message(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return row.Seq
+	}
+	next, last := give("next"), give("last")
+	post("", "Blue it is, and done.", number(next)) // both
+	stands(first, false, false, 0)
+	stands(next, false, false, 0)
+	stands(last, true, false, 1)
+	post("", "Yes.", number(last))
+	stands(last, false, false, 0)
+
+	// Its run ends.
+	third := give("third")
+	if _, err := s.Remind(ctx, worker); err != nil {
+		t.Fatal(err)
+	}
+	fourth := give("fourth")
+	if _, err := s.SetPartWorker(ctx, p.ID, part, false, "", "", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	stands(second, false, false, 0)
+	stands(third, true, true, 2)
+	stands(fourth, true, true, 1)
+	inputs, err := s.InputsFor(ctx, func(m Message) string {
+		if m.Told > 1 {
+			return "hasn't answered"
+		}
+		return ""
+	})
+	inputs = slices.DeleteFunc(inputs, func(m Message) bool { return m.Author.Kind != "operator" })
+	if err != nil || len(inputs) != 2 || inputs[0].Instead != "hasn't answered" || inputs[1].Instead != "" {
+		t.Errorf("%+v, %v", inputs, err)
+	}
+	if err := s.MarkProjectInput(ctx, third); err != nil { // the Lead has answered
+		t.Fatal(err)
+	}
+	if _, err := s.SetPartWorker(ctx, p.ID, part, false, "", "", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	stands(third, false, false, 2)
+
+	// The next run ends early too: the worker isn't given the message a third time.
+	if err := s.TakenByWorker(ctx, fourth); err != nil {
+		t.Fatal(err)
+	}
+	if numbers, err := s.Remind(ctx, worker); err != nil || len(numbers) != 0 {
+		t.Errorf("it is told of %q again, %v", numbers, err)
+	}
+	stands(fourth, true, false, 2)
+
+	// The app ends when the chat no longer shows the worker as running.
+	fifth := give("fifth")
+	if err := s.ResetPresence(ctx); err != nil {
+		t.Fatal(err)
+	}
+	stands(fifth, true, true, 1)
+
+	// The page shows the copies as one message, so an emoji on any of them counts.
+	if _, err := s.Send(ctx, SendInput{ChannelID: room.ID, ClientID: "both", Text: "Both of you.", TargetMemberIDs: []string{workers[1], worker}}); err != nil {
+		t.Fatal(err)
+	}
+	both := written(t, s, room)
+	both = both[len(both)-2:]
+	if err := s.TakenByWorker(ctx, both[1].ID); err != nil {
+		t.Fatal(err)
+	}
+	post("", "👍", both[0].Seq)
+	stands(both[0].ID, true, true, 0)
+	stands(both[1].ID, false, false, 0)
+	if _, _, err := s.Post(ctx, ChatPost{ProjectID: p.ID, From: workers[1], Text: "👍", On: both[1].Seq}); err != nil {
+		t.Fatal(err)
+	}
+
+	// A press on the worker's question says all there is to say.
+	asked, _, err := s.Post(ctx, ChatPost{ProjectID: p.ID, From: worker, Text: "Which colour?", Ask: []string{"Blue", "Green"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	press, err := s.QueueAnswer(ctx, asked.ID, "press", "", asked.Card.Options[0].ID)
+	if err == nil {
+		err = s.TakenByWorker(ctx, press.ID)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	stands(press.ID, false, false, 0)
 }

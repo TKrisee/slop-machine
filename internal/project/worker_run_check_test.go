@@ -230,6 +230,54 @@ func TestAWorkerBuildsOnWhatTheOthersFinished(t *testing.T) {
 	}
 }
 
+// A worker that is told of a message once more has finished its part: what it does
+// then changes nothing about that.
+func TestAReminderLeavesThePartAsItIs(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	e, state, _ := checkedDelivery(t)
+	e.cfg.Checks = shellChecks{}
+	state.Delivery, state.Allowance, state.Attempts = nil, 10, map[string]workspace.Worktree{}
+	part := state.Plan.Parts[0]
+	part.Check, part.Narrow = checkSpec{Command: "test -s mine.txt", Timeout: 30}, true
+	state.Plan.Parts[0] = part
+	if err := e.projectPlan(ctx, state); err != nil {
+		t.Fatal(err)
+	}
+	attempt, err := e.preparePartAttempt(ctx, state, part, e.computers()[0], earlier{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.cfg.Store.Send(ctx, store.SendInput{ClientID: "blue", ChannelID: state.ChannelID, Text: "Use blue.", TargetMemberIDs: []string{workerID(state.partID(part))}}); err != nil {
+		t.Fatal(err)
+	}
+	turns := 0
+	e.cfg.Runner = &testRouter{Providers: map[string]runner.Runner{"codex": scriptedRunner(func(_ context.Context, opts runner.SessionOptions) (runner.Channel, error) {
+		return scriptedChannel(func(ctx context.Context, _ runner.TurnOptions) (*runner.Turn, error) {
+			if turns++; turns > 1 {
+				integrateFiles(t, e.cfg.Workspaces, state.Repository, gittest.Files{"theirs.txt": "theirs\n"})
+				if said, err := useTool(ctx, opts, "get_finished_work", map[string]any{}); err != nil || !strings.Contains(said, "theirs.txt") {
+					t.Errorf("the worker was told %q, %v", said, err)
+				}
+				return nil, errors.New("the model is out of order")
+			}
+			gittest.Write(t, attempt.Path, "mine.txt", "mine\n")
+			if err := callRunCheck(ctx, opts); err != nil {
+				return nil, err
+			}
+			return jsonTurn(workerReport{Status: "done", Summary: "Done."})
+		}), nil
+	})}}
+	result := e.runPart(ctx, state, part, beginning{tree: attempt}, filepath.Join(t.TempDir(), "packet"))
+	if result.err != nil || turns != 2 {
+		t.Fatalf("%d turns, %v", turns, result.err)
+	}
+	own, err := e.cfg.Workspaces.ChangedFiles(ctx, state.Repository, result.tree.Base, result.commit)
+	if err != nil || len(own) != 1 || own[0] != "mine.txt" {
+		t.Fatalf("the part's work is %v, %v", own, err)
+	}
+}
+
 // noWorkerCommands completes a check fixture that runs no worker commands.
 type noWorkerCommands struct{}
 

@@ -387,7 +387,7 @@ func (e *Engine) Run(stop context.Context) (runErr error) {
 					}
 				}
 			}
-			inputs, err := e.cfg.Store.PendingProjectInputs(ctx)
+			inputs, err := e.cfg.Store.InputsFor(ctx, func(m store.Message) string { return e.whoAnswers(states[m.ChannelID], m) })
 			if err != nil {
 				return err
 			}
@@ -475,7 +475,7 @@ func (e *Engine) Run(stop context.Context) (runErr error) {
 					continue
 				}
 				state := states[message.ChannelID]
-				if e.aside(state, message) {
+				if e.aside(message) {
 					key := "reply:" + message.Skill + ":" + message.ChannelID
 					if !busy[key] && !failed[message.ID] {
 						start(key, message.ID, false, func(jobCtx context.Context) error {

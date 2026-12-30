@@ -413,7 +413,11 @@ func (s *Store) SetPartWorker(ctx context.Context, projectID, partID string, run
 				return Member{}, err
 			}
 		}
-		if err := writeWorkerPresence(ctx, tx, channel.ID, part, running, on); err != nil {
+		err = writeWorkerPresence(ctx, tx, channel.ID, part, running, on)
+		if err == nil && !running {
+			err = handBack(ctx, tx, "worker:"+partID)
+		}
+		if err != nil {
 			return Member{}, err
 		}
 		return projectMember(ctx, tx, projectID, "worker:"+partID)
@@ -434,6 +438,9 @@ func (s *Store) ResetPresence(ctx context.Context) error {
 			return err
 		}
 		for _, member := range members {
+			if err := handBack(ctx, tx, member.ID); err != nil {
+				return err
+			}
 			if member.State != "running" {
 				continue
 			}

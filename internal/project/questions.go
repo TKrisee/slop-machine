@@ -104,7 +104,7 @@ func (e *Engine) waits(ctx context.Context, s *projectState) (map[string]string,
 		id := s.storedID(part)
 		_, done := s.Completed[part.ID]
 		if on := stored[id]; on != "" && !done && (on == store.MilestoneID(s.ProjectID, part.Milestone) ||
-			!slices.ContainsFunc(pending, func(m store.Message) bool { return m.TargetMemberID == workerID(id) && !isNonWorkInput(m) })) {
+			!slices.ContainsFunc(pending, func(m store.Message) bool { return m.For(workerID(id)) && !isNonWorkInput(m) })) {
 			waits[part.ID] = on
 		}
 	}

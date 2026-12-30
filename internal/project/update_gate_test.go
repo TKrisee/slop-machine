@@ -75,10 +75,18 @@ func TestAPictureForTheShopDoesNotHoldTheUpdateUp(t *testing.T) {
 // once its turn can begin.
 func TestAWorkerThatWaitsForTheUpdateHasReadNothingYet(t *testing.T) {
 	t.Parallel()
-	m := newReviewedMilestone(t, func(int, string) (finding, error) { return finding{}, nil })
+	var answer func()
+	m := newReviewedMilestone(t, func(int, string) (finding, error) { answer(); return finding{}, nil })
 	gate, db := &update.Gate{Step: bench.Step}, m.engine.cfg.Store
 	m.engine.cfg.Gate = gate
 	gate.Close()
+	member := workerID(m.state.partID(m.state.Plan.Parts[0]))
+	var asked store.Message
+	answer = func() {
+		if _, _, err := db.Post(t.Context(), store.ChatPost{ProjectID: m.state.ProjectID, From: member, Text: "👍", On: asked.Seq}); err != nil {
+			t.Error(err)
+		}
+	}
 	done := make(chan struct{})
 	go func() { defer close(done); m.run(t) }()
 	for {
@@ -91,8 +99,9 @@ func TestAWorkerThatWaitsForTheUpdateHasReadNothingYet(t *testing.T) {
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
-	member := workerID(m.state.partID(m.state.Plan.Parts[0]))
-	if _, err := db.Send(t.Context(), store.SendInput{ChannelID: m.state.ChannelID, ClientID: "left", TargetMemberIDs: tagged(member), Text: "It's the left one."}); err != nil {
+	var err error
+	asked, err = db.Send(t.Context(), store.SendInput{ChannelID: m.state.ChannelID, ClientID: "left", TargetMemberIDs: tagged(member), Text: "It's the left one."})
+	if err != nil {
 		t.Fatal(err)
 	}
 	gate.Open()

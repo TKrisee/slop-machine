@@ -56,8 +56,10 @@ func (s *Store) Post(ctx context.Context, in ChatPost) (Message, *Member, error)
 		return Message{}, nil, ErrInvalid
 	}
 	var answers *ReplyRef
+	var on Message
 	if in.On != 0 {
-		on, err := s.Numbered(ctx, in.ProjectID, in.On)
+		var err error
+		on, err = s.Numbered(ctx, in.ProjectID, in.On)
 		if err == nil && on.Action != nil && on.Action.OptionID != "" { // the chat shows a press on its card
 			on, err = s.Message(ctx, on.Action.SourceMessageID)
 		}
@@ -65,6 +67,9 @@ func (s *Store) Post(ctx context.Context, in ChatPost) (Message, *Member, error)
 			author, err := s.Member(ctx, in.ProjectID, in.From)
 			if err == nil {
 				on, err = s.ReactMessage(ctx, on.ID, Reaction{Emoji: strings.TrimSpace(in.Text), By: author.Name}, true)
+			}
+			if err == nil {
+				_, err = writeValue(ctx, s, func(tx *sql.Tx) ([]string, error) { return told(ctx, tx, in.From, 0, on.sameAs) })
 			}
 			return on, nil, err
 		}
@@ -133,6 +138,9 @@ func (s *Store) Post(ctx context.Context, in ChatPost) (Message, *Member, error)
 		}
 		if err == nil && (in.Given || target != nil && (target.Kind == "reviewer" || author.Kind == "lead" && target.State == "offline")) {
 			_, err = markInput(ctx, tx, message.ID)
+		}
+		if err == nil && target == nil && in.On != 0 { // what came before it is answered with it
+			_, err = told(ctx, tx, in.From, 0, func(m Message) bool { return m.Seq < on.Seq || on.sameAs(m) })
 		}
 		return message, err
 	})

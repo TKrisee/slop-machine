@@ -64,10 +64,10 @@ export function together(list: Message[]): { m: Message; rows: Message[] }[] {
 }
 
 /** The messages without "Waiting for …" where an agent has answered the operator, in words or with an
- *  emoji. It may still be at work on what they ask for. */
+ *  emoji. It may still be at work on what they ask for. Whether a worker has answered, the app knows. */
 export function unanswered(messages: Message[]): Message[] {
   const answered = new Set(messages.filter(m => !m.targetMemberId && (m.author.kind === 'lead' || m.author.kind === 'worker')).map(m => m.replyTo?.messageId));
-  return messages.map(m => m.waiting && (answered.has(m.id) || m.reactions.some(r => r.by)) ? { ...m, waiting: false } : m);
+  return messages.map(m => m.waiting && !m.targetMemberId?.startsWith('worker:') && (answered.has(m.id) || m.reactions.some(r => r.by)) ? { ...m, waiting: false } : m);
 }
 
 /** Whether a question was answered since the operator began a reply to it. One to a question that was answered already stays. */

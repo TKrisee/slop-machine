@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -120,6 +119,8 @@ func (s *projectState) instead(message store.Message) string {
 	switch {
 	case message.TargetMemberID == leadID(s.ProjectID):
 		return ""
+	case message.Told > 1:
+		return "hasn't answered"
 	case !strings.HasPrefix(message.TargetMemberID, workerID("")):
 		return "doesn't read messages"
 	case at < 0 || s.Done:
@@ -136,22 +137,34 @@ func (s *projectState) instead(message store.Message) string {
 	return s.held[s.Plan.Parts[at].ID]
 }
 
+// whoAnswers is instead with what the engine knows of the turns: what the chat says
+// stays while someone has the message, and a worker without a turn answers no /status.
+func (e *Engine) whoAnswers(s *projectState, message store.Message) string {
+	e.activeMu.Lock()
+	defer e.activeMu.Unlock()
+	if s == nil || e.given[message.HeardAs()] {
+		return message.Instead
+	}
+	why := s.instead(message)
+	if message.Skill == "status" && strings.HasPrefix(message.TargetMemberID, workerID("")) && e.live[message.TargetMemberID] == nil {
+		why = cmp.Or(why, "isn't at work right now")
+	}
+	return why
+}
+
 // handOver gives a project's waiting messages to the turns that run, and
 // reports whether some wait for a turn of the Lead.
 func (e *Engine) handOver(ctx context.Context, s *projectState, messages []store.Message) (talk bool) {
 	lead := leadID(s.ProjectID)
-	e.activeMu.Lock()
-	before := maps.Clone(e.given) // a row whose agent can go on isn't the Lead's only because this look gives it the one it was with
-	e.activeMu.Unlock()
 	for _, message := range messages {
 		member := s.addressee(message)
 		e.activeMu.Lock()
-		live, given, says := e.live[member], e.given[message.ID] || before[message.HeardAs()], message.Says(s.instead(message))
+		live := e.live[member]
 		if member == lead && (message.Skill != "" || message.Author.Kind == "app") {
 			live = nil // a turn that opens with the skill, or with the server the app names
 		}
 		switch {
-		case given, !says, message.With != "": // the Lead hears the one it is with
+		case e.given[message.ID], !message.Says(s.instead(message)): // the next look has it as it is now
 		case live == nil && member == lead:
 			talk = true
 		case live == nil:
@@ -162,18 +175,14 @@ func (e *Engine) handOver(ctx context.Context, s *projectState, messages []store
 			live.giving.Go(func() { e.give(ctx, s, live, message) })
 		}
 		e.activeMu.Unlock()
-		if !given && !says { // the next look gives it to whom it is for then
-			if _, err := e.cfg.Store.AnsweredInstead(ctx, message, s.instead(message)); err == nil {
-				e.Wake()
-			}
-		}
 	}
 	return talk
 }
 
 // give hands one message to a running turn. A turn that ends first leaves it
-// waiting. A worker's message is handled then; the Lead's is once its result
-// is saved, because that can carry the answer or a new plan.
+// waiting. A worker has its message then, and owes the operator an answer; the
+// Lead's is handled once its result is saved, because that can carry the answer
+// or a new plan.
 func (e *Engine) give(ctx context.Context, s *projectState, live *liveTurn, message store.Message) {
 	defer e.Wake()
 	_, text, err := e.invocation(ctx, message)
@@ -181,7 +190,7 @@ func (e *Engine) give(ctx context.Context, s *projectState, live *liveTurn, mess
 		_ = e.rejectSkillCommand(ctx, message, err)
 		return
 	}
-	then := "Answer the sender now with " + postTool + ", if it needs an answer: in a sentence or two, or with only an emoji on their message when that says it all. Then go on with your work and take the message into account."
+	then := "Answer the sender now with " + postTool + ", in a sentence or two and with the message's number as `on`. The customer always gets an answer; when their message needs no words, such as a thank-you, an emoji on it is enough. Another agent gets one only if it needs it. Then go on with your work and take the message into account."
 	if live.member == leadID(s.ProjectID) {
 		then += " If it changes the plan or answers an open question, say so in this turn's result."
 	}
@@ -202,10 +211,10 @@ func (e *Engine) give(ctx context.Context, s *projectState, live *liveTurn, mess
 		e.activeMu.Unlock()
 		return // answerOnce answers it, and then it is offered again
 	}
-	if err == nil && live.member != leadID(s.ProjectID) {
-		err = e.cfg.Store.TakenByWorker(ctx, message.ID)
-	}
-	if err != nil {
+	if worker := live.member != leadID(s.ProjectID); worker || err != nil {
+		if err == nil {
+			_ = e.cfg.Store.TakenByWorker(ctx, message.ID) // or it waits for the next turn
+		}
 		e.letGo(message)
 		return
 	}
@@ -270,7 +279,7 @@ func (e *Engine) Reacted(ctx context.Context, on store.Message, emoji string) {
 }
 
 // forLead takes the messages that wait for the Lead, for a turn that starts
-// now, once the chat says why they do (handOver). A skill command is read alone;
+// now, once the chat says why they do (InputsFor). A skill command is read alone;
 // others that came together are read together.
 func (e *Engine) forLead(ctx context.Context, s *projectState, at *seat) error {
 	pending, err := e.cfg.Store.PendingProjectInputs(ctx)

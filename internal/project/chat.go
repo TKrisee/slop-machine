@@ -243,14 +243,7 @@ func (e *Engine) chatLine(ctx context.Context, projectID string, message store.M
 		from = "Delivered"
 	}
 	if message.TargetMemberID != "" {
-		to := "someone who left"
-		if member, err := e.cfg.Store.Member(ctx, projectID, message.TargetMemberID); err == nil {
-			to = member.Name
-			if member.State == "offline" && member.Kind != "reviewer" {
-				to += " (finished)"
-			}
-		}
-		from += " → " + to
+		from += " → " + e.cfg.Store.NamesOf(ctx, projectID, message)
 	}
 	if about := message.ReplyTo; about != nil {
 		whose := about.AuthorName
@@ -380,7 +373,7 @@ func (e *Engine) workerChat(ctx context.Context, projectID, member string) (stri
 	}
 	e.activeMu.Lock()
 	pending = slices.DeleteFunc(pending, func(message store.Message) bool {
-		return message.TargetMemberID != member || isNonWorkInput(message) || e.given[message.HeardAs()] // the Lead answers it now
+		return !message.For(member) || isNonWorkInput(message) || e.given[message.HeardAs()] // the Lead answers it
 	})
 	e.activeMu.Unlock()
 	asked, waited := "", []string(nil)
@@ -403,7 +396,7 @@ func (e *Engine) workerChat(ctx context.Context, projectID, member string) (stri
 	}
 	slices.SortFunc(log, func(a, b store.Message) int { return cmp.Compare(a.Seq, b.Seq) })
 	if len(waited) != 0 {
-		asked += "\nThese waited for you: " + strings.Join(waited, ", ") + ". Take them into account, and answer the ones that need it with " + postTool + "."
+		asked += "\nThese waited for you: " + strings.Join(waited, ", ") + ". Take them into account, and answer them with " + postTool + ": the customer always, if only with an emoji on a message that needs no words, and another agent if it needs an answer."
 	}
 	return members + "\nYou start now, so any stop or pause before this is over, whoever wrote that it holds.\nWritten to and by you before now:\n" +
 		e.chatLines(ctx, projectID, log, nil) + asked, nil

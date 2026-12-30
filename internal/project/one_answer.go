@@ -27,14 +27,13 @@ func isNonWorkInput(message store.Message) bool {
 // busy Lead didn't hear in time, because it thinks or writes, for minutes when it
 // plans, and such a command, except a /status that a worker answers itself, in
 // the turn it is running.
-func (e *Engine) aside(s *projectState, message store.Message) bool {
+func (e *Engine) aside(message store.Message) bool {
 	e.activeMu.Lock()
 	defer e.activeMu.Unlock()
-	if s == nil || message.Skill != "status" {
-		return e.unheard[message.ID] || isNonWorkInput(message)
+	if message.Skill == "status" && strings.HasPrefix(message.TargetMemberID, workerID("")) && message.Instead == "" {
+		return false
 	}
-	member := s.addressee(message)
-	return !e.given[message.ID] && (member == leadID(s.ProjectID) || e.live[member] == nil)
+	return e.unheard[message.ID] || isNonWorkInput(message)
 }
 
 // answerOnce has the Lead answer such a command in one turn of its own, beside
@@ -44,29 +43,21 @@ func (e *Engine) answerOnce(ctx context.Context, s *projectState, message store.
 	if s == nil {
 		return e.rejectSkillCommand(ctx, message, fmt.Errorf("open a project chat and send /%s there", message.Skill))
 	}
+	e.activeMu.Lock()
+	e.given[message.ID] = true // a worker that starts meanwhile doesn't get its /status too
+	e.activeMu.Unlock()
+	defer func() {
+		e.activeMu.Lock()
+		e.unheard[message.ID] = false
+		e.activeMu.Unlock()
+		e.letGo(message)
+		e.Wake()
+	}()
 	s, err := e.copyOf(ctx, s.ChannelID)
 	if s == nil {
 		return err
 	}
 	unheard := !isNonWorkInput(message)
-	if !unheard && strings.HasPrefix(message.TargetMemberID, workerID("")) { // a /status also when the worker has no turn now, and one that starts meanwhile doesn't get it
-		e.activeMu.Lock()
-		e.given[message.ID] = true
-		e.activeMu.Unlock()
-		defer e.letGo(message)
-		if had, err := e.cfg.Store.AnsweredInstead(ctx, message, cmp.Or(s.instead(message), "isn't at work right now")); had || err != nil {
-			return err
-		}
-	}
-	if unheard {
-		defer func() {
-			e.activeMu.Lock()
-			e.unheard[message.ID] = false
-			e.activeMu.Unlock()
-			e.letGo(message)
-			e.Wake()
-		}()
-	}
 	answer, err := e.leadAnswer(ctx, s, message)
 	if ctx.Err() != nil {
 		return ctx.Err()

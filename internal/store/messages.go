@@ -35,14 +35,14 @@ const messageJoin = ` FROM messages m LEFT JOIN messages r ON r.id=m.reply_to `
 func scanMessage(row scanner) (Message, error) {
 	var message Message
 	var date, editedAt string
-	var consumedBefore, replyDeleted, handled bool
+	var consumedBefore, replyDeleted bool
 	var reactions []string
 	var reply ReplyRef
 	var interaction messageInteraction
 	err := row.Scan(&message.ID, &message.ClientID, &message.ChannelID,
 		&message.Author.Kind, &message.Author.ID, &message.Author.Name, &message.Author.Provider, &message.Author.Model,
 		&date, &message.Kind, &message.Text, &message.Ping, &message.MentionsMe, &message.Seq, asJSON{&message.Card}, &message.ProjectChannelID,
-		&message.ThreadOf, asJSON{&interaction}, &message.Detail, &handled, &message.Pinned, &message.Deleted, &editedAt, &consumedBefore,
+		&message.ThreadOf, asJSON{&interaction}, &message.Detail, &message.handled, &message.Pinned, &message.Deleted, &editedAt, &consumedBefore,
 		&reply.MessageID, &reply.Seq, &reply.AuthorName, &reply.AuthorKind, &reply.Excerpt, &replyDeleted, &reply.HasAttachment, asJSON{&message.Attachments}, asJSON{&reactions})
 	if err != nil {
 		return Message{}, recordError(err)
@@ -69,11 +69,11 @@ func scanMessage(row scanner) (Message, error) {
 		message.Text = ""
 	}
 	message.TargetMemberID, message.CopyOf, message.Action = interaction.TargetMemberID, interaction.CopyOf, interaction.Action
-	message.Skill, message.Folder, message.Instead, message.With = interaction.Skill, interaction.Folder, interaction.Instead, interaction.With
+	message.Skill, message.Folder, message.Instead, message.With, message.Told = interaction.Skill, interaction.Folder, interaction.Instead, interaction.With, interaction.Told
 	if !message.Deleted {
 		message.Collection = interaction.Collection
 	}
-	message.Waiting = !handled && message.waits()
+	message.Waiting = message.waits() && (!message.handled || message.Told > 0 && message.Instead == "")
 	if reply.MessageID != "" {
 		if replyDeleted {
 			reply.AuthorName, reply.Excerpt = "Unavailable", "Message unavailable"
@@ -86,8 +86,8 @@ func scanMessage(row scanner) (Message, error) {
 }
 
 // waits reports whether the chat shows that the message waits until it is
-// handled: one that an agent reads, and a press on Stop, Pause, Resume or
-// Remove. An answer shows on its card.
+// handled, and answered by the worker that has it: one that an agent reads, and a
+// press on Stop, Pause, Resume or Remove. An answer shows on its card.
 func (m Message) waits() bool {
 	return m.Author.Kind == "operator" && !m.IsAnswer() && !m.Deleted && m.ChannelID != ShopID
 }
