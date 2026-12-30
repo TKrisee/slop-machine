@@ -53,6 +53,12 @@ func on(opts runner.SessionOptions, model, effort string) runner.SessionOptions 
 
 // resolve chooses the provider, model and effort of a new session.
 func (p *providerRuntime) resolve(ctx context.Context, opts runner.SessionOptions) (runner.SessionOptions, error) {
+	if why := p.noAgents(); why != "" {
+		if isLead(opts) {
+			why += " Then send your message again."
+		}
+		return opts, errors.New(why)
+	}
 	settings, err := p.settings(ctx)
 	if err != nil {
 		return opts, err
@@ -181,9 +187,6 @@ func leadEffort(opts runner.SessionOptions, policy costprofile.Policy) string {
 func (p *providerRuntime) chooseLead(opts runner.SessionOptions, policy costprofile.Policy, settings store.Settings) (runner.SessionOptions, error) {
 	var fit []runner.SessionOptions
 	problem := errors.New("No capable Lead model is available. Allow one in Settings, or try again when usage resets")
-	if !slices.ContainsFunc(p.providers, func(known *provider) bool { return p.account(known.name).status.SignInState != "signed_out" }) {
-		problem = errors.New("Sign in to Codex or Claude on this computer first, then send your message again")
-	}
 	var first *runner.LimitError
 	var back time.Time
 	var out []string

@@ -13,6 +13,7 @@ import { milestoneOf } from './plan';
 import { reaches, recipient, stands, writable } from './reaches';
 import { Doing } from './Doing';
 import { FolderBrowser } from './FolderBrowser';
+import { WithCode } from './ProviderRows';
 import { Icon } from './icons';
 
 /** A message to show. Asking for the same one again is a new object. */
@@ -129,7 +130,7 @@ export function Chat({ s, engine, channelId, onChannel, onOpenChannel, onOpenPar
   return (
     <main class="main">
       {isShop
-        ? <div class="head"><span class="t shop-title"><Icon name="sparkle" size={15} /> Shop</span><span class="sub">{s.agentRuns ? 'Type what you want. The Shop sets it up and starts work.' : s.agentProblem ? `Agent work paused: ${s.agentProblem}` : 'Messages are saved locally. Agents aren’t connected.'}</span>
+        ? <div class="head"><span class="t shop-title"><Icon name="sparkle" size={15} /> Shop</span><span class="sub">{s.agentRuns && s.settings.noAgents ? 'Agents can’t work yet. What to do is below.' : s.agentRuns ? 'Type what you want. The Shop sets it up and starts work.' : s.agentProblem ? `Agent work paused: ${s.agentProblem}` : 'Messages are saved locally. Agents aren’t connected.'}</span>
             <div class="tools"><button type="button" class="tb" aria-label="Pins" data-tip="Pins" aria-expanded={pinsOpen} data-panel-toggle onClick={openPins}><Icon name="pin" /></button><button type="button" class="tb" aria-label="Search" data-tip={`Search (${searchKeys})`} onClick={onSearch}><Icon name="search" /></button></div></div>
         : <div class="head project-header"><span class="t" title={project?.name}>{project?.name}</span>{milestone && <span class="pill acc" title={milestone.title}>M{milestone.index} {milestone.name || milestone.title}</span>}
             <div class="tools">
@@ -177,6 +178,7 @@ export function Chat({ s, engine, channelId, onChannel, onOpenChannel, onOpenPar
         {left !== null && <button type="button" class={`btn to-latest${arrived ? ' pri' : ''}`} onClick={toEnd}>
           <Icon name="chevron" size={14} /> {arrived ? `${arrived} new message${arrived === 1 ? '' : 's'}` : 'Latest messages'}</button>}
       </div>
+      {s.agentRuns && s.settings.noAgents && <p class="send-error action-error" role="status"><b>Agents can’t work yet.</b> <WithCode text={s.settings.noAgents} /></p>}
       {problem && <p class="send-error action-error" role="alert">{problem} <button type="button" class="x" onClick={() => setProblem('')}>✕</button></p>}
       <div class="typing typing-out" role="status">{activity && <><i></i><i></i><i></i><Doing activity={activity} /></>}</div>
       {folderQuestion && <FolderBrowser engine={engine} start={newFolder ? s.settings.projectsDir : undefined} newFolder={newFolder}

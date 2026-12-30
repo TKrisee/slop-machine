@@ -102,6 +102,7 @@ export function httpEngine() {
       let heard = 0;
       let resyncing = false;
       let opened = false;
+      let lost = 0; // since when the app doesn't answer
       const resync = () => {
         if (resyncing) return;
         resyncing = true;
@@ -115,12 +116,13 @@ export function httpEngine() {
         connection.addEventListener('resync', resync);
         // Closed for good means refused, mostly for a dropped cookie. When the app can't be reached, the watch below tries.
         connection.addEventListener('error', event => {
+          lost ||= Date.now();
           if ((event.target as EventSource).readyState === EventSource.CLOSED) void signedIn(() => fetch('/api/update')).then(resync, () => undefined);
         });
         connection.addEventListener('open', () => {
           if (connected) void renewPage();
           connected = true;
-          if (opened) resync(); // the app may have started again, with what a backup had
+          if (opened || lost) resync(); // the app may have started again, with what a backup had
           opened = true;
         });
         for (const type of eventTypes) connection.addEventListener(type, raw => take(type, raw as MessageEvent<string>));
@@ -148,7 +150,9 @@ export function httpEngine() {
       // A browser can lose the connection without saying so, and then the page stands still. The app sends
       // something every 15 seconds, so after a longer silence the page connects again.
       const watch = setInterval(() => {
+        if (lost && Date.now() - lost > 20_000) on(latest, { type: 'away', data: {} }); // longer than an update takes
         if (Date.now() - heard < 40_000) return;
+        lost ||= Date.now();
         connection.close();
         open();
       }, 5000);

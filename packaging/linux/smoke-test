@@ -5,6 +5,8 @@
 set -euo pipefail
 archive=$(realpath "$1")
 sudo install -D /dev/null /usr/share/xsessions/smoke.desktop # or the app starts with the computer
+sudo apt-get update -qq
+sudo apt-get install -qqy bubblewrap socat >/dev/null # as docs/install.md says
 HOME=$(mktemp -d "${RUNNER_TEMP:-$HOME}/slop-machine-test-XXXXXX")
 export HOME
 mkdir "$HOME/Art & Tools"

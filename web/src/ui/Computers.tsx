@@ -11,6 +11,7 @@ import { providerName } from './providers';
 import { McpSection } from './Mcp';
 import { Select } from './Select';
 import { useChange } from './useChange';
+import { WithCode } from './ProviderRows';
 import logo from '../logo.svg';
 
 /** On a new installation: what is this computer? */
@@ -136,6 +137,7 @@ export function ThisComputer({ s, view, engine, signIns }: { s: Snapshot; view: 
   const leave = () => void run(engine.leaveComputer).then(done => done && setLeaving(false));
   return <>
     {s.agentProblem && <p class="send-error" role="alert">Agents can’t work here now: {s.agentProblem}</p>}
+    {s.settings.noAgents && <p class="send-error" role="status"><b>Agents can’t work here yet.</b> <WithCode text={s.settings.noAgents} /></p>}
     {main ? <section class="sectionbox">
       <div class="setting computer"><div><h2>{main.state === 'removed' ? `${main.name} has removed this computer` : <>This computer belongs to {main.name} <State c={main} /></>}</h2>
         {main.state === 'account' ? <OtherAccount c={main} here={here} main />

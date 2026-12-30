@@ -6,7 +6,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
 	"time"
 
 	"github.com/TKrisee/slop-machine/contract/schemas"
@@ -85,9 +84,6 @@ func openAgentRuns(ctx context.Context, providers *providerRuntime, platformRunt
 		return nil, err
 	}
 	workspaces.Dropped = runner.ForgetSession
-	if !slices.ContainsFunc(providers.providers, func(p *provider) bool { return p.cli != nil }) {
-		return nil, errors.New("no installed provider passed its local startup probe")
-	}
 	programs, err := tools.Open(ctx, filepath.Join(dataDirectory, "tools"))
 	if err != nil {
 		return nil, err

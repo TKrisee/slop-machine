@@ -117,7 +117,7 @@ func (s *Server) applyRuntime(ctx context.Context, settings *store.Settings) []s
 	settings.AppVersion, settings.AppCommit = AppVersion()
 	settings.DebugFlag = debug.Flagged()
 	view := s.RuntimeView(ctx)
-	settings.LoginFails = view.LoginFails
+	settings.LoginFails, settings.NoAgents = view.LoginFails, view.NoAgents
 	if view.Providers != nil {
 		settings.Providers = view.Providers
 	}

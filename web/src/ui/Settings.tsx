@@ -101,8 +101,8 @@ export function SettingsView({ s, engine, update, projectId, openProject, go }: 
     const status = st.providers.find(x => x.provider === p);
     if (!u || u.windows.length === 0) {
       if (u?.fresh && u.atReserve) return { text: 'Account usage is blocked', pill: 'men', state: 'Blocked' };
-      if (status?.installed === false) return { text: 'CLI not installed', pill: '', state: 'No meter' };
-      if (status?.signInState === 'signed_out') return { text: 'Sign in to the CLI to use this provider', pill: '', state: 'No meter' };
+      if (status?.installed === false) return { text: 'Not installed. See above.', pill: '', state: 'No meter' };
+      if (status?.signInState === 'signed_out') return { text: 'Nobody is signed in. See above.', pill: '', state: 'No meter' };
       return { text: status?.installed ? 'CLI installed. No usage reading yet.' : 'No usage reading yet.', pill: '', state: 'No meter' };
     }
     const text = u.windows.map(w => {

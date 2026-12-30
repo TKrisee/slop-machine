@@ -517,6 +517,7 @@ type Settings struct {
 	DebugFlag            bool                   `json:"debugFlag,omitempty"` // this run was started with --debug, so it logs either way
 	CheckUpdates         bool                   `json:"checkUpdates"`
 	Providers            []ProviderStatus       `json:"providers"`
+	NoAgents             string                 `json:"noAgents,omitempty"` // why no agent can work on this computer now, and what to do
 	Storage              Storage                `json:"storage"`
 
 	Role         string     `json:"role,omitempty"`         // "" until the operator has chosen; one with projects is a main computer
@@ -625,6 +626,7 @@ type RuntimeView struct {
 	Providers []ProviderStatus
 	Storage   Storage
 	Usage     []ProviderUsage
-	// LoginFails is that of the settings.
+	// LoginFails and NoAgents are those of the settings.
 	LoginFails bool
+	NoAgents   string
 }

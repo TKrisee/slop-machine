@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -9,7 +10,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -33,16 +36,17 @@ type providerRuntime struct {
 
 // provider is one of the operator's CLIs.
 type provider struct {
-	name string
-	read func(context.Context, providerCLI, *account)
-	// start starts the CLI again, when it is one that runs all the time.
-	start  func(context.Context) (providerCLI, error)
-	signIn string    // runner.CodexSignIn when it was started, or looked at since
-	out    time.Time // when it was first seen to be signed out
+	name, label string
+	read        func(context.Context, providerCLI, *account)
+	start       func(context.Context) (providerCLI, error)
+	runs        bool      // all the time, with the account it was started with
+	signIn      string    // runner.CodexSignIn when it was started, or looked at since
+	out         time.Time // when it was first seen to be signed out
 
 	// Guarded by providerRuntime.mu. Only a refresh changes them.
-	cli   providerCLI // nil when its startup check failed
+	cli   providerCLI // nil until one passes its startup check
 	state account
+	lacks string // what its sandbox needs and this computer doesn't have
 }
 
 type providerCLI interface {
@@ -88,37 +92,39 @@ func (a account) used() float64 {
 // it runs, p only measures storage and reports no providers.
 func discoverProviders(ctx context.Context, p *providerRuntime, temp, private string) {
 	config := runner.Config{TempOwner: temp, Private: private}
-	signIn := runner.CodexSignIn()
-	start := func(ctx context.Context) (providerCLI, error) { return runner.NewCodex(ctx, config) }
-	codex, codexErr := start(ctx)
-	p.add("codex", "Codex", runner.MinimumCodexVersion, codex, codexErr, func(ctx context.Context, cli providerCLI, a *account) { readCodex(ctx, cli.(*runner.Codex), a) })
-	server := p.provider("codex")
-	server.start, server.signIn = start, signIn
-	claude, claudeErr := runner.NewClaude(ctx, config)
-	p.add("claude", "Claude Code", runner.MinimumClaudeVersion, claude, claudeErr, func(ctx context.Context, cli providerCLI, a *account) { readClaude(ctx, cli.(*runner.Claude), a) })
+	p.providers = []*provider{
+		{name: "codex", label: "Codex", runs: true, start: func(ctx context.Context) (providerCLI, error) { return runner.NewCodex(ctx, config) },
+			read: func(ctx context.Context, cli providerCLI, a *account) { readCodex(ctx, cli.(*runner.Codex), a) }},
+		{name: "claude", label: "Claude", start: func(ctx context.Context) (providerCLI, error) { return runner.NewClaude(ctx, config) },
+			read: func(ctx context.Context, cli providerCLI, a *account) { readClaude(ctx, cli.(*runner.Claude), a) }},
+	}
 	p.refresh(ctx)
 }
 
-func (p *providerRuntime) add(name, label, minimum string, cli providerCLI, err error, read func(context.Context, providerCLI, *account)) {
-	status := store.ProviderStatus{Provider: name, Installed: !errors.Is(err, exec.ErrNotFound), SignInState: "unknown"}
+// begin starts a CLI that has not worked here so far. The operator can have
+// installed or updated it since the last time.
+func (p *provider) begin(ctx context.Context) (providerCLI, store.ProviderStatus) {
+	p.signIn = runner.CodexSignIn()
+	cli, err := p.start(ctx)
+	status := store.ProviderStatus{Provider: p.name, Installed: !errors.Is(err, exec.ErrNotFound), SignInState: "unknown"}
 	var version *runner.ProviderVersionError
 	switch {
 	case err == nil:
 		status.Version = cli.Version()
+		return cli, status
 	case !status.Installed:
-		status.Note = fmt.Sprintf("%s is missing from PATH. Install %s %s or newer and restart Slop Machine.", label, name, minimum)
+		status.Note = runner.HowToInstall(p.name)
 	case errors.As(err, &version):
 		status.Version, status.Note = version.Version, version.Error()
 	case errors.Is(err, runner.ErrClaudeFromNPM):
 		status.Note = err.Error()
 	default:
-		status.Note = label + " did not pass startup checks. Check the installed CLI and restart Slop Machine."
+		status.Note = fmt.Sprintf("%s doesn’t start. Type `%s` in a terminal to see what it says. %s", p.label, p.name, runner.Noticed)
 	}
-	if err != nil {
-		cli = nil
-		slog.Warn(status.Note)
+	if status.Note != p.state.status.Note {
+		slog.Warn("a CLI can't be used", "provider", p.name, "error", err)
 	}
-	p.providers = append(p.providers, &provider{name: name, cli: cli, read: read, state: account{status: status}})
+	return nil, status
 }
 
 // refresh asks every provider's CLI for its account. What a CLI doesn't
@@ -133,23 +139,29 @@ func (p *providerRuntime) refreshAfter(ctx context.Context, old time.Duration) {
 		return
 	}
 	defer func() { p.asked = time.Now() }()
-	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
-	defer cancel()
 	var group sync.WaitGroup
 	var changed atomic.Bool
 	for _, provider := range p.providers {
-		if provider.cli == nil {
-			continue
-		}
 		group.Go(func() {
 			before := p.account(provider.name)
-			next := before
-			if provider.cli.Available() {
-				provider.read(ctx, provider.cli, &next)
-			} else {
+			cli, next := provider.cli, before
+			if cli == nil {
+				cli, next.status = provider.begin(ctx)
+			}
+			ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+			defer cancel()
+			if cli != nil && cli.Available() {
+				provider.read(ctx, cli, &next)
+			} else if cli != nil {
 				next.status.Note = "The CLI stopped. Restart Slop Machine."
 			}
-			cli := provider.renewed(ctx, &next)
+			if cli != nil {
+				cli = provider.renewed(ctx, cli, &next)
+			}
+			lacks := ""
+			if cli != nil && runtime.GOOS == "linux" {
+				lacks = runner.SandboxLacks(provider.name)
+			}
 			// To sign in with another account one signs out first. Until that has
 			// lasted, nobody else is told, or work would be planned without it.
 			switch {
@@ -163,10 +175,13 @@ func (p *providerRuntime) refreshAfter(ctx context.Context, old time.Duration) {
 			}
 			p.mu.Lock()
 			defer p.mu.Unlock()
-			if !reflect.DeepEqual(next.status, provider.state.status) {
+			if !reflect.DeepEqual(next.status, provider.state.status) || lacks != provider.lacks {
 				changed.Store(true)
 			}
-			provider.cli, provider.state = cli, next
+			if lacks != "" && lacks != provider.lacks {
+				slog.Warn("a CLI's sandbox lacks packages", "provider", provider.name, "note", lacks)
+			}
+			provider.cli, provider.state, provider.lacks = cli, next, lacks
 		})
 	}
 	group.Wait()
@@ -179,17 +194,17 @@ func (p *providerRuntime) refreshAfter(ctx context.Context, old time.Duration) {
 // it was started with, so after a sign-in, or when the provider refuses that
 // account or the CLI has stopped, a new one is asked. It takes the other's place
 // unless it says the same. Agents at work finish with the old one.
-func (p *provider) renewed(ctx context.Context, now *account) providerCLI {
-	signIn, runs := runner.CodexSignIn(), p.cli.Available()
-	if p.start == nil || runs && !now.refused && signIn == p.signIn {
-		return p.cli
+func (p *provider) renewed(ctx context.Context, cli providerCLI, now *account) providerCLI {
+	signIn, runs := runner.CodexSignIn(), cli.Available()
+	if !p.runs || runs && !now.refused && signIn == p.signIn {
+		return cli
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 8*time.Second) // asking the old one can have taken all the time
 	defer cancel()
 	fresh, err := p.start(ctx)
 	if err != nil {
 		slog.Warn("could not start a CLI again", "provider", p.name, "error", err)
-		return p.cli
+		return cli
 	}
 	next := account{status: now.status}
 	next.status.SignInState, next.status.Account, next.status.Note, next.status.Version = "", "", "", fresh.Version()
@@ -201,17 +216,71 @@ func (p *provider) renewed(ctx context.Context, now *account) providerCLI {
 	same := next.status.SignInState == now.status.SignInState && next.who.Same(now.who) && next.who.ID != anAPIKey && next.who.ID != unnamed
 	if runs && (!answered || same && (next.refused || !now.refused)) {
 		_ = fresh.Close()
-		return p.cli
+		return cli
 	}
 	if !answered {
 		next.status.SignInState = "unknown"
 	}
 	slog.Info("a CLI was started again for its sign-in", "provider", p.name)
-	if old, ok := p.cli.(*runner.Codex); ok {
+	if old, ok := cli.(*runner.Codex); ok {
 		old.Retire()
 	}
 	*now = next
 	return fresh
+}
+
+// noCLI says why no agent can work on this computer, whoever is signed in, and
+// what to do about it, or nothing. The checks run in Codex's sandbox, so
+// without Codex Claude can't work either.
+func (p *providerRuntime) noCLI() string {
+	why := ""
+	for _, provider := range p.providers {
+		cli, _ := p.at(provider.name)
+		status := p.account(provider.name).status
+		switch {
+		case provider.name == "codex" && !status.Installed:
+			return "Codex isn’t installed on this computer. Slop Machine needs it, also when only Claude does the work. " + status.Note
+		case cli != nil:
+			return ""
+		case status.Installed:
+			why = cmp.Or(why, status.Note)
+		}
+	}
+	return why
+}
+
+// noAgents is that too when nobody is signed in.
+func (p *providerRuntime) noAgents() string {
+	if why := p.noCLI(); why != "" {
+		return why
+	}
+	var names, commands []string
+	for _, provider := range p.providers {
+		if cli, _ := p.at(provider.name); cli == nil {
+			continue
+		}
+		if p.account(provider.name).status.SignInState != signInState(false) {
+			return ""
+		}
+		names, commands = append(names, provider.label), append(commands, "`"+runner.SignIn[provider.name]+"`")
+	}
+	if len(names) == 0 {
+		return ""
+	}
+	return "Nobody is signed in to " + strings.Join(names, " or ") + " on this computer. Type " + strings.Join(commands, " or ") + " in a terminal and sign in. Slop Machine sees it within a minute."
+}
+
+// ready waits until an agent can work here for the first time, and reports
+// whether that came before the app's end.
+func (p *providerRuntime) ready(ctx context.Context) bool {
+	for p.noAgents() != "" {
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
+	return ctx.Err() == nil
 }
 
 // accounts are the ones that the providers which are signed in here work with.
@@ -220,9 +289,12 @@ func (p *providerRuntime) accounts(now bool) map[string]link.Account {
 	if now {
 		p.refreshAfter(context.Background(), 5*time.Second)
 	}
+	accounts := map[string]link.Account{}
+	if p.noCLI() != "" {
+		return accounts
+	}
 	p.mu.RLock()
 	defer p.mu.RUnlock()
-	accounts := map[string]link.Account{}
 	for _, provider := range p.providers {
 		if provider.cli != nil && provider.state.status.SignInState != signInState(false) {
 			accounts[provider.name] = provider.state.who
@@ -309,14 +381,18 @@ func (p *providerRuntime) view(ctx context.Context) store.RuntimeView {
 	p.mu.RLock()
 	storage := p.storage
 	p.mu.RUnlock()
-	return store.RuntimeView{Storage: storageAtVolume(storage, p.data, settings.FreeFloorGB), Providers: p.catalog(), Usage: p.usageView(ctx)}
+	return store.RuntimeView{Storage: storageAtVolume(storage, p.data, settings.FreeFloorGB), Providers: p.catalog(), NoAgents: p.noAgents(), Usage: p.usageView(ctx)}
 }
 
 // catalog is each provider's status with the models it offers.
 func (p *providerRuntime) catalog() []store.ProviderStatus {
 	var catalog []store.ProviderStatus
 	for _, provider := range p.providers {
-		catalog = append(catalog, p.account(provider.name).status)
+		p.mu.RLock()
+		status := provider.state.status
+		status.Note = strings.TrimSpace(provider.lacks + " " + status.Note)
+		p.mu.RUnlock()
+		catalog = append(catalog, status)
 	}
 	return catalog
 }

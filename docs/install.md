@@ -5,11 +5,20 @@
 - Git 2.40 or newer. Every project is a local Git repository. A remote is optional, and any host works: GitHub, GitLab, Bitbucket or another. Slop Machine runs Git with your own Git setup: your name and email, your hooks, your SSH agent and your credential helpers. Without a name or an email address in Git, its commits get your account's name, or "Slop Machine", and `slop-machine@localhost`.
 - [Git LFS](https://git-lfs.com), if a repository keeps large files with it. Run `git lfs install` once, as you would to work by hand.
 - Codex CLI 0.177.1 or newer on the `PATH` the app starts with. The app uses Codex's sandbox for checks, so it is needed even if Claude does all the work. Sign in to it only if you want Codex agents.
-- Claude Code 2.1.353 or newer, if you want Claude agents. Install it on Windows with `irm https://claude.ai/install.ps1 | iex` in PowerShell: the one from npm can't take an agent's long instructions on Windows.
+- Claude Code 2.1.353 or newer, if you want Claude agents. On Windows, the one from npm doesn't work: it can't take an agent's long instructions.
 - On Linux, `bubblewrap` and `socat` from your package manager, which the CLIs' sandboxes use. Ubuntu 24.04 also needs a [permission for them](#on-linux).
 - Programs your projects need, such as Node.js or Godot, can be missing: Slop Machine installs many of them itself, once you allow it (see [Missing programs](settings.md#missing-programs)). Others, such as Unity, you install yourself.
 
-Sign in through each provider's own CLI. One of the two is enough. With a subscription the agents use that, also when `ANTHROPIC_API_KEY` is set. If there is only a key, **Settings** > **Providers & limits** says that each use costs money. Slop Machine shows a missing or outdated CLI at startup and in **Settings** > **Providers & limits**. When agents can't start, the chat still works.
+Both CLIs have an installer of their own that needs neither npm nor an administrator:
+
+| | Mac and Linux | Windows, in PowerShell |
+| --- | --- | --- |
+| Codex | `curl -fsSL https://chatgpt.com/codex/install.sh \| sh` | `irm https://chatgpt.com/codex/install.ps1 \| iex` |
+| Claude Code | `curl -fsSL https://claude.ai/install.sh \| bash` | `irm https://claude.ai/install.ps1 \| iex` |
+
+Many Linux systems come without npm. If you do use it and it stops with `EACCES`, it may not write to the system's folder. Use these installers instead.
+
+Sign in through each provider's own CLI, with `codex login` or `claude auth login`. One of the two is enough. With a subscription the agents use that, also when `ANTHROPIC_API_KEY` is set. If there is only a key, **Settings** > **Providers & limits** says that each use costs money. When a CLI is missing, too old or signed out, the chat and **Settings** > **Providers & limits** say what to type, and the app sees within a minute that it is done. It looks only in the `PATH` that it was opened with, so after an installation it can need a restart.
 
 ## Build and start
 
@@ -46,11 +55,18 @@ Slop Machine keeps its data in a `SlopMachine` folder in your user settings fold
 
 ### On Linux
 
-Unpack the download where you want to keep it, and run `open` in its `slop-machine` folder: right-click it and choose **Run as a Program**, or type `./open` in a terminal. From then on Slop Machine is in your applications menu. It runs in the background and writes what it has to say to `~/.local/state/slop-machine.log`. **Update now** in the app replaces the program in this folder. You can also unpack a new version yourself and run its `open`: the menu then leads there, and you can delete the old folder.
+Unpack the download where you want to keep it, and run `open` in its `slop-machine` folder: right-click it and choose **Run as a Program**, or type `./open` in a terminal. From then on Slop Machine is in your applications menu. It runs in the background and writes what it has to say to `~/.local/state/slop-machine.log`. When the desktop has started it at login, most systems have that in their journal instead: `journalctl --user | grep slop-machine`. **Update now** in the app replaces the program in this folder. You can also unpack a new version yourself and run its `open`: the menu then leads there, and you can delete the old folder.
 
 The download needs glibc 2.34 or newer, which Ubuntu 22.04, Debian 12, Fedora 35 and later ones have. The Git that comes with Ubuntu 22.04 and Debian 12 is too old, so install a newer one there.
 
-Ubuntu 24.04 refuses the sandboxes until you allow them, once, in a terminal. Without that every check in the sandbox fails with "setting up uid map: Permission denied".
+The CLIs' sandboxes need two packages:
+
+- On Ubuntu, Debian, Pop!_OS and systems like them: `sudo apt install bubblewrap socat`
+- On Arch Linux, Omarchy and systems like them: `sudo pacman -S --needed bubblewrap socat`
+
+**Settings** > **Providers & limits** says when one is missing.
+
+Ubuntu 24.04 also refuses the sandboxes until you allow them, once, in a terminal. Without that every check in the sandbox fails with "setting up uid map: Permission denied".
 
 ```sh
 sudo apt install bubblewrap socat apparmor-profiles

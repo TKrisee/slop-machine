@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"time"
 
@@ -30,10 +31,55 @@ type ProviderVersionError struct {
 }
 
 func (e *ProviderVersionError) Error() string {
+	version, update := e.Version+" is too old", "claude update"
 	if e.Version == "" {
-		return fmt.Sprintf("%s version could not be verified. Install %s or newer and restart Slop Machine.", e.Provider, e.Minimum)
+		version = "doesn’t say its version"
 	}
-	return fmt.Sprintf("%s %s is too old. Update to %s or newer and restart Slop Machine.", e.Provider, e.Version, e.Minimum)
+	if e.Provider == "Codex" {
+		update = "codex update"
+	}
+	return fmt.Sprintf("%s %s. Slop Machine needs %s or newer. Update it with `%s`, or the way you installed it. %s", e.Provider, version, e.Minimum, update, Noticed)
+}
+
+// Noticed says how long a change to a CLI takes to be seen. The app only looks
+// in the PATH that it was opened with.
+const Noticed = "Slop Machine sees it within a minute. If it doesn’t, press Stop in Settings, under App & storage, and open Slop Machine again."
+
+// HowToInstall is for an operator without the CLI: the way that its maker
+// recommends, which needs neither npm nor an administrator.
+func HowToInstall(name string) string {
+	command, where := map[string]string{"codex": "curl -fsSL https://chatgpt.com/codex/install.sh | sh", "claude": "curl -fsSL https://claude.ai/install.sh | bash"}[name], "a terminal"
+	if runtime.GOOS == "windows" {
+		command, where = map[string]string{"codex": "irm https://chatgpt.com/codex/install.ps1 | iex", "claude": "irm https://claude.ai/install.ps1 | iex"}[name], "PowerShell"
+	}
+	return fmt.Sprintf("Install it with `%s` in %s, then sign in with `%s`. %s", command, where, SignIn[name], Noticed)
+}
+
+// SignIn is how to sign in to each CLI.
+var SignIn = map[string]string{"codex": "codex login", "claude": "claude auth login"}
+
+// SandboxLacks says which packages the sandbox of a CLI on Linux lacks, and how
+// to install them. Claude Code's needs both; Codex uses bubblewrap.
+func SandboxLacks(name string) string {
+	has := func(program string) bool { _, err := exec.LookPath(program); return err == nil }
+	var missing []string
+	if !has("bwrap") {
+		missing = append(missing, "bubblewrap")
+	}
+	if name == "claude" && !has("socat") {
+		missing = append(missing, "socat")
+	}
+	if len(missing) == 0 {
+		return ""
+	}
+	how := "Install that with your system’s package manager."
+	switch packages := strings.Join(missing, " "); {
+	case has("apt"):
+		how = "Type `sudo apt install " + packages + "` in a terminal."
+	case has("pacman"):
+		how = "Type `sudo pacman -S --needed " + packages + "` in a terminal."
+	}
+	return "Its sandbox needs " + strings.Join(missing, " and ") + ", missing on this computer. " + how
 }
 
 // probeCLI fills in config's defaults, finds the CLI and checks the version

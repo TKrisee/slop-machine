@@ -61,7 +61,7 @@ export function GoOnHere({ s, engine }: { s: Snapshot; engine: Engine }) {
     <p>The backup of {withDay(s.settings.fromBackup!)} is here. No agent works yet.</p>
     <section class="sectionbox"><h2>Stop the app on the other computer</h2>
       <p>Does Slop Machine still run on the computer that the backup comes from? Then open Settings there, switch off “Start on login” under App & storage, and press “Stop”. Otherwise both computers work on the same projects and undo each other’s work.</p></section>
-    <section class="sectionbox"><h2>Sign in again</h2><ProviderRows providers={s.settings.providers} help />
+    <section class="sectionbox"><h2>Sign in again</h2><ProviderRows providers={s.settings.providers} />
       {without.length > 0 && <p>After you have pressed Go on here, also in Settings, under MCP servers: {without.join(', ')}.</p>}
     </section>
     <section class="sectionbox"><h2>Set up again after that</h2>

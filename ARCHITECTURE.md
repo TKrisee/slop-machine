@@ -22,7 +22,7 @@ Slop Machine is one Go program, `cmd/slop-machine`, that runs on the operator's 
 2. opens the store;
 3. listens on the saved port, or on any free port;
 4. opens the skill library;
-5. probes the CLIs (`providers.go`);
+5. probes the CLIs (`providers.go`). The app starts without them too;
 6. starts the engine (`agents.go`);
 7. prints or opens a one-time sign-in link.
 
@@ -35,7 +35,7 @@ Slop Machine is one Go program, `cmd/slop-machine`, that runs on the operator's 
 1. It asks GitHub for the newest release, or on a computer that helps for its main one's version, and downloads this system's archive, from an address it puts together itself. The file has to have the SHA-256 in GitHub's list. On a Mac the unpacked app also needs the signature of the own team. The new program has to run and say its version.
 2. It closes the `update.Gate`. Every turn that the engine starts passes it in `Engine.ask`, on whatever computer it runs, and waits there from now on. A turn that has begun ends normally. What a turn uses up is passed before that: a time limit, the messages that a worker reads at its start, a try at a repair (`Gate.Admit`). A step that has a turn in it and is only saved at its end, such as adding a finished part to the project with its conflicts, counts as one turn (`Gate.Hold`). **Don't wait** (`Installer.Hurry`) tells every turn to end soon, as Pause now does (`Engine.Hurry`), and after `update.Grace` the app ends with those that still run. Nothing is paused or saved for this, so after the restart everything goes on as after any other.
 3. Once nobody has worked for three seconds, the old app moves to `.slop-machine-update` beside it and the new one to its place: two renames in one folder. A Mac app is a folder, so libraries that replace one file don't help here.
-4. The app ends. When the lock, the database and the port are free, the old process starts the new version with its own arguments and `--updated-port`, so that the open page finds it again (`cmd/slop-machine/update.go`). It stays until the new one has written `.up` into the data folder and has run for five seconds. If that doesn't happen within two minutes, or if agents can't work with the new version but could with the old one, it puts the old app back and starts that with `--update-problem`.
+4. The app ends. When the lock, the database and the port are free, the old process starts the new version with its own arguments and `--updated-port`, so that the open page finds it again (`cmd/slop-machine/update.go`). It stays until the new one has written `.up` into the data folder and has run for five seconds. If that doesn't happen within two minutes, or if agents can't work with the new version but could with the old one (`AgentProblem`, `noCLI`; a missing sign-in doesn't count), it puts the old app back and starts that with `--update-problem`.
 
 A release that can't read the data of the one before it is undone by the last step.
 
@@ -531,6 +531,7 @@ There are three profiles: Budget, Balanced and All-in. Each says how much the ag
 - **Codex usage** comes from the app-server's `account/rateLimits/read`. The model list comes from `model/list`, and the sign-in state from `account/read`.
 - **Claude usage** comes from Claude Code's `get_usage` control request. The models and the sign-in state come from its answer to `initialize`. `Claude.Account` sends both to a short-lived process, without a model turn.
 - `provider_accounts.go` reads both CLIs' answers. `providerRuntime.monitor` asks again every minute, and `ProviderReset` when a provider hits a limit.
+- A CLI that is missing or doesn't pass its startup check is tried again every minute (`provider.begin`), so nothing has to be restarted after an installation, unless it is in a folder that the app's `PATH` lacks. While no agent can work, because Codex with its sandbox isn't installed, no CLI works or nobody is signed in, `noAgents` says so with what to type. The engine begins once that is over for the first time (`ready`), so what waits doesn't fail meanwhile. On Linux each look also asks for the packages that the CLI's sandbox needs (`runner.SandboxLacks`), and the provider's note names a missing one. It is worked out anew each time, the page has it with the settings, `resolve` refuses every session with it, and another computer gives no work here.
 - A reading counts for five minutes, and until one of its windows resets. After that the usage is unknown and shown as last seen. Offline, Claude Code repeats its last reading, so the reading's own time counts.
 
 At or below a provider's reserve, `usable` refuses new worker turns on that provider. The reserve never stops the Lead. A used-up account gets no new turn at all.
@@ -612,6 +613,7 @@ Store writes append to the `events` table with a sequence number and wake the re
 - `GET /api/events` streams sequenced events from there over SSE, plus `activity` lines, `usage` and `computers`, which aren't sequenced (`streamEvents`). The page (`App.tsx`) draws once for everything that arrives together, and marks an open chat as read once for each new message, not for each event: being read is an event too.
 - A cursor ahead of the log, or with a gap, gets `resync`.
 - A page that connects again looks whether the app now serves another build of it (`renewPage` in `http-engine.ts`). If so it reloads itself, once no text is typed, no file attached and no picture open.
+- When the app hasn't answered for 20 seconds and isn't updating itself, every open page says so until it is back (`away` in `http-engine.ts`).
 - The line under a chat (`store/activity.go`) is in memory only. Each agent at work has one `ActivityHandle` for the project chat and its part's thread. It shows the step that has run longest and since when: what the agent says a `run_host_command` does (`doing`), the check, a connected tool, or what the provider reports (`showStep`). Of several agents, the project chat shows the one that has been at the same step the longest, and how many more are at work; the **Now** tab shows each part's own.
 
 ### Several computers

@@ -98,10 +98,11 @@ func runWithOptions(ctx context.Context, dataDirectory string, noBrowser, enable
 	var config server.Config
 	var chosen func()          // tells that there is another folder for backups
 	var fromBackup atomic.Bool // a backup has arrived
+	providers := &providerRuntime{data: dataDirectory}
 	port := 0
 	defer func() { // after everything below has ended
 		if updates != nil && updates.Replaced() {
-			err = errors.Join(err, startNew(updates, dataDirectory, port, config.AgentProblem))
+			err = errors.Join(err, startNew(updates, dataDirectory, port, cmp.Or(config.AgentProblem, providers.noCLI())))
 		} else if fromBackup.Load() {
 			_, _, startErr := start(updates.Program, restart{port: port})
 			err = errors.Join(err, startErr)
@@ -208,7 +209,7 @@ func runWithOptions(ctx context.Context, dataDirectory string, noBrowser, enable
 	if err != nil {
 		return fmt.Errorf("open the skill library: %w", err)
 	}
-	providers := &providerRuntime{database: database, data: dataDirectory}
+	providers.database = database
 	go providers.watchStorage(serviceContext)
 	goOn := make(chan struct{}, 1) // the projects may be worked on here
 	if prefs.FromBackup == "" {
@@ -216,7 +217,7 @@ func runWithOptions(ctx context.Context, dataDirectory string, noBrowser, enable
 	}
 	config = server.Config{
 		Store: database, Host: address, Assets: web.Assets(), Logger: slog.Default(), StartPort: prefs.Port,
-		Updates: updates, Launches: projectLauncher, MCPOAuth: oauth, MCPProxy: proxy, Skills: library, OpenFolder: openOnScreen, Quit: quit,
+		Updates: updates, Launches: projectLauncher, MCPOAuth: oauth, MCPProxy: proxy, Skills: library, OpenFolder: platform.OpenWithSystem, Quit: quit,
 		ServerTools: (&bench.Config{Store: database, MCPProxy: proxy}).ServerTools,
 		UsageView:   providers.usageView,
 		RuntimeView: func(ctx context.Context) store.RuntimeView {
@@ -298,7 +299,9 @@ func runWithOptions(ctx context.Context, dataDirectory string, noBrowser, enable
 				}
 				select {
 				case <-goOn:
-					done <- agents.engine.Run(serviceContext)
+					if providers.ready(serviceContext) { // or what waits would fail, and projects would pause
+						done <- agents.engine.Run(serviceContext)
+					}
 				case <-serviceContext.Done():
 				}
 			}()
@@ -320,7 +323,7 @@ func runWithOptions(ctx context.Context, dataDirectory string, noBrowser, enable
 	if err != nil {
 		return fmt.Errorf("listen for local relaunches: %w", err)
 	}
-	open := func() error { return openOnScreen(serviceContext, handler.LaunchURL()) }
+	open := func() error { return platform.OpenWithSystem(serviceContext, handler.LaunchURL()) }
 	launcherDone := make(chan struct{})
 	go func() {
 		defer close(launcherDone)
@@ -350,7 +353,7 @@ func runWithOptions(ctx context.Context, dataDirectory string, noBrowser, enable
 		go updates.Check(serviceContext) // for the page, which says at once what became of the update
 	}
 	if updated.port != 0 && updated.problem == "" {
-		if err := platform.Replace(filepath.Join(dataDirectory, upName), []byte(config.AgentProblem)); err != nil {
+		if err := platform.Replace(filepath.Join(dataDirectory, upName), []byte(cmp.Or(config.AgentProblem, providers.noCLI()))); err != nil {
 			return err
 		}
 	}
@@ -362,7 +365,7 @@ func runWithOptions(ctx context.Context, dataDirectory string, noBrowser, enable
 				_ = os.Stdout.Close()
 				os.Stdout, _ = os.OpenFile(os.DevNull, os.O_WRONLY, 0)
 			}
-		} else if err := openOnScreen(ctx, url); err != nil {
+		} else if err := platform.OpenWithSystem(ctx, url); err != nil {
 			slog.Warn("could not open a browser", "error", err)
 			printLink(url)
 		}
@@ -398,8 +401,8 @@ func printLink(link string) {
 // reportAgentStartupProblem tells the operator that agent work is paused and
 // returns the notice the app shows.
 func reportAgentStartupProblem(ctx context.Context, database *store.Store, startupErr error) string {
-	const title = "Agent providers could not start"
-	message := "Agent work is paused. Check the provider installation and check sandbox, then restart Slop Machine. Chat messages are still saved."
+	const title = "Agents can’t work"
+	message := "Agents can’t work, because Slop Machine couldn’t set something up at its start. Press Stop in Settings, under App & storage, and open Slop Machine again. Chat messages are still saved."
 	if errors.Is(startupErr, workspace.ErrGit) {
 		message = startupErr.Error()
 	}
@@ -419,15 +422,6 @@ func listenPreview(port int) (net.Listener, error) {
 		return net.Listen("tcp4", "127.0.0.1:0")
 	}
 	return listener, nil
-}
-
-const openTimeout = 5 * time.Second
-
-// openOnScreen opens an address in the browser, or a folder.
-func openOnScreen(ctx context.Context, target string) error {
-	ctx, cancel := context.WithTimeout(ctx, openTimeout)
-	defer cancel()
-	return platform.OpenWithSystem(ctx, target)
 }
 
 var errInstanceRunning = errors.New("Slop Machine is already running for this data directory")

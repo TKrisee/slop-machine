@@ -178,6 +178,8 @@ export interface Settings {
   startOnLogin: boolean; keepAwake: boolean;
   /** The system refuses to start the app by itself. */
   loginFails?: boolean;
+  /** Why no agent can work on this computer now and what to do about it, with commands in backticks. */
+  noAgents?: string;
   /** Write down everything the app and its agents do, for finding a fault. Default off. */
   debugLogs: boolean;
   /** This run was started with --debug, so it writes the logs either way. */
@@ -311,7 +313,8 @@ export type EngineEvent =
   | { type: 'usage'; data: { usage: ProviderUsage[] } }
   /** Unsequenced: the computers as they are now, sent when something about them changes. */
   | { type: 'computers'; data: Computers }
-  | { type: 'resync'; data: Record<string, never> };
+  /** The page can't reach the app. A 'resync' follows once it can again. */
+  | { type: 'resync' | 'away'; data: Record<string, never> };
 export interface SendCommand { clientId: string; channelId: string; text: string; replyTo?: string; ping: boolean; attachmentIds: string[]; targetMemberIds: string[];
   /** Library skill name when the message is a `/skill` command; `text` is what follows it. */
   skill?: string }

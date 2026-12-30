@@ -84,8 +84,8 @@ type Result struct {
 }
 
 type Executor struct {
-	codex, dataDir, temp, programs, private string
-	gitTools                                func() string // the folder of the copy
+	dataDir, temp, programs, private string
+	gitTools                         func() string // the folder of the copy
 }
 
 func New(config Config) (*Executor, error) {
@@ -103,10 +103,6 @@ func New(config Config) (*Executor, error) {
 	if err != nil {
 		return nil, err
 	}
-	codex, err := exec.LookPath("codex")
-	if err != nil {
-		return nil, fmt.Errorf("checks run in Codex's sandbox: %w", err)
-	}
 	if _, err := shell.Argv(""); err != nil {
 		return nil, fmt.Errorf("checks run with a POSIX shell: %w", err)
 	}
@@ -120,7 +116,7 @@ func New(config Config) (*Executor, error) {
 		}
 		return tools
 	})
-	return &Executor{codex: codex, dataDir: data, temp: config.TempOwner, programs: config.Programs, private: config.Private, gitTools: gitTools}, nil
+	return &Executor{dataDir: data, temp: config.TempOwner, programs: config.Programs, private: config.Private, gitTools: gitTools}, nil
 }
 
 // Run runs a planned check in a worker's folder: in the sandbox, or on the
@@ -135,9 +131,13 @@ func (e *Executor) Run(ctx context.Context, req Request) (Result, error) {
 	}
 	run := launch{dir: req.Worktree, argv: argv, useHome: req.UseHomeFolder, cache: req.Cache, unfenced: req.Unfenced}
 	if !req.ChecksOutsideSandbox {
+		codex, err := exec.LookPath("codex")
+		if err != nil {
+			return Result{}, fmt.Errorf("checks run in Codex's sandbox: %w", err)
+		}
 		// On Linux Codex starts itself once more inside its sandbox. Its own
 		// installer puts it in the home folder, behind a link in PATH.
-		run.sandbox = &sandbox{reads: append([]string{argv[0], e.codex, e.programs}, req.Reads...), private: e.private}
+		run.sandbox = &sandbox{codex: codex, reads: append([]string{argv[0], codex, e.programs}, req.Reads...), private: e.private}
 	}
 	return e.launch(ctx, req.Timeout, req.Command, req.TreeID, run)
 }
@@ -202,7 +202,7 @@ func (e *Executor) launch(ctx context.Context, timeout time.Duration, command, t
 		if err := os.WriteFile(filepath.Join(codexHome, "config.toml"), profile, 0o600); err != nil {
 			return result, err
 		}
-		argv = append([]string{e.codex, "sandbox", "-P", "slop-machine", "-C", own.dir, "--"}, argv...)
+		argv = append([]string{run.sandbox.codex, "sandbox", "-P", "slop-machine", "-C", own.dir, "--"}, argv...)
 		own.env = append(own.env, "CODEX_HOME="+codexHome)
 	}
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
@@ -413,6 +413,7 @@ func operatorHome() (string, error) {
 }
 
 type sandbox struct {
+	codex   string // the program that makes it
 	reads   []string
 	private string
 }

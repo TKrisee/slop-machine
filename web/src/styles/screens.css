@@ -8,6 +8,7 @@
 .boot-screen{padding:40px}
 .boot-screen p{margin:8px 0 12px}
 .send-error{color:var(--bad);padding:0 0 8px}
+.away{position:fixed;inset:0 0 auto;z-index:80;margin:0;padding:9px 20px;text-align:center;background:var(--bad);color:#210508}
 .box button:disabled{opacity:.5;cursor:default}
 .part-link{color:var(--acc);background:transparent;border:0;padding:0;font:inherit;text-align:left;cursor:pointer}
 .part-link:hover{text-decoration:underline}

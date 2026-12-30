@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/TKrisee/slop-machine/internal/platform"
 	"github.com/TKrisee/slop-machine/internal/server"
 )
 
@@ -106,10 +107,10 @@ func serveLauncher(ctx context.Context, listener *net.UnixListener, directory, o
 var errNoAnswer = errors.New("the running app doesn't answer")
 
 // requestOpen asks the running app to open itself in the browser, or for the
-// page's address when there is a proof. It waits longer than openOnScreen may
+// page's address when there is a proof. It waits longer than opening may
 // take. It reports whether that app is another build, which then quits.
 func requestOpen(ctx context.Context, directory, own, proof string) (address string, quits bool, err error) {
-	ctx, cancel := context.WithTimeout(ctx, 2*openTimeout)
+	ctx, cancel := context.WithTimeout(ctx, 2*platform.OpenTimeout)
 	defer cancel()
 	request := filepath.Join(directory, openRequestName)
 	if err := os.WriteFile(request, []byte(own+"\n"+proof), 0600); err != nil {

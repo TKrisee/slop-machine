@@ -47,7 +47,7 @@ var _ Runner = (*Claude)(nil)
 
 // ErrClaudeFromNPM is Claude Code as npm installs it on Windows: a command
 // file, and one takes no more than 8,191 characters. A Lead's turn has more.
-var ErrClaudeFromNPM = errors.New("Claude Code from npm can't take an agent's instructions on Windows. Install it with `irm https://claude.ai/install.ps1 | iex` in PowerShell and restart Slop Machine.")
+var ErrClaudeFromNPM = errors.New("Claude Code from npm can't take an agent's instructions on Windows. Install it with `irm https://claude.ai/install.ps1 | iex` in PowerShell. " + Noticed)
 
 // nativeClaude finds the claude.exe of Claude's own installer, which leaves
 // one from npm in place and its own folder out of the PATH. It is empty if

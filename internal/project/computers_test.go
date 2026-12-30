@@ -1869,6 +1869,12 @@ func TestATrialThatFailsIsMadeAgain(t *testing.T) {
 	due := func() []trial {
 		return p.engine.newTrials(t.Context(), p.state, nil, func(at time.Time) { again = at })
 	}
+	signedIn := func(there ...string) { pc.change(func(c *bench.Computer) { c.Providers = there }) }
+	signedIn()
+	if early := due(); len(early) != 0 {
+		t.Errorf("nobody is signed in there, and it is tried: %+v", early)
+	}
+	signedIn("codex")
 	trials := due()
 	if len(trials) != 1 {
 		t.Fatalf("%+v", trials)

@@ -39,7 +39,7 @@ The Shop's right side shows each provider's usage windows with the percentage le
 
 **Settings** > **Providers & limits**:
 
-- Each provider's CLI, version and sign-in.
+- Each provider's CLI, version and sign-in, and what to type if something is missing.
 - **Reserve** per provider (default 5%). At or below it, no new workers start on that provider.
 - **Switch workers on limit** (default on): a worker that hits a limit starts again on the other provider. When it's off, the project waits: "The AI allowance is used up for now. Work goes on by itself on Monday at 15:04." The lead goes on with another provider too, except when a limit stops it in the middle of a turn: then it waits. If your allowance is back earlier, for example because you changed your plan, the work goes on within a minute or two.
 

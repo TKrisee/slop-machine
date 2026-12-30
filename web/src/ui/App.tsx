@@ -11,6 +11,7 @@ import { SettingsView } from './Settings';
 import { ChooseRole } from './Computers';
 import { GoOnHere } from './BeginFromBackup';
 import { asksRole } from './computer-words';
+import { updating } from './update-words';
 import { SearchOverlay, Viewer, type ViewerItem, type ViewerList } from './Overlays';
 import { slug } from './mentions';
 import { plain } from './Markdown';
@@ -23,6 +24,7 @@ export function App({ engine }: { engine: Engine }) {
   const update = useUpdate(engine);
   const [s, setS] = useState<Snapshot | null>(null);
   const [problem, setProblem] = useState('');
+  const [away, setAway] = useState(false);
   const [reload, setReload] = useState(0);
   // The MCP sign-in callback returns to /#settings.
   const [sel, setSel] = useState(() => location.hash === '#settings' ? 'settings' : new URLSearchParams(location.search).get('c') ?? 'shop');
@@ -49,9 +51,11 @@ export function App({ engine }: { engine: Engine }) {
         if (disposed) return;
         setS(snapshot);
         setProblem('');
+        setAway(false);
         disconnect = engine.subscribe(snapshot.seq, (seq, event) => {
           if (disposed) return;
           if (event.type === 'resync') { disconnect(); void connect(); }
+          else if (event.type === 'away') setAway(true);
           else if (arrived.push([seq, event]) === 1) setTimeout(apply, 30); // not a frame: a hidden page gets none, but notifies
         });
       } catch (error) {
@@ -154,10 +158,12 @@ export function App({ engine }: { engine: Engine }) {
     </main>;
   }
 
-  if (waits) return <GoOnHere s={s} engine={engine} />;
-  if (asksRole(s)) return <ChooseRole s={s} engine={engine} />;
+  const gone = away && !updating(update.status)
+    && <p class="away" role="alert">This page can’t reach Slop Machine. It has stopped, or the connection to it is gone. Open Slop Machine again, and this page goes on by itself.</p>;
+  if (waits) return <>{gone}<GoOnHere s={s} engine={engine} /></>;
+  if (asksRole(s)) return <>{gone}<ChooseRole s={s} engine={engine} /></>;
   // A computer that belongs to another one has no projects and no chat, only its settings.
-  if (s.settings.role === 'helper') return <div class="app alone"><SettingsView s={s} engine={engine} update={update} projectId="" openProject={openSettings} go={go} /></div>;
+  if (s.settings.role === 'helper') return <div class="app alone">{gone}<SettingsView s={s} engine={engine} update={update} projectId="" openProject={openSettings} go={go} /></div>;
 
   /** Opens the chat with that name or the message with that number. */
   const goSlug = async (name: string) => {
@@ -183,6 +189,7 @@ export function App({ engine }: { engine: Engine }) {
   const page = PAGES.includes(channelId);
   return (
     <div class={`app${page ? ' no-right' : ''}`}>
+      {gone}
       <Sidebar s={s} sel={channelId} go={go} onSearch={() => setSearching(true)} updateReady={update.status?.state === 'available'} />
       {channelId === 'inbox' ? <InboxView s={s} engine={engine} go={go} onChannel={goSlug} onOpenAttachment={openAttachment} onMarkUnread={markUnread} />
         : channelId === 'settings' ? <SettingsView s={s} engine={engine} update={update} projectId={settingsOf} openProject={openSettings} go={go} />

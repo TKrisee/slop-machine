@@ -34,6 +34,40 @@ it('connects again from the last change when the app has gone silent', t => {
   assert.equal(opened[1].closed, true);
 });
 
+it('says when the app is gone, and goes on once it is back', t => {
+  const opened = [];
+  t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: 1 });
+  globalThis.EventSource = class extends EventTarget {
+    static CLOSED = 2;
+    readyState = 0;
+    constructor() { super(); opened.push(this); }
+    close() {}
+  };
+  globalThis.document = { querySelector: () => null };
+  globalThis.fetch = async () => new Response('');
+  t.after(() => { delete globalThis.EventSource; delete globalThis.document; delete globalThis.fetch; });
+
+  const seen = [];
+  const stop = httpEngine().subscribe(7, (_, event) => seen.push(event.type));
+  opened[0].dispatchEvent(new Event('open'));
+  opened[0].dispatchEvent(new Event('error')); // the browser tries again every few seconds
+  t.mock.timers.tick(20_000);
+  assert.deepEqual(seen, []); // an update takes as long
+  opened[0].dispatchEvent(new Event('error'));
+  t.mock.timers.tick(5000);
+  assert.deepEqual(seen, ['away']);
+  opened[0].dispatchEvent(new Event('open'));
+  assert.deepEqual(seen, ['away', 'resync']);
+  stop();
+
+  seen.length = 0;
+  const stopSilent = httpEngine().subscribe(7, (_, event) => seen.push(event.type));
+  opened.at(-1).dispatchEvent(new Event('open'));
+  for (let i = 0; i < 13; i++) t.mock.timers.tick(5000); // the connection is lost, and the browser doesn't say so
+  assert.deepEqual([...new Set(seen)], ['away']);
+  stopSilent();
+});
+
 it('signs the open page in again when the browser drops the cookie', async t => {
   let cookie = true, valid = true;
   const asked = [], opened = [];
