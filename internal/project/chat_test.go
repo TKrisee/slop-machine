@@ -184,7 +184,7 @@ func (f *chatFixture) send(text string, to ...string) store.Message {
 
 // read is the project chat as "who → whom: text" lines.
 func (f *chatFixture) read() string {
-	log, err := f.chatLog(f.t.Context(), f.state.ProjectID, "", "", nil)
+	log, err := f.chatLog(f.t.Context(), f.state.ProjectID, "", nil)
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -1309,7 +1309,7 @@ func TestTheLeadReadsAMessageToSeveralOnce(t *testing.T) {
 	}
 	says := func(want ...string) {
 		t.Helper()
-		log, err := f.cfg.Store.ChatLog(ctx, f.state.ProjectID, "", "", 40)
+		log, err := f.cfg.Store.ChatLog(ctx, f.state.ProjectID, "", 40)
 		handled(t, err)
 		log = slices.DeleteFunc(log, func(m store.Message) bool { return m.Author.Kind != "operator" })
 		for i, message := range log[len(log)-len(want):] {
@@ -2076,7 +2076,7 @@ func TestAgentsReactToMessages(t *testing.T) {
 	if _, err := f.chatTools(f.state.ProjectID, f.worker("p-main"))[0].Handle(t.Context(), args); err != nil {
 		t.Fatal(err)
 	}
-	log, err := f.chatLog(t.Context(), f.state.ProjectID, "", "", nil)
+	log, err := f.chatLog(t.Context(), f.state.ProjectID, "", nil)
 	if want := fmt.Sprintf("#%d %s Customer: Make it blue. [👍 from Lead] [😄 from Worker 1]", wish.Seq, wish.At.Local().Format(clock)); err != nil || !strings.HasPrefix(log, want) || strings.Contains(log, "Lead: ") {
 		t.Fatalf("chat: %s %v", log, err)
 	}
@@ -2829,5 +2829,35 @@ func TestTheLeadCollectsWhatTheCustomerApproved(t *testing.T) {
 	want.Name = "The front door.png"
 	if messages[0].Collection[0] != want || messages[0].Author.Kind != "lead" {
 		t.Fatalf("collected %+v by %+v, want %+v", messages[0].Collection[0], messages[0].Author, want)
+	}
+}
+
+// What a worker reported is in no message, and may be from long ago. The Reviewer
+// looks without it, because it is what the worker says about its own work.
+func TestASearchInTheChatShowsReportsButNotToTheReviewer(t *testing.T) {
+	t.Parallel()
+	f := newChatFixture(t)
+	part := store.ProjectPartID(f.state.ProjectID, 1, "p-main")
+	err := f.cfg.Store.SendPartMessage(t.Context(), store.PartMessageInput{ProjectID: f.state.ProjectID, PartID: part, ClientID: "report:1",
+		Text: "The slots overlap in summer time.", Author: store.Author{ID: f.worker("p-main"), Kind: "worker", Name: "Worker 1"}})
+	handled(t, err)
+	for i := range 41 {
+		f.send(fmt.Sprintf("Mind the summer, %d.", i))
+	}
+	find := func(member, text string) string {
+		t.Helper()
+		log, err := f.chatTools(f.state.ProjectID, member)[1].Handle(t.Context(), json.RawMessage(`{"find":"`+text+`"}`))
+		handled(t, err)
+		return log
+	}
+	log := find(f.worker("p-tests"), "summer")
+	if !strings.Contains(log, "41 messages match, and these are 40 of them") || strings.Count(log, "Mind the summer") != 40 {
+		t.Errorf("the search doesn't say that there is more:\n%s", log)
+	}
+	if !strings.Contains(log, " Worker 1 on “") || !strings.Contains(log, "”, milestone 1: The slots overlap in summer time.") {
+		t.Errorf("the report isn't shown with its part:\n%s", log)
+	}
+	if log = find(reviewerID(f.state.ProjectID), "overlap"); strings.Contains(log, "summer time") || !strings.Contains(log, "Nothing") {
+		t.Errorf("the Reviewer finds:\n%s", log)
 	}
 }

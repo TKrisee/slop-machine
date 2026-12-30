@@ -131,7 +131,7 @@ func (r *partReview) try(ctx context.Context, input string) (found finding, err 
 	ctx, cancel := tryFor(r.cfg.Gate.Admit(ctx), tryLimit)
 	defer cancel()
 	changes, changesErr := r.place.Changes(ctx)
-	chat, chatErr := r.chatLog(ctx, r.state.ProjectID, r.member, "", nil)
+	chat, chatErr := r.chatLog(ctx, r.state.ProjectID, r.member, nil)
 	rules, rulesErr := r.rulesText(ctx, r.state.ProjectID, false)
 	if err := errors.Join(changesErr, chatErr, rulesErr); err != nil {
 		return found, err

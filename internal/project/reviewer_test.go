@@ -123,7 +123,7 @@ func newReviewedMilestone(t *testing.T, review func(look int, folder string) (fi
 
 func (m *reviewedMilestone) read(t *testing.T) string {
 	t.Helper()
-	log, err := m.engine.chatLog(t.Context(), m.state.ProjectID, "", "", nil)
+	log, err := m.engine.chatLog(t.Context(), m.state.ProjectID, "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

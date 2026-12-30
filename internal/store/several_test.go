@@ -74,7 +74,7 @@ func TestAMessageToSeveralAgentsIsARowForEach(t *testing.T) {
 	if got := waitingIDs(t, s); !slices.Equal(got, []string{rows[0].ID, rows[1].ID}) {
 		t.Errorf("these wait: %v", got)
 	}
-	if log, err := s.ChatLog(ctx, p.ID, workers[1], "", 10); err != nil || len(log) != 1 || len(log[0].Attachments) != 1 {
+	if log, err := s.ChatLog(ctx, p.ID, workers[1], 10); err != nil || len(log) != 1 || len(log[0].Attachments) != 1 {
 		t.Errorf("the second agent reads %+v, %v", log, err)
 	}
 	if files, err := s.FileLog(ctx, p.ID, 0, 10); err != nil || len(files) != 1 {
@@ -152,7 +152,7 @@ func TestEachOfSeveralAgentsGetsAMessageThatIsOnlyAFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	rows := written(t, s, room)
-	if log, err := s.ChatLog(ctx, p.ID, workers[1], "", 10); err != nil || len(log) != 1 {
+	if log, err := s.ChatLog(ctx, p.ID, workers[1], 10); err != nil || len(log) != 1 {
 		t.Errorf("the second agent reads %+v, %v", log, err)
 	}
 	reply, err := s.Send(ctx, SendInput{ChannelID: room.ID, ClientID: "why", Text: "Did you see it?", ReplyTo: rows[1].ID})

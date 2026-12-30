@@ -30,7 +30,7 @@ func TestLeadLearnsFromADeliveredMilestone(t *testing.T) {
 	if len(lead.turns) != 1 || !strings.Contains(lead.turns[0].Input, "Expected one trailing newline") || !strings.Contains(lead.opens[0].DeveloperInstructions, "The whole skill library") {
 		t.Fatalf("the Lead didn't get the milestone's evidence and the library: %+v", lead.turns)
 	}
-	if log, err := e.chatLog(ctx, state.ProjectID, "", "", nil); err != nil || strings.Contains(log, "Lead:") {
+	if log, err := e.chatLog(ctx, state.ProjectID, "", nil); err != nil || strings.Contains(log, "Lead:") {
 		t.Fatalf("the Lead spoke without something to say: %v\n%s", err, log)
 	}
 }

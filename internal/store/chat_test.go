@@ -76,11 +76,11 @@ func TestEveryChatMessageIsSharedAndWaitsForTheMemberItNames(t *testing.T) {
 	if pending, err := s.PendingProjectInputs(ctx); err != nil || len(pending) != 0 {
 		t.Fatalf("handled messages still wait: %+v %v", pending, err)
 	}
-	everyone, err := s.ChatLog(ctx, p.ID, "", "", 40)
+	everyone, err := s.ChatLog(ctx, p.ID, "", 40)
 	if err != nil || len(everyone) != 4 || everyone[3].ID != told.ID || everyone[3].Waiting {
 		t.Fatalf("project chat: %+v %v", everyone, err)
 	}
-	if found, err := s.ChatLog(ctx, p.ID, lead, "HALF hours", 40); err != nil || len(found) != 1 || found[0].ID != answer.ID {
+	if found, err := s.Find(ctx, p.ID, "HALF hours", true); err != nil || len(found.Messages) != 1 || found.Messages[0].ID != answer.ID {
 		t.Fatalf("looked up: %+v %v", found, err)
 	}
 	thread, err := s.FilterMessages(ctx, room.ID, strings.TrimPrefix(worker, "worker:"), false, 0, 20)
@@ -108,8 +108,8 @@ func TestNobodyAnswersAPressOnResume(t *testing.T) {
 	if answer.ReplyTo != nil {
 		t.Fatalf("the press shows as a message that was answered: %+v", answer.ReplyTo)
 	}
-	if log, err := s.ChatLog(ctx, p.ID, worker, "Pause", 10); err != nil || !slices.ContainsFunc(log, func(m Message) bool { return m.ID == press.ID }) {
-		t.Fatalf("the worker doesn't learn of the press: %+v %v", log, err)
+	if found, err := s.Find(ctx, p.ID, "Pause", true); err != nil || !slices.ContainsFunc(found.Messages, func(m Message) bool { return m.ID == press.ID }) {
+		t.Fatalf("the worker doesn't learn of the press: %+v %v", found, err)
 	}
 }
 
@@ -146,7 +146,7 @@ func TestAnEmojiGoesOnTheMessageWithThatNumber(t *testing.T) {
 	if _, err := s.ReactMessage(ctx, wish.ID, Reaction{Emoji: "👍"}, false); err != nil {
 		t.Fatal(err)
 	}
-	log, err := s.ChatLog(ctx, p.ID, "", "", 10)
+	log, err := s.ChatLog(ctx, p.ID, "", 10)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -346,9 +346,12 @@ func TestAPressWaitsUntilTheAppHasDoneIt(t *testing.T) {
 	if err != nil || !press.Waiting {
 		t.Fatalf("a press isn't shown as waiting: %+v %v", press, err)
 	}
-	for _, find := range []string{"", "/resume", "Pause now"} {
-		if all, err := s.ChatLog(ctx, p.ID, "worker:someone", find, 9); err != nil || len(all) != 4 {
-			t.Fatalf("an agent that looks for %q finds %d of the four presses: %v", find, len(all), err)
+	if all, err := s.ChatLog(ctx, p.ID, "worker:someone", 9); err != nil || len(all) != 4 {
+		t.Fatalf("an agent reads %d of the four presses: %v", len(all), err)
+	}
+	for _, find := range []string{"/resume", "Pause now"} {
+		if found, err := s.Find(ctx, p.ID, find, true); err != nil || len(found.Messages) != 4 {
+			t.Fatalf("an agent that looks for %q finds %d of the four presses: %v", find, len(found.Messages), err)
 		}
 	}
 	if err := s.MarkProjectInput(ctx, press.ID); err != nil {
@@ -401,7 +404,7 @@ func TestTheChatLogHasAMessageThatIsOnlyAFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	log, err := s.ChatLog(ctx, p.ID, worker, "", 10)
+	log, err := s.ChatLog(ctx, p.ID, worker, 10)
 	if err != nil || !slices.ContainsFunc(log, func(m Message) bool { return m.ID == sent.ID && len(m.Attachments) == 1 }) {
 		t.Fatalf("the log leaves the file out: %+v %v", log, err)
 	}

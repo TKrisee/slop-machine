@@ -239,20 +239,26 @@ func memberNames(members []Member) string {
 	return strings.Join(names, ", ")
 }
 
+const (
+	// chatOfM says whether row m, in channel c, is in the project chat as agents
+	// read it. A deleted message is when an agent had read it: any of them can go
+	// by it still.
+	chatOfM = `c.part_id IS NULL AND (NOT m.deleted OR m.consumed_before) AND m.kind IN ('text','question','delivery')
+AND (m.body<>'' OR EXISTS(SELECT 1 FROM attachments a WHERE a.message_id=` + sentOfM + `))
+AND coalesce(json_extract(CAST(m.interaction AS TEXT),'$.Action.kind'),'')<>'remove'`
+	// A press on Stop, Pause or Resume concerns every member, and whoever looks for
+	// one finds them all, so that nobody takes a pause that is over for a current one.
+	pressOfM = `json_extract(CAST(m.interaction AS TEXT),'$.Action.kind') IN ('stop','pause','pause-now','resume')`
+)
+
 // ChatLog is the latest of what people and agents wrote in the project chat,
-// oldest first: all of it, or only what was written to or by one member or
-// contains a text. A press on Stop, Pause or Resume concerns every member,
-// and whoever looks for one finds them all, so that nobody takes a pause that is
-// over for a current one. A deleted message is in it when an agent had read it: any of
-// them can go by it still.
-func (s *Store) ChatLog(ctx context.Context, projectID, member, find string, limit int) ([]Message, error) {
+// oldest first: all of it, or only what was written to or by one member.
+func (s *Store) ChatLog(ctx context.Context, projectID, member string, limit int) ([]Message, error) {
 	messages, err := queryMessages(ctx, s.db, `
 JOIN channels c ON c.id=m.channel_id
-WHERE c.project_id=? AND c.part_id IS NULL AND (NOT m.deleted OR m.consumed_before) AND m.kind IN ('text','question','delivery') AND (m.body<>'' OR EXISTS(SELECT 1 FROM attachments a WHERE a.message_id=`+sentOfM+`))
-AND coalesce(json_extract(CAST(m.interaction AS TEXT),'$.Action.kind'),'')<>'remove'
-AND (?='' OR m.author_id=? OR json_extract(CAST(m.interaction AS TEXT),'$.TargetMemberID')=?
- OR json_extract(CAST(m.interaction AS TEXT),'$.Action.kind') IN ('stop','pause','pause-now','resume'))
-AND instr(CASE WHEN json_extract(CAST(m.interaction AS TEXT),'$.Action.kind') IN ('stop','pause','pause-now','resume') THEN '/stop /pause /pause-now pause now /resume' ELSE lower(m.body) END,lower(?))>0 ORDER BY m.seq DESC LIMIT ?`, projectID, member, member, member, find, limit)
+WHERE c.project_id=? AND `+chatOfM+`
+AND (?='' OR m.author_id=? OR json_extract(CAST(m.interaction AS TEXT),'$.TargetMemberID')=? OR `+pressOfM+`)
+ORDER BY m.seq DESC LIMIT ?`, projectID, member, member, member, limit)
 	slices.Reverse(messages)
 	return messages, errors.Join(err, s.readBy(ctx, messages))
 }

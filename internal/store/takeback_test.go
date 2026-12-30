@@ -260,7 +260,7 @@ func TestADeletedMessageIsForWhoeverHasIt(t *testing.T) {
 	// The worker reads the chat too, and the Lead was to answer for it but hasn't read it.
 	why[workers[1]] = ""
 	both = send("Make it round.", "lead:"+p.ID, workers[1])
-	if _, err := s.ChatLog(ctx, p.ID, workers[1], "", 40); err != nil {
+	if _, err := s.ChatLog(ctx, p.ID, workers[1], 40); err != nil {
 		t.Fatal(err)
 	}
 	why[workers[1]] = "is paused"
@@ -271,7 +271,7 @@ func TestADeletedMessageIsForWhoeverHasIt(t *testing.T) {
 
 	// Another agent reads it in the chat before its worker does.
 	roof := send("Paint the roof.", workers[2])[0]
-	if log, err := s.ChatLog(ctx, p.ID, "", "", 40); err != nil || !slices.ContainsFunc(log, func(m Message) bool { return m.ID == roof.ID }) {
+	if log, err := s.ChatLog(ctx, p.ID, "", 40); err != nil || !slices.ContainsFunc(log, func(m Message) bool { return m.ID == roof.ID }) {
 		t.Fatalf("the chat has no such message: %v", err)
 	}
 	remove(roof)
