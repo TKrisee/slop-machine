@@ -2,8 +2,8 @@ name: Linux
 
 on:
   push:
-    branches: [main, ci] # ci is for trying something before it is on main
-    tags: ['v*'] # the packed files of this run are the release's
+    branches: [ci] # what goes to main or into a release passes here first
+    tags: ['v*'] # only packs and opens the files, which are the release's
   workflow_dispatch:
 
 permissions:
@@ -19,6 +19,7 @@ env: # the oldest ones docs/install.md allows
 
 jobs:
   test:
+    if: github.ref_type == 'branch'
     strategy:
       fail-fast: false
       matrix:

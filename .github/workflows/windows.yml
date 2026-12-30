@@ -2,8 +2,8 @@ name: Windows
 
 on:
   push:
-    branches: [main, ci] # ci is for trying something before it is on main
-    tags: ['v*'] # the packed files of this run are the release's
+    branches: [ci] # what goes to main or into a release passes here first
+    tags: ['v*'] # only packs and opens the files, which are the release's
   workflow_dispatch:
 
 env: # the oldest ones docs/install.md allows
@@ -18,16 +18,39 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # One computer needs up to twenty minutes for these, so six share them.
+  project:
+    name: test project ${{ matrix.part }}
+    if: github.ref_type == 'branch'
+    runs-on: windows-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.27'
+      - run: go test -c ./internal/project
+      - working-directory: internal/project
+        run: |
+          $all = @(../../project.test.exe '-test.list=.' | Where-Object { $_ -match '^(Test|Example|Fuzz)' })
+          $mine = @(for ($i = ${{ matrix.part }}; $i -lt $all.Count; $i += ${{ strategy.job-total }}) { $all[$i] })
+          if ($LASTEXITCODE -or !$mine) { throw 'the tests could not be listed' }
+          "$($mine.Count) of $($all.Count) tests"
+          ../../project.test.exe '-test.timeout=30m' "-test.run=^($($mine -join '|'))$"
+
   test:
     name: test ${{ matrix.name }}
+    if: github.ref_type == 'branch'
     runs-on: windows-latest
     timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
         include:
-          - name: project
-            packages: ./internal/project
           - name: workspace
             packages: ./internal/workspace
           - name: the rest
@@ -41,6 +64,7 @@ jobs:
       - run: go test -count=1 -timeout 30m ${{ matrix.packages }}
 
   check:
+    if: github.ref_type == 'branch'
     runs-on: windows-latest
     timeout-minutes: 40
     steps:
