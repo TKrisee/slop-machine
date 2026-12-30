@@ -49,7 +49,7 @@ func TestEveryChatMessageIsSharedAndWaitsForTheMemberItNames(t *testing.T) {
 		t.Fatalf("question reached %+v", to)
 	}
 	answer, _ := post(ChatPost{From: lead, To: "Worker 1", Text: "Half hours from nine."})
-	told, err := s.Send(ctx, SendInput{ChannelID: room.ID, ClientID: "tag", Text: "Make it blue", TargetMemberID: worker})
+	told, err := s.Send(ctx, SendInput{ChannelID: room.ID, ClientID: "tag", Text: "Make it blue", TargetMemberIDs: []string{worker}})
 	if err != nil || !told.Waiting {
 		t.Fatalf("customer message isn't shown as waiting: %+v %v", told, err)
 	}
@@ -178,7 +178,7 @@ func TestAFinishedWorkerStaysAMemberUntilTheNextMilestone(t *testing.T) {
 	if err != nil || len(members) != 2 || members[0].Kind != "lead" || members[1].State != "offline" {
 		t.Fatalf("members: %+v %v", members, err)
 	}
-	if _, err := s.Send(ctx, SendInput{ChannelID: room.ID, ClientID: "late", Text: "One more thing", TargetMemberID: worker}); err != nil {
+	if _, err := s.Send(ctx, SendInput{ChannelID: room.ID, ClientID: "late", Text: "One more thing", TargetMemberIDs: []string{worker}}); err != nil {
 		t.Fatalf("a finished worker can't be written to: %v", err)
 	}
 	next := Part{ID: ProjectPartID(p.ID, 2, "next"), ProjectID: p.ID, Title: "Next", Status: "queued", Milestone: 2}
@@ -397,7 +397,7 @@ func TestTheChatLogHasAMessageThatIsOnlyAFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sent, err := s.Send(ctx, SendInput{ChannelID: room.ID, ClientID: "logo", TargetMemberID: worker, AttachmentIDs: []string{upload.ID}})
+	sent, err := s.Send(ctx, SendInput{ChannelID: room.ID, ClientID: "logo", TargetMemberIDs: []string{worker}, AttachmentIDs: []string{upload.ID}})
 	if err != nil {
 		t.Fatal(err)
 	}

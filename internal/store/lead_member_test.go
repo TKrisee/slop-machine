@@ -17,7 +17,7 @@ func TestIntakeCreatesAnAddressableLeadWithoutStartingIt(t *testing.T) {
 	}
 	lead := idleLead(project.ID)
 	msg, err := s.Send(ctx, SendInput{
-		ChannelID: channel.ID, ClientID: "mention", Text: "Can you explain the plan?", TargetMemberID: lead.ID,
+		ChannelID: channel.ID, ClientID: "mention", Text: "Can you explain the plan?", TargetMemberIDs: []string{lead.ID},
 	})
 	if err != nil || msg.TargetMemberID != lead.ID {
 		t.Fatalf("mention did not route to the persisted lead: %v", err)

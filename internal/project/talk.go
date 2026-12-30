@@ -198,13 +198,13 @@ func (e *Engine) readChat(ctx context.Context, s *projectState, at *seat) (chang
 	hears := at
 	var lines []string
 	if skill.ID != "" {
-		lines, hears = []string{e.leadLine(ctx, s, skill, asked)}, nil
+		lines, hears = []string{e.leadLine(ctx, s, at.member, skill, asked)}, nil
 	} else {
 		if err := e.forLead(ctx, s, at); err != nil {
 			return change, err
 		}
 		for _, message := range at.heard {
-			line := e.leadLine(ctx, s, message, message.Text)
+			line := e.leadLine(ctx, s, at.member, message, message.Text)
 			if message.Author.ID == at.member {
 				line = "Your message came too late, so plan the work if it is still needed. " + line
 			}

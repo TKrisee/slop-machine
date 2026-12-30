@@ -166,10 +166,15 @@ func (f *chatFixture) worker(part string) string {
 	return workerID(store.ProjectPartID(f.state.ProjectID, 1, part))
 }
 
-// send is the customer writing, to the Lead or to a tagged agent.
-func (f *chatFixture) send(text, to string) store.Message {
+// tagged are the agents that a message is for, without the "" of nobody.
+func tagged(ids ...string) []string {
+	return slices.DeleteFunc(ids, func(id string) bool { return id == "" })
+}
+
+// send is the customer writing, to the Lead or to tagged agents.
+func (f *chatFixture) send(text string, to ...string) store.Message {
 	f.t.Helper()
-	message, err := f.cfg.Store.Send(f.t.Context(), store.SendInput{ClientID: text, ChannelID: f.state.ChannelID, Text: text, TargetMemberID: to})
+	message, err := f.cfg.Store.Send(f.t.Context(), store.SendInput{ClientID: text, ChannelID: f.state.ChannelID, Text: text, TargetMemberIDs: tagged(to...)})
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -1190,7 +1195,7 @@ func TestAMessageSaysWhyTheLeadAnswersIt(t *testing.T) {
 	f.state.Completed["p-main"] = partReceipt{ID: "p-main"}
 	late := f.send("Make it red.", worker)
 	how := f.send("How does it open?", "")
-	handled(t, f.save(ctx, f.state))
+	looks()
 
 	// The Lead reads them, and then it stays.
 	at := f.takeLead(f.state)
@@ -1209,6 +1214,241 @@ func TestAMessageSaysWhyTheLeadAnswersIt(t *testing.T) {
 	says(early, "")
 }
 
+// What the customer writes to several agents reaches each that can go on. For all
+// the others the Lead reads it once, also when it is tagged itself.
+func TestTheLeadReadsAMessageToSeveralOnce(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	f := newChatFixture(t)
+	first, second := f.worker("p-main"), f.worker("p-tests")
+	look := func() {
+		t.Helper()
+		handled(t, f.save(ctx, f.state))
+		f.handOver(ctx, loadState(t, f.Engine, f.state.ChannelID), f.waiting())
+	}
+	says := func(want ...string) {
+		t.Helper()
+		log, err := f.cfg.Store.ChatLog(ctx, f.state.ProjectID, "", "", len(want))
+		handled(t, err)
+		for i, message := range log {
+			if message.Instead != want[i] || message.Waiting {
+				t.Errorf("row %d says %q instead of %q and waits: %t", i+1, message.Instead, want[i], message.Waiting)
+			}
+		}
+	}
+
+	// One is at work, the other has finished, and the Lead is in a turn.
+	f.state.Completed["p-tests"] = partReceipt{ID: "p-tests"}
+	at, busy, works := f.takeLead(f.state), &recordedSteer{}, &recordedSteer{}
+	leave, stops := f.listen(at, busy), f.listen(&seat{member: first, channelID: f.state.ChannelID}, works)
+	f.send("Stop using red.", first, second, leadID(f.state.ProjectID)) // its own row is the last one
+	look()
+	look()
+	stops()
+	leave()
+	if len(busy.inputs) != 1 || len(works.inputs) != 1 {
+		t.Fatalf("the Lead heard %q and the worker %q", busy.inputs, works.inputs)
+	}
+	handled(t, f.cfg.Store.MarkProjectInput(ctx, messageIDs(at.heard)...))
+	says("", "has finished", "")
+	f.leave(at)
+
+	// Neither can go on, and a turn of the Lead begins with it.
+	f.state.Control = "pause"
+	f.send("Use blue.", first, second)
+	look()
+	at = f.takeLead(f.state)
+	handled(t, f.forLead(ctx, loadState(t, f.Engine, f.state.ChannelID), at))
+	leave = f.listen(at, busy)
+	look()
+	leave()
+	if len(at.heard) != 1 || len(busy.inputs) != 1 {
+		t.Fatalf("the Lead reads %d of them, and then hears %q", len(at.heard), busy.inputs[1:])
+	}
+	if chat, err := f.leadChat(ctx, f.state, at); err != nil || strings.Contains(chat, "Use blue.") {
+		t.Fatalf("its turn has the message twice, %v:\n%s", err, chat)
+	}
+	handled(t, f.cfg.Store.MarkProjectInput(ctx, messageIDs(at.heard)...))
+	says("is paused", "has finished")
+	f.leave(at)
+
+	// The project goes on before the Lead has read it.
+	f.send("Use green.", first, second)
+	look()
+	f.state.Control = ""
+	look()
+	if chat, err := f.workerChat(ctx, f.state.ProjectID, first); err != nil || !strings.Contains(chat, "Use green.") || len(f.waiting()) != 1 {
+		t.Fatalf("the worker starts with %s, and %d wait: %v", chat, len(f.waiting()), err)
+	}
+
+	handled(t, f.cfg.Store.MarkProjectInput(ctx, messageIDs(f.waiting())...))
+
+	// The Lead has read it as its own, and then the other one finishes after all.
+	for _, live := range []bool{true, false} {
+		delete(f.state.Completed, "p-tests")
+		message := f.send(fmt.Sprint("Use yellow: ", live), leadID(f.state.ProjectID), second)
+		look()
+		handled(t, f.cfg.Store.MarkProjectInput(ctx, message.ID))
+		at, busy = f.takeLead(f.state), &recordedSteer{}
+		f.state.Completed["p-tests"] = partReceipt{ID: "p-tests"}
+		if live {
+			leave = f.listen(at, busy)
+			look()
+			leave()
+		} else {
+			handled(t, f.forLead(ctx, f.state, at))
+			look()
+		}
+		if slices.ContainsFunc(at.heard, func(m store.Message) bool { return m.Text == message.Text }) || len(busy.inputs) != 0 {
+			t.Errorf("the Lead gets it again: %q", busy.inputs)
+		}
+		says("", "has finished")
+		f.leave(at)
+	}
+}
+
+// The operator presses Resume while the Lead is answering for two workers. It
+// goes on answering for both, also when one of them starts meanwhile. A Lead
+// that ends without an answer leaves each its own row.
+func TestAWorkerThatGoesOnWhileTheLeadAnswersForIt(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	f := newChatFixture(t)
+	first, second, lead := f.worker("p-main"), f.worker("p-tests"), leadID(f.state.ProjectID)
+	look := func() {
+		t.Helper()
+		handled(t, f.save(ctx, f.state))
+		for range 2 { // the first one says who answers
+			f.handOver(ctx, loadState(t, f.Engine, f.state.ChannelID), f.waiting())
+		}
+	}
+	for _, answers := range []bool{true, false} {
+		f.state.Control = "pause"
+		f.send(fmt.Sprint("Stop using red: ", answers), first, second)
+		look()
+		at := f.takeLead(f.state)
+		handled(t, f.forLead(ctx, loadState(t, f.Engine, f.state.ChannelID), at))
+		f.state.Control = ""
+		look()
+		if chat, err := f.workerChat(ctx, f.state.ProjectID, first); err != nil || strings.Contains(chat, "These waited for you") || len(at.heard) != 1 {
+			t.Fatalf("the Lead reads %d, and the worker starts with %s, %v", len(at.heard), chat, err)
+		}
+		if answers {
+			handled(t, f.cfg.Store.MarkProjectInput(ctx, messageIDs(at.heard)...))
+		}
+		f.leave(at)
+		look()
+		var left []string
+		for _, message := range f.waiting() {
+			left = append(left, message.TargetMemberID+message.Instead)
+		}
+		if want := []string{first, second}; answers && len(left) != 0 || !answers && !slices.Equal(left, want) {
+			t.Errorf("with an answer %t these are left: %q", answers, left)
+		}
+	}
+	// One of them is told what the Lead has said, and not that it said it.
+	handled(t, f.cfg.Store.MarkProjectInput(ctx, messageIDs(f.waiting())...))
+	own := f.send("Use blue.", lead, first)
+	if _, _, err := f.say(ctx, store.ChatPost{ProjectID: f.state.ProjectID, From: lead, Text: "Blue it is.", On: own.Seq}); err != nil {
+		t.Fatal(err)
+	}
+	works := &recordedSteer{}
+	leave := f.listen(&seat{member: first, channelID: f.state.ChannelID}, works)
+	look()
+	leave()
+	if len(works.inputs) != 1 || strings.Contains(works.inputs[0], "already answered") {
+		t.Errorf("the worker hears %q", works.inputs)
+	}
+	handled(t, f.cfg.Store.MarkProjectInput(ctx, messageIDs(f.waiting())...))
+
+	// Resume comes just before the Lead hears it, for one that has finished too.
+	f.state.Completed["p-tests"], f.state.Control = partReceipt{ID: "p-tests"}, "pause"
+	f.send("Use green.", second, first)
+	look()
+	f.state.Control = ""
+	at := f.takeLead(f.state)
+	leave = f.listen(at, &recordedSteer{})
+	look()
+	leave()
+	handled(t, f.cfg.Store.MarkProjectInput(ctx, messageIDs(at.heard)...))
+	f.leave(at)
+	if left := f.waiting(); len(at.heard) != 1 || len(left) != 1 || left[0].TargetMemberID != first || left[0].Instead != "" {
+		t.Errorf("the Lead heard %d, and these are left: %+v", len(at.heard), left)
+	}
+	handled(t, f.cfg.Store.MarkProjectInput(ctx, messageIDs(f.waiting())...))
+
+	// A look while the Lead answers a /status for a worker without a turn.
+	asked, err := f.cfg.Store.Send(ctx, store.SendInput{ClientID: "status", ChannelID: f.state.ChannelID, Skill: "status", TargetMemberIDs: []string{first, lead}})
+	handled(t, err)
+	f.given[asked.ID] = true
+	_, err = f.cfg.Store.AnsweredInstead(ctx, asked, "isn't at work right now")
+	handled(t, err)
+	look()
+	handled(t, f.cfg.Store.MarkProjectInput(ctx, asked.ID))
+	if left := f.waiting(); len(left) != 0 {
+		t.Errorf("the Lead has answered both, and these are left: %+v", left)
+	}
+}
+
+// Of a command, or while the Lead is busy, several agents who can't answer get
+// one answer of the Lead too.
+func TestTheLeadAnswersOnceForSeveral(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		skill string
+		lead  bool
+	}{{"how", false}, {"status", false}, {"", false}, {"how", true}, {"status", true}, {"", true}} {
+		f, skill := newChatFixture(t), test.skill
+		to := []string{f.worker("p-main"), f.worker("p-tests")}
+		if test.lead { // is tagged too
+			to[1] = leadID(f.state.ProjectID)
+		}
+		f.cfg.Skills, f.patience = seedSkills(t), 20*time.Millisecond
+		f.state.Control = "pause"
+		handled(t, f.save(t.Context(), f.state))
+		turn := &deafSteer{awake: make(chan struct{}), heard: make(chan string, 9)}
+		defer f.listen(f.takeLead(f.state), turn)()
+		_, err := f.cfg.Store.Send(t.Context(), store.SendInput{ClientID: "several", ChannelID: f.state.ChannelID, Text: "Which doors?", Skill: skill, TargetMemberIDs: to})
+		handled(t, err)
+		runEngine(t, f.Engine)
+		if skill == "" {
+			waitFor(t, "the answer beside the busy turn", func() bool { return strings.Contains(f.read(), "from your own pictures") })
+			close(turn.awake)
+			if heard := <-turn.heard; !strings.Contains(heard, "You have already answered this") {
+				t.Errorf("the busy Lead hears %q", heard)
+			}
+			time.Sleep(3 * f.patience) // it hears nothing more
+		} else {
+			_, err := f.cfg.Store.Send(t.Context(), store.SendInput{ClientID: "next", ChannelID: f.state.ChannelID, Skill: skill}) // is answered after it
+			handled(t, err)
+			waitFor(t, "the next answer", func() bool {
+				return strings.Contains(f.read(), "“/"+skill+"”): It is made") && len(f.waiting()) == 0
+			})
+		}
+		if n := strings.Count(f.read(), "“Which doors?”): It is made"); n != 1 || len(turn.heard) != 0 {
+			t.Errorf("/%s to %q gets %d answers, and the busy Lead hears it %d times more:\n%s", skill, to, n, len(turn.heard), f.read())
+		}
+	}
+}
+
+// A skill command is a turn of the Lead's by itself, whatever else waits.
+func TestASkillCommandIsReadAlone(t *testing.T) {
+	t.Parallel()
+	f := newChatFixture(t)
+	_, err := f.cfg.Store.Send(t.Context(), store.SendInput{ClientID: "skill", ChannelID: f.state.ChannelID, Skill: "correct"})
+	handled(t, err)
+	f.send("Make it red.", "")
+	f.send("And wider.", "")
+	for _, want := range []int{1, 2} {
+		at := f.takeLead(f.state)
+		if err := f.forLead(t.Context(), f.state, at); err != nil || len(at.heard) != want {
+			t.Errorf("a turn reads %d messages instead of %d, %v", len(at.heard), want, err)
+		}
+		handled(t, f.cfg.Store.MarkProjectInput(t.Context(), messageIDs(at.heard)...))
+		f.leave(at)
+	}
+}
+
 // A message waits for its worker however much is written after it, also one that
 // is only a file.
 func TestNothingCrowdsOutAMessageThatWaits(t *testing.T) {
@@ -1219,7 +1459,7 @@ func TestNothingCrowdsOutAMessageThatWaits(t *testing.T) {
 	f.send("Make the door wider.", worker)
 	picture, err := f.cfg.Store.SaveAttachment(ctx, f.state.ChannelID, "door.png", "image/png", "image", imageFixturePNG(t))
 	handled(t, err)
-	_, err = f.cfg.Store.Send(ctx, store.SendInput{ClientID: "file", ChannelID: f.state.ChannelID, AttachmentIDs: []string{picture.ID}, TargetMemberID: worker})
+	_, err = f.cfg.Store.Send(ctx, store.SendInput{ClientID: "file", ChannelID: f.state.ChannelID, AttachmentIDs: []string{picture.ID}, TargetMemberIDs: tagged(worker)})
 	handled(t, err)
 	for i := range 45 {
 		_, _, err := f.say(ctx, store.ChatPost{ProjectID: f.state.ProjectID, From: worker, Text: fmt.Sprintf("Step %d is done.", i)})
@@ -1261,7 +1501,7 @@ func TestTheLeadAnswersForWhoCannot(t *testing.T) {
 	}
 	for skill, want := range map[string]string{"why": "doesn't answer /why", "status": "isn't at work right now"} {
 		for to, want := range map[string]string{f.worker("p-main"): want, leadID(f.state.ProjectID): "", "": ""} {
-			message, err := f.cfg.Store.Send(ctx, store.SendInput{ClientID: skill + to, ChannelID: f.state.ChannelID, Skill: skill, TargetMemberID: to})
+			message, err := f.cfg.Store.Send(ctx, store.SendInput{ClientID: skill + to, ChannelID: f.state.ChannelID, Skill: skill, TargetMemberIDs: tagged(to)})
 			handled(t, err)
 			s := loadState(t, f.Engine, f.state.ChannelID)
 			if !f.aside(s, message) {
@@ -1282,7 +1522,7 @@ func TestAStatusIsAnsweredOnce(t *testing.T) {
 	ctx := t.Context()
 	f := newChatFixture(t)
 	worker := f.worker("p-main")
-	message, err := f.cfg.Store.Send(ctx, store.SendInput{ClientID: "status", ChannelID: f.state.ChannelID, Skill: "status", TargetMemberID: worker})
+	message, err := f.cfg.Store.Send(ctx, store.SendInput{ClientID: "status", ChannelID: f.state.ChannelID, Skill: "status", TargetMemberIDs: tagged(worker)})
 	handled(t, err)
 	f.cfg.Skills = seedSkills(t)
 	turn, answers := &recordedSteer{}, 0
@@ -1442,6 +1682,15 @@ func TestNothingGoesOnOverAnUnheardMessage(t *testing.T) {
 	if f.inputQueued(t.Context(), f.state) == nil {
 		t.Fatal("the work goes on over a message nobody heard")
 	}
+	// A turn that begins while it is answered doesn't answer it for another agent.
+	f.state.Control = "pause"
+	red := f.send("Stop using red.", f.worker("p-main"), f.worker("p-tests"))
+	f.handOver(t.Context(), f.state, f.waiting())
+	f.given[red.ID], f.unheard[red.ID] = true, true
+	at := f.takeLead(f.state)
+	if err := f.forLead(t.Context(), f.state, at); err != nil || len(at.heard) != 0 {
+		t.Fatalf("it reads %d messages, %v", len(at.heard), err)
+	}
 }
 
 func TestAnAnswerNamesTheMessageItIsTo(t *testing.T) {
@@ -1472,7 +1721,7 @@ func TestAReplyBringsTheWholeMessageItIsTo(t *testing.T) {
 		t.Fatal(err)
 	}
 	reply := func(on store.Message, text, to string) {
-		if _, err := f.cfg.Store.Send(t.Context(), store.SendInput{ChannelID: f.state.ChannelID, ClientID: text, ReplyTo: on.ID, Text: text, TargetMemberID: to}); err != nil {
+		if _, err := f.cfg.Store.Send(t.Context(), store.SendInput{ChannelID: f.state.ChannelID, ClientID: text, ReplyTo: on.ID, Text: text, TargetMemberIDs: tagged(to)}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -1914,7 +2163,7 @@ func TestWhatAStoppedPartCanWaitFor(t *testing.T) {
 	if err := errors.Join(try(on(question.ID)), f.applyLead(ctx, s, on(question.ID), leadSource{key: "test", messages: f.waiting()})); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.cfg.Store.Send(ctx, store.SendInput{ClientID: "status", ChannelID: s.ChannelID, Text: "/status", Skill: "status", TargetMemberID: member.ID}); err != nil {
+	if _, err := f.cfg.Store.Send(ctx, store.SendInput{ClientID: "status", ChannelID: s.ChannelID, Text: "/status", Skill: "status", TargetMemberIDs: tagged(member.ID)}); err != nil {
 		t.Fatal(err)
 	}
 	if !f.hasOpenQuestion(ctx, s) {

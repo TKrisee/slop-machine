@@ -119,6 +119,8 @@ export interface Message {
   card?: Card; edited?: { at: string; consumedBefore: boolean };
   deleted?: boolean; reactions: Reaction[];
   targetMemberId?: string; pinned?: boolean;
+  /** The first row of a message of the operator's to several agents, on the rows for the others. */
+  copyOf?: string;
   /** Why the Lead answers the operator's message and not the agent it is for, in words that follow that agent's name. */
   instead?: string;
   /** A library skill the operator sent as `/skill` (applied by the target, or the lead when untagged). */
@@ -307,7 +309,7 @@ export type EngineEvent =
   /** Unsequenced: the computers as they are now, sent when something about them changes. */
   | { type: 'computers'; data: Computers }
   | { type: 'resync'; data: Record<string, never> };
-export interface SendCommand { clientId: string; channelId: string; text: string; replyTo?: string; ping: boolean; attachmentIds: string[]; targetMemberId?: string;
+export interface SendCommand { clientId: string; channelId: string; text: string; replyTo?: string; ping: boolean; attachmentIds: string[]; targetMemberIds: string[];
   /** Library skill name when the message is a `/skill` command; `text` is what follows it. */
   skill?: string }
 /** The latest-release check shown under Settings → About. */

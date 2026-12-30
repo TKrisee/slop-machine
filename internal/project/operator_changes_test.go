@@ -187,7 +187,7 @@ func answerCard(t *testing.T, e *Engine, s *projectState, card store.Message, op
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !isAnswer(answer) {
+	if !answer.IsAnswer() {
 		t.Fatalf("the answer goes to an agent, not to the app: %+v", answer.Action)
 	}
 	if err := e.answerCard(t.Context(), s, answer); err != nil {

@@ -156,8 +156,12 @@ type Message struct {
 	ProjectChannelID string       `json:"projectChannelId,omitempty"`
 	ThreadOf         string       `json:"threadOf,omitempty"`
 	TargetMemberID   string       `json:"targetMemberId,omitempty"`
+	// CopyOf is the first row of an operator's message to several agents, on
+	// the rows for the others.
+	CopyOf string `json:"copyOf,omitempty"`
 	// Instead is why the Lead answers and not the target, in words that follow its name.
 	Instead string         `json:"instead,omitempty"`
+	With    string         `json:"-"` // the row of the same message that the Lead answers this one with
 	Action  *ProjectAction `json:"action,omitempty"`
 	// Waiting is an operator message or press in a project chat that isn't handled yet.
 	Waiting bool         `json:"waiting,omitempty"`
@@ -168,16 +172,16 @@ type Message struct {
 }
 
 type SendInput struct {
-	Skill          string         `json:"skill,omitempty"`
-	ClientID       string         `json:"clientId"`
-	ChannelID      string         `json:"channelId"`
-	Text           string         `json:"text"`
-	ReplyTo        string         `json:"replyTo,omitempty"`
-	Ping           bool           `json:"ping"`
-	AttachmentIDs  []string       `json:"attachmentIds"`
-	TargetMemberID string         `json:"targetMemberId,omitempty"`
-	Typed          bool           `json:"-"` // by the operator, so the files whose path is in it come along
-	action         *ProjectAction // for a press: see QueueAnswer, QueueControl and QueueProjectRemoval
+	Skill           string         `json:"skill,omitempty"`
+	ClientID        string         `json:"clientId"`
+	ChannelID       string         `json:"channelId"`
+	Text            string         `json:"text"`
+	ReplyTo         string         `json:"replyTo,omitempty"`
+	Ping            bool           `json:"ping"`
+	AttachmentIDs   []string       `json:"attachmentIds"`
+	TargetMemberIDs []string       `json:"targetMemberIds"` // each gets a row
+	Typed           bool           `json:"-"`               // by the operator, so the files whose path is in it come along
+	action          *ProjectAction // for a press: see QueueAnswer, QueueControl and QueueProjectRemoval
 }
 
 type ProjectInput struct {

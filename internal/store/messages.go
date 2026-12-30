@@ -11,6 +11,13 @@ import (
 	"time"
 )
 
+// sentOfM is the first row of the message that row m is one of, which has its
+// files. sentOfR is the same for r, the one m replies to.
+const (
+	sentOfM = `coalesce(json_extract(CAST(m.interaction AS TEXT),'$.CopyOf'),m.id)`
+	sentOfR = `coalesce(json_extract(CAST(r.interaction AS TEXT),'$.CopyOf'),r.id)`
+)
+
 const messageColumns = `m.id,coalesce(m.client_id,''),m.channel_id,m.author_kind,m.author_id,m.author_name,m.author_provider,m.author_model,
 m.created_at,m.kind,m.body,m.ping,m.mentions_me,m.seq,m.card,coalesce(m.linked_channel_id,''),
 coalesce((SELECT part_id FROM channels WHERE id=m.channel_id),''),
@@ -18,9 +25,9 @@ m.interaction,m.detail,
 EXISTS(SELECT 1 FROM handled_inputs WHERE message_id=m.id),
 m.pinned,m.deleted,m.edited_at,m.consumed_before,
 coalesce(r.id,''),coalesce(r.seq,0),coalesce(r.author_name,''),coalesce(r.author_kind,''),coalesce(nullif(r.body,''),'/'||nullif(json_extract(CAST(r.interaction AS TEXT),'$.Skill'),''),''),coalesce(r.deleted,0),
-EXISTS(SELECT 1 FROM attachments WHERE message_id=r.id AND NOT r.deleted),
+EXISTS(SELECT 1 FROM attachments WHERE message_id=` + sentOfR + ` AND NOT r.deleted),
 (SELECT json_group_array(json_object('id',id,'name',name,'mime',mime,'kind',kind,'size',size,'url','/api/attachments/'||id))
- FROM (SELECT * FROM attachments WHERE message_id=m.id AND NOT m.deleted ORDER BY position)),
+ FROM (SELECT * FROM attachments WHERE message_id=` + sentOfM + ` AND NOT m.deleted ORDER BY position)),
 (SELECT json_group_array(emoji) FROM (SELECT emoji FROM message_reactions WHERE message_id=m.id ORDER BY emoji))`
 
 const messageJoin = ` FROM messages m LEFT JOIN messages r ON r.id=m.reply_to `
@@ -61,8 +68,8 @@ func scanMessage(row scanner) (Message, error) {
 	if message.Deleted {
 		message.Text = ""
 	}
-	message.TargetMemberID, message.Action = interaction.TargetMemberID, interaction.Action
-	message.Skill, message.Folder, message.Instead = interaction.Skill, interaction.Folder, interaction.Instead
+	message.TargetMemberID, message.CopyOf, message.Action = interaction.TargetMemberID, interaction.CopyOf, interaction.Action
+	message.Skill, message.Folder, message.Instead, message.With = interaction.Skill, interaction.Folder, interaction.Instead, interaction.With
 	if !message.Deleted {
 		message.Collection = interaction.Collection
 	}
@@ -82,8 +89,11 @@ func scanMessage(row scanner) (Message, error) {
 // handled: one that an agent reads, and a press on Stop, Pause, Resume or
 // Remove. An answer shows on its card.
 func (m Message) waits() bool {
-	return m.Author.Kind == "operator" && (m.Action == nil || m.Action.Kind != "answer") && !m.Deleted && m.ChannelID != ShopID
+	return m.Author.Kind == "operator" && !m.IsAnswer() && !m.Deleted && m.ChannelID != ShopID
 }
+
+// IsAnswer reports whether the message answers a card, by a press or in words.
+func (m Message) IsAnswer() bool { return m.Action != nil && m.Action.Kind == "answer" }
 
 // ForAgent reports whether an agent reads the message, and not only the app.
 func (m Message) ForAgent() bool { return m.Action == nil || m.Action.Kind == ChoiceAction }
@@ -122,6 +132,8 @@ func messageByClient(ctx context.Context, q querier, channel, author, clientID s
 	return queryMessage(ctx, q, "WHERE m.author_id=? AND m.channel_id=? AND m.client_id=?", author, channel, clientID)
 }
 
+// Send saves what the operator writes: a row for each agent it is for, or one
+// for the Lead when it names none. It returns the first.
 func (s *Store) Send(ctx context.Context, input SendInput) (Message, error) {
 	if strings.TrimSpace(input.ClientID) == "" || input.ChannelID == "" {
 		return Message{}, ErrInvalid
@@ -150,15 +162,22 @@ func (s *Store) Send(ctx context.Context, input SendInput) (Message, error) {
 		if strings.TrimSpace(input.Text) == "" && input.Skill == "" && input.action == nil && len(input.AttachmentIDs) == 0 {
 			return Message{}, ErrInvalid
 		}
-		if input.TargetMemberID != "" {
-			if _, err := projectMember(ctx, tx, channel.ProjectID, input.TargetMemberID); err != nil {
+		var targets []string
+		for _, id := range input.TargetMemberIDs {
+			if _, err := projectMember(ctx, tx, channel.ProjectID, id); err != nil {
 				return Message{}, err
+			}
+			if !slices.Contains(targets, id) {
+				targets = append(targets, id)
 			}
 		}
 		user := operator()
 		message := Message{
 			ClientID: input.ClientID, ChannelID: input.ChannelID, Author: Author{Kind: "operator", ID: OperatorID, Name: user.Name},
-			Kind: "text", Text: input.Text, Ping: input.Ping, TargetMemberID: input.TargetMemberID, Action: input.action, Skill: input.Skill,
+			Kind: "text", Text: input.Text, Ping: input.Ping, Action: input.action, Skill: input.Skill,
+		}
+		if len(targets) != 0 {
+			message.TargetMemberID = targets[0]
 		}
 		var answers *Message
 		if input.ReplyTo != "" {
@@ -168,7 +187,7 @@ func (s *Store) Send(ctx context.Context, input SendInput) (Message, error) {
 			}
 			message.ReplyTo = replyTo(reply)
 			if input.Ping && input.Skill == "" && channel.Kind == "project" && slices.Contains([]string{"worker", "reviewer", "tester"}, reply.Author.Kind) { // the page says that a skill goes to the Lead
-				message.TargetMemberID = cmp.Or(input.TargetMemberID, reply.Author.ID)
+				message.TargetMemberID = cmp.Or(message.TargetMemberID, reply.Author.ID)
 			}
 			if input.action != nil {
 				if err := validateQuestionAnswer(reply.Card.QuestionCard, input.action.OptionID, input.Text); err != nil {
@@ -214,6 +233,13 @@ func (s *Store) Send(ctx context.Context, input SendInput) (Message, error) {
 		}
 		if len(message.Attachments) != 0 {
 			err = writeEvent(ctx, tx, message.Seq, message)
+		}
+		for _, id := range targets[min(1, len(targets)):] {
+			row := message
+			row.ClientID, row.CopyOf, row.TargetMemberID = "", message.ID, id
+			row, saved := insertMessage(ctx, tx, row)
+			row.Attachments = message.Attachments
+			err = errors.Join(err, saved, writeEvent(ctx, tx, row.Seq, row))
 		}
 		if answers != nil {
 			err = errors.Join(err, answerAgentQuestion(ctx, tx, *answers, message))
@@ -276,7 +302,7 @@ func insertMessage(ctx context.Context, tx *sql.Tx, message Message) (Message, e
 		card = asJSON{message.Card}
 	}
 	if message.TargetMemberID != "" || message.Action != nil || message.Skill != "" || len(message.Collection) != 0 || message.Folder != "" {
-		interaction = asJSON{messageInteraction{Skill: message.Skill, TargetMemberID: message.TargetMemberID, Action: message.Action, Collection: message.Collection, Folder: message.Folder, Instead: message.Instead}}
+		interaction = asJSON{messageInteraction{Skill: message.Skill, TargetMemberID: message.TargetMemberID, CopyOf: message.CopyOf, Action: message.Action, Collection: message.Collection, Folder: message.Folder, Instead: message.Instead}}
 	}
 	if _, err := tx.ExecContext(ctx, `
 INSERT INTO messages(id,seq,channel_id,client_id,author_kind,author_id,author_name,created_at,kind,body,reply_to,ping,mentions_me,card,linked_channel_id,author_provider,author_model,interaction,pinned,detail)

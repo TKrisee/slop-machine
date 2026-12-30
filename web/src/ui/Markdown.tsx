@@ -3,6 +3,7 @@
 // so agent text cannot inject markup. Raw HTML in the source shows as text.
 import type { JSX } from 'preact';
 import { Lexer, type Token, type Tokens } from 'marked';
+import { CHAT_WORDS } from './mentions';
 import { smileys } from './smileys';
 
 interface MdOptions {
@@ -25,8 +26,6 @@ function externalLink(href: string): string | undefined {
 const ENTITIES: Record<string, string> = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'" };
 const unescape = (s: string) => s.replace(/&(amp|lt|gt|quot|#39);/g, m => ENTITIES[m]);
 
-// @mentions ("@Worker 2"), #channels and #12, a message's number, inside plain text, chat only.
-const CHAT_WORDS = /(?<![\w@])@([A-Za-z][\w-]*(?: \d+\b)?)|(?<![\w&#/])#([a-z0-9][a-z0-9-]*)/g;
 function chatText(text: string, o: MdOptions): Node[] {
   if (!o.chat) return [text];
   text = smileys(text);
@@ -55,7 +54,7 @@ function inlineTokens(tokens: Token[] | undefined, o: MdOptions): Node[] {
       case 'codespan': out.push(<code>{unescape((t as Tokens.Codespan).text)}</code>); break;
       case 'br': out.push(<br />); break;
       case 'link': {
-        const l = t as Tokens.Link, safe = externalLink(l.href), label = inlineTokens(l.tokens, { ...o, onChannel: undefined }); // one link, not two
+        const l = t as Tokens.Link, safe = externalLink(l.href), label = inlineTokens(l.tokens, { ...o, chat: false }); // one link, and nobody is tagged in it
         out.push(safe ? <a href={safe} target="_blank" rel="noopener noreferrer">{label}</a> : <span class="md-ref" title={l.href}>{label}</span>);
         break;
       }

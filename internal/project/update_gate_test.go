@@ -92,7 +92,7 @@ func TestAWorkerThatWaitsForTheUpdateHasReadNothingYet(t *testing.T) {
 		time.Sleep(5 * time.Millisecond)
 	}
 	member := workerID(m.state.partID(m.state.Plan.Parts[0]))
-	if _, err := db.Send(t.Context(), store.SendInput{ChannelID: m.state.ChannelID, ClientID: "left", TargetMemberID: member, Text: "It's the left one."}); err != nil {
+	if _, err := db.Send(t.Context(), store.SendInput{ChannelID: m.state.ChannelID, ClientID: "left", TargetMemberIDs: tagged(member), Text: "It's the left one."}); err != nil {
 		t.Fatal(err)
 	}
 	gate.Open()

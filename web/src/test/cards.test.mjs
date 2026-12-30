@@ -34,9 +34,21 @@ it('lists the files an operator-changes card asks about in plain words', () => {
 it('shows an agent\'s message to several others once, with everyone it is for', () => {
   const told = (id, to, text = 'Start it without a window.', author = 'lead') => ({ id, author: { id: author, kind: 'lead' }, text, targetMemberId: to, reactions: [id] });
   const rows = together([told('a', 'w1'), told('b', 'w2'), told('c', 'w1', 'Other news.'), told('d'), told('e')]);
-  assert.deepEqual(rows.map(row => [row.m.id, row.copies.map(copy => copy.id)]), [['a', ['b']], ['c', []], ['d', []], ['e', []]]);
+  assert.deepEqual(rows.map(row => [row.m.id, row.rows.map(m => m.id)]), [['a', ['a', 'b']], ['c', ['c']], ['d', ['d']], ['e', ['e']]]);
   // A reaction to any of the copies shows on the one message.
   assert.deepEqual(rows[0].m.reactions, ['a', 'b']);
+});
+
+it('shows the operator\'s message to several agents once, and one that they sent twice as two', () => {
+  const sent = (id, to, copyOf, more) => ({ id, author: { id: 'you', kind: 'operator' }, text: 'Stop using red.', targetMemberId: to, copyOf, reactions: [], waiting: true, ...more });
+  const list = [sent('a', 'w1'), sent('b', 'w1', undefined, { edited: { at: '', consumedBefore: false } }), sent('c', 'w2', 'b', { waiting: false, edited: { at: '', consumedBefore: true } }), sent('d', 'w3', 'b')];
+  const rows = together(list);
+  assert.deepEqual(rows.map(row => row.rows.map(m => m.id)), [['a'], ['b', 'c', 'd']]);
+  // Once one of them has read it, an edit may come too late.
+  assert.equal(rows[0].m.waiting, true);
+  assert.equal(rows[1].m.waiting, false);
+  assert.equal(rows[1].m.edited.consumedBefore, true);
+  assert.deepEqual(together(list.slice(2)).map(row => row.rows.length), [2]); // the first is on an older page
 });
 
 it('stops waiting for an answer once an agent has given one', () => {

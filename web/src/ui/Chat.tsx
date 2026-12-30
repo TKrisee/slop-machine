@@ -10,7 +10,7 @@ import { searchKeys } from './format';
 import { answeredSince, receivedAnswers, together, unanswered } from './cards';
 import { Composer, type Unsent } from './Composer';
 import { milestoneOf } from './plan';
-import { leadAnswers, reaches } from './reaches';
+import { reaches, stands, writable } from './reaches';
 import { Doing } from './Doing';
 import { FolderBrowser } from './FolderBrowser';
 import { Icon } from './icons';
@@ -114,10 +114,10 @@ export function Chat({ s, engine, channelId, onChannel, onOpenChannel, onOpenPar
   const openPins = async () => {
     if (pinsOpen) { setPinsOpen(false); return; }
     setPinsOpen(true);
-    setPins((await engine.history(channelId, { pinned: true, limit: 50 }).catch(() => msgs.filter(m => m.pinned))).reverse());
+    setPins(await engine.history(channelId, { pinned: true, limit: 50 }).catch(() => msgs.filter(m => m.pinned)));
   };
   const pinActions = (m: M): MessageActions => ({ ...(m.id === latestDelivery ? actions : olderActions),
-    onPin: () => void engine.pin(m.id, false).then(() => setPins(was => was?.filter(x => x.id !== m.id))).catch(fail) });
+    onPin: () => void engine.pin(m.id, false).then(() => setPins(was => was?.filter(x => x.id !== m.id && x.copyOf !== m.id))).catch(fail) });
 
   // Rows as shown: a button answer its card already records is left out (the New divider counts these).
   const shown = together(msgs.filter(hasRow));
@@ -126,9 +126,6 @@ export function Chat({ s, engine, channelId, onChannel, onOpenChannel, onOpenPar
   const memberFor = (m: M) => members.find(x => x.name === m.author.name && (x.kind === m.author.kind))?.id;
   const parts = project ? s.parts.filter(p => p.projectId === project.id) : [];
   const openPart = (id: string) => s.channels.some(item => item.kind === 'thread' && item.partId === id) || parts.some(p => p.id === id) ? () => onOpenPart(id) : undefined;
-  // Who can be written to: the Lead and the workers of this milestone and the next, finished ones too.
-  const current = members.filter(m => m.kind === 'lead' || m.kind === 'worker' && m.state !== 'offline'
-    || parts.some(p => m.id === `worker:${p.id}` && p.milestone! >= project?.milestone?.index! && p.status !== 'cancelled'));
   return (
     <main class="main">
       {isShop
@@ -153,7 +150,7 @@ export function Chat({ s, engine, channelId, onChannel, onOpenChannel, onOpenPar
         <div class="pop-head"><Icon name="pin" size={18} /><b>Pinned messages</b><button type="button" class="x" aria-label="Close" onClick={() => setPinsOpen(false)}>✕</button></div>
         <div class="pins">
         {pins?.length === 0 && <p class="muted">Nothing pinned yet. The app pins the card you started with and the plan. You can pin any message from its ⋯ menu.</p>}
-        {pins?.map(p => <PinnedMessage key={p.id} m={live.find(m => m.id === p.id) ?? p} me={s.me.initials} actions={pinActions(p)} onChannel={onChannel} onOpenPart={openPart}
+        {together(pins ?? []).reverse().map(({ m: p }) => <PinnedMessage key={p.id} m={live.find(m => m.id === p.id) ?? p} me={s.me.initials} actions={pinActions(p)} onChannel={onChannel} onOpenPart={openPart}
           onJump={() => goTo(p.id).then(() => setPinsOpen(false))} />)}
         </div>
       </div>}
@@ -164,16 +161,16 @@ export function Chat({ s, engine, channelId, onChannel, onOpenChannel, onOpenPar
         <div class="spacer"></div>
         <div class="rows" ref={rows}>
         {!noMore && msgs.length >= 100 && <button type="button" class="btn load-older" onClick={() => void loadOlder()}>Load older messages</button>}
-        {shown.map(({ m, copies }, i) => {
+        {shown.map(({ m, rows: all }, i) => {
           return <Fragment key={m.id}>
             {divider !== null && m.seq && m.seq > divider && !(shown[i - 1]?.m.seq && shown[i - 1].m.seq! > divider) && <div class="newdiv">New</div>}
-            {copies.map(copy => <span id={`msg-${copy.id}`} />)}
+            {all.slice(1).map(copy => <span id={`msg-${copy.id}`} />)}
             <MessageView m={m} me={s.me.initials} onChannel={onChannel} onOpenChannel={onOpenChannel}
               linkedKind={s.channels.find(item => item.id === m.projectChannelId)?.kind}
             onOpenPart={openPart} onJump={id => void goTo(id)}
             replying={replyTo?.id === m.id} actions={m.id === latestDelivery ? actions : olderActions}
             agentMemberId={m.author.kind === 'lead' || m.author.kind === 'worker' ? memberFor(m) : undefined}
-            recipientName={[m, ...copies].map(x => members.find(member => member.id === x.targetMemberId)?.name).filter(Boolean).join(', ') || undefined} instead={leadAnswers(m, msgs, members)} />
+            recipientName={all.map(x => members.find(member => member.id === x.targetMemberId)?.name).filter(Boolean).join(', ') || undefined} stands={stands(all, msgs, members)} />
           </Fragment>;
         })}
         </div>
@@ -190,7 +187,7 @@ export function Chat({ s, engine, channelId, onChannel, onOpenChannel, onOpenPar
           if (replyTo?.id === folderQuestion.id) setReplyTo(null);
           void engine.answer(folderQuestion.id, path, 'folder').catch(fail);
         }} />}
-      <Composer engine={engine} channelId={channelId} projectId={project?.id} members={current}
+      <Composer engine={engine} channelId={channelId} projectId={project?.id} members={writable(members, parts, project)}
         placeholder={isShop ? 'Tell the Shop what you want built…' : `Message ${project?.name ?? ''}`}
         replyTo={replyTo} setReplyTo={setReplyTo} offerReplyTo={currentFolderQuestion} target={target} setTarget={setTarget}
         reaches={project && ((who, question, skill) => reaches(who, members, project, msgs, question, skill))}

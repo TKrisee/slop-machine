@@ -110,6 +110,7 @@ pre.check-output{max-height:220px;overflow:auto;white-space:pre-wrap;overflow-wr
 /* In narrow panels (part threads) the hint is cut short and the field stays usable. */
 .box textarea::placeholder{color:var(--tx3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .replybar.stacked{border-radius:0}
+.replybar.to{align-items:baseline} .replybar .who{flex:1;display:flex;flex-wrap:wrap;gap:2px 16px;white-space:normal}
 .replybar .muted{flex:1;margin-left:8px;white-space:normal}
 @container (max-width:460px){.replybar{flex-wrap:wrap} .replybar .muted{order:1;flex-basis:100%;margin-left:0}}
 /* Suggestions float above the composer: they never push the input or the chat. */

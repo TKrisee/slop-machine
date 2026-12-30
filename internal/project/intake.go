@@ -139,7 +139,7 @@ func (e *Engine) intake(ctx context.Context, message store.Message, states map[s
 // for an answer, the request the question was about with what was asked and
 // answered since. The question's card is the only record of it.
 func (e *Engine) shopRequest(ctx context.Context, message store.Message) (store.Message, error) {
-	if !isAnswer(message) {
+	if !message.IsAnswer() {
 		return message, nil
 	}
 	card, err := e.cfg.Store.ResolveQuestion(ctx, message.Action.SourceMessageID, message.ID)

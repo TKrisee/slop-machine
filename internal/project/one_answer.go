@@ -54,7 +54,7 @@ func (e *Engine) answerOnce(ctx context.Context, s *projectState, message store.
 		e.given[message.ID] = true
 		e.activeMu.Unlock()
 		defer e.letGo(message)
-		if err := e.cfg.Store.AnsweredInstead(ctx, message, cmp.Or(s.instead(message), "isn't at work right now")); err != nil {
+		if had, err := e.cfg.Store.AnsweredInstead(ctx, message, cmp.Or(s.instead(message), "isn't at work right now")); had || err != nil {
 			return err
 		}
 	}
@@ -94,7 +94,7 @@ func (e *Engine) leadAnswer(ctx context.Context, s *projectState, message store.
 	if err != nil {
 		return "", err
 	}
-	request = e.leadLine(ctx, s, message, request)
+	request = e.leadLine(ctx, s, leadID(s.ProjectID), message, request)
 	if !isNonWorkInput(message) {
 		request = "You are busy with a longer step, such as planning, and can't hear anyone. This is a short turn beside it, because the customer has just written:\n" + request +
 			"\n\nThe longer step gets their message too, with your answer. Answer in one to three sentences. When they want something changed or made, say that you have it and take it up once that step is done, not how or when."

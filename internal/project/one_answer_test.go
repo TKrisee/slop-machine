@@ -29,7 +29,7 @@ func TestAQuestionCommandGetsOneAnswer(t *testing.T) {
 		if err := db.SetProjectProgress(ctx, state.ProjectID, store.ProjectProgress{Status: "paused", StatusText: "Paused by you"}); err != nil {
 			t.Fatal(err)
 		}
-		asked, err := db.Send(ctx, store.SendInput{ClientID: skill, ChannelID: state.ChannelID, Skill: skill, TargetMemberID: "worker:" + part})
+		asked, err := db.Send(ctx, store.SendInput{ClientID: skill, ChannelID: state.ChannelID, Skill: skill, TargetMemberIDs: tagged("worker:" + part)})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -126,7 +126,7 @@ func TestATaggedRunningWorkerAnswersStatusItself(t *testing.T) {
 	f.waitFor("the worker", func() bool { return f.workers["p-main"] != "" })
 	turn := &recordedSteer{}
 	defer f.listen(&seat{member: f.worker("p-main"), channelID: f.state.ChannelID}, turn)()
-	_, err := f.cfg.Store.Send(t.Context(), store.SendInput{ClientID: "status", ChannelID: f.state.ChannelID, Skill: "status", TargetMemberID: f.worker("p-main")})
+	_, err := f.cfg.Store.Send(t.Context(), store.SendInput{ClientID: "status", ChannelID: f.state.ChannelID, Skill: "status", TargetMemberIDs: tagged(f.worker("p-main"))})
 	if err != nil {
 		t.Fatal(err)
 	}

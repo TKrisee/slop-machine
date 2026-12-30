@@ -283,7 +283,7 @@ func (e *Engine) leadChat(ctx context.Context, s *projectState, at *seat) (strin
 		return "", err
 	}
 	log, err := e.chatLog(ctx, s.ProjectID, "", "", func(message store.Message) bool {
-		return at != nil && (isNonWorkInput(message) || slices.ContainsFunc(at.heard, func(heard store.Message) bool { return heard.ID == message.ID }))
+		return at != nil && (isNonWorkInput(message) || slices.ContainsFunc(at.heard, func(heard store.Message) bool { return heard.ID == message.HeardAs() }))
 	})
 	if err != nil {
 		return "", err
@@ -378,7 +378,11 @@ func (e *Engine) workerChat(ctx context.Context, projectID, member string) (stri
 	if err != nil {
 		return "", err
 	}
-	pending = slices.DeleteFunc(pending, func(message store.Message) bool { return message.TargetMemberID != member || isNonWorkInput(message) })
+	e.activeMu.Lock()
+	pending = slices.DeleteFunc(pending, func(message store.Message) bool {
+		return message.TargetMemberID != member || isNonWorkInput(message) || e.given[message.HeardAs()] // the Lead answers it now
+	})
+	e.activeMu.Unlock()
 	asked, waited := "", []string(nil)
 	for _, message := range pending { // there may be many newer ones
 		log = append(slices.DeleteFunc(log, func(said store.Message) bool { return said.ID == message.ID }), e.quoted(ctx, projectID, message))
@@ -390,7 +394,7 @@ func (e *Engine) workerChat(ctx context.Context, projectID, member string) (stri
 			}
 			asked += "\n" + request
 		}
-		if err := errors.Join(e.cfg.Store.AnsweredInstead(ctx, message, ""), e.cfg.Store.MarkProjectInput(ctx, message.ID)); err != nil {
+		if err := e.cfg.Store.TakenByWorker(ctx, message.ID); err != nil {
 			return "", err
 		}
 	}

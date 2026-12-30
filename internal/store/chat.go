@@ -144,9 +144,10 @@ func (s *Store) Numbered(ctx context.Context, projectID string, number int64) (M
 	return queryMessage(ctx, s.db, "WHERE m.seq=? AND NOT m.deleted AND m.channel_id=(SELECT id FROM channels WHERE project_id=? AND part_id IS NULL)", number, projectID)
 }
 
-// AnswerTo is what a member, or the operator, last wrote on a message, or empty.
+// AnswerTo is what a member, or the operator, last wrote on a message, on
+// whichever of its rows, or empty.
 func (s *Store) AnswerTo(ctx context.Context, messageID, member string) (string, error) {
-	answer, err := queryMessage(ctx, s.db, "WHERE m.reply_to=? AND m.author_id=? AND m.body<>'' AND NOT m.deleted ORDER BY m.seq DESC LIMIT 1", messageID, member)
+	answer, err := queryMessage(ctx, s.db, "WHERE "+sentOfR+"=(SELECT "+sentOfM+" FROM messages m WHERE m.id=?) AND m.author_id=? AND m.body<>'' AND NOT m.deleted ORDER BY m.seq DESC LIMIT 1", messageID, member)
 	if errors.Is(err, ErrNotFound) {
 		err = nil
 	}
@@ -184,7 +185,7 @@ func memberNames(members []Member) string {
 func (s *Store) ChatLog(ctx context.Context, projectID, member, find string, limit int) ([]Message, error) {
 	messages, err := queryMessages(ctx, s.db, `
 JOIN channels c ON c.id=m.channel_id
-WHERE c.project_id=? AND c.part_id IS NULL AND NOT m.deleted AND m.kind IN ('text','question','delivery') AND (m.body<>'' OR EXISTS(SELECT 1 FROM attachments a WHERE a.message_id=m.id))
+WHERE c.project_id=? AND c.part_id IS NULL AND NOT m.deleted AND m.kind IN ('text','question','delivery') AND (m.body<>'' OR EXISTS(SELECT 1 FROM attachments a WHERE a.message_id=`+sentOfM+`))
 AND coalesce(json_extract(CAST(m.interaction AS TEXT),'$.Action.kind'),'')<>'remove'
 AND (?='' OR m.author_id=? OR json_extract(CAST(m.interaction AS TEXT),'$.TargetMemberID')=?
  OR json_extract(CAST(m.interaction AS TEXT),'$.Action.kind') IN ('stop','pause','pause-now','resume'))
@@ -200,7 +201,7 @@ func (s *Store) FileLog(ctx context.Context, projectID string, before int64, lim
 	messages, err := queryMessages(ctx, s.db, `
 JOIN channels c ON c.id=m.channel_id
 WHERE c.project_id=? AND c.part_id IS NULL AND NOT m.deleted AND (?=0 OR m.seq<?)
-AND (m.author_kind='operator' AND m.body<>'' OR EXISTS(SELECT 1 FROM attachments a WHERE a.message_id=m.id))
+AND m.id=`+sentOfM+` AND (m.author_kind='operator' AND m.body<>'' OR EXISTS(SELECT 1 FROM attachments a WHERE a.message_id=m.id))
 ORDER BY m.seq DESC LIMIT ?`, projectID, before, before, limit)
 	slices.Reverse(messages)
 	return messages, err

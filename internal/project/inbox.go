@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -139,15 +140,18 @@ func (s *projectState) instead(message store.Message) string {
 // reports whether some wait for a turn of the Lead.
 func (e *Engine) handOver(ctx context.Context, s *projectState, messages []store.Message) (talk bool) {
 	lead := leadID(s.ProjectID)
+	e.activeMu.Lock()
+	before := maps.Clone(e.given) // a row whose agent can go on isn't the Lead's only because this look gives it the one it was with
+	e.activeMu.Unlock()
 	for _, message := range messages {
 		member := s.addressee(message)
 		e.activeMu.Lock()
-		live, given := e.live[member], e.given[message.ID]
+		live, given, says := e.live[member], e.given[message.ID] || before[message.HeardAs()], message.Says(s.instead(message))
 		if member == lead && (message.Skill != "" || message.Author.Kind == "app") {
 			live = nil // a turn that opens with the skill, or with the server the app names
 		}
 		switch {
-		case given:
+		case given, !says, message.With != "": // the Lead hears the one it is with
 		case live == nil && member == lead:
 			talk = true
 		case live == nil:
@@ -158,8 +162,10 @@ func (e *Engine) handOver(ctx context.Context, s *projectState, messages []store
 			live.giving.Go(func() { e.give(ctx, s, live, message) })
 		}
 		e.activeMu.Unlock()
-		if !given {
-			_ = e.cfg.Store.AnsweredInstead(ctx, message, s.instead(message)) // or the next look does it
+		if !given && !says { // the next look gives it to whom it is for then
+			if _, err := e.cfg.Store.AnsweredInstead(ctx, message, s.instead(message)); err == nil {
+				e.Wake()
+			}
 		}
 	}
 	return talk
@@ -188,7 +194,7 @@ func (e *Engine) give(ctx context.Context, s *projectState, live *liveTurn, mess
 		patient, stop = context.WithTimeout(ctx, e.patience)
 		defer stop()
 	}
-	err = live.turn.Steer(patient, "A message for you in the project chat:\n"+e.leadLine(ctx, s, message, text)+"\n\n"+then)
+	err = live.turn.Steer(patient, "A message for you in the project chat:\n"+e.leadLine(ctx, s, live.member, message, text)+"\n\n"+then)
 	if err != nil && patient.Err() != nil && ctx.Err() == nil {
 		e.activeMu.Lock()
 		e.unheard[message.ID] = true
@@ -197,7 +203,7 @@ func (e *Engine) give(ctx context.Context, s *projectState, live *liveTurn, mess
 		return // answerOnce answers it, and then it is offered again
 	}
 	if err == nil && live.member != leadID(s.ProjectID) {
-		err = e.cfg.Store.MarkProjectInput(ctx, message.ID)
+		err = e.cfg.Store.TakenByWorker(ctx, message.ID)
 	}
 	if err != nil {
 		e.letGo(message)
@@ -208,11 +214,11 @@ func (e *Engine) give(ctx context.Context, s *projectState, live *liveTurn, mess
 	e.activeMu.Unlock()
 }
 
-// leadLine is a message as an agent reads it, with what the Lead has already
+// leadLine is a message as an agent reads it, with what that agent has already
 // answered to it.
-func (e *Engine) leadLine(ctx context.Context, s *projectState, message store.Message, text string) string {
+func (e *Engine) leadLine(ctx context.Context, s *projectState, member string, message store.Message, text string) string {
 	line := e.chatLine(ctx, s.ProjectID, e.quoted(ctx, s.ProjectID, message), text)
-	if said, err := e.cfg.Store.AnswerTo(ctx, message.ID, leadID(s.ProjectID)); err == nil && said != "" {
+	if said, err := e.cfg.Store.AnswerTo(ctx, message.ID, member); err == nil && said != "" {
 		line += "\n(You have already answered this: “" + said + "” Don't say it again, only what is new. Do what the message still asks for.)"
 	}
 	return line
@@ -264,31 +270,24 @@ func (e *Engine) Reacted(ctx context.Context, on store.Message, emoji string) {
 }
 
 // forLead takes the messages that wait for the Lead, for a turn that starts
-// now. A skill command is read alone; others that came together are read
-// together.
+// now, once the chat says why they do (handOver). A skill command is read alone;
+// others that came together are read together.
 func (e *Engine) forLead(ctx context.Context, s *projectState, at *seat) error {
 	pending, err := e.cfg.Store.PendingProjectInputs(ctx)
 	if err != nil {
 		return err
 	}
-	before := len(at.heard)
 	e.activeMu.Lock()
+	defer e.activeMu.Unlock()
 	for _, message := range pending {
-		if message.ChannelID != s.ChannelID || !message.ForAgent() || isNonWorkInput(message) || e.given[message.ID] ||
-			s.addressee(message) != at.member || message.Skill != "" && len(at.heard) != 0 {
+		if message.ChannelID != s.ChannelID || !message.ForAgent() || isNonWorkInput(message) || e.given[message.ID] || message.With != "" ||
+			!message.Says(s.instead(message)) || s.addressee(message) != at.member || len(at.heard) != 0 && (message.Skill != "" || at.heard[0].Skill != "") {
 			continue
 		}
 		e.given[message.ID] = true
 		at.heard = append(at.heard, message)
-		if message.Skill != "" {
-			break
-		}
 	}
-	e.activeMu.Unlock()
-	for _, message := range at.heard[before:] {
-		err = errors.Join(err, e.cfg.Store.AnsweredInstead(ctx, message, s.instead(message)))
-	}
-	return err
+	return nil
 }
 
 // inputQueued returns errInputPending while a message or a decision waits
@@ -301,7 +300,7 @@ func (e *Engine) inputQueued(ctx context.Context, s *projectState) error {
 	e.activeMu.Lock()
 	defer e.activeMu.Unlock()
 	if e.seats[s.ChannelID] || len(e.handed[s.ChannelID]) != 0 || slices.ContainsFunc(inputs, func(message store.Message) bool {
-		return message.ChannelID == s.ChannelID && !isNonWorkInput(message) && (!e.given[message.ID] || e.unheard[message.ID]) &&
+		return message.ChannelID == s.ChannelID && !isNonWorkInput(message) && (!e.given[message.HeardAs()] || e.unheard[message.HeardAs()]) &&
 			(!message.ForAgent() || s.addressee(message) == leadID(s.ProjectID))
 	}) {
 		return errInputPending

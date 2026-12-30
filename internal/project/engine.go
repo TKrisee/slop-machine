@@ -496,7 +496,7 @@ func (e *Engine) Run(stop context.Context) (runErr error) {
 						return e.intake(jobCtx, message, states)
 					})
 				case state == nil:
-				case isAnswer(message):
+				case message.IsAnswer():
 					answer := func(ctx context.Context, s *projectState) error { return e.answerCard(ctx, s, message) }
 					if !e.toBuild(state, message, answer) && !busy[message.ChannelID] {
 						start(message.ChannelID, message.ID, true, func(jobCtx context.Context) error { return answer(jobCtx, state) })

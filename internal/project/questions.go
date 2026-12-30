@@ -11,10 +11,6 @@ import (
 	"github.com/TKrisee/slop-machine/internal/store"
 )
 
-func isAnswer(message store.Message) bool {
-	return message.Action != nil && message.Action.Kind == "answer"
-}
-
 func validateQuestions(questions []question, current plan) error {
 	seen := make(map[string]bool, len(questions))
 	for i, question := range questions {

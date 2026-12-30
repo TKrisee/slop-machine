@@ -46,18 +46,21 @@ export function receivedAnswers(list: Message[]): Map<string, string> {
   return received;
 }
 
-/** An agent's message to several others is saved once for each of them. The chat shows it once, with all their names. */
-export function together(list: Message[]): { m: Message; copies: Message[] }[] {
-  const rows: { m: Message; copies: Message[] }[] = [];
+/** A message to several agents is saved once for each of them. The chat shows it once, with all their names. The
+ *  operator can write the same thing twice, so theirs says which rows belong together (`copyOf`). */
+export function together(list: Message[]): { m: Message; rows: Message[] }[] {
+  const shown: { m: Message; rows: Message[] }[] = [];
   for (const m of list) {
-    const last = rows[rows.length - 1];
-    if (last && m.targetMemberId && last.m.targetMemberId && m.author.kind !== 'operator' && m.author.id === last.m.author.id && m.text === last.m.text && m.detail === last.m.detail) {
-      last.copies.push(m);
-      last.m = { ...last.m, reactions: [...last.m.reactions, ...m.reactions] };
+    const last = shown[shown.length - 1], before = last?.rows[0];
+    if (before && (m.author.kind === 'operator' ? m.copyOf && m.copyOf === (before.copyOf ?? before.id)
+      : m.targetMemberId && before.targetMemberId && m.author.id === before.author.id && m.text === before.text && m.detail === before.detail)) {
+      last.rows.push(m);
+      last.m = { ...last.m, reactions: [...last.m.reactions, ...m.reactions], waiting: last.m.waiting && m.waiting,
+        edited: last.m.edited && { ...last.m.edited, consumedBefore: last.rows.some(row => row.edited?.consumedBefore) } };
     }
-    else rows.push({ m, copies: [] });
+    else shown.push({ m, rows: [m] });
   }
-  return rows;
+  return shown;
 }
 
 /** The messages without "Waiting for …" where an agent has answered the operator, in words or with an

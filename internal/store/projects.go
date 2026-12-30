@@ -36,10 +36,8 @@ func (s *Store) ProjectStates(ctx context.Context) (map[string][]byte, error) {
 // with the state.
 func (s *Store) SaveProjectState(ctx context.Context, projectID string, inputs []string, state []byte, folders *[]WarmFolder) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
-		for _, id := range inputs {
-			if _, err := markInput(ctx, tx, id); err != nil {
-				return err
-			}
+		if err := markInputs(ctx, tx, inputs); err != nil {
+			return err
 		}
 		if err := saveProjectState(ctx, tx, projectID, state); err != nil || folders == nil {
 			return err
@@ -49,15 +47,9 @@ func (s *Store) SaveProjectState(ctx context.Context, projectID string, inputs [
 }
 
 // MarkProjectInput counts messages as handled: the agent they are for has them.
+// See markInputs.
 func (s *Store) MarkProjectInput(ctx context.Context, ids ...string) error {
-	return s.write(ctx, func(tx *sql.Tx) error {
-		for _, id := range ids {
-			if _, err := markInput(ctx, tx, id); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
+	return s.write(ctx, func(tx *sql.Tx) error { return markInputs(ctx, tx, ids) })
 }
 
 // markInput records a handled message once and tells the open chats that it
@@ -79,6 +71,29 @@ INSERT INTO handled_inputs(message_id) SELECT id FROM messages WHERE id=? ON CON
 		err = addEvent(ctx, tx, message.ChannelID, "message.updated", message)
 	}
 	return true, err
+}
+
+// markInputs counts messages as handled, each with those of its rows that the
+// Lead answers with it.
+func markInputs(ctx context.Context, tx *sql.Tx, ids []string) error {
+	for _, id := range ids {
+		message, err := queryMessage(ctx, tx, "WHERE m.id=?", id)
+		if err != nil {
+			return err
+		}
+		rows, err := sentRows(ctx, tx, message)
+		if err != nil {
+			return err
+		}
+		for _, row := range rows {
+			if row.HeardAs() == message.HeardAs() {
+				if _, err := markInput(ctx, tx, row.ID); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
 }
 
 func saveProjectState(ctx context.Context, tx *sql.Tx, projectID string, state []byte) error {

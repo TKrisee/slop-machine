@@ -5,6 +5,7 @@ import { isGrant } from './Message';
 import { bytes } from './format';
 import { draftId, type DraftId } from './draft';
 import { answersWorker } from './reaches';
+import { mentioned, withoutTags } from './mentions';
 
 interface Pending { key: string; name: string; size: number; progress: number; attachment?: Attachment; error?: string }
 
@@ -20,12 +21,14 @@ function loadSkills(engine: Engine) {
 // closed reply bar stays closed when the operator comes back to the chat.
 const offeredReplies = new Set<string>();
 
-export function Composer({ engine, channelId, projectId, members, placeholder, replyTo, setReplyTo, offerReplyTo, target, setTarget, reaches, onLocal, focusKey, unsent, keepUnsent }: {
+export function Composer({ engine, channelId, projectId, members, placeholder, replyTo, setReplyTo, offerReplyTo, target, setTarget, owner, reaches, onLocal, focusKey, unsent, keepUnsent }: {
   engine: Engine; channelId: string; projectId?: string; members: Member[]; placeholder: string;
   replyTo: M | null; setReplyTo: (m: M | null) => void;
   /** A current question a typed answer should go to. Offered once, only into an empty composer; closing the reply bar sends a new message instead. */
   offerReplyTo?: M;
   target: Member | null; setTarget: (m: Member | null) => void;
+  /** Who gets what is for nobody by name, instead of the Lead. */
+  owner?: Member;
   /** What becomes of a message to an agent, in words that follow its name. */
   reaches?: (who: Author | Member, question?: M, skill?: string) => string;
   onLocal?: (command: 'model' | 'open') => void; focusKey?: unknown;
@@ -48,24 +51,15 @@ export function Composer({ engine, channelId, projectId, members, placeholder, r
   // The same members feed typed addresses and suggestion choices.
   const mentionable = [...members].sort((a, b) => Number(b.kind === 'lead') - Number(a.kind === 'lead'));
   const trimmed = text.trim();
-  const leading = /^(\/[a-z0-9][a-z0-9-]*)(?:\s+|$)/i.exec(trimmed);
-  const matchTag = (member: Member) => {
-    const tag = `@${member.name}`.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const before = new RegExp(`^${tag}(?=\\s|$)`, 'i').exec(trimmed);
-    if (before) return { member, rest: trimmed.slice(before[0].length).trim() };
-    const after = leading && new RegExp(`^${tag}(?=\\s|$)`, 'i').exec(trimmed.slice(leading[0].length));
-    if (after && leading) return { member, rest: `${leading[1]} ${trimmed.slice(leading[0].length + after[0].length).trim()}` };
-    const end = new RegExp(`\\s${tag}$`, 'i').exec(trimmed);
-    if (end) return { member, rest: trimmed.slice(0, end.index).trim() };
-  };
-  const addressed = [...mentionable].sort((a, b) => b.name.length - a.name.length)
-    .map(matchTag).find(match => match !== undefined);
-  const recipient = target ?? addressed?.member;
-  const skillText = addressed?.rest ?? trimmed;
+  // Everyone it is for: who was chosen by a click, and everyone the text tags.
+  const chosen = [...(target ? [target] : []), ...mentioned(trimmed, mentionable).filter(m => m.id !== target?.id)];
+  const recipients = chosen.length || !owner ? chosen : [owner];
+  const skillText = withoutTags(trimmed, mentionable);
   const skillCommand = parseSkillCommand(skillText, skills);
+  const names = recipients.length ? new Intl.ListFormat('en').format(recipients.map(m => m.name)) : undefined;
   // Who gets a reply: the one that wrote the message, or the Lead with the @ off. A tag or a skill says it itself.
   const asked = replyTo && answersWorker(replyTo) && !skillCommand ? replyTo : undefined;
-  const replyGoes = !replyTo || recipient || skillCommand || !reaches ? undefined
+  const replyGoes = !replyTo || recipients.length || skillCommand || !reaches ? undefined
     : asked || replyTo.author.kind === 'lead' || ping && replyTo.author.kind !== 'operator' && replyTo.author.kind !== 'app' ? reaches(replyTo.author, asked) : 'the Lead gets it';
 
   const keep = (written: string) => keepUnsent?.(sending ? undefined : { text: written, files: files.filter(f => f.attachment), replyTo, target, ping });
@@ -112,8 +106,8 @@ export function Composer({ engine, channelId, projectId, members, placeholder, r
   // Keep the highlighted suggestion visible while arrowing through a long list.
   useEffect(() => { list.current?.querySelector('.sg.sel')?.scrollIntoView({ block: 'nearest' }); }, [suggest, options.length]);
   const pick = (o: (typeof options)[number]) => {
-    if (o.member) { setText(text.slice(0, text.length - word.length) + `@${o.member.name} `); setTarget(o.member); }
-    else setText(o.key.startsWith('skill:') ? (trimmed.startsWith('@') && addressed ? `@${addressed.member.name} ${o.label} ` : `${o.label} `) : o.label);
+    if (o.member) setText(text.slice(0, text.length - word.length) + `@${o.member.name} `);
+    else setText(o.key.startsWith('skill:') ? `${/^[^/]*/.exec(trimmed)![0]}${o.label} ` : o.label);
     setSuggest(0);
     input.current?.focus();
   };
@@ -158,8 +152,8 @@ export function Composer({ engine, channelId, projectId, members, placeholder, r
     const body = invoked ? invoked.rest : message;
     const reply = replyTo?.id;
     const shouldPing = Boolean(reply && ping);
-    const question = !invoked && !recipient && replyTo?.card?.type === 'question' && !replyTo.card.answered && !isGrant(replyTo) && ready.length === 0 ? replyTo : undefined;
-    const fields = { channelId, text: body, replyTo: reply, ping: shouldPing, attachmentIds: ready, targetMemberId: recipient?.id, ...(invoked ? { skill: invoked.skill } : {}) };
+    const question = !invoked && !recipients.length && replyTo?.card?.type === 'question' && !replyTo.card.answered && !isGrant(replyTo) && ready.length === 0 ? replyTo : undefined;
+    const fields = { channelId, text: body, replyTo: reply, ping: shouldPing, attachmentIds: ready, targetMemberIds: recipients.map(m => m.id), ...(invoked ? { skill: invoked.skill } : {}) };
     draft.current = draftId(draft.current, { answers: Boolean(question), ...fields });
     const command: SendCommand = { clientId: draft.current.id, ...fields };
     setSending(true);
@@ -190,7 +184,7 @@ export function Composer({ engine, channelId, projectId, members, placeholder, r
           <g transform="rotate(20 98 48)"><rect x="76" y="18" width="44" height="58" rx="5" /><path d="m92 38-7 8 7 8M104 38l7 8-7 8" /></g>
           <rect x="42" y="6" width="48" height="62" rx="5" /><circle cx="57" cy="24" r="4.5" /><path d="m49 55 12-15 8 9 5-6 9 12z" />
         </svg>
-        <b>Add to your message for {recipient?.name ?? (projectId ? 'the lead' : 'the Shop')}</b>
+        <b>Add to your message for {names ?? (projectId ? 'the lead' : 'the Shop')}</b>
         <span>Drop it anywhere. You can still write something before you send it.</span>
       </div>
     </div>}
@@ -205,11 +199,12 @@ export function Composer({ engine, channelId, projectId, members, placeholder, r
       {replyTo && <div class="replybar"><span>Replying to <b>{replyTo.author.name}</b></span>{replyGoes && <span class="muted">{replyGoes}</span>}
         {!asked && <button type="button" class={`ping${ping ? '' : ' off'}`} onClick={() => setPing(!ping)}>@ {ping ? 'ON' : 'OFF'}</button>}
         <button type="button" class="x" aria-label="Cancel reply" onClick={() => setReplyTo(null)}>✕</button></div>}
-      {target && <div class={`replybar${replyTo ? ' stacked' : ''}`}>To <b>{target.name}</b>{reaches && <span class="muted">{reaches(target, asked?.author.id === target.id ? asked : undefined, skillCommand?.skill)}</span>}
-        <button type="button" class="x" aria-label="Cancel direct message" onClick={() => setTarget(null)}>✕</button></div>}
-      {skillCommand && <div class="skillbar">Runs skill <b>/{skillCommand.skill}</b> for <b>{recipient ? recipient.name : projectId ? 'the lead' : 'Shop'}</b>
-        {!recipient && projectId && <span class="muted">. Type @ to send it to a specific agent.</span>}</div>}
-      <form class={`box tall${replyTo || target ? ' joined' : ''}`} onSubmit={e => { e.preventDefault(); void send(); }}>
+      {recipients.length > 0 && <div class={`replybar to${replyTo ? ' stacked' : ''}`}><span>To</span>
+        <span class="who">{recipients.map(m => <span><b>{m.name}</b>{reaches && ` ${reaches(m, asked?.author.id === m.id ? asked : undefined, skillCommand?.skill)}`}</span>)}</span>
+        {target && <button type="button" class="x" aria-label="Cancel direct message" title={`Not to ${target.name}`} onClick={() => setTarget(null)}>✕</button>}</div>}
+      {skillCommand && <div class="skillbar">Runs skill <b>/{skillCommand.skill}</b> for <b>{names ?? (projectId ? 'the lead' : 'Shop')}</b>
+        {!names && projectId && <span class="muted">. Type @ to send it to a specific agent.</span>}</div>}
+      <form class={`box tall${replyTo || recipients.length ? ' joined' : ''}`} onSubmit={e => { e.preventDefault(); void send(); }}>
         {files.length > 0 && <div class="upchips">{files.map(f => <div class="upchip" key={f.key}>
           {f.attachment?.kind === 'image' && <img src={f.attachment.url} alt={f.name} />}
           {f.attachment?.kind === 'video' && <video src={`${f.attachment.url}#t=0.001`} controls playsInline preload="metadata" aria-label={f.name} />}
