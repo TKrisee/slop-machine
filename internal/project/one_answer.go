@@ -68,10 +68,8 @@ func (e *Engine) answerOnce(ctx context.Context, s *projectState, message store.
 		answer, err = "I can't answer right now. Please ask me again later.", nil
 	}
 	switch {
-	case err != nil && unheard:
-		slog.Warn("The Lead could not answer beside its work", "project", s.ProjectID, "error", err)
-	case err != nil && message.Author.Kind == "app":
-		slog.Warn("The Lead could not learn from a milestone", "project", s.ProjectID, "error", err)
+	case err != nil && (unheard || message.Author.Kind == "app"): // what the app has the Lead learn from
+		slog.Warn("The Lead could not do that beside its work", "project", s.ProjectID, "for", message.ClientID, "error", err)
 	case err != nil:
 		return e.rejectSkillCommand(ctx, message, err)
 	case answer != "":

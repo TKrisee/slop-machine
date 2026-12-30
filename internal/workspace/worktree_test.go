@@ -271,20 +271,40 @@ func TestACopyThatACommandEmptiedComesBack(t *testing.T) {
 	if head := gittest.Git(t, tree.Path, "rev-parse", "HEAD"); err != nil || before != head || gittest.Git(t, tree.Path, "status", "--porcelain") != "" {
 		t.Fatalf("something is still missing: %v", err)
 	}
-	// While it works, only what isn't its own comes back.
-	for folder, back := range map[string]bool{"audio": true, "art": false} {
+	// So does a submodule that a command removes while the work goes on, and
+	// nobody commits that its files are gone.
+	for _, folder := range []string{"audio", "art"} {
 		if err := errors.Join(runInCopy(tree.Path, "rm -rf "+folder), m.PointGit(tree)); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := m.Commit(t.Context(), tree, "Without "+folder); err == nil {
-			t.Errorf("%s: nobody says that it is gone", folder)
+		_, err := m.Commit(t.Context(), tree, "Without "+folder) // of the one it only reads, the worker hears
+		if head := gittest.Git(t, tree.Path, "rev-parse", "HEAD"); head != before || (err != nil) != (folder == "audio") {
+			t.Errorf("%s: committed %v, %v", folder, head != before, err)
 		}
-		if _, err := os.Stat(filepath.Join(tree.Path, folder, "asset.txt")); (err == nil) != back {
-			t.Errorf("%s: back %v, %v", folder, back, err)
+		if _, err := os.Stat(filepath.Join(tree.Path, folder, "asset.txt")); err != nil {
+			t.Error(err)
 		}
-		if err := m.Restore(t.Context(), tree); err != nil {
+	}
+	art := filepath.Join(tree.Path, "art")
+	if runtime.GOOS != "windows" { // a folder that can't be read isn't empty
+		gittest.Write(t, tree.Path, "art/asset.txt", "more art\n")
+		if err := os.Chmod(art, 0o300); err != nil {
 			t.Fatal(err)
 		}
+		_, err := m.Commit(t.Context(), tree, "More art")
+		if err := os.Chmod(art, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		t.Log(err)
+		expectFile(t, art, "asset.txt", "more art\n")
+	}
+	// A merge can decide that they go.
+	gittest.Git(t, art, "rm", "--quiet", "--force", "asset.txt")
+	if err := errors.Join(os.MkdirAll(art, 0o700), m.PointGit(tree)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Commit(t.Context(), tree, "Without the art"); err != nil || gittest.Git(t, art, "ls-files") != "" {
+		t.Errorf("what was staged is lost: %v", err)
 	}
 }
 

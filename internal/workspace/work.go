@@ -45,7 +45,7 @@ func (m *Manager) UndoCheck(ctx context.Context, tree Worktree) error {
 // Restore puts the folder and its submodules back to their last commit. Files
 // Git ignores stay: they are the build caches.
 func (m *Manager) Restore(ctx context.Context, tree Worktree) error {
-	if err := m.PointGit(tree.Allow(nil)); err != nil { // all of them come back
+	if err := m.PointGit(tree); err != nil {
 		return err
 	}
 	for _, t := range tree.repositories() {
@@ -184,8 +184,10 @@ func (m *Manager) Commit(ctx context.Context, tree Worktree, subject string) (st
 	var changed error // in submodules it only reads
 	for _, sub := range tree.Project.Submodules {
 		at := slices.IndexFunc(tree.Submodules, func(c SubmoduleCheckout) bool { return c.Path == sub.Path })
+		files, readErr := os.ReadDir(filepath.Join(tree.Path, sub.Path))
+		filled := slices.ContainsFunc(files, func(file os.DirEntry) bool { return file.Name() != ".git" })
 		if at < 0 {
-			if files, _ := os.ReadDir(filepath.Join(tree.Path, sub.Path)); slices.ContainsFunc(files, func(file os.DirEntry) bool { return file.Name() != ".git" }) {
+			if filled {
 				return "", fmt.Errorf("%w: submodule %q isn't part of this work, so the files put there can't be committed. Remove them", ErrUnsafe, sub.Path)
 			}
 			continue
@@ -194,6 +196,13 @@ func (m *Manager) Commit(ctx context.Context, tree Worktree, subject string) (st
 		if child.ReadOnly {
 			changed = errors.Join(changed, m.putBack(ctx, child))
 			continue
+		}
+		if !filled && readErr == nil { // a command has emptied it, which is nobody's work, unless a merge is staged there
+			if _, err := m.gitIn(ctx, child.Tree, nil, "diff", "--cached", "--quiet"); err == nil {
+				if err := m.undo(ctx, child.Tree); err != nil {
+					return "", err
+				}
+			}
 		}
 		link, err := m.Commit(ctx, child.Tree, subject)
 		if err != nil {

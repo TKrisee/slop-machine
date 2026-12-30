@@ -432,12 +432,17 @@ func TestEarlyWorkThatNothingCanDoNowRests(t *testing.T) {
 	for _, part := range f.state.Plan.Parts { // the other provider's is used up, too
 		f.state.known(part.ID, func(f *partFacts) { f.limited = limited })
 	}
-	for _, stop := range []error{limited, fmt.Errorf("%w: none of the customer's computers can do this part now", errBlocked)} {
-		if err := errors.Join(f.projectPlan(t.Context(), f.state), f.settlePart(t.Context(), f.state, startedPart{result: partResult{part: f.state.Plan.part("p-next"), err: stop}}, "")); err != nil {
+	next := f.state.Plan.part("p-next")
+	for _, stop := range []startedPart{
+		{result: partResult{part: next, err: limited}},
+		{result: partResult{part: next, err: fmt.Errorf("%w: none of the customer's computers can do this part now", errBlocked)}},
+		{result: partResult{part: next}, setup: errors.New("its folder can't be read")},
+	} {
+		if err := errors.Join(f.projectPlan(t.Context(), f.state), f.settlePart(t.Context(), f.state, stop, "")); err != nil {
 			t.Fatal(err)
 		}
 		if part, _ := storedPart(t, f, "p-next"); part.Status != "queued" || part.WaitsFor != store.MilestoneID(f.state.ProjectID, 2) || len(f.waiting()) != 0 {
-			t.Errorf("after %v it is %q and waits for %q", stop, part.Status, part.WaitsFor)
+			t.Errorf("after %v and %v it is %q and waits for %q", stop.result.err, stop.setup, part.Status, part.WaitsFor)
 		}
 	}
 	if err := f.settlePart(t.Context(), f.state, startedPart{result: partResult{part: f.state.Plan.part("p-main"), err: limited}}, ""); len(limitedProviders(err)) != 1 {

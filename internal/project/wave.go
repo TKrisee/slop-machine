@@ -254,9 +254,7 @@ func (e *Engine) settlePart(ctx context.Context, s *projectState, item startedPa
 		return err
 	}
 	result := item.result
-	if result.err == nil {
-		result.err = item.setup
-	}
+	result.err = cmp.Or(result.err, item.setup)
 	if disk := (*platform.LowDiskError)(nil); errors.As(result.err, &disk) { // said now, and not once the others have finished
 		return e.waitForStorage(ctx, s, disk)
 	}

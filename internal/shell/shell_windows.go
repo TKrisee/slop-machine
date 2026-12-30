@@ -33,6 +33,63 @@ func onDrive(path string) string {
 	return strings.ToUpper(path[1:2]) + ":/" + strings.TrimPrefix(path[2:], "/")
 }
 
+var folder = regexp.MustCompile(`[A-Za-z]:[\\/][^:]*|[^:]+`)
+
+// folders turns a PATH that a script put together with colons, as it works in Git
+// Bash, into one with semicolons: PATH="/c/tools:$PATH". /usr/bin has Git's tools.
+func folders(path, tools string) string {
+	var all []string
+	for _, some := range strings.Split(path, ";") {
+		dirs := []string{some}
+		if !strings.Contains(some, `"`) {
+			dirs = folder.FindAllString(some, -1)
+		}
+		for _, dir := range dirs {
+			if dir == "/usr/bin" || dir == "/bin" {
+				dir = tools
+			}
+			all = append(all, onDrive(dir))
+		}
+	}
+	return strings.Join(all, ";")
+}
+
+// setPath is the line that corrects PATH, or nothing.
+func setPath(env expand.Environ, tools string) string {
+	path := env.Get("PATH").String()
+	right := folders(path, tools)
+	quoted, err := syntax.Quote(right, syntax.LangBash)
+	if right == path || err != nil {
+		return ""
+	}
+	return "PATH=" + quoted
+}
+
+// found corrects PATH in the script before a program is looked up.
+func found(tools string) func(interp.ExecHandlerFunc) interp.ExecHandlerFunc {
+	return func(next interp.ExecHandlerFunc) interp.ExecHandlerFunc {
+		return func(ctx context.Context, args []string) error {
+			at := interp.HandlerCtx(ctx)
+			if set := setPath(at.Env, tools); set != "" {
+				_ = at.Builtin(ctx, []string{"eval", set})
+			}
+			return next(ctx, args)
+		}
+	}
+}
+
+// lookup is one of the shell's own commands that look in PATH, after set.
+func lookup(set string, args []string) ([]string, error) {
+	for _, arg := range args {
+		quoted, err := syntax.Quote(arg, syntax.LangBash)
+		if err != nil {
+			return nil, err
+		}
+		set += " " + quoted
+	}
+	return []string{"eval", set}, nil
+}
+
 func init() {
 	if len(os.Args) < 2 || os.Args[1] != internalArg {
 		return
@@ -109,6 +166,9 @@ func run(args []string) error {
 	runner, err := interp.New(interp.StdIO(os.Stdin, os.Stdout, os.Stderr),
 		interp.Params(append(append(settings, "--"), args...)...),
 		interp.CallHandler(func(ctx context.Context, args []string) ([]string, error) {
+			if set := setPath(interp.HandlerCtx(ctx).Env, tools); set != "" && len(args) > 1 && slices.Contains([]string{"command", "type", "source", ".", "exec"}, args[0]) {
+				return lookup(set+";", args)
+			}
 			// What works in Git Bash: /c/folder for a program, a redirect and
 			// with cd, and pwd -W for the folder as C:/folder. In its own name
 			// cmd.exe takes a slash for an option.
@@ -123,7 +183,7 @@ func run(args []string) error {
 		interp.OpenHandler(func(ctx context.Context, path string, flag int, perm os.FileMode) (io.ReadWriteCloser, error) {
 			return interp.DefaultOpenHandler()(ctx, onDrive(path), flag, perm)
 		}),
-		interp.ExecHandlers(full(tools), coreutils.ExecHandler, nested, unix))
+		interp.ExecHandlers(found(tools), full(tools), coreutils.ExecHandler, nested, unix))
 	if err != nil {
 		return err
 	}

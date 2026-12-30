@@ -327,7 +327,7 @@ func (m *Manager) PointGit(tree Worktree) error {
 	}
 	for _, child := range tree.Submodules {
 		data[child.Path] = child.Tree.GitDir
-		if own && child.ReadOnly { // a command may have removed it: Git then sees its files as deleted, and they come back
+		if own { // a command may have removed it: Git then sees its files as deleted, and they come back
 			_ = root.MkdirAll(child.Path, 0o755)
 		}
 	}
