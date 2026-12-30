@@ -24,6 +24,7 @@ import (
 
 	"golang.org/x/sync/singleflight"
 
+	"github.com/TKrisee/slop-machine/internal/checkscratch"
 	"github.com/TKrisee/slop-machine/internal/debug"
 	"github.com/TKrisee/slop-machine/internal/fence"
 	"github.com/TKrisee/slop-machine/internal/platform"
@@ -288,7 +289,14 @@ func (t *Tools) temp() (string, error) {
 	if err := os.MkdirAll(temps, 0o700); err != nil {
 		return "", err
 	}
-	return os.MkdirTemp(temps, "")
+	temp, err := os.MkdirTemp(temps, "")
+	if err != nil {
+		return "", err
+	}
+	// It is mise's home too. On Windows it finds no folder for the certificates
+	// that it checks a download with when the ones it has are too old, unless a
+	// home has the usual folders.
+	return temp, checkscratch.MakeHome(temp)
 }
 
 func (t *Tools) runIn(ctx context.Context, dir, temp string, env []string, args ...string) (out string, err error) {

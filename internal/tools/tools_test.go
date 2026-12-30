@@ -24,7 +24,7 @@ import (
 
 // fakeInstaller is a stand-in for mise that knows only godot, of which a newer
 // one comes out with the file newer. What it installs is a program that writes
-// a file.
+// a file. As mise, it needs the usual folders of a home on Windows.
 const fakeInstaller = `case "$1" in
 where) case "$2" in *@*) version=${2#*@} ;; *) version= ;; esac
   cd "installs/${2%@*}/$version"* && pwd ;;
@@ -32,6 +32,7 @@ install) test "${3%@*}" = godot || { echo "$3 not found" >&2; exit 1; } ;;
 latest) test "${2%@*}" = godot || { echo "$2 not found" >&2; exit 1; }
   case "$2" in godot@3) echo 3.6 ;; *@*) echo "${2#*@}" ;; *) if test -e newer; then echo 4.9; else echo 4.8; fi ;; esac ;;
 use)
+	test -z "$SystemRoot$SYSTEMROOT" || test -d "$USERPROFILE/AppData/Local" -a -d "$USERPROFILE/AppData/Roaming" || { echo "no folder for its certificates" >&2; exit 1; }
 	echo "$*" >> calls
 	to="${4%@*}/${4#*@}"
 	mkdir -p "installs/$to"
@@ -39,8 +40,9 @@ use)
 	test "${4%@*}" = godot || { echo "$4 is broken" >&2; exit 1; }
 	echo "$to" > used ;;
 bin-paths) echo "$PWD/installs/$(cat used)" ;;
-lock) grep -q '"github:customer/sketch" = "latest"' mise.toml && test "$MISE_GITHUB_TOKEN" = theirs || { echo "HTTP status 404" >&2; exit 1; }
-	cat "$MISE_DATA_DIR/$3.lock" > mise.lock ;;
+lock) while read -r line; do test "$line" != '"github:customer/sketch" = "latest"' || asked=1; done < mise.toml
+	test "$asked$MISE_GITHUB_TOKEN" = 1theirs || { echo "HTTP status 404" >&2; exit 1; }
+	while read -r line; do echo "$line"; done < "$MISE_DATA_DIR/$3.lock" > mise.lock ;;
 esac
 `
 
