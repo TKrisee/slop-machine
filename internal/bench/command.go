@@ -102,7 +102,7 @@ func checkOutput(result checks.Result, limit time.Duration, took string) string 
 
 // checkRequest is how commands and checks run in a job's folder.
 func (l *Local) checkRequest(job Job, tree workspace.Worktree) (checks.Request, error) {
-	cache, err := l.cfg.Workspaces.CacheFolder(job.Project)
+	cache, err := l.cfg.Workspaces.CacheFolder(job.Project, "")
 	return checks.Request{
 		Worktree: tree.Path, Command: job.Check, Cache: cache, Timeout: job.TimeLimit,
 		Reads: append(tree.SiblingFolders(), tree.GitData()...),

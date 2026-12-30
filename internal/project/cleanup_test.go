@@ -96,11 +96,11 @@ func TestStartupCleansLeftoversOfAnEarlierRun(t *testing.T) {
 	orphan, orphanSaved := leftover(attachRepo(t, e.cfg.Workspaces, removedRepo))
 	crashed := filepath.Join(filepath.Dir(filepath.Dir(live)), "worktree-crashed")
 	gittest.Write(t, crashed, "half.txt", "stopped while it was set up")
-	cache, err := e.cfg.Workspaces.CacheFolder(s.ProjectID)
+	cache, err := e.cfg.Workspaces.CacheFolder(s.ProjectID, "npx one")
 	if err != nil {
 		t.Fatal(err)
 	}
-	removed, err := e.cfg.Workspaces.CacheFolder("project-removed")
+	removed, err := e.cfg.Workspaces.CacheFolder("project-removed", "npx one")
 	if err != nil {
 		t.Fatal(err)
 	}

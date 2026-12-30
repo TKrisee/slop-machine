@@ -162,9 +162,35 @@ func TestCleanLeftoversStopsWhenTheContextEnds(t *testing.T) {
 // Windows stop at 260.
 func TestACacheFolderHasAShortNameOfItsOwn(t *testing.T) {
 	m, _ := testManager(t)
-	one, err := m.CacheFolder("project-ABCDEFGHIJKLMNOPQRSTUVWXYZ")
-	other, otherErr := m.CacheFolder("project-ABCDEFGHIJKLMNOPQRSTUVWXYA")
-	if name := filepath.Base(one); err != nil || otherErr != nil || one == other || len(name) > 10+len(Unindexed) {
+	one, err := m.CacheFolder("project-ABCDEFGHIJKLMNOPQRSTUVWXYZ", "")
+	other, otherErr := m.CacheFolder("project-ABCDEFGHIJKLMNOPQRSTUVWXYA", "")
+	server, serverErr := m.CacheFolder("project-ABCDEFGHIJKLMNOPQRSTUVWXYZ", "npx one")
+	if name := filepath.Base(one); err != nil || otherErr != nil || serverErr != nil || one == other || one == server || len(name) > 10+len(Unindexed) {
 		t.Errorf("the caches are %s and %s: %v, %v", one, other, err, otherErr)
+	}
+}
+
+// The Lead's server can run while the project's last copy goes.
+func TestAServersCacheStaysWithTheProject(t *testing.T) {
+	m, _ := testManager(t)
+	own, err := m.CacheFolder("project-one", "")
+	server, serverErr := m.CacheFolder("project-one", "npx one")
+	if err := errors.Join(err, serverErr); err != nil {
+		t.Fatal(err)
+	}
+	gittest.Write(t, own, "module.zip", "module")
+	gittest.Write(t, server, "started", "")
+	if err := errors.Join(m.RemoveCache("project-one"), m.CleanLeftovers(t.Context(), []string{"project-one"}, nil)); err != nil {
+		t.Fatal(err)
+	}
+	expectFile(t, server, "started", "")
+	if _, err := os.Stat(own); !os.IsNotExist(err) {
+		t.Errorf("the project's packages are still there: %v", err)
+	}
+	if err := m.CleanLeftovers(t.Context(), []string{"project-two"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(server); !os.IsNotExist(err) {
+		t.Errorf("the removed project's server is still there: %v", err)
 	}
 }

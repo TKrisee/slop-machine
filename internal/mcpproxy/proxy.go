@@ -67,9 +67,10 @@ type Scope struct {
 	// MayCall answers whether the agent may make a call now, or "" as long as the
 	// operator hasn't. The settings can change while it works, so every call asks.
 	MayCall func(ctx context.Context, call store.ToolCall, arguments json.RawMessage) (store.ToolAnswer, error)
-	// Process makes the process of a command server, and done ends all that it
-	// started. Without a group the server starts as it is, in CWD.
-	Process func(ctx context.Context, u Upstream, command string, args, env []string) (group *platform.Group, done func(), err error)
+	// Process makes the process of a command server. ready hears that the server
+	// has started, and done ends all that it started. Without a group the server
+	// starts as it is, in CWD.
+	Process func(ctx context.Context, u Upstream, command string, args, env []string) (group *platform.Group, ready, done func(), err error)
 	// Main has the servers that the main computer calls for an agent on this one.
 	Main *Main
 	// Internal tools are served by the app itself under their bare name, next
@@ -666,6 +667,7 @@ func (u *upstream) connect(ctx context.Context, s *Session) (session *mcp.Client
 	}()
 	var transport mcp.Transport
 	says := func() string { return "" } // why a command server didn't start
+	var ready func()
 	if spec.URL != "" {
 		transport = &mcp.StreamableClientTransport{Endpoint: spec.URL, HTTPClient: s.httpClient(u, spec)}
 	} else {
@@ -691,7 +693,7 @@ func (u *upstream) connect(ctx context.Context, s *Session) (session *mcp.Client
 		defer write.Close()
 		var group *platform.Group
 		if s.scope.Process != nil {
-			if group, u.done, err = s.scope.Process(ctx, u.spec, command, args, env); err != nil {
+			if group, ready, u.done, err = s.scope.Process(ctx, u.spec, command, args, env); err != nil {
 				return nil, errors.Join(err, read.Close())
 			}
 		}
@@ -734,6 +736,9 @@ func (u *upstream) connect(ctx context.Context, s *Session) (session *mcp.Client
 			err = fmt.Errorf("%w: %s", err, strings.ToValidUTF8(text[max(0, len(text)-600):], ""))
 		}
 		return nil, err
+	}
+	if ready != nil {
+		ready()
 	}
 	u.client = connected
 	return connected, nil

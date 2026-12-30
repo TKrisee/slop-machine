@@ -2,10 +2,13 @@ package bench
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 
 	"github.com/TKrisee/slop-machine/internal/checks"
+	"github.com/TKrisee/slop-machine/internal/gittest"
 	"github.com/TKrisee/slop-machine/internal/mcpproxy"
 	"github.com/TKrisee/slop-machine/internal/platform"
 )
@@ -47,7 +50,7 @@ func TestHowAServerStarts(t *testing.T) {
 		programs := &installer{}
 		b.cfg.Programs, started, limits = programs, nil, checks.Request{}
 		u.Program = b.cfg.ProgramFor
-		cmd, _, err := b.cfg.process(b.project, role, folder)(t.Context(), u, command, []string{"--flag"}, nil)
+		cmd, _, _, err := b.cfg.process(b.project, role, folder)(t.Context(), u, command, []string{"--flag"}, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -78,5 +81,43 @@ func TestHowAServerStarts(t *testing.T) {
 			limits.Cache == "" || !slices.Equal(installed, public.installed) {
 			t.Errorf("%s: %q in %q, installed %q", public.command, started, limits.Worktree, installed)
 		}
+	}
+}
+
+// A build that was cut off is in the way of the next one.
+func TestAServersFirstStartBeginsAnew(t *testing.T) {
+	b := newTestBench(t)
+	b.cfg.Programs = &installer{}
+	var cache string
+	b.cfg.Server = func(req checks.Request, _, _ []string) (*platform.Group, func(), error) {
+		cache = req.Cache
+		return &platform.Group{}, func() {}, os.MkdirAll(req.Cache, 0o700)
+	}
+	start := func(command string) (ready func()) {
+		t.Helper()
+		_, ready, _, err := b.cfg.process(b.project, "worker", t.TempDir())(t.Context(), mcpproxy.Upstream{Program: b.cfg.ProgramFor}, command, nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ready
+	}
+	left := func() bool {
+		_, err := os.Stat(filepath.Join(cache, "half"))
+		return err == nil
+	}
+	start("npm:one@1")
+	one := cache
+	gittest.Write(t, cache, "half", "built")
+	if start("npm:other@1"); cache == one {
+		t.Error("two servers share a cache")
+	}
+	ready := start("npm:one@1")
+	if cache != one || left() {
+		t.Error("it began with what the first start left")
+	}
+	gittest.Write(t, cache, "half", "built")
+	ready()
+	if start("npm:one@1"); !left() {
+		t.Error("it is downloaded again")
 	}
 }

@@ -5,13 +5,17 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/TKrisee/slop-machine/internal/checks"
+	"github.com/TKrisee/slop-machine/internal/checkscratch"
 	"github.com/TKrisee/slop-machine/internal/mcpproxy"
 	"github.com/TKrisee/slop-machine/internal/platform"
 	"github.com/TKrisee/slop-machine/internal/store"
@@ -89,14 +93,15 @@ func lasting(ctx context.Context, get func(context.Context) (string, error)) (st
 // start as they are. One that the app downloads by itself, or that another
 // computer has it start, can do no more here than the commands of an agent, and
 // for the Lead, whose folder is the operator's, it runs in one of its own.
-func (c *Config) process(projectID, role, folder string) func(context.Context, mcpproxy.Upstream, string, []string, []string) (*platform.Group, func(), error) {
+func (c *Config) process(projectID, role, folder string) func(context.Context, mcpproxy.Upstream, string, []string, []string) (*platform.Group, func(), func(), error) {
 	if role == "lead" {
 		folder = ""
 	}
-	return func(ctx context.Context, u mcpproxy.Upstream, command string, args, env []string) (*platform.Group, func(), error) {
+	return func(ctx context.Context, u mcpproxy.Upstream, command string, args, env []string) (*platform.Group, func(), func(), error) {
+		server := strings.Join(append([]string{command}, args...), " ")
 		command, args, public := unpack(command, args)
 		if c.Server == nil && (public || u.Fenced) {
-			return nil, nil, errors.New("agents can't work on this computer now, see Settings > Agents")
+			return nil, nil, nil, errors.New("agents can't work on this computer now, see Settings > Agents")
 		}
 		var err error
 		if from, ok := strings.CutPrefix(command, gitHub); ok {
@@ -107,14 +112,29 @@ func (c *Config) process(projectID, role, folder string) func(context.Context, m
 			err = c.provide(ctx, command, u.Program)
 		}
 		if err != nil || !public && !u.Fenced {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
-		cache, err := c.Workspaces.CacheFolder(projectID)
+		// What a first start left half done, such as a build, can break every one
+		// after it. So a server has a cache of its own, which begins anew until the
+		// server has started once.
+		cache, err := c.Workspaces.CacheFolder(projectID, server)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		mark := filepath.Join(cache, "started")
+		if _, missing := os.Stat(mark); missing != nil {
+			err = checkscratch.RemoveAll(cache)
+		}
 		req := checks.Request{Worktree: folder, Cache: cache}
 		if err := errors.Join(err, c.currentAccess(ctx, projectID, &req)); err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
-		return c.Server(req, append([]string{command}, args...), env)
+		group, done, err := c.Server(req, append([]string{command}, args...), env)
+		return group, func() {
+			if err := os.WriteFile(mark, nil, 0o600); err != nil {
+				slog.Warn("an MCP server is downloaded again at its next start", "error", err)
+			}
+		}, done, err
 	}
 }
 

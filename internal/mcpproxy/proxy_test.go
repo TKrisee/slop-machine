@@ -496,12 +496,12 @@ func TestStoredShortValuesDontHideTools(t *testing.T) {
 func TestACommandServerThatDoesntStart(t *testing.T) {
 	proxy := New(Config{})
 	defer proxy.Close()
-	folder, made, cleaned := t.TempDir(), 0, 0
-	process := func(_ context.Context, _ Upstream, command string, args, env []string) (*platform.Group, func(), error) {
+	folder, made, ready, cleaned := t.TempDir(), 0, 0, 0
+	process := func(_ context.Context, _ Upstream, command string, args, env []string) (*platform.Group, func(), func(), error) {
 		made++
 		cmd := exec.Command(command, args...)
 		cmd.Dir, cmd.Env = folder, append(os.Environ(), env...)
-		return platform.NewGroup(cmd), func() { cleaned++ }, nil
+		return platform.NewGroup(cmd), func() { ready++ }, func() { cleaned++ }, nil
 	}
 	fixture := func(env map[string]string, what string) Upstream {
 		return Upstream{Command: os.Args[0], Args: []string{"-test.run=^TestMCPStdioFixture$" + what}, Env: env}
@@ -518,8 +518,8 @@ func TestACommandServerThatDoesntStart(t *testing.T) {
 	if err := session.Start(t.Context(), "bad"); !errors.As(err, &why) || why.Server != "bad" || !strings.Contains(err.Error(), "missing closing") {
 		t.Errorf("want its last words: %v", err)
 	}
-	if made != 2 || cleaned != 1 {
-		t.Errorf("made %d, cleaned up %d", made, cleaned)
+	if made != 2 || ready != 1 || cleaned != 1 {
+		t.Errorf("made %d, %d started, cleaned up %d", made, ready, cleaned)
 	}
 	if err := session.Close(); err != nil || cleaned != 2 {
 		t.Errorf("cleaned up %d: %v", cleaned, err)
@@ -546,11 +546,11 @@ func TestACommandServerIsNotStartedOver(t *testing.T) {
 		}}
 	open := func() *Session {
 		session, err := proxy.Open(Scope{Rules: everything, MayCall: always, Servers: map[string]Upstream{"local": server},
-			Process: func(_ context.Context, _ Upstream, command string, args, env []string) (*platform.Group, func(), error) {
+			Process: func(_ context.Context, _ Upstream, command string, args, env []string) (*platform.Group, func(), func(), error) {
 				made.Add(1)
 				cmd := exec.Command(command, args...)
 				cmd.Dir, cmd.Env = folder, append(os.Environ(), env...)
-				return platform.NewGroup(cmd), func() {}, nil
+				return platform.NewGroup(cmd), func() {}, func() {}, nil
 			}})
 		if err != nil {
 			t.Fatal(err)

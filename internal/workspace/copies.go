@@ -3,6 +3,7 @@ package workspace
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/base32"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -52,12 +53,9 @@ func (m *Manager) CleanLeftovers(ctx context.Context, projectIDs, live []string)
 	for _, path := range live {
 		kept[m.set(path)] = true
 	}
+	projects := map[string]bool{}
 	for _, id := range projectIDs {
-		cache, err := m.CacheFolder(id)
-		if err != nil {
-			return err
-		}
-		kept[cache] = true
+		projects["p"+mark(id, 5)] = true
 	}
 	entries, err := os.ReadDir(m.root)
 	if err != nil {
@@ -68,7 +66,8 @@ func (m *Manager) CleanLeftovers(ctx context.Context, projectIDs, live []string)
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if set := filepath.Join(m.root, entry.Name()); !kept[set] {
+		name := entry.Name()
+		if set := filepath.Join(m.root, name); !kept[set] && !projects[name[:min(6, len(name))]] {
 			failure = errors.Join(failure, m.dropLeftover(ctx, set))
 		}
 	}
@@ -212,20 +211,28 @@ func (m *Manager) commitUnsaved(ctx context.Context, tree Worktree, head string)
 }
 
 // CacheFolder is the project's folder of package caches, such as Go's
-// module cache, shared by its workers and checks. It lives beside the
-// project's folders and goes with them. Its name is short, because Windows
-// stops most programs at 260 characters and packages have long paths of their
-// own.
-func (m *Manager) CacheFolder(projectID string) (string, error) {
+// module cache, shared by its workers and checks, or the one that a command
+// server has for itself. It lives beside the project's folders. Its name is
+// short, because Windows stops most programs at 260 characters and packages
+// have long paths of their own.
+func (m *Manager) CacheFolder(projectID, server string) (string, error) {
 	if projectID == "" {
 		return "", ErrUnsafe
 	}
-	return filepath.Join(m.root, fmt.Sprintf("c-%.4x", sha256.Sum256([]byte(projectID)))+Unindexed), nil
+	return filepath.Join(m.root, "p"+mark(projectID, 5)+mark(server, 4)+Unindexed), nil
 }
 
-// RemoveCache deletes the project's package caches.
+// mark stands for a longer name in a short one, on systems too that don't tell
+// capitals from small letters.
+func mark(name string, length int) string {
+	sum := sha256.Sum256([]byte(name))
+	return strings.ToLower(base32.StdEncoding.EncodeToString(sum[:]))[:length]
+}
+
+// RemoveCache deletes the project's package caches. Its servers keep theirs for
+// as long as the project is there: one can be running.
 func (m *Manager) RemoveCache(projectID string) error {
-	cache, err := m.CacheFolder(projectID)
+	cache, err := m.CacheFolder(projectID, "")
 	if err != nil {
 		return err
 	}
