@@ -140,6 +140,7 @@ type Session struct {
 }
 
 type upstream struct {
+	name   string
 	mu     sync.Mutex
 	spec   Upstream
 	client *mcp.ClientSession
@@ -192,7 +193,7 @@ func (p *Proxy) Open(scope Scope) (*Session, error) {
 	s := &Session{proxy: p, token: rand.Text(), scope: scope, ctx: ctx, cancel: cancel,
 		upstreams: make(map[string]*upstream), tools: make(map[string]Offer)}
 	for name, spec := range scope.Servers {
-		s.upstreams[name] = &upstream{spec: spec, readOnly: githubMCPHost(spec.URL)}
+		s.upstreams[name] = &upstream{name: name, spec: spec, readOnly: githubMCPHost(spec.URL)}
 	}
 	s.downstream = mcp.NewServer(&mcp.Implementation{Name: "slop-machine", Version: "1"},
 		&mcp.ServerOptions{Capabilities: &mcp.ServerCapabilities{}, HasTools: true})
@@ -617,8 +618,11 @@ func (u *upstream) connect(ctx context.Context, s *Session) (session *mcp.Client
 		}
 	}
 	defer func() {
-		if err != nil && ctx.Err() == nil && s.ctx.Err() == nil && u.spec.Failed != nil {
-			u.spec.Failed(ctx)
+		if err != nil && ctx.Err() == nil && s.ctx.Err() == nil {
+			slog.Debug("an MCP server doesn't start", "server", u.name, "error", err)
+			if u.spec.Failed != nil {
+				u.spec.Failed(ctx)
+			}
 		}
 	}()
 	var transport mcp.Transport

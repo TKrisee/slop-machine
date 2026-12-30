@@ -64,7 +64,7 @@ The data folder is `<user config dir>/SlopMachine`, or the folder `--data-dir` n
 
 - `agentchat.sqlite3`: the store. The app was called Agent Chat before, and names that existing data or running agents depend on stay: this file, `refs/agentchat/`, `.agentchat-work`, `.agentchat.json`, the `Agent-Chat-Change` trailer, the credential store's service on Linux and Windows, the login item, the session cookie and the name of the tool server;
 - `context/`: a folder for each project (`Store.ProjectDir`) with what the app writes for agent turns, such as the `context.json` packet and operator-changes inputs, and with the files from its chat under `files/`. It goes with the project;
-- `worktrees/`: the worker copies, the copies for reviews and conflicts, and each project's package cache (`cache-<project>`). On macOS their names end in `.noindex`, so Spotlight leaves these many files alone;
+- `worktrees/`: the worker copies, the copies for reviews and conflicts, and each project's package cache (`c-` and 8 characters, short because Windows stops most programs at 260 characters). On macOS their names end in `.noindex`, so Spotlight leaves these many files alone;
 - `checks/`: the scratch folder of each check run;
 - `skills/`: the skill library, one folder per skill;
 - `tools/`: mise and the programs it installed;

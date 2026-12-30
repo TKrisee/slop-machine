@@ -157,3 +157,14 @@ func TestCleanLeftoversStopsWhenTheContextEnds(t *testing.T) {
 	}
 	expectFile(t, tree.Path, "unsaved.txt", "unsaved work")
 }
+
+// Packages have paths of up to about 180 characters, and most programs on
+// Windows stop at 260.
+func TestACacheFolderHasAShortNameOfItsOwn(t *testing.T) {
+	m, _ := testManager(t)
+	one, err := m.CacheFolder("project-ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+	other, otherErr := m.CacheFolder("project-ABCDEFGHIJKLMNOPQRSTUVWXYA")
+	if name := filepath.Base(one); err != nil || otherErr != nil || one == other || len(name) > 10+len(Unindexed) {
+		t.Errorf("the caches are %s and %s: %v, %v", one, other, err, otherErr)
+	}
+}

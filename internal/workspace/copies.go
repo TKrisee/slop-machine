@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -212,13 +213,14 @@ func (m *Manager) commitUnsaved(ctx context.Context, tree Worktree, head string)
 
 // CacheFolder is the project's folder of package caches, such as Go's
 // module cache, shared by its workers and checks. It lives beside the
-// project's folders and goes with them.
+// project's folders and goes with them. Its name is short, because Windows
+// stops most programs at 260 characters and packages have long paths of their
+// own.
 func (m *Manager) CacheFolder(projectID string) (string, error) {
-	name := "cache-" + projectID + Unindexed
-	if projectID == "" || filepath.Base(name) != name {
+	if projectID == "" {
 		return "", ErrUnsafe
 	}
-	return filepath.Join(m.root, name), nil
+	return filepath.Join(m.root, fmt.Sprintf("c-%.4x", sha256.Sum256([]byte(projectID)))+Unindexed), nil
 }
 
 // RemoveCache deletes the project's package caches.
