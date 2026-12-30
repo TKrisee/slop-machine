@@ -57,7 +57,7 @@ async function countStars() {
   const { stargazers_count: count } = await (await fetch('https://api.github.com/repos/TKrisee/slop-machine')).json();
   if (count === undefined) return;
   const stars = document.getElementById('stars');
-  stars.lastElementChild.textContent = count.toLocaleString('en');
+  stars.lastElementChild.textContent = count.toLocaleString('en', { notation: 'compact', maximumFractionDigits: 1 }).toLowerCase(); // 1.1k
   stars.hidden = false;
   stars.parentNode.ariaLabel += `, ${count} ${count === 1 ? 'star' : 'stars'}`;
 }
