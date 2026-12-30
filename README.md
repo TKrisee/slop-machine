@@ -11,7 +11,7 @@ You need Git, the Codex CLI, and an account for Codex or Claude. For Claude agen
 ## What it does
 
 - **You say yes first.** Every project starts with a card that says what the lead understood, what you'll get and what it assumes. [Starting a project](docs/projects.md#starting-a-project)
-- **One chat for everyone.** The lead plans and answers you, and workers build the parts side by side. You read along and can write to any of them. [The project chat](docs/projects.md#the-project-chat)
+- **One chat for everyone.** The lead plans and answers you, and workers build the parts side by side. You read along and can write to any of them, or to several at once. [The project chat](docs/projects.md#the-project-chat)
 - **Checked before it counts.** The app runs a check for every part, another agent tries out anything bigger than a small edit, and the lead reviews every milestone. [Checks and proof](docs/delivery.md#checks-and-proof)
 - **Your folder stays whole.** Agents work in copies. Your folder gets a milestone when it has passed, and your upstream only if you allow it. [Delivery](docs/delivery.md#delivery)
 - **Codex and Claude fill in for each other** when one reaches its usage limit. [Usage and provider switching](docs/settings.md#usage-and-provider-switching)
