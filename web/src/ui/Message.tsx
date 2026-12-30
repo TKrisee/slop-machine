@@ -110,7 +110,7 @@ function CardView({ c, engine, onChannel, onAnswer, onChooseFolder, onOpenPart, 
       <div class={`card ${c.blocking ? 'bad' : 'men'}`}>{isBlock(c.question) ? <Markdown text={c.question} chat onChannel={onChannel} /> : <div class="ct"><span>{fmt(c.question, onChannel)}</span></div>}
         {files.length > 0 ? <p>Files: {files.map((f, i) => <>{i > 0 && ', '}<code>{f.path}</code> {f.change}</>)}</p>
           : c.assumption && <p>{!c.blocking && 'Until you answer, I go on with this: '}{fmt(c.assumption, onChannel)}</p>}
-        {c.permission?.about && <p class="muted">{c.permission.about}</p>}
+        {c.permission?.about && <p class="muted">What the tool does, in the server’s words: {c.permission.about}</p>}
         {c.permission?.arguments && <pre class="call-arguments">{c.permission.arguments}</pre>}
         {!c.answered && c.setup && <SetupSteps steps={c.setup} engine={engine} project={project} onChannel={onChannel} />}
         {!c.answered && explained && <ul>{c.options?.map(o => <li key={o.id}><b>{o.label}:</b> {fmt(o.detail, onChannel)}</li>)}</ul>}

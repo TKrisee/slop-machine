@@ -183,7 +183,7 @@ func TestAWorkersCallWaitsForTheCustomer(t *testing.T) {
 	}
 	runEngine(t, f.Engine)
 	calls <- true
-	if text := card().Text; !strings.HasSuffix(text, " wants to use `add` of board.") || !strings.HasPrefix(text, "Worker ") {
+	if text := card().Text; !strings.HasSuffix(text, " wants to use the tool `add` of the MCP server board.") || !strings.HasPrefix(text, "Worker ") {
 		t.Fatalf("the card says %q", text)
 	}
 	f.finish["p-tests"] <- "Wrong input is refused now."

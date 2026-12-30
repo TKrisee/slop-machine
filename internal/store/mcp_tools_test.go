@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -155,6 +156,26 @@ func TestAServersModes(t *testing.T) {
 	}
 }
 
+func TestACardSaysWhereTheAppGotAServer(t *testing.T) {
+	t.Parallel()
+	r := newToolRoom(t)
+	_, err := r.SaveMCPServers(t.Context(), "", map[string]MCPEdit{"chess": {Command: "npm:@example/chess@1.2.3 --key=secret"}})
+	r.must(err)
+	servers, err := r.MCPPermissionServers(t.Context(), r.project.ID)
+	r.must(err)
+	r.server = servers[slices.IndexFunc(servers, func(s MCPPermissionServer) bool { return s.Name == "chess" })]
+	r.set(MCPRoles{Worker: MCPAsk})
+	call := r.worker("Two", "move")
+	call.Server = "chess"
+	back := r.ask(t.Context(), call, 1)
+	card := r.open(1)[0]
+	if said := card.Card.Continuing; !strings.HasPrefix(said, "chess comes from `npm:@example/chess@1.2.3`. Worker Two waits") {
+		t.Errorf("the card says %q", said)
+	}
+	r.press(card, "allow_permission")
+	r.gets("the allowed call", back, ToolAllowed)
+}
+
 func TestACallAsksTheOperatorOnce(t *testing.T) {
 	t.Parallel()
 	r := newToolRoom(t)
@@ -163,8 +184,11 @@ func TestACallAsksTheOperatorOnce(t *testing.T) {
 	back := r.ask(t.Context(), call, 1)
 	card := r.open(1)[0]
 	ask := card.Card.Permission
-	if card.Text != "Worker Two wants to use `add` of board." || ask.About != "Add a card" || ask.Arguments != "title: Fix the login page" || len(card.Card.Options) != 4 {
+	if card.Text != "Worker Two wants to use the tool `add` of the MCP server board." || ask.About != "Add a card" || ask.Arguments != "title: Fix the login page" || len(card.Card.Options) != 4 {
 		t.Fatalf("the card: %q %+v", card.Text, ask)
+	}
+	if said := card.Card.Continuing; strings.Contains(said, "comes from") || !strings.HasSuffix(said, "set it to **Everything** for all workers under **Settings** > **Projects** > this project.") {
+		t.Fatalf("how to be asked less: %q", said)
 	}
 	if got := r.status(); got != "waiting: Waiting for your answer" {
 		t.Fatalf("while the card waits: %s", got)

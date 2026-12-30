@@ -1694,7 +1694,7 @@ func TestTheYesAddsAServerThatAnAgentNamed(t *testing.T) {
 		t.Fatalf("%t %v", asked, err)
 	}
 	card, err := p.db.Message(t.Context(), p.state.Wait.CardID)
-	if err != nil || card.Text != "This project needs a browser for the agents (browser). Allow it?" || !strings.Contains(card.Card.Assumption, "`npm:@example/browser@1.2.3 --headless`") || card.Card.Permission.Key != named.Key {
+	if err != nil || card.Text != "This project needs a browser for the agents. Allow the app to add the MCP server browser?" || !strings.Contains(card.Card.Assumption, "`npm:@example/browser@1.2.3 --headless`") || card.Card.Permission.Key != named.Key {
 		t.Fatalf("%q %q %v", card.Text, card.Card.Assumption, err)
 	}
 	if known, err := p.db.MCPServers(t.Context()); err != nil || len(known) != 0 {

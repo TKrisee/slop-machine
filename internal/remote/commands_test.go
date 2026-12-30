@@ -99,7 +99,7 @@ func TestAProjectsCommandServerRunsBesideTheAgent(t *testing.T) {
 		over <- err
 	}()
 	card := o.card()
-	if card.Text != "Worker 3 wants to use `where` of program." {
+	if card.Text != "Worker 3 wants to use the tool `where` of the MCP server program." {
 		t.Errorf("the card says %q", card.Text)
 	}
 	o.press(card, "always_allow")

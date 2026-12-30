@@ -168,12 +168,24 @@ func (s *Store) askForCall(ctx context.Context, call ToolCall, agent string) (st
 	if err != nil {
 		return "", err
 	}
+	servers, err := s.mcpRows(ctx, " WHERE m.id=? AND m.revision=?", call.ServerID, call.Revision)
+	if err != nil {
+		return "", err
+	}
+	from := ""
+	if len(servers) == 1 {
+		// The operator can have typed arguments behind it, and a key among them.
+		if got, _, _ := strings.Cut(servers[0].meta.Command, " "); publicPackage.MatchString(got) {
+			from = call.Server + " comes from `" + got + "`. "
+		}
+	}
 	tool := strings.Join(strings.Fields(strings.ReplaceAll(call.Tool, "`", "'")), " ") // it is the server's word
 	who := map[string]string{"lead": "the Lead", "worker": "all workers"}[call.Role]
 	card, err := s.SaveQuestion(ctx, QuestionInput{
 		ChannelID: channel.ID, ClientID: "call-" + rand.Text(),
-		Question:   agent + " wants to use `" + tool + "` of " + call.Server + ".",
-		Continuing: agent + " waits for this, the others go on. Always and Never count for " + who + " in this project. You can change them in its settings.",
+		Question: agent + " wants to use the tool `" + tool + "` of the MCP server " + call.Server + ".",
+		Continuing: from + agent + " waits for this, the others go on. With **Always allow** or **Never allow** you aren't asked about this tool again, for " + who + " in this project. " +
+			"If no card should ask about " + call.Server + " any more, set it to **Everything** for " + who + " under **Settings** > **Projects** > this project.",
 		Permission: &PermissionRequest{Kind: callOfTool, ProjectID: call.ProjectID, ServerID: call.ServerID, Role: call.Role,
 			Tool: call.Tool, About: call.About, Arguments: call.Arguments},
 		Options: []QuestionOption{{ID: allowPermission, Label: "Allow once"}, {ID: alwaysAllow, Label: "Always allow"},

@@ -458,7 +458,7 @@ func TestTheOperatorIsAskedForAnAgentOnAnotherComputer(t *testing.T) {
 	})
 	defer site.stop()
 	card := o.card()
-	if card.Text != "Worker 3 wants to use `find` of tracker." || site.calls.Load() != 0 {
+	if card.Text != "Worker 3 wants to use the tool `find` of the MCP server tracker." || site.calls.Load() != 0 {
 		t.Fatalf("%q, after %d calls", card.Text, site.calls.Load())
 	}
 	if limit := o.helper.opens[0].ToolTimeout; limit <= time.Hour {

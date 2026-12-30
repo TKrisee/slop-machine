@@ -145,8 +145,8 @@ func (e *Engine) accessWait(ctx context.Context, s *projectState, need *accessNe
 		card.Assumption = "A card asks you before they use a tool you haven't decided about."
 		if index < 0 && need.Command != "" {
 			grant.ServerName, grant.NewServer = need.server, need.NewServer
-			what = cmp.Or(what, "another tool for the agents") + " (" + need.server + ")"
-			card.Assumption = fmt.Sprintf("The app downloads `%s` and starts it on each computer that does the work. It can read files and use the internet there, and write only where the agents can. ", need.Command) + card.Assumption
+			card.Question = "This project needs " + cmp.Or(what, "another tool for the agents") + ". Allow the app to add the MCP server " + need.server + "?"
+			card.Assumption = fmt.Sprintf("An MCP server is a program that gives the agents more tools. The app downloads this one, `%s`, and starts it on each computer that does the work. It can read files and use the internet there, and write only where the agents can. ", need.Command) + card.Assumption
 		} else if index >= 0 && servers[index].Roles.Of(need.role) == store.MCPOff {
 			grant.ServerID, grant.ServerRevision = servers[index].ID, servers[index].Revision
 			what = "your connection to " + servers[index].Name

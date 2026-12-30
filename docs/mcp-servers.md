@@ -13,7 +13,7 @@ A new server is off in every project. Switch it on in the project's settings, fo
 
 ## Servers the app gets itself
 
-Many MCP servers are packages on npm or PyPI, and most of those need no key. You don't have to set these up. When the lead or a worker finds that the work needs one, a card asks you, such as "This project needs a browser for the agents (playwright). Allow it?", and names the package. After **Allow** the app gets it, starts it wherever an agent works with it, and lists it in **Settings** > **MCP servers**, where you can remove it. It starts at **Ask first**.
+Many MCP servers are packages on npm or PyPI, and most of those need no key. You don't have to set these up. When the lead or a worker finds that the work needs one, a card asks you, such as "This project needs a browser for the agents. Allow the app to add the MCP server playwright?", and names the package. After **Allow** the app gets it, starts it wherever an agent works with it, and lists it in **Settings** > **MCP servers**, where you can remove it. It starts at **Ask first**.
 
 When the server needs a key, the card says where you get one and has a field for it. **Allow** works once the key is in there. The app keeps the key with those of your other servers. It never shows it in the chat, and only that server gets it. You can enter another one later in **Settings** > **MCP servers**.
 
@@ -59,7 +59,7 @@ For the lead and for the workers of a project, each server is at one of these:
 - **Ask first**: a card asks you when an agent wants to use a tool you haven't decided about. A server that you allow on a card, such as "This project needs your connection to X. Allow it?", starts here.
 - **Everything**: they use all its tools without asking. A server that you had switched on in an older version is here.
 
-The card is in the project's chat and in the **Inbox**. It says which agent wants to use which tool and what it wants to send. Passwords and the server's stored secrets are hidden. Only that agent waits, the others go on. A pressed button isn't a message in the chat:
+The card is in the project's chat and in the **Inbox**. It says which agent wants to use which tool of which server, what the tool does in the server's own words, and what the agent wants to send. For a server that you allowed on a card, it also names the package or repository. Passwords and the server's stored secrets are hidden. Only that agent waits, the others go on. A pressed button isn't a message in the chat:
 
 - **Allow once** and **Deny** count for this one call. After **Deny** the agent goes on without it, or says what is missing.
 - **Always allow** and **Never allow** count for this tool from now on, for the lead or for all workers of this project. The Reviewer and the Tester count as workers. Agents no longer see a tool that is never allowed, and that also holds with **Everything**.

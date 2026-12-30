@@ -201,7 +201,7 @@ func TestAnAgentWaitsUntilItsCallIsAllowed(t *testing.T) {
 	}
 	first := call(`{"id":9007199254740993,"title":"Login"}`)
 	asked := card()
-	if asked.Text != "Worker 3 wants to use `check` of one." || asked.Card.Permission.Arguments != "id: 9007199254740993\ntitle: Login" {
+	if asked.Text != "Worker 3 wants to use the tool `check` of the MCP server one." || asked.Card.Permission.Arguments != "id: 9007199254740993\ntitle: Login" {
 		t.Fatalf("the card says %q with %q", asked.Text, asked.Card.Permission.Arguments)
 	}
 	if err := turn.Steer(t.Context(), "Use green."); err != nil {
