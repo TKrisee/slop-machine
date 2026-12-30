@@ -183,6 +183,14 @@ func TestAServerThatDoesntStartOnAnotherComputer(t *testing.T) {
 	if _, err := place.Open(t.Context(), bench.Seat{Role: "worker", Needs: []string{"own"}}); !errors.As(err, new(*mcpproxy.StartError)) || !strings.Contains(err.Error(), "a short while ago") {
 		t.Errorf("an agent that can't do without it: %v", err)
 	}
+	// Once the customer has changed its command, nobody knows whether it starts.
+	if _, err := o.main.bench.Store.SaveMCPServers(t.Context(), ids["own"], map[string]store.MCPEdit{"own": commandServer("another-program")}); err != nil {
+		t.Fatal(err)
+	}
+	o.main.update()
+	if now := o.main.View().Computers[1].NoServers; !slices.Equal(now, []string{"packaged", "quits"}) {
+		t.Errorf("after the change the page says %q", now)
+	}
 	level := store.AccessHigh
 	if _, err := o.helper.bench.Store.UpdateSettingsWithCatalog(t.Context(), store.SettingsPatch{WorkAccess: &level}, nil); err != nil {
 		t.Fatal(err)

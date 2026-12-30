@@ -407,12 +407,15 @@ type noServer struct {
 	at   time.Time
 }
 
-// lacks are the servers that don't start on a computer, by revision and by name.
-// The caller holds mu.
+// lacks are the servers that don't start on a computer, by revision, and the
+// names of those that are still set up like that. The caller holds mu.
 func (c *Computers) lacks(computer string) (revisions, names []string) {
 	for revision, one := range c.broken[computer] {
 		if time.Since(one.at) < noStart {
-			revisions, names = append(revisions, revision), append(names, one.name)
+			revisions = append(revisions, revision)
+			if slices.Contains(c.current, revision) {
+				names = append(names, one.name)
+			}
 		}
 	}
 	slices.Sort(revisions) // the list must not look new each time

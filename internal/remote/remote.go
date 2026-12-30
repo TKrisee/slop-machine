@@ -84,6 +84,7 @@ type Computers struct {
 	work     map[string][]store.Work          // by computer
 	trying   map[string]map[string]store.Work // that agents find out about, by computer and project
 	broken   map[string]map[string]noServer   // by computer and revision
+	current  []string                         // the revisions of the MCP servers as they are set up now
 	unmade   map[string]map[string]time.Time  // programs that couldn't be installed, by computer and name
 	view     store.ComputersView              // as the pages have it
 	list     []bench.Computer                 // as the engine has it
@@ -477,8 +478,12 @@ func (c *Computers) Changed() <-chan struct{} {
 
 // update tells whoever waits when something is different.
 func (c *Computers) update() {
+	current, err := c.store.MCPRevisions(c.ctx)
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if err == nil {
+		c.current = current
+	}
 	view, list := c.now()
 	same := slices.Clone(list)
 	for i := range same {

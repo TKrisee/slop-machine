@@ -167,6 +167,11 @@ func (s *Store) mcpRows(ctx context.Context, clause string, args ...any) ([]mcpR
 	}, "SELECT m.id,m.name,m.revision,m.data FROM mcp_servers m"+clause, args...)
 }
 
+// MCPRevisions are those of the servers as they are set up now.
+func (s *Store) MCPRevisions(ctx context.Context) ([]string, error) {
+	return queryAll(ctx, s.db, scanValue[string], "SELECT revision FROM mcp_servers")
+}
+
 // resolveMCP reads a server's secrets, and fails when they are locked.
 func (s *Store) resolveMCP(ctx context.Context, row mcpRow) (MCPRuntimeServer, error) {
 	server := MCPRuntimeServer{ID: row.id, Command: row.meta.Command, Args: row.meta.Args, URL: row.meta.URL}
