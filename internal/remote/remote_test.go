@@ -1149,7 +1149,10 @@ func TestAFolderThatIsStillInUseGoesLater(t *testing.T) {
 	if _, err := os.Stat(tree.Path); err != nil {
 		t.Fatalf("this doesn't try a folder in use: %v", err)
 	}
-	if err := errors.Join(file.Close(), os.Chmod(inUse, 0o700)); err != nil {
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(inUse, 0o700); err != nil && !os.IsNotExist(err) { // it can be gone the moment it is closed
 		t.Fatal(err)
 	}
 	eventually(t, "the folder is gone, and what was noted about it", func() bool {
