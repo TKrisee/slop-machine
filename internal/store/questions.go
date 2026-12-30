@@ -139,6 +139,11 @@ func (s *Store) QueueAnswer(ctx context.Context, questionID, clientID, text, opt
 	}
 	chosen := option(card.QuestionCard, optionID)
 	if chosen != nil {
+		if grant := card.Permission; grant != nil && grant.Key != "" && optionID == allowPermission && card.Answered == "" {
+			if err := s.saveCardKey(ctx, questionID, *grant, text); err != nil {
+				return Message{}, err
+			}
+		}
 		text = chosen.Label
 	}
 	return s.Send(ctx, SendInput{ChannelID: channelID, ClientID: clientID, Text: text, ReplyTo: questionID, Typed: chosen == nil,
@@ -201,7 +206,7 @@ func resolveQuestion(ctx context.Context, tx *sql.Tx, question, answer Message) 
 	}
 	stale := ""
 	if card.Permission != nil {
-		err := resolvePermission(ctx, tx, question.ChannelID, *card.Permission, action.OptionID)
+		err := resolvePermission(ctx, tx, question, action.OptionID)
 		if errors.Is(err, ErrNotFound) {
 			stale = "Too late. Nothing was changed."
 			if card.Permission.Kind == "skillImport" {

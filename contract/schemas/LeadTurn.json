@@ -534,11 +534,12 @@
                     "items": {
                       "type": "object",
                       "additionalProperties": false,
-                      "required": ["server", "role", "command", "what"],
+                      "required": ["server", "role", "command", "key", "what"],
                       "properties": {
                         "server": {"type": "string", "description": "Its name. For a new one, a short name of your own with letters, digits and dashes"},
                         "role": {"enum": ["lead", "worker"]},
                         "command": {"type": ["string", "null"], "description": "For a new server only: its package with the exact version, and the server's arguments after it, as in npm:@scope/name@1.2.3 --flag, pypi:name@1.2.3 or, with the tag of a release that has all three numbers, github:owner/repository@v1.2.3. Otherwise null"},
+                        "key": {"type": ["string", "null"], "description": "For a new server that needs a key or token: the environment variable that it reads the key from, and the https address of the page where the customer gets one, as in EXAMPLE_KEY https://example.com/keys. The customer enters it on the card. Otherwise null"},
                         "what": {"type": ["string", "null"], "description": "With command: what the customer allows, in plain words that complete \"This project needs …\", such as \"a browser for the agents\". Otherwise null"}
                       }
                     }

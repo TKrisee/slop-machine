@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/TKrisee/slop-machine/internal/bench"
+	"github.com/TKrisee/slop-machine/internal/credential"
+	"github.com/TKrisee/slop-machine/internal/credential/credentialtest"
 	"github.com/TKrisee/slop-machine/internal/githubpr"
 	"github.com/TKrisee/slop-machine/internal/gittest"
 	"github.com/TKrisee/slop-machine/internal/runner"
@@ -114,7 +116,7 @@ func attachFolder(t *testing.T, root, folder string, plan plan, goal milestone, 
 		t.Fatal(err)
 	}
 	repo := attachRepo(t, ws, folder)
-	db, err := store.Open(filepath.Join(root, "state.sqlite3"), nil)
+	db, err := store.Open(filepath.Join(root, "state.sqlite3"), credential.New(credentialtest.New(), root))
 	if err != nil {
 		t.Fatal(err)
 	}

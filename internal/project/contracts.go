@@ -201,9 +201,9 @@ type blocker struct {
 	What     string `json:"what,omitempty"`
 	Program  string `json:"program,omitempty"`   // that the app can install
 	Server   string `json:"server,omitempty"`    // a connection of the customer's that the worker doesn't have
-	Command  string `json:"command,omitempty"`   // of a server that isn't there yet
 	WaitsFor string `json:"waits_for,omitempty"` // another worker's name
 	TurnHere bool   `json:"turn_here,omitempty"` // it waits for what others use on this computer
+	store.NewServer
 }
 
 type workerReport struct {
@@ -515,7 +515,7 @@ func (e *Engine) validateReport(ctx context.Context, report workerReport, off []
 		return nil
 	}
 	if need := report.Blocker; need.Access == "mcp" && need.Command != "" {
-		if err := e.cfg.Addable(ctx, need.Server, need.Command); err != nil {
+		if err := e.cfg.Addable(ctx, need.Server, need.NewServer); err != nil {
 			return err
 		}
 	} else if need.Access == "mcp" && !slices.Contains(off, need.Server) {

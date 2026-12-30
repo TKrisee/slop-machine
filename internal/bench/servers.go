@@ -138,18 +138,32 @@ func (c *Config) ServersElsewhere(ctx context.Context, projectID, member string,
 
 // Addable says why the app can't add an MCP server that an agent names, if it
 // names a command for one.
-func (c *Config) Addable(ctx context.Context, name, command string) error {
-	if command == "" {
+func (c *Config) Addable(ctx context.Context, name string, server store.NewServer) error {
+	if server.Command == "" {
 		return nil
 	}
 	servers, err := c.Store.MCPPermissionServers(ctx, "")
 	switch {
 	case err != nil:
 		return err
-	case slices.ContainsFunc(servers, func(server store.MCPPermissionServer) bool { return strings.EqualFold(server.Name, name) }):
+	case slices.ContainsFunc(servers, func(known store.MCPPermissionServer) bool { return strings.EqualFold(known.Name, name) }):
 		return fmt.Errorf("the customer has an MCP server %q already: leave command null for it, or give yours another name", name)
-	case !store.AddableServer(name, command):
-		return fmt.Errorf("the MCP server %q can't be added: its name has only letters, digits, dashes and underscores, and its command is a package with its version and then the server's arguments, not %q", name, command)
+	case !server.Addable(name):
+		return fmt.Errorf("the MCP server %q can't be added: its name has only letters, digits, dashes and underscores, its command is a package or release with its version and then the server's arguments, not %q, and its key is null or a variable and an address, as in EXAMPLE_KEY https://example.com/keys, not %q", name, server.Command, server.Key)
 	}
+	return nil
+}
+
+// Named are the MCP servers that the parts of a plan name.
+type Named map[string]store.NewServer
+
+// Same says that a part names one in another way than those before it: there is
+// one card for all of them.
+func (n Named) Same(name string, server store.NewServer) error {
+	name = strings.ToLower(name)
+	if first, named := n[name]; named && first != server {
+		return fmt.Errorf("the MCP server %q needs the same command and key in every part", name)
+	}
+	n[name] = server
 	return nil
 }

@@ -50,13 +50,17 @@ const Received = ({ c, text }: { c: Extract<Card, { type: 'question' }>; text: s
  * A grant needs the operator's own press, so no button is preselected and
  * typed replies aren't offered. Each button's consequence stays visible
  * rather than in a hover title. */
-function AnswerRow({ c, onAnswer, onChooseFolder, typed }: { c: Extract<Card, { type: 'question' }>; onAnswer: (optionId?: string) => void | Promise<unknown>; onChooseFolder?: () => void; typed?: boolean }) {
+function AnswerRow({ c, onAnswer, onChooseFolder, typed }: { c: Extract<Card, { type: 'question' }>; onAnswer: (optionId?: string, key?: string) => void | Promise<unknown>; onChooseFolder?: () => void; typed?: boolean }) {
   const [sent, setSent] = useState<string>();
-  const press = (id: string) => { setSent(id); Promise.resolve(onAnswer(id)).catch(() => setSent(undefined)); };
+  const [key, setKey] = useState('');
+  const [asked, page] = c.permission?.key?.split(' ') ?? [];
+  const press = (id: string) => { setSent(id); Promise.resolve(onAnswer(id, asked && id === 'allow_permission' ? key : undefined)).catch(() => setSent(undefined)); };
   const grant = grantCard(c);
   return <div class={`answer-row${grant ? ' grant' : ''}`}>
+    {asked && <label class="grant-key">Your key <code>{asked}</code><input type="password" class="field" autocomplete="off" disabled={Boolean(sent)} value={key} onInput={e => setKey(e.currentTarget.value)} /></label>}
+    {asked && <p class="muted grant-key">You get one at {fmt(page)}. The app keeps it with your other keys, not in the chat.</p>}
     {onChooseFolder && <button type="button" class="btn pri" disabled={Boolean(sent)} onClick={onChooseFolder}>Choose folder</button>}
-    {c.options?.map(o => <button key={o.id} type="button" class={`btn${c.start ? ' pri' : ''}`} aria-busy={sent === o.id} disabled={Boolean(sent)} onClick={() => press(o.id)}>{sent === o.id && <i class="spin"></i>}{o.label}</button>)}
+    {c.options?.map(o => <button key={o.id} type="button" class={`btn${c.start ? ' pri' : ''}`} aria-busy={sent === o.id} disabled={Boolean(sent) || Boolean(asked) && o.id === 'allow_permission' && !key.trim()} onClick={() => press(o.id)}>{sent === o.id && <i class="spin"></i>}{o.label}</button>)}
     {typed && <button type="button" class="btn" disabled={Boolean(sent)} onClick={() => onAnswer()}>{c.options?.length ? 'Tell me in your own words' : 'Answer'}</button>}
     {c.start && <span class="muted grant-hint">or just write what I got wrong</span>}
     {grant && c.options?.some(o => o.detail) && <ul class="grant-details">{c.options.filter(o => o.detail).map(o => <li key={o.id}><b>{o.label}:</b> {o.detail}</li>)}</ul>}
@@ -80,7 +84,7 @@ function StartCardView({ c, start, project, onChannel, onAnswer, onChooseFolder,
 
 function CardView({ c, engine, onChannel, onAnswer, onChooseFolder, onOpenPart, onLaunch, received, project, notOnline }: {
   engine: Engine; received?: string; project?: Project; notOnline?: string;
-  c: Card; onChannel: (s: string) => void; onAnswer: (optionId?: string) => void | Promise<unknown>; onChooseFolder?: () => void;
+  c: Card; onChannel: (s: string) => void; onAnswer: (optionId?: string, key?: string) => void | Promise<unknown>; onChooseFolder?: () => void;
   onOpenPart?: (id: string) => (() => void) | undefined; onLaunch?: () => void;
 }) {
   const launch = project?.launch;
@@ -170,7 +174,7 @@ export interface MessageActions extends ReturnType<typeof messageActions> {
 export function messageActions(engine: Engine, markUnread: (m: M) => Promise<void>, openAttachment: (m: M, index: number) => void, onError: (error: unknown) => void) {
   return {
     engine,
-    onAnswer: (m: M, optionId: string) => engine.answer(m.id, undefined, optionId).catch(error => { onError(error); throw error; }), // the card restores its buttons
+    onAnswer: (m: M, optionId: string, key?: string) => engine.answer(m.id, key, optionId).catch(error => { onError(error); throw error; }), // the card restores its buttons
     onReact: (m: M, emoji: string, on: boolean) => void engine.react(m.id, emoji, on).catch(onError),
     onEdit: (m: M, text: string) => engine.edit(m.id, text),
     onDelete: (m: M) => { if (confirm('Delete this message? Anything an agent already did with it stays done.')) void engine.remove(m.id).catch(onError); },
@@ -286,7 +290,7 @@ function Enclosed({ m, actions, onChannel, onOpenPart }: { m: M; actions: Messag
   return <>
     <AttachmentList m={m} onOpen={i => actions.onOpenAttachment(m, i)} />
     {m.collection && <Collection m={{ ...m, attachments: m.collection }} actions={actions} />}
-    {m.card && <CardView c={m.card} engine={actions.engine} notOnline={actions.notOnline} onChannel={onChannel} onAnswer={optionId => optionId ? actions.onAnswer(m, optionId) : actions.onReply?.(m)} onChooseFolder={actions.onChooseFolder && (() => actions.onChooseFolder?.(m))} onOpenPart={onOpenPart} onLaunch={m.card.type === 'delivery' ? actions.onLaunch : undefined} project={actions.project} received={actions.answerReceived?.(m)} />}
+    {m.card && <CardView c={m.card} engine={actions.engine} notOnline={actions.notOnline} onChannel={onChannel} onAnswer={(optionId, key) => optionId ? actions.onAnswer(m, optionId, key) : actions.onReply?.(m)} onChooseFolder={actions.onChooseFolder && (() => actions.onChooseFolder?.(m))} onOpenPart={onOpenPart} onLaunch={m.card.type === 'delivery' ? actions.onLaunch : undefined} project={actions.project} received={actions.answerReceived?.(m)} />}
     {m.detail && <details class="sys-detail"><summary>Details</summary><pre>{m.detail}</pre></details>}
   </>;
 }

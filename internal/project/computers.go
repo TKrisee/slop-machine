@@ -376,7 +376,7 @@ func (s *projectState) alsoNeeds(part string, need *accessNeed) bool {
 	if need.access == "mcp" {
 		added := i >= 0 && !slices.ContainsFunc(s.Plan.Parts[i].Needs, func(known connectorNeed) bool { return known.Server == need.server && known.Role == need.role })
 		if added {
-			s.Plan.Parts[i].Needs = append(slices.Clone(s.Plan.Parts[i].Needs), connectorNeed{need.server, need.role, need.command, need.what})
+			s.Plan.Parts[i].Needs = append(slices.Clone(s.Plan.Parts[i].Needs), connectorNeed{need.server, need.role, need.NewServer, need.what})
 		}
 		return added
 	}

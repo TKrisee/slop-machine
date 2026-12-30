@@ -15,6 +15,8 @@ A new server is off in every project. Switch it on in the project's settings, fo
 
 Many MCP servers are packages on npm or PyPI, and most of those need no key. You don't have to set these up. When the lead or a worker finds that the work needs one, a card asks you, such as "This project needs a browser for the agents (playwright). Allow it?", and names the package. After **Allow** the app gets it, starts it wherever an agent works with it, and lists it in **Settings** > **MCP servers**, where you can remove it. It starts at **Ask first**.
 
+When the server needs a key, the card says where you get one and has a field for it. **Allow** works once the key is in there. The app keeps the key with those of your other servers. It never shows it in the chat, and only that server gets it. You can enter another one later in **Settings** > **MCP servers**.
+
 Such a server can read files and use the internet, but it can write only in the copy of the project it is used for and in the few places that [agents' commands](safety.md#commands-outside-the-sandbox) can. For the lead it runs in a folder of its own. It gets the `PATH` but nothing else from your environment, and a home folder of its own unless the access level is High or Full. At the access level Full it can write everywhere, like everything agents start. When you change the level, a server that is running keeps what it could do until that agent's session ends.
 
 When Node.js or uv is missing, which run these packages, the app installs it in its own folder, as it does with other [missing programs](settings.md#missing-programs).

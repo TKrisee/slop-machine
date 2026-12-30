@@ -96,7 +96,7 @@ export type Card =
       /** The plan's parts that wait for the answer; none on a blocking question means all the work waits. */
       waitingParts?: string[];
       // A setting grant: only its two buttons answer it, never typed text. A skill import names the skill.
-      permission?: { kind: string; projectId: string; serverId?: string; role?: string; serverRevision?: string; serverName?: string; command?: string; skillName?: string; programs?: string; folders?: string;
+      permission?: { kind: string; projectId: string; serverId?: string; role?: string; serverRevision?: string; serverName?: string; command?: string; /** The variable for a key that the operator enters, and where they get it. */ key?: string; skillName?: string; programs?: string; folders?: string;
         /** A call that an agent waits to make: the tool, what its server says of it, and the arguments, a line for each. */
         tool?: string; about?: string; arguments?: string }; permissionGranted?: boolean;
       /** An operator-changes card: the uncommitted files it asks about, with Git's state of each, and the lead's message for Commit them. */

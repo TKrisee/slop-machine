@@ -320,7 +320,7 @@ func (e *Engine) runPart(ctx context.Context, s *projectState, part partSpec, be
 			result.awaits, result.turn = report.Blocker.WaitsFor, report.Blocker.TurnHere && report.Blocker.Access == ""
 			err := fmt.Errorf("%w: %s", errBlocked, report.Summary)
 			if need := report.Blocker; need.Access != "" {
-				err = errors.Join(err, &accessNeed{access: need.Access, what: cmp.Or(need.What, need.Program, need.Server), program: need.Program, server: need.Server, command: need.Command, role: "worker"})
+				err = errors.Join(err, &accessNeed{access: need.Access, what: cmp.Or(need.What, need.Program, need.Server), program: need.Program, server: need.Server, NewServer: need.NewServer, role: "worker"})
 			}
 			return err
 		}

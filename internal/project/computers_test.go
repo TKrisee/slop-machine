@@ -1657,20 +1657,30 @@ func TestAProjectsServersCountOnEveryComputer(t *testing.T) {
 func TestTheYesAddsAServerThatAnAgentNamed(t *testing.T) {
 	t.Parallel()
 	p, _ := sharedParts(t, 1, nil, "p-look", "p-more")
-	named := connectorNeed{Server: "browser", Role: "worker", Command: "npm:@example/browser@1.2.3 --headless", What: "a browser for the agents"}
+	named := connectorNeed{Server: "browser", Role: "worker", NewServer: store.NewServer{Command: "npm:@example/browser@1.2.3 --headless", Key: "BROWSER_KEY https://example.com/keys"}, What: "a browser for the agents"}
 	for i := range p.state.Plan.Parts {
 		p.state.Plan.Parts[i].Needs = []connectorNeed{named}
 	}
 	if err := p.engine.validatePrograms(t.Context(), &p.state.Plan); err != nil {
 		t.Fatal(err)
 	}
+	p.state.Plan.Parts[1].Needs = []connectorNeed{{Server: named.Server, Role: named.Role, NewServer: store.NewServer{Command: named.Command}, What: named.What}}
+	if err := p.engine.validatePrograms(t.Context(), &p.state.Plan); err == nil {
+		t.Error("only one of two parts says that the server needs a key")
+	}
+	p.state.Plan.Parts[1].Needs = []connectorNeed{named}
 	for _, wrong := range []string{"npx -y @example/browser@1.2.3", "npm:@example/browser", "npm:--call=sh@1.2.3", "npm:@example/browser@latest", "npm:@example/browser@1.2.x", "npm:@example/browser@1.2.3_beta", "npm:@example/browser@1", "github:example/browser", "github:example/browser@latest", "github:example/browser@v1"} {
-		if err := p.engine.cfg.Addable(t.Context(), "browser", wrong); err == nil {
+		if err := p.engine.cfg.Addable(t.Context(), "browser", store.NewServer{Command: wrong}); err == nil {
 			t.Errorf("the app would add %q", wrong)
 		}
 	}
-	if err := p.engine.cfg.Addable(t.Context(), "browser", "github:example/browser@v1.2.0 --headless"); err != nil {
+	if err := p.engine.cfg.Addable(t.Context(), "browser", store.NewServer{Command: "github:example/browser@v1.2.0 --headless"}); err != nil {
 		t.Error(err)
+	}
+	for _, wrong := range []string{"BROWSER_KEY", "https://example.com/keys", "BROWSER_KEY=secret https://example.com/keys", "BROWSER_KEY http://example.com/keys"} {
+		if err := p.engine.cfg.Addable(t.Context(), "browser", store.NewServer{Command: named.Command, Key: wrong}); err == nil {
+			t.Errorf("the app would ask for the key %q", wrong)
+		}
 	}
 	part := p.state.Plan.Parts[0]
 	if d := p.state.demand(part); len(d.Servers) != 0 {
@@ -1680,18 +1690,24 @@ func TestTheYesAddsAServerThatAnAgentNamed(t *testing.T) {
 		t.Fatalf("%t %v", asked, err)
 	}
 	card, err := p.db.Message(t.Context(), p.state.Wait.CardID)
-	if err != nil || card.Text != "This project needs a browser for the agents (browser). Allow it?" || !strings.Contains(card.Card.Assumption, "`npm:@example/browser@1.2.3 --headless`") {
+	if err != nil || card.Text != "This project needs a browser for the agents (browser). Allow it?" || !strings.Contains(card.Card.Assumption, "`npm:@example/browser@1.2.3 --headless`") || card.Card.Permission.Key != named.Key {
 		t.Fatalf("%q %q %v", card.Text, card.Card.Assumption, err)
 	}
 	if known, err := p.db.MCPServers(t.Context()); err != nil || len(known) != 0 {
 		t.Fatalf("it is there without a yes: %+v %v", known, err)
 	}
-	answer, err := p.db.QueueAnswer(t.Context(), card.ID, "yes", "", "allow_permission")
+	if _, err := p.db.QueueAnswer(t.Context(), card.ID, "yes", " ", "allow_permission"); err == nil {
+		t.Error("the yes counts without the key")
+	}
+	answer, err := p.db.QueueAnswer(t.Context(), card.ID, "yes", " synthetic-key\n", "allow_permission")
 	if err == nil {
 		err = p.engine.answerCard(t.Context(), p.state, answer)
 	}
 	if err != nil {
 		t.Fatal(err)
+	}
+	if answer.Text != "Allow" {
+		t.Errorf("the chat has %q", answer.Text)
 	}
 	known, err := p.db.MCPServers(t.Context())
 	servers, serversErr := p.db.MCPPermissionServers(t.Context(), p.state.ProjectID)
@@ -1704,13 +1720,18 @@ func TestTheYesAddsAServerThatAnAgentNamed(t *testing.T) {
 			t.Errorf("%s: %v, it needs %q", part.ID, err, p.state.demand(part).Servers)
 		}
 	}
-	if err := p.engine.cfg.Addable(t.Context(), "Browser", named.Command); err == nil {
+	p.state.Plan.Parts[1].Needs = []connectorNeed{{Server: "browser", Role: "worker"}} // as the Lead names it from now on
+	if err := p.engine.validatePrograms(t.Context(), &p.state.Plan); err != nil {
+		t.Error(err)
+	}
+	if server, err := p.db.ResolveMCPRuntime(t.Context(), p.state.ProjectID, "worker", servers[0].ID, servers[0].Revision); err != nil || server.Env["BROWSER_KEY"] != "synthetic-key" {
+		t.Errorf("it starts with %q, %v", server.Env, err)
+	}
+	if err := p.engine.cfg.Addable(t.Context(), "Browser", store.NewServer{Command: named.Command}); err == nil {
 		t.Error("a second one of that name could be added")
 	}
 }
 
-// A part whose server doesn't start on the main computer goes to one where it may.
-// When there is none, the Lead hears why.
 // Parts that need a server which another computer doesn't have go elsewhere, one
 // after the other. That computer stays good for the rest of the project, also
 // when it is the only one that the operator chose.
@@ -1758,6 +1779,8 @@ func TestAServerThatIsntThereDoesntCountAgainstTheComputer(t *testing.T) {
 	still("as the chosen one")
 }
 
+// A part whose server doesn't start on the main computer goes to one where it may.
+// When there is none, the Lead hears why.
 func TestAServerThatDoesntStartOnTheMainComputer(t *testing.T) {
 	t.Parallel()
 	p, pc := sharedParts(t, 1, nil, "p-model")

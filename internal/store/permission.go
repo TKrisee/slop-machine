@@ -2,13 +2,20 @@ package store
 
 import (
 	"context"
-	"crypto/rand"
 	"database/sql"
 	"regexp"
 	"strings"
 )
 
 const allowPermission = "allow_permission"
+
+// NewServer is an MCP server that isn't there yet, as an agent names it: its
+// command, and if the customer has to enter a key, the variable for that and the
+// page where they get it.
+type NewServer struct {
+	Command string `json:"command,omitempty"`
+	Key     string `json:"key,omitempty"`
+}
 
 // PermissionRequest names the one setting a card turns on. The operator's
 // answer selects one of two buttons, never the target.
@@ -18,8 +25,8 @@ type PermissionRequest struct {
 	ServerID       string `json:"serverId,omitempty"`
 	Role           string `json:"role,omitempty"`
 	ServerRevision string `json:"serverRevision,omitempty"`
-	ServerName     string `json:"serverName,omitempty"` // of a server that isn't there yet, instead of the two above,
-	Command        string `json:"command,omitempty"`    // which the yes adds with this command, see AddableServer
+	ServerName     string `json:"serverName,omitempty"` // of a server that isn't there yet, instead of the two above
+	NewServer             // which the yes adds
 	SkillName      string `json:"skillName,omitempty"`
 	Programs       string `json:"programs,omitempty"` // names, with spaces between
 	Folders        string `json:"folders,omitempty"`  // names, a line for each
@@ -74,30 +81,52 @@ func (s *Store) PermissionOn(ctx context.Context, req PermissionRequest) (bool, 
 
 var publicPackage = regexp.MustCompile(`^(npm:(@[a-z0-9][\w.-]*/)?[A-Za-z0-9][\w.-]*@\d+\.\d+\.\d+([-+][A-Za-z0-9.+-]+)?|pypi:[A-Za-z0-9][\w.-]*@\d[\w.+-]*|github:[\w-]+/[\w.-]+@v?\d+\.\d+\.\d+[\w.+-]*)( [^\s\x60]+)*$`)
 
-// AddableServer reports whether an agent can name an MCP server like this: a
-// package on a public list or a release on GitHub, with its exact version, and
-// the server's arguments.
-func AddableServer(name, command string) bool {
-	return mcpName.MatchString(name) && len(command) < 1000 && publicPackage.MatchString(command)
+var serverKey = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]* https://[^\s\x60]+$`)
+
+// cardServer is the ID of the server that a card adds.
+func cardServer(questionID string) string { return "mcp-" + questionID }
+
+// saveCardKey keeps the key that the customer enters on a card for a new server
+// where the keys of the others are, before the yes adds the server.
+func (s *Store) saveCardKey(ctx context.Context, questionID string, req PermissionRequest, key string) error {
+	if key = strings.TrimSpace(key); key == "" || len(key) > 8192 || !mcpText(key) {
+		return ErrInvalid
+	}
+	name, _, _ := strings.Cut(req.Key, " ")
+	return s.saveMCPValues(ctx, cardServer(questionID), mcpValues{Env: map[string]string{name: key}})
+}
+
+// Addable reports whether the app can add this server with this name: a package on
+// a public list or a release on GitHub, with its exact version, and the server's
+// arguments.
+func (n NewServer) Addable(name string) bool {
+	return mcpName.MatchString(name) && len(n.Command) < 1000 && publicPackage.MatchString(n.Command) &&
+		(n.Key == "" || len(n.Key) < 500 && serverKey.MatchString(n.Key))
 }
 
 // addServer adds a server that an agent named and gives its ID. It isn't found
 // when there is another one with that name by now.
-func addServer(ctx context.Context, tx *sql.Tx, name string, command []string) (id string, err error) {
-	fresh, data := "mcp-"+rand.Text(), asJSON{mcpMetadata{Command: command[0], Args: command[1:]}}
-	if _, err = tx.ExecContext(ctx, "INSERT INTO mcp_servers(id,name,data,revision) VALUES(?,?,?,?) ON CONFLICT(name) DO NOTHING", fresh, name, data, fresh); err == nil {
-		err = tx.QueryRowContext(ctx, "SELECT id FROM mcp_servers WHERE name=? AND data=?", name, data).Scan(&id)
+func addServer(ctx context.Context, tx *sql.Tx, fresh string, req PermissionRequest) (id string, err error) {
+	command := strings.Fields(req.Command)
+	meta := mcpMetadata{Command: command[0], Args: command[1:]}
+	if name, _, _ := strings.Cut(req.Key, " "); name != "" {
+		meta.EnvKeys = []string{name}
+	}
+	data := asJSON{meta}
+	if _, err = tx.ExecContext(ctx, "INSERT INTO mcp_servers(id,name,data,revision) VALUES(?,?,?,?) ON CONFLICT(name) DO NOTHING", fresh, req.ServerName, data, fresh); err == nil {
+		err = tx.QueryRowContext(ctx, "SELECT id FROM mcp_servers WHERE name=? AND data=?", req.ServerName, data).Scan(&id)
 	}
 	return id, recordError(err)
 }
 
-func resolvePermission(ctx context.Context, tx *sql.Tx, channelID string, req PermissionRequest, option string) error {
+func resolvePermission(ctx context.Context, tx *sql.Tx, question Message, option string) error {
 	if option != allowPermission {
 		return nil
 	}
-	project, err := permissionTarget(ctx, tx, channelID, req)
+	req := *question.Card.Permission
+	project, err := permissionTarget(ctx, tx, question.ChannelID, req)
 	if err == nil && req.Command != "" {
-		req.ServerID, err = addServer(ctx, tx, req.ServerName, strings.Fields(req.Command))
+		req.ServerID, err = addServer(ctx, tx, cardServer(question.ID), req)
 	}
 	if err != nil || req.engineAction() || req.enabled(project) {
 		return err

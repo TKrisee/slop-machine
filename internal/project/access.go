@@ -26,10 +26,10 @@ import (
 // A connectorNeed with a Command is for an MCP server that isn't there yet, and
 // What it is, in the agent's plain words. The yes adds it.
 type connectorNeed struct {
-	Server  string `json:"server"`
-	Role    string `json:"role"`
-	Command string `json:"command,omitempty"`
-	What    string `json:"what,omitempty"`
+	Server string `json:"server"`
+	Role   string `json:"role"`
+	store.NewServer
+	What string `json:"what,omitempty"`
 }
 
 // accessNeed is what a part or turn returns when it needs a setting that is
@@ -37,9 +37,10 @@ type connectorNeed struct {
 // need names the skill, an mcp need the server by name or registry ID, and
 // the role that needs it. what is the need in the agent's plain words, such as
 // "Unity on your computer". program is the name of one that the app can install,
-// and command is that of a server which isn't there yet.
+// and Command is that of a server which isn't there yet, with Key if it needs one.
 type accessNeed struct {
-	access, server, role, what, program, command string
+	store.NewServer
+	access, server, role, what, program string
 }
 
 func (n *accessNeed) Error() string {
@@ -76,7 +77,7 @@ func (e *Engine) partAccess(ctx context.Context, s *projectState, part partSpec,
 	}
 	for _, need := range part.Needs {
 		if need.Role == "lead" || !slices.Contains(there.Servers, need.Server) { // one that is set up there needs no yes
-			needs = append(needs, &accessNeed{access: "mcp", server: need.Server, role: need.Role, command: need.Command, what: need.What})
+			needs = append(needs, &accessNeed{access: "mcp", server: need.Server, role: need.Role, NewServer: need.NewServer, what: need.What})
 		}
 	}
 	slices.SortStableFunc(needs, func(a, b *accessNeed) int { return strings.Compare(a.access, b.access) })
@@ -142,10 +143,10 @@ func (e *Engine) accessWait(ctx context.Context, s *projectState, need *accessNe
 		})
 		grant.Kind, grant.Role = "mcp", need.role
 		card.Assumption = "A card asks you before they use a tool you haven't decided about."
-		if index < 0 && need.command != "" {
-			grant.ServerName, grant.Command = need.server, need.command
+		if index < 0 && need.Command != "" {
+			grant.ServerName, grant.NewServer = need.server, need.NewServer
 			what = cmp.Or(what, "another tool for the agents") + " (" + need.server + ")"
-			card.Assumption = fmt.Sprintf("The app downloads `%s` and starts it on each computer that does the work. It can read files and use the internet there, and write only where the agents can. ", need.command) + card.Assumption
+			card.Assumption = fmt.Sprintf("The app downloads `%s` and starts it on each computer that does the work. It can read files and use the internet there, and write only where the agents can. ", need.Command) + card.Assumption
 		} else if index >= 0 && servers[index].Roles.Of(need.role) == store.MCPOff {
 			grant.ServerID, grant.ServerRevision = servers[index].ID, servers[index].Revision
 			what = "your connection to " + servers[index].Name
@@ -286,7 +287,7 @@ func (e *Engine) settleAccess(ctx context.Context, s *projectState, allowed bool
 		s.Plan.Parts[i].Needs = slices.Clone(part.Needs)
 		for j, need := range part.Needs { // it is one of the customer's now, until they remove it
 			if allowed && wait.Payload.Grant.Command != "" && strings.EqualFold(need.Server, wait.Payload.Grant.ServerName) {
-				s.Plan.Parts[i].Needs[j].Command = ""
+				s.Plan.Parts[i].Needs[j].NewServer = store.NewServer{}
 			}
 		}
 	}

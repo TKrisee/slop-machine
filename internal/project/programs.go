@@ -15,6 +15,7 @@ import (
 // validatePrograms refuses a plan with a program or an MCP server that the app
 // can't get.
 func (e *Engine) validatePrograms(ctx context.Context, next *plan) error {
+	servers := bench.Named{}
 	for _, part := range next.Parts {
 		for _, need := range part.AccessNeeds {
 			if (need.Access == "program") != (need.Program != "") || strings.TrimSpace(need.What) == "" {
@@ -22,7 +23,7 @@ func (e *Engine) validatePrograms(ctx context.Context, next *plan) error {
 			}
 		}
 		for _, need := range part.Needs {
-			if err := e.cfg.Addable(ctx, need.Server, need.Command); err != nil {
+			if err := errors.Join(e.cfg.Addable(ctx, need.Server, need.NewServer), servers.Same(need.Server, need.NewServer)); err != nil {
 				return fmt.Errorf("part %s: %w", part.ID, err)
 			}
 		}
