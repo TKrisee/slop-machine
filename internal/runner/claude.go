@@ -274,6 +274,9 @@ func (s *claudeChannel) args(schema []byte) ([]string, error) {
 		allow = append(allow, "WebSearch", "WebFetch")
 	}
 	if s.opts.MCPProxy != nil {
+		// Without its search, Claude puts every connected tool's whole description
+		// into each session, which for a few big servers is most of what it reads.
+		tools += ",ToolSearch"
 		allow = append(allow, "mcp__"+mcpProxyName+"__*")
 	}
 	private := "/" + claudeRulePath(s.private.closed)

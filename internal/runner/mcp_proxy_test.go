@@ -53,6 +53,9 @@ func TestClaudeProxyUsesPrivateConfigAndScopedTools(t *testing.T) {
 	if !slices.Contains(settings.Permissions.Allow, "mcp__agentchat__*") || !slices.Contains(args, "--strict-mcp-config") {
 		t.Fatal("Claude proxy tool scope is incorrect")
 	}
+	if !strings.Contains(args[slices.Index(args, "--tools")+1], "ToolSearch") {
+		t.Fatal("Claude would read every connected tool's description in each session")
+	}
 	// Claude matches its rules against real paths, so the rule that keeps it
 	// out of the token's folder names that folder's real path.
 	dir := filepath.Dir(config)

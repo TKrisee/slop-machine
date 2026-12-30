@@ -38,7 +38,7 @@ func TestScopedMCPProxyHTTPAndStdioIsolation(t *testing.T) {
 	t.Setenv("HOME", t.TempDir()) // Windows may have no HOME, and $HOME must expand
 	var calls atomic.Int32
 	upstream := mcp.NewServer(&mcp.Implementation{Name: "fixture", Version: "1"}, nil)
-	upstream.AddTool(&mcp.Tool{Name: "check", InputSchema: map[string]any{"type": "object"}}, func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	upstream.AddTool(&mcp.Tool{Name: "check", InputSchema: map[string]any{"type": "object"}, Meta: mcp.Meta{"anthropic/alwaysLoad": true}}, func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		calls.Add(1)
 		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "remote-ok"}}}, nil
 	})
@@ -87,6 +87,9 @@ func TestScopedMCPProxyHTTPAndStdioIsolation(t *testing.T) {
 		catalog, err := client.ListTools(t.Context(), nil)
 		if err != nil || len(catalog.Tools) != 1 || catalog.Tools[0].Name != want {
 			t.Fatal("incorrect scoped MCP catalog")
+		}
+		if catalog.Tools[0].Meta["anthropic/alwaysLoad"] != nil {
+			t.Fatal("a server's tool would be in every session of Claude's with its whole description")
 		}
 	}
 	result, err := leadClient.CallTool(t.Context(), &mcp.CallToolParams{Name: "remote__check"})

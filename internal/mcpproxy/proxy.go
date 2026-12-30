@@ -203,7 +203,8 @@ func (p *Proxy) Open(scope Scope) (*Session, error) {
 	s.downstream = mcp.NewServer(&mcp.Implementation{Name: "slop-machine", Version: "1"},
 		&mcp.ServerOptions{Capabilities: &mcp.ServerCapabilities{}, HasTools: true})
 	for _, tool := range scope.Internal {
-		if !s.add(&mcp.Tool{Name: tool.Name, Description: tool.Description, InputSchema: tool.InputSchema}, s.internalHandler(tool)) {
+		// Claude looks the servers' tools up when it needs one, but has the app's own at hand.
+		if !s.add(&mcp.Tool{Meta: mcp.Meta{"anthropic/alwaysLoad": true}, Name: tool.Name, Description: tool.Description, InputSchema: tool.InputSchema}, s.internalHandler(tool)) {
 			cancel()
 			return nil, fmt.Errorf("the tool %q has no proper input schema", tool.Name)
 		}

@@ -38,6 +38,9 @@ func TestAppToolsAreServedWithoutUpstreams(t *testing.T) {
 	if err != nil || len(catalog.Tools) != 1 || catalog.Tools[0].Name != "ask" {
 		t.Fatalf("app tool missing from catalog: %+v %v", catalog, err)
 	}
+	if catalog.Tools[0].Meta["anthropic/alwaysLoad"] != true {
+		t.Fatal("Claude would have to search for the app's own tools")
+	}
 	result, err := ch.CallTool(t.Context(), &mcp.CallToolParams{Name: "ask", Arguments: map[string]any{"question": "why?"}})
 	if err != nil || result.IsError || result.Content[0].(*mcp.TextContent).Text != "answer: why?" {
 		t.Fatalf("app tool call failed: %+v %v", result, err)
