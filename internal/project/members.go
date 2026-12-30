@@ -57,6 +57,35 @@ func (s *projectState) validateMemberPlan(next *plan) error {
 	return nil
 }
 
+func validateSubmodulePart(repo workspace.Project, part partSpec) error {
+	writable := make(map[string]bool, len(repo.Submodules))
+	for _, child := range repo.Submodules {
+		writable[child.Path] = child.Repository.TargetRef != ""
+	}
+	for i, path := range selectedSubmodules(part) {
+		edits, known := writable[path]
+		if !known {
+			return fmt.Errorf("unknown or repeated submodule %q; name an initialized path from the project context", path)
+		}
+		if i < len(part.Submodules) && !edits {
+			return fmt.Errorf("check out a branch in submodule %q before assigning edits", path)
+		}
+		delete(writable, path)
+	}
+	seen := make(map[string]bool)
+	for _, path := range part.SeedFolders {
+		if !store.RepoPath(path) || seen[path] {
+			return fmt.Errorf("select distinct relative ignored seed folders inside the part repository")
+		}
+		seen[path] = true
+	}
+	return nil
+}
+
+func selectedSubmodules(part partSpec) []string {
+	return append(slices.Clone(part.Submodules), part.ReadSubmodules...)
+}
+
 // FolderRemoved has the project let go of a folder at once that the customer
 // took out in its settings. One they added comes in with the next work.
 func (e *Engine) FolderRemoved(ctx context.Context, projectID string) {
@@ -102,6 +131,12 @@ func (e *Engine) syncMembers(ctx context.Context, s *projectState) error {
 	}
 	s.Members = next
 	return e.save(ctx, s)
+}
+
+type submoduleView struct {
+	Name     string `json:"name"`
+	Path     string `json:"path"`
+	Writable bool   `json:"writable"`
 }
 
 type memberView struct {

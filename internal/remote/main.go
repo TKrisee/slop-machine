@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"log/slog"
@@ -716,6 +717,9 @@ func (b *away) Sit(ctx context.Context, job bench.Job, tree workspace.Worktree) 
 	own, ownErr := b.c.store.ProjectWorkspace(ctx, job.Project)
 	if err := errors.Join(err, profileErr, ownErr); err != nil {
 		return nil, err
+	}
+	if err := a.files.Offer(ctx, job.Received); err != nil {
+		return nil, fmt.Errorf("the finished files of the parts before: %w", err)
 	}
 	seeds := slices.Clone(job.Seeds)
 	for _, folder := range own.WarmFolders {

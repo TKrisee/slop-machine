@@ -1488,7 +1488,7 @@ func TestFilesThatDidNotArriveAreMadeAgain(t *testing.T) {
 			if first, second := next(t, turns), next(t, turns); !first || second != (name != "away") || len(turns) != 0 {
 				t.Fatalf("there %v, then %v, and %d more", first, second, len(turns))
 			}
-			if files := s.Completed["p-game"].Files; !slices.Equal(files, []string{"game.txt"}) {
+			if files := s.Completed["p-game"].Files; len(files) != 1 || filepath.Base(files[0]) != "game.txt" {
 				t.Fatalf("the customer got %v", files)
 			}
 		})

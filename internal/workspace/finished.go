@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -21,23 +22,41 @@ import (
 // folder.
 const FinishedFolder = store.FinishedFolder
 
+// ReceivedFolder is where a copy has what the parts that its own builds on gave
+// the customer. Nothing in it is the part's own work, so none of it goes back.
+const ReceivedFolder = ".received"
+
 // Handed is what HandOver brought into the project folder.
 type Handed struct {
 	Folder string   // the new folder with the files
 	Names  []string // the files and folders in it
 }
 
-// hideFinished has Git leave FinishedFolder out, in the project folder and
-// every copy of it, by the repository's own list. The project's files don't
-// change for it.
+// Paths are the files and folders with their whole paths, also those whose names
+// begin with a dot: a program can need them.
+func (h Handed) Paths() (paths []string) {
+	entries, _ := os.ReadDir(h.Folder)
+	for _, entry := range entries {
+		paths = append(paths, filepath.Join(h.Folder, entry.Name()))
+	}
+	return paths
+}
+
+// hideFinished has Git leave FinishedFolder and ReceivedFolder out, in the
+// project folder and every copy of it, by the repository's own list. The
+// project's files don't change for it.
 func hideFinished(commonDir string) error {
-	path, line := filepath.Join(commonDir, "info", "exclude"), "/"+FinishedFolder+"/"
+	path := filepath.Join(commonDir, "info", "exclude")
 	list, err := os.ReadFile(path)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) || slices.Contains(strings.Fields(string(list)), line) {
+	lines := slices.DeleteFunc([]string{"/" + FinishedFolder + "/", "/" + ReceivedFolder + "/"}, func(line string) bool {
+		return slices.Contains(strings.Fields(string(list)), line)
+	})
+	if err != nil && !errors.Is(err, fs.ErrNotExist) || len(lines) == 0 {
 		return err
 	}
+	text := strings.Join(lines, "\n") + "\n"
 	if len(list) != 0 && list[len(list)-1] != '\n' {
-		line = "\n" + line
+		text = "\n" + text
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
@@ -46,7 +65,7 @@ func hideFinished(commonDir string) error {
 	if err != nil {
 		return err
 	}
-	_, err = file.WriteString(line + "\n")
+	_, err = file.WriteString(text)
 	return errors.Join(err, file.Close())
 }
 
@@ -103,6 +122,9 @@ func (m *Manager) HandOver(ctx context.Context, tree Worktree, title string) (Ha
 	if err != nil || len(names) == 0 {
 		return Handed{}, err
 	}
+	if err := hideFinished(tree.Project.CommonDir); err != nil { // all the agents may work on other computers
+		return Handed{}, err
+	}
 	all := filepath.Join(tree.Project.Folder, FinishedFolder)
 	if err := os.Mkdir(all, 0o755); err != nil && !errors.Is(err, fs.ErrExist) {
 		return Handed{}, err
@@ -142,4 +164,33 @@ func folderName(title string) string {
 		return r <= ' ' || strings.ContainsRune(`/\:*?"<>|`, r)
 	}), " "))
 	return strings.TrimRight(string(name[:min(len(name), 60)]), " .")
+}
+
+// LastOfName leaves of the files and folders with the same name only the last.
+func LastOfName(paths []string) []string {
+	last := map[string]string{}
+	for _, path := range paths {
+		last[filepath.Base(path)] = path
+	}
+	return slices.Sorted(maps.Values(last))
+}
+
+// Receive makes the copy's ReceivedFolder anew with these files and folders,
+// each under its own name, but for those that the customer has removed since.
+func (m *Manager) Receive(ctx context.Context, tree Worktree, from []string) error {
+	if err := m.PointGit(tree); err != nil { // which has Git leave them out
+		return err
+	}
+	root, err := os.OpenRoot(tree.Path)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	err = checkscratch.RemoveIn(root, ReceivedFolder)
+	for _, path := range from {
+		if _, gone := os.Lstat(path); err == nil && !errors.Is(gone, fs.ErrNotExist) {
+			err = copyPath(ctx, path, tree.Path, filepath.Join(ReceivedFolder, filepath.Base(path)))
+		}
+	}
+	return err
 }

@@ -1843,3 +1843,59 @@ func TestAComputersNameIsItsOwn(t *testing.T) {
 		t.Errorf("it is called %q", got)
 	}
 }
+
+// A part on another computer has the finished files of those it builds on, for
+// its agents and its check, and gives none of them back.
+func TestFinishedFilesOfOtherPartsAreThere(t *testing.T) {
+	t.Parallel()
+	o := newOffice(t)
+	there, first := o.part()
+	o.sit(there, first)
+	gittest.Write(t, first.Path, "Finished/tool.zip", "packed")
+	o.helper.agent = func(a *agent) (any, string) {
+		if said := a.tool("run_check", map[string]any{"command": "try it"}); !strings.Contains(said, "Check passed.") {
+			t.Errorf("the check said %q", said)
+		}
+		return "done", runner.OutcomeCompleted
+	}
+	finish := func(tree workspace.Worktree, place bench.Place) workspace.Handed {
+		t.Helper()
+		if _, err := o.ask(t.Context(), place, bench.Seat{}, "Go on", nil); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := place.Checked(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		handed, err := there.HandOver(t.Context(), tree, "Tool")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return handed
+	}
+	job := o.job()
+	job.Received = finish(first, o.sit(there, first)).Paths()
+	tree, err := there.Folder(t.Context(), job)
+	if err != nil {
+		t.Fatal(err)
+	}
+	o.helper.check = func(request checks.Request) checks.Result {
+		data, err := os.ReadFile(filepath.Join(request.Worktree, ".received/tool.zip"))
+		return checks.Result{Command: request.Command, Passed: err == nil && string(data) == "packed"}
+	}
+	for range 2 { // again after a pause, or when the app has started anew
+		if err := there.Resume(t.Context(), tree); err != nil {
+			t.Fatal(err)
+		}
+		place, err := there.Sit(t.Context(), job, tree)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if handed := finish(tree, place); handed.Folder != "" {
+			t.Errorf("the other part's files were given again: %+v", handed)
+		}
+		gittest.Write(t, tree.Path, ".received/tool.zip", "changed")
+	}
+	if work := o.kept(tree); work != "" && work != tree.Base {
+		t.Errorf("Git took them in as %s", work)
+	}
+}

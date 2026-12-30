@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/TKrisee/slop-machine/internal/gittest"
 	"github.com/TKrisee/slop-machine/internal/runner"
 	"github.com/TKrisee/slop-machine/internal/store"
 )
@@ -526,5 +527,56 @@ func TestNoWaitForEarlyWork(t *testing.T) {
 	f := earlyFixture(t, partSpec{ID: "p-next"})
 	if f.state.canWait(map[string]string{"p-main": "p-next"}, "p-main", nil) || !f.state.canWait(map[string]string{"p-next": "p-main"}, "p-next", nil) {
 		t.Fatal("the wrong one can wait")
+	}
+}
+
+// What a part packed is in the folder of each part that builds on it, or what
+// one between them made of it, also once the milestone they were for is
+// delivered and the Lead has written the part anew.
+func TestWhatAPartPackedIsThereForTheNext(t *testing.T) {
+	t.Parallel()
+	f := earlyFixture(t, partSpec{ID: "p-next", Dependencies: []string{"p-main", "p-tests"}, Check: checkSpec{Command: "grep two .received/Game.zip && grep notes .received/Notes.txt", Timeout: 60}})
+	tests := &f.state.Plan.Parts[1]
+	tests.Dependencies, tests.Check.Command = []string{"p-main"}, "grep one .received/Game.zip"
+	if err := f.save(t.Context(), f.state); err != nil {
+		t.Fatal(err)
+	}
+	next := f.state.Plan.part("p-next") // which the Lead writes anew
+	next.Dependencies, next.Milestone = nil, 0
+	f.answer = func(prompt string) leadTurn { return f.second(prompt, next) }
+	f.uses = func(_ context.Context, id string, opts runner.SessionOptions) {
+		gittest.Write(t, opts.CWD, id+".txt", id+"\n")
+		switch id {
+		case "p-main":
+			gittest.Write(t, opts.CWD, "Finished/Game.zip", "one\n")
+			gittest.Write(t, opts.CWD, "Finished/Notes.txt", "notes\n")
+		case "p-tests":
+			gittest.Write(t, opts.CWD, "Finished/Game.zip", "two\n")
+		}
+	}
+	runEngine(t, f.Engine)
+	for _, id := range []string{"p-main", "p-tests"} {
+		f.waitFor(id, func() bool { return f.began(id) })
+		f.finish[id] <- "Done."
+	}
+	waitFor(t, "the delivery", func() bool { return loadState(t, f.Engine, f.state.ChannelID).Plan.Milestone.Number == 2 })
+	f.finish["p-next"] <- "Done."
+	waitFor(t, "the project", func() bool { return loadState(t, f.Engine, f.state.ChannelID).Done })
+}
+
+// Of files with one name a part has the one that was made from the others.
+func TestTheFileThatWasMadeLastCounts(t *testing.T) {
+	t.Parallel()
+	s := &projectState{Completed: map[string]partReceipt{"old": {Files: []string{"1/Game.zip", "1/Notes.txt"}}, "new": {Files: []string{"2/Game.zip"}}, "none": {}}}
+	for name, parts := range map[string][]partSpec{
+		"in one milestone":       {{ID: "old"}, {ID: "new", Dependencies: []string{"old"}}, {ID: "none", Dependencies: []string{"old"}}},
+		"from the one before it": {{ID: "new", Received: s.Completed["old"].Files}, {ID: "none", Received: s.Completed["old"].Files}},
+	} {
+		s.Plan.Parts = parts
+		for _, on := range [][]string{{"new", "none"}, {"none", "new"}} {
+			if got := s.received(partSpec{Dependencies: on}); !slices.Equal(got, []string{"1/Notes.txt", "2/Game.zip"}) {
+				t.Errorf("%s, a part on %v has %v", name, on, got)
+			}
+		}
 	}
 }

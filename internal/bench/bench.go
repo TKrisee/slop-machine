@@ -100,6 +100,7 @@ type Job struct {
 	Writable  []string             // the submodules the work may change
 	Warm      bool                 // the project's warm folders are for this folder
 	Seeds     []string             // more folders to copy from the project's; on another computer, from the work before
+	Received  []string             // files and folders to have in workspace.ReceivedFolder: what the parts it builds on finished for the customer
 	Subject   string               // of the work's commit
 	Check     string
 	TimeLimit time.Duration // of the check
@@ -287,6 +288,11 @@ func (l *Local) Sit(ctx context.Context, job Job, tree workspace.Worktree) (Plac
 	}
 	if err != nil {
 		return nil, fmt.Errorf("warm folder setup: %w", err)
+	}
+	if !l.cfg.Helps { // else they came from the main computer (transfer.Client.Receive)
+		if err := l.cfg.Workspaces.Receive(ctx, tree, job.Received); err != nil {
+			return nil, fmt.Errorf("the finished files of the parts before: %w", err)
+		}
 	}
 	request, err := l.checkRequest(job, tree)
 	if l.cfg.Helps {

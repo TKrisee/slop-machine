@@ -108,7 +108,7 @@ func sameFolder(a, b workspace.Worktree) bool { return a.Path == b.Path && a.On 
 // job is what the bench knows about a part that works in this repository. The
 // project's warm folders are those of the primary one.
 func (s *projectState) job(part partSpec, in workspace.Project) bench.Job {
-	return bench.Job{Project: s.ProjectID, Part: part.ID, Writable: part.Submodules, Seeds: part.SeedFolders, Subject: part.subject(),
+	return bench.Job{Project: s.ProjectID, Part: part.ID, Writable: part.Submodules, Seeds: part.SeedFolders, Received: s.received(part), Subject: part.subject(),
 		Warm:  in.CommonDir == s.Repository.CommonDir,
 		Check: part.Check.Command, TimeLimit: time.Duration(part.Check.Timeout) * time.Second}
 }

@@ -4,19 +4,20 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 	"sync"
 
@@ -254,38 +255,8 @@ func (c *Client) SendFinished(ctx context.Context, main Peer, tree workspace.Wor
 		return err
 	}
 	defer root.Close()
-	files := []File{}
-	err = fs.WalkDir(root.FS(), workspace.FinishedFolder, func(path string, entry fs.DirEntry, err error) error {
-		if entry == nil && errors.Is(err, fs.ErrNotExist) { // the worker packed nothing
-			return nil
-		}
-		if err != nil || entry.IsDir() {
-			return err
-		}
-		file := File{Name: strings.TrimPrefix(path, workspace.FinishedFolder+"/")}
-		if entry.Type() == fs.ModeSymlink {
-			link, err := root.Readlink(path)
-			file.Link = filepath.ToSlash(link)
-			files = append(files, file)
-			return err
-		}
-		info, err := entry.Info()
-		if err != nil || !info.Mode().IsRegular() {
-			return err
-		}
-		open := func() (io.ReadCloser, error) { return root.Open(path) }
-		body, err := open()
-		if err != nil {
-			return err
-		}
-		sum := sha256.New()
-		_, err = io.Copy(sum, body)
-		if err = errors.Join(err, body.Close()); err != nil {
-			return err
-		}
-		file.Hash, file.Program = hex.EncodeToString(sum.Sum(nil)), info.Mode().Perm()&0o111 != 0
-		files = append(files, file)
-		return main.send(ctx, "/sent/", file.Hash, open)
+	files, err := filesOf(root, workspace.FinishedFolder, workspace.FinishedFolder+"/", func(file File, path string) error {
+		return main.send(ctx, "/sent/", file.Hash, func() (io.ReadCloser, error) { return root.Open(path) })
 	})
 	if err != nil {
 		return fmt.Errorf("send the finished files: %w", err)
@@ -295,6 +266,110 @@ func (c *Client) SendFinished(ctx context.Context, main Peer, tree workspace.Wor
 		return err
 	}
 	return main.put(ctx, "/finished", bytes.NewReader(list))
+}
+
+// Receive makes the folder's workspace.ReceivedFolder the same as what the main
+// computer offers. A file that is there already, or in one of the folders beside
+// it, isn't sent again, so after a break it goes on.
+func (c *Client) Receive(ctx context.Context, main Peer, project string, tree workspace.Worktree, beside []workspace.Worktree) error {
+	mine, _ := c.turns.LoadOrStore("received/"+project, make(turn, 1)) // so that the next part finds what this one got
+	if err := mine.(turn).take(ctx); err != nil {
+		return err
+	}
+	defer mine.(turn).end()
+	answer, err := main.do(ctx, http.MethodGet, "/received", nil)
+	if err != nil {
+		return err
+	}
+	var files []File
+	err = json.NewDecoder(answer.Body).Decode(&files)
+	if err = errors.Join(err, answer.Body.Close()); err == nil {
+		err = c.Workspaces.PointGit(tree) // which has Git leave them out
+	}
+	if err != nil {
+		return err
+	}
+	root, err := os.OpenRoot(tree.Path)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	missing := map[string]string{} // the hashes, by path
+	for _, file := range files {
+		missing[workspace.ReceivedFolder+"/"+file.Name] = file.Hash
+	}
+	var folders []string
+	err = fs.WalkDir(root.FS(), workspace.ReceivedFolder, func(path string, entry fs.DirEntry, err error) error {
+		switch {
+		case entry == nil && errors.Is(err, fs.ErrNotExist):
+			return nil
+		case err != nil:
+			return err
+		case entry.IsDir():
+			folders = append(folders, path)
+			return nil
+		case entry.Type().IsRegular() && missing[path] != "":
+			if hash, err := hashOf(root, path); err == nil && hash == missing[path] {
+				delete(missing, path)
+				return nil
+			}
+		}
+		return checkscratch.RemoveIn(root, path)
+	})
+	if err != nil {
+		return err
+	}
+	for _, folder := range slices.Backward(folders) {
+		_ = root.Remove(folder) // unless it still has files
+	}
+	for _, links := range []bool{false, true} { // which come last: then no file goes through one
+		for _, file := range files {
+			path := workspace.ReceivedFolder + "/" + file.Name
+			if _, is := missing[path]; !is || links != (file.Link != "") {
+				continue
+			}
+			if err := main.receive(ctx, root, path, file, beside); err != nil {
+				return fmt.Errorf("the finished file %q of a part before: %w", file.Name, err)
+			}
+		}
+	}
+	return nil
+}
+
+// receive puts one of the files at a path in root that ends with its name.
+func (p Peer) receive(ctx context.Context, root *os.Root, path string, file File, beside []workspace.Worktree) error {
+	local, err := filepath.Localize(path)
+	if err == nil && runtime.GOOS == "windows" && strings.ContainsAny(path, `<>"|?*`) {
+		err = errors.New("Windows doesn't take such a name")
+	}
+	if err == nil && file.Link != "" {
+		if err = root.MkdirAll(filepath.Dir(local), 0o700); err == nil {
+			err = root.Symlink(filepath.FromSlash(file.Link), local)
+		}
+	}
+	if err != nil { // Windows also lets few people make links
+		slog.Warn("a part goes on without a file of a part before that this computer can't have", "file", file.Name, "error", err)
+	}
+	if err != nil || file.Link != "" {
+		return nil
+	}
+	save := func(from io.ReadCloser) error {
+		_, err := saveIn(root, local, file.Hash, "", from)
+		if err = errors.Join(err, from.Close()); err == nil && file.Program {
+			err = root.Chmod(local, 0o700)
+		}
+		return err
+	}
+	for _, other := range beside {
+		if there, err := os.OpenInRoot(other.Path, local); err == nil && save(there) == nil {
+			return nil
+		}
+	}
+	answer, err := p.do(ctx, http.MethodGet, "/received/"+file.Hash, nil)
+	if err != nil {
+		return err
+	}
+	return save(answer.Body)
 }
 
 // Forget lets go of an attempt whose folder is dropped, with the large files

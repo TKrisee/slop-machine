@@ -202,6 +202,27 @@ func (t Worktree) Has(submodules []string) bool {
 	return len(submodules) == len(t.Submodules) && !slices.ContainsFunc(t.Submodules, func(child SubmoduleCheckout) bool { return !slices.Contains(submodules, child.Path) })
 }
 
+// SubmoduleNote names the project's submodules for the folder's worker, and
+// what it may do in each.
+func (t Worktree) SubmoduleNote() string {
+	if len(t.Project.Submodules) == 0 {
+		return ""
+	}
+	var lines []string
+	for _, child := range t.Project.Submodules {
+		access := "not in your copy"
+		if at := slices.IndexFunc(t.Submodules, func(own SubmoduleCheckout) bool { return own.Path == child.Path }); at >= 0 {
+			access = "yours to change"
+			if t.Submodules[at].ReadOnly {
+				access = "read only"
+			}
+		}
+		lines = append(lines, child.Path+" ("+access+")")
+	}
+	return "\nSubmodules: " + strings.Join(lines, ", ") +
+		". These are paths in your folder. The app commits what you change in them and records the pointers. Only the app adds submodules. If the assignment needs one that isn't in your copy, report it as blocked and name its path."
+}
+
 // Writable are the submodules open to its work.
 func (t Worktree) Writable() (paths []string) {
 	for _, child := range t.Submodules {

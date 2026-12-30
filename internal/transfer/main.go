@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/TKrisee/slop-machine/internal/checkscratch"
 	"github.com/TKrisee/slop-machine/internal/platform"
@@ -37,6 +38,13 @@ type Attempt struct {
 	end        context.CancelFunc
 	receiving  turn  // one at a time, so that together they stay within the limit
 	arrived    int64 // the size of the files sent, -1 before it is asked for
+	offered    atomic.Pointer[offer]
+}
+
+// offer is what the parts before gave the customer.
+type offer struct {
+	files []File
+	paths map[string]string // here, by their hash
 }
 
 // repository is a folder of the project or a submodule. The other computer
@@ -60,6 +68,7 @@ func (m *Main) Open(ctx context.Context, project, attempt string, tree workspace
 		return nil, err
 	}
 	a := &Attempt{main: m, dir: dir, receiving: make(turn, 1), arrived: -1, repos: map[string]*repository{}, Assignment: Assignment{Project: project, Attempt: attempt}}
+	a.offered.Store(&offer{})
 	a.open, a.end = context.WithCancel(context.Background())
 	a.Handler = a.whileOpen(a.paths())
 	if err := os.MkdirAll(filepath.Join(dir, "sent"), 0o700); err != nil {
@@ -101,6 +110,30 @@ func (m *Main) Open(ctx context.Context, project, attempt string, tree workspace
 	}
 	a.Assignment.Folders[0].Begun = begun
 	return a, a.give(ctx, 0, begun, false)
+}
+
+// Offer lets the other computer have these files and folders of the customer's,
+// each under its own name, but for those that are gone: Client.Receive gets them.
+func (a *Attempt) Offer(ctx context.Context, paths []string) error {
+	all := &offer{paths: map[string]string{}}
+	for _, path := range paths {
+		folder, err := os.OpenRoot(filepath.Dir(path))
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		} else if err != nil {
+			return err
+		}
+		files, err := filesOf(folder, filepath.Base(path), "", func(file File, name string) error {
+			all.paths[file.Hash] = filepath.Join(filepath.Dir(path), filepath.FromSlash(name))
+			return ctx.Err()
+		})
+		if err = errors.Join(err, folder.Close()); err != nil {
+			return err
+		}
+		all.files = append(all.files, files...)
+	}
+	a.offered.Store(all)
+	return nil
 }
 
 // Allow says which submodules the part may change from now on. Nothing may be on

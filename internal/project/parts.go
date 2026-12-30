@@ -83,6 +83,29 @@ func (s *projectState) reopen(p plan, id string) {
 	}
 }
 
+// received are the files that the parts this one builds on, directly or through
+// others, gave the customer. Where one of them made a file anew that it got from
+// another, the new one counts.
+func (s *projectState) received(part partSpec) []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var before, files []string // before is from delivered milestones
+	seen := map[string]bool{}
+	var add func(partSpec)
+	add = func(part partSpec) {
+		before = append(before, part.Received...)
+		for _, id := range part.Dependencies {
+			if !seen[id] {
+				seen[id] = true
+				add(s.Plan.part(id))
+				files = append(files, s.Completed[id].Files...)
+			}
+		}
+	}
+	add(part)
+	return workspace.LastOfName(append(before, files...))
+}
+
 // beginning is what a part's worker finds when it begins.
 type beginning struct {
 	tree    workspace.Worktree
@@ -283,7 +306,7 @@ func (e *Engine) runPart(ctx context.Context, s *projectState, part partSpec, be
 			if err != nil {
 				return err
 			}
-			brief := workerPartInput(packet, tree.Path, s.needs(part), part) + workerSubmoduleContext(tree, part) + fmt.Sprintf("\nConnectors of the customer's that you don't have yet and can ask for, by exact name (blocked, with access mcp): %q\n", off["worker"]) + chat
+			brief := workerPartInput(packet, tree.Path, s.needs(part), part) + tree.SubmoduleNote() + fmt.Sprintf("\nConnectors of the customer's that you don't have yet and can ask for, by exact name (blocked, with access mcp): %q\n", off["worker"]) + chat
 			if siblings := tree.SiblingFolders(); len(siblings) != 0 {
 				brief += "\nRead-only sibling checkouts at frozen integration tips:\n" + strings.Join(siblings, "\n")
 			}
@@ -360,11 +383,12 @@ func (e *Engine) runPart(ctx context.Context, s *projectState, part partSpec, be
 
 // finishedBefore takes up a part whose worker had finished when the work was
 // stopped: its last check passed on the files as they are, and nobody has
-// written to the worker since. Only the Reviewer's look is missing. It returns
+// written to the worker since. Nobody can tell that of files that parts before
+// it gave the customer, which may have been made anew. Only the Reviewer's look is missing. It returns
 // that worker's last report, which the next one reads otherwise.
 func (e *Engine) finishedBefore(ctx context.Context, s *projectState, r *partResult, place bench.Place, moved bool) (string, error) {
 	report, check, err := e.cfg.Store.PartReport(ctx, s.ProjectID, s.partID(r.part))
-	if err != nil || moved || !check.Passed || check.Command != r.part.Check.Command && r.tree.On == "" { // elsewhere the worker writes it
+	if err != nil || moved || !check.Passed || len(s.received(r.part)) != 0 || check.Command != r.part.Check.Command && r.tree.On == "" { // elsewhere the worker writes it
 		return report, err
 	}
 	last := checks.Result{TreeID: check.TreeID, Command: check.Command, Passed: true, ExitCode: check.ExitCode, Stdout: check.OutputTail}
@@ -469,7 +493,7 @@ func (e *Engine) giveFiles(ctx context.Context, s *projectState, r partResult) (
 	}
 	_, err = e.cfg.Store.SendAppMessage(ctx, store.AppMessageInput{ChannelID: s.ChannelID, Folder: handed.Folder,
 		Text: fmt.Sprintf("Finished and in your project folder, under **%s**: %s", workspace.FinishedFolder, strings.Join(handed.Names, ", ")), Detail: handed.Folder})
-	return handed.Names, err
+	return handed.Paths(), err
 }
 
 // resolveConflicts has the worker on channel resolve the folder's merge

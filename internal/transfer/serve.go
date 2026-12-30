@@ -69,6 +69,11 @@ func (a *Attempt) paths() *http.ServeMux {
 			return err
 		})
 	})
+	// What the parts before finished: the list, and its files by their hash.
+	mux.HandleFunc("GET /received", func(w http.ResponseWriter, _ *http.Request) { _ = json.NewEncoder(w).Encode(a.offered.Load().files) })
+	mux.HandleFunc("GET /received/{hash}", func(w http.ResponseWriter, r *http.Request) {
+		sendFile(w, r, a.offered.Load().paths[r.PathValue("hash")])
+	})
 	// The list of all files for the customer, once they are here.
 	mux.HandleFunc("PUT /finished", func(w http.ResponseWriter, r *http.Request) {
 		a.receive(w, r, func(int64) error {

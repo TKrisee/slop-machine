@@ -79,6 +79,7 @@ type partSpec struct {
 	System         string          `json:"system,omitempty"`    // the GOOS of the only computers that can do it
 	Computer       string          `json:"computer,omitempty"`  // the name of the one the customer asked for
 	Milestone      int             `json:"milestone,omitempty"` // the next one's number for a part that begins early, else 0
+	Received       []string        `json:"received,omitempty"`  // files that parts of a delivered milestone it builds on finished
 	waited         string          // for its worker: what it waited for and has now
 }
 
@@ -327,6 +328,7 @@ func (s *projectState) before(number int) plan {
 	was.Milestone, was.Parts = milestone{Number: number}, nil
 	for _, part := range s.Plan.Parts {
 		if part.Milestone == number {
+			part.Received = s.received(part)
 			part.Dependencies = slices.DeleteFunc(slices.Clone(part.Dependencies), func(id string) bool { return s.Plan.part(id).Milestone != number })
 			part.Milestone = 0
 			was.Parts = append(was.Parts, part)
@@ -470,6 +472,7 @@ func (p *plan) fillKept(before plan, begins bool) {
 	var parts []partSpec
 	for _, part := range before.Parts {
 		if i := slices.IndexFunc(p.Parts, func(own partSpec) bool { return own.ID == part.ID }); i >= 0 {
+			p.Parts[i].Received = part.Received
 			parts, p.Parts = append(parts, p.Parts[i]), slices.Delete(slices.Clone(p.Parts), i, i+1)
 		} else if slices.Contains(p.Changes.Keep, part.ID) {
 			parts = append(parts, part)

@@ -287,6 +287,11 @@ func TestAWorkerGoesOnAfterAStopWhenItHasMoreToDo(t *testing.T) {
 				To: workerID(m.state.partID(m.state.Plan.Parts[0])), Text: "Please block past days too."})
 			return err
 		},
+		// Git can't tell whether they are still the ones that its check has tried.
+		"files of a part before": func(m *reviewedMilestone) error {
+			m.state.Plan.Parts[0].Received = []string{filepath.Join(m.folder, "Game.zip")}
+			return nil
+		},
 		"a new plan": func(m *reviewedMilestone) error {
 			next := m.state.Plan
 			next.Revision++

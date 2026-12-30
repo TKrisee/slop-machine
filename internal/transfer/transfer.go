@@ -17,6 +17,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -58,7 +59,8 @@ func (a Assignment) Allow(writable []string) {
 	}
 }
 
-// File is one the customer gets, in workspace.FinishedFolder.
+// File is one that a part gives the customer, in workspace.FinishedFolder, or
+// that a part before gave them, in workspace.ReceivedFolder.
 type File struct {
 	Name    string // its path there, with /
 	Hash    string `json:",omitempty"`
@@ -147,8 +149,21 @@ func save(path, hash, by string, from io.Reader) (size int64, err error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return 0, err
 	}
+	folder, err := os.OpenRoot(filepath.Dir(path))
+	if err != nil {
+		return 0, err
+	}
+	defer folder.Close()
+	return saveIn(folder, filepath.Base(path), hash, by, from)
+}
+
+// saveIn is save in a folder where an agent can put links that lead elsewhere.
+func saveIn(root *os.Root, path, hash, by string, from io.Reader) (size int64, err error) {
+	if err := root.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return 0, err
+	}
 	temp := path + half + by
-	file, err := os.OpenFile(temp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	file, err := root.OpenFile(temp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
 	if err != nil {
 		return 0, err
 	}
@@ -158,9 +173,52 @@ func save(path, hash, by string, from io.Reader) (size int64, err error) {
 		err = errors.New("the file didn't arrive as it was sent")
 	}
 	if err != nil {
-		return size, errors.Join(err, os.Remove(temp))
+		return size, errors.Join(err, root.Remove(temp))
 	}
-	return size, os.Rename(temp, path)
+	return size, root.Rename(temp, path)
+}
+
+// filesOf lists the files at top in root, which is a file or a folder that needs
+// not be there. Their names begin after before, and take gets each that isn't a
+// link, with its path in root.
+func filesOf(root *os.Root, top, before string, take func(file File, path string) error) ([]File, error) {
+	files := []File{}
+	err := fs.WalkDir(root.FS(), top, func(path string, entry fs.DirEntry, err error) error {
+		if entry == nil && errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		file := File{Name: strings.TrimPrefix(path, before)}
+		if entry.Type() == fs.ModeSymlink {
+			link, err := root.Readlink(path)
+			file.Link = filepath.ToSlash(link)
+			files = append(files, file)
+			return err
+		}
+		info, err := entry.Info()
+		if err != nil || !info.Mode().IsRegular() {
+			return err
+		}
+		if file.Hash, err = hashOf(root, path); err != nil {
+			return err
+		}
+		file.Program = info.Mode().Perm()&0o111 != 0
+		files = append(files, file)
+		return take(file, path)
+	})
+	return files, err
+}
+
+func hashOf(root *os.Root, path string) (string, error) {
+	file, err := root.Open(path)
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.New()
+	_, err = io.Copy(sum, file)
+	return hex.EncodeToString(sum.Sum(nil)), errors.Join(err, file.Close())
 }
 
 func exists(path string) bool {

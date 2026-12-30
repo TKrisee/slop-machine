@@ -213,7 +213,7 @@ type partReceipt struct {
 	Integration     workspace.Integration
 	Check           checks.Result
 	Review          string   // what came of the Reviewer's look
-	Files           []string `json:",omitempty"` // what the customer got of it in their Finished folder
+	Files           []string `json:",omitempty"` // what the customer got of it, with whole paths
 	// CheckedOn has, by repository, the commits whose files its check ran on.
 	CheckedOn map[string]string `json:",omitempty"`
 }

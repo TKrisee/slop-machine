@@ -2,7 +2,9 @@ package workspace
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -68,7 +70,7 @@ func TestPackedFilesGoToTheCustomerWhole(t *testing.T) {
 	if seeds := m.WarmDirectoryCandidates(ctx, tree.Project); slices.Contains(seeds, FinishedFolder) {
 		t.Fatal("the Lead can have it copied to workers, who would give it again")
 	}
-	expectFile(t, folder, ".git/info/exclude", "/notes\n/Finished/\n")
+	expectFile(t, folder, ".git/info/exclude", "/notes\n/Finished/\n/.received/\n")
 }
 
 // A worker's link to a folder elsewhere isn't something it packed.
@@ -134,4 +136,59 @@ func TestARepositoryIsNotGivenToTheCustomer(t *testing.T) {
 	if _, err := m.HandOver(t.Context(), tree, "Pack"); err != nil {
 		t.Error(err)
 	}
+}
+
+// A part has the files of those it builds on beside its work, as they were made
+// last, whatever it did with them. None of them counts as its own.
+func TestAPartHasTheFilesOfThoseItBuildsOn(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	m, root := testManager(t)
+	folder := filepath.Join(root, "game")
+	gittest.Repo(t, folder, gittest.Files{"main.txt": "source\n"})
+	project := attach(t, m, folder)
+	pack := func(title string, files gittest.Files) []string {
+		tree := prepare(t, m, project, "")
+		for name, text := range files {
+			gittest.Write(t, tree.Path, "Finished/"+name, text)
+		}
+		handed, err := m.HandOver(ctx, tree, title)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return handed.Paths()
+	}
+	first := pack("One", gittest.Files{"Game.app/run": "one", "Game.app/old.dat": "old", "Notes.txt": "notes", ".settings": "its own"})
+	second := pack("Two", gittest.Files{"Game.app/run": "two"})
+	if status := gittest.Git(t, folder, "status", "--porcelain"); status != "" { // also when no agent has worked on this computer
+		t.Errorf("the customer's Git shows %q", status)
+	}
+	tree := prepare(t, m, project, "")
+	if err := m.Receive(ctx, tree, LastOfName(first)); err != nil {
+		t.Fatal(err)
+	}
+	expectFile(t, tree.Path, ".received/Game.app/old.dat", "old")
+	gittest.Write(t, tree.Path, ".received/Notes.txt", "changed")
+	gittest.Write(t, tree.Path, ".received/Game.app/run.log", "it ran")
+	expectFile(t, tree.Path, ".received/.settings", "its own")
+	if err := errors.Join(os.RemoveAll(first[0]), os.RemoveAll(first[2])); err != nil { // the customer has tidied up
+		t.Fatal(err)
+	}
+	if err := m.Receive(ctx, tree, LastOfName(append(first, second...))); err != nil {
+		t.Fatal(err)
+	}
+	expectFile(t, tree.Path, ".received/Game.app/run", "two")
+	if files, _ := fs.Glob(os.DirFS(tree.Path), ".received/*/*"); !slices.Equal(files, []string{".received/Game.app/run"}) {
+		t.Errorf("it has %q", files)
+	}
+	if left, _ := fs.Glob(os.DirFS(tree.Path), ".received/*"); len(left) != 1 {
+		t.Errorf("it has %q", left)
+	}
+	if commit, err := m.Commit(ctx, tree, "Try it"); err != nil || commit != tree.Base {
+		t.Errorf("Git took the others' files in as %s: %v", commit, err)
+	}
+	if handed, err := m.HandOver(ctx, tree, "Try it"); err != nil || handed.Folder != "" {
+		t.Errorf("the others' files were given again as %+v: %v", handed, err)
+	}
+	expectFile(t, second[0], "run", "two")
 }

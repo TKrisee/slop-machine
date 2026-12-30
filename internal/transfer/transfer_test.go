@@ -8,11 +8,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -93,7 +95,7 @@ func (s *setup) open(attempt, begun string, writable ...string) (*Attempt, Assig
 		s.t.Fatal(err)
 	}
 	server := httptest.NewServer(http.StripPrefix("/attempt", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodPut || r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/lfs/") {
+		if r.Method == http.MethodPut || r.Method == http.MethodGet && (strings.Contains(r.URL.Path, "/lfs/") || strings.Contains(r.URL.Path, "/received/")) {
 			s.requests.Add(1)
 		}
 		a.ServeHTTP(w, r)
@@ -825,7 +827,7 @@ type cut struct {
 
 func (c *cut) RoundTrip(r *http.Request) (*http.Response, error) {
 	answer, err := c.RoundTripper.RoundTrip(r)
-	if err != nil || !strings.Contains(r.URL.Path, "/lfs/") {
+	if err != nil || !strings.Contains(r.URL.Path, "/lfs/") && !strings.Contains(r.URL.Path, "/received/") {
 		return answer, err
 	}
 	if c.files++; c.files == c.at {
@@ -871,5 +873,99 @@ func TestABrokenTransferGoesOn(t *testing.T) {
 	}
 	if n := s.requests.Load(); n != 3+2 {
 		t.Fatalf("%d requests for 3 files and 2 lists", n)
+	}
+}
+
+// What the parts that one builds on finished for the customer is beside its
+// work on the other computer, as it was made last. Only what isn't there yet
+// goes over, also after a break, and nothing of it comes back.
+func TestTheFilesOfOtherPartsGoAlong(t *testing.T) {
+	t.Parallel()
+	s := start(t)
+	given := t.TempDir()
+	for name, text := range map[string]string{"1/Tower.app/run": "tower", "1/Tower.app/data/a.dat": "one", "1/Tower.app/data/b.dat": "two", "1/Notes.txt": "notes", "2/Tower.app/run": "tower", "2/Tower.app/data/c.dat": "three"} {
+		gittest.Write(t, given, name, text)
+	}
+	if err := errors.Join(os.Chmod(filepath.Join(given, "1/Tower.app/run"), 0o755), os.Symlink("data/b.dat", filepath.Join(given, "1/Tower.app/last"))); err != nil {
+		t.Fatal(err)
+	}
+	offer := func(attempt *Attempt, names ...string) {
+		t.Helper()
+		for i, name := range names {
+			names[i] = filepath.Join(given, name)
+		}
+		if err := attempt.Offer(t.Context(), names); err != nil {
+			t.Fatal(err)
+		}
+	}
+	files := func(tree workspace.Worktree) string {
+		var list []string
+		_ = fs.WalkDir(os.DirFS(tree.Path), workspace.ReceivedFolder, func(path string, entry fs.DirEntry, err error) error {
+			if err == nil {
+				list = append(list, strings.TrimPrefix(path, workspace.ReceivedFolder+"/"))
+			}
+			return nil
+		})
+		return strings.Join(list[min(1, len(list)):], " ")
+	}
+	first, a, main := s.open("attempt-1", "")
+	tree := s.prepare(main, a)
+	if err := s.client.Receive(t.Context(), main, a.Project, tree, nil); err != nil || files(tree) != "" {
+		t.Fatalf("without files it has %q: %v", files(tree), err)
+	}
+	offer(first, "1/Tower.app", "1/Notes.txt", "1/Gone.zip")
+	broken := main
+	broken.Transport = &cut{RoundTripper: main.Transport, at: 3}
+	s.requests.Store(0)
+	if err := s.client.Receive(t.Context(), broken, a.Project, tree, nil); err == nil {
+		t.Fatal("the files came through a broken connection")
+	}
+	if err := s.client.Receive(t.Context(), main, a.Project, tree, nil); err != nil {
+		t.Fatal(err)
+	}
+	if n := s.requests.Swap(0); n != 3+2 {
+		t.Errorf("%d files were sent for 4 with one break", n)
+	}
+	const all = "Notes.txt Tower.app Tower.app/data Tower.app/data/a.dat Tower.app/data/b.dat Tower.app/last Tower.app/run"
+	if got := files(tree); got != all || read(t, tree.Path, ".received/Tower.app/last") != "two" {
+		t.Errorf("it has %q", got)
+	}
+	if info, err := os.Stat(filepath.Join(tree.Path, ".received/Tower.app/run")); err != nil || runtime.GOOS != "windows" && info.Mode().Perm()&0o100 == 0 {
+		t.Errorf("the program can't run: %v %v", info, err)
+	}
+
+	// Another part there takes them from this one, except what its worker changed.
+	gittest.Write(t, tree.Path, ".received/Notes.txt", "changed")
+	gittest.Write(t, tree.Path, ".received/Tower.app/run.log", "it ran")
+	second, b, main2 := s.open("attempt-2", "")
+	offer(second, "1/Tower.app", "1/Notes.txt")
+	next := s.prepare(main2, b)
+	if err := s.client.Receive(t.Context(), main2, b.Project, next, []workspace.Worktree{tree}); err != nil || files(next) != all || read(t, next.Path, ".received/Notes.txt") != "notes" {
+		t.Errorf("the second one has %q: %v", files(next), err)
+	}
+	if n := s.requests.Swap(0); n != 1 {
+		t.Errorf("%d files were sent again, not the 1 that has changed", n)
+	}
+
+	// The part before was done anew.
+	offer(first, "2/Tower.app")
+	if err := s.client.Receive(t.Context(), main, a.Project, tree, nil); err != nil || files(tree) != "Tower.app Tower.app/data Tower.app/data/c.dat Tower.app/run" {
+		t.Errorf("it has %q: %v", files(tree), err)
+	}
+	if n := s.requests.Swap(0); n != 1 {
+		t.Errorf("%d files were sent, not the new one", n)
+	}
+	if commit := s.commit(tree, nil); commit != tree.Base {
+		t.Error("Git took the others' files in")
+	}
+	if err := s.client.SendFinished(t.Context(), main, tree); err != nil {
+		t.Fatal(err)
+	}
+	if sent, err := os.ReadDir(filepath.Join(first.dir, "files", "Finished")); err != nil || len(sent) != 0 {
+		t.Errorf("%v came back: %v", sent, err)
+	}
+	if answer, err := main.do(t.Context(), http.MethodGet, "/received/"+strings.Repeat("0", 64), nil); err == nil {
+		answer.Body.Close()
+		t.Error("a file that isn't offered was given out")
 	}
 }

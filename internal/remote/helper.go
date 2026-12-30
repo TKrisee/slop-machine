@@ -681,6 +681,17 @@ func (h *helper) sit(ctx context.Context, j *job, in sit, _ func(any) error) (se
 		return seated{}, errors.New("a folder to begin with isn't one of the project")
 	}
 	project := j.record.Assignment.Project
+	var beside []workspace.Worktree
+	h.mu.Lock()
+	for _, other := range h.open {
+		if other != j && other.record.Assignment.Project == project {
+			beside = append(beside, other.tree())
+		}
+	}
+	h.mu.Unlock()
+	if err := h.repeat(ctx, func() error { return h.files.Receive(ctx, h.at(j.name), project, j.tree(), beside) }); err != nil {
+		return seated{}, err
+	}
 	place, err := h.bench.Sit(ctx, bench.Job{Project: project, Part: in.Part, Subject: j.record.Subject, Check: in.Check, TimeLimit: in.TimeLimit, Seeds: in.Seeds,
 		Checked: func(ctx context.Context, commit string) error { return h.send(ctx, j, commit) }}, j.tree())
 	if err != nil {
