@@ -112,7 +112,9 @@ func otherLead(ctx context.Context, q querier, projectID, name string) (Member, 
 	project := name[min(len(leadOf), len(name)):]
 	for _, means := range []func(Member) bool{
 		func(m Member) bool { return m.ID == name || strings.EqualFold(m.Name, name) },
-		func(m Member) bool { return tagOf(m.Name[len(leadOf):]) == strings.ToLower(strings.TrimPrefix(project, "#")) },
+		func(m Member) bool {
+			return tagOf(m.Name[len(leadOf):]) == strings.ToLower(strings.TrimPrefix(project, "#"))
+		},
 		func(m Member) bool { return strings.Contains(strings.ToLower(m.Name), strings.ToLower(project)) },
 	} {
 		if found := slices.DeleteFunc(slices.Clone(leads), func(m Member) bool { return !means(m) }); len(found) == 1 {

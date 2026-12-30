@@ -10,7 +10,13 @@ import (
 func (c *Codex) threadMCPConfig(ctx context.Context, opts SessionOptions) (map[string]any, error) {
 	proxy := opts.MCPProxy
 	// Empty tables do not replace inherited layered settings.
-	raw, err := c.w.request(ctx, "config/read", map[string]any{"includeLayers": false, "cwd": opts.CWD})
+	// In a writable folder Open has Codex ignore the folder's own settings, and
+	// Codex refuses to switch off a server it then doesn't know.
+	scope := map[string]any{"includeLayers": false}
+	if opts.WritableRoot == "" {
+		scope["cwd"] = opts.CWD
+	}
+	raw, err := c.w.request(ctx, "config/read", scope)
 	if err != nil {
 		return nil, errors.New("cannot establish Codex MCP scope")
 	}

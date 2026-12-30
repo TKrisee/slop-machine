@@ -82,7 +82,11 @@ func codexProcess() {
 			reply(struct{}{})
 		case "initialized":
 		case "config/read":
-			reply(map[string]any{"config": map[string]any{"mcp_servers": map[string]any{"synthetic": map[string]bool{"enabled": true}}}})
+			servers := map[string]any{"synthetic": map[string]bool{"enabled": true}}
+			if p.CWD != "" { // then with the servers the folder's own settings bring
+				servers["repository"] = map[string]bool{"enabled": true}
+			}
+			reply(map[string]any{"config": map[string]any{"mcp_servers": servers}})
 		case "thread/start":
 			if p.Config.MCPServers["synthetic"]["enabled"] != false {
 				os.Exit(97)
@@ -90,6 +94,13 @@ func codexProcess() {
 			if p.Config.Skills.Instructions == nil || *p.Config.Skills.Instructions || p.Config.Skills.Bundled["enabled"] != false {
 				os.Exit(96)
 			}
+			// Codex refuses a server it doesn't know, and starts one it knows that
+			// isn't switched off. It reads a folder's settings only if it trusts it.
+			untrusted := p.Config.Projects[p.CWD].TrustLevel == "untrusted"
+			if enabled, set := p.Config.MCPServers["repository"]["enabled"]; set == untrusted || enabled == true {
+				os.Exit(85)
+			}
+			delete(p.Config.MCPServers, "repository")
 			if p.DeveloperInstructions == "proxy fixture" {
 				config := p.Config.MCPServers["agentchat"]
 				headers, _ := config["http_headers"].(map[string]any)
