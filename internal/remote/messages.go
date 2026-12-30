@@ -193,6 +193,8 @@ type start struct {
 	Command string
 	Args    []string
 	Env     map[string]string
+
+	repositoryKey string // stays on the main computer
 }
 
 func (t turnOf) of() turnOf { return t }

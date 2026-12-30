@@ -4,7 +4,7 @@ import type { Engine, McpMode, McpServer, McpSignIn, McpSwitch, McpTool, Project
 import { withDay } from './when';
 import { tildeHome } from './format';
 import { Select } from './Select';
-import { mcpDraft, parseMcpConfig, serverTools } from './sources';
+import { fromAnywhere, mcpDraft, notOffered, parseMcpConfig, serverTools } from './sources';
 
 const EXAMPLE = `{
   "mcpServers": {
@@ -16,9 +16,9 @@ const EXAMPLE = `{
 const quote = (a: string) => /\s/.test(a) ? `"${a}"` : a;
 /** Full command line, for the tooltip. */
 const target = (s: McpServer) => s.transport === 'http' ? s.url : [s.command ?? '', ...(s.args ?? [])].map(quote).join(' ');
-/** Shown command line: the program's name or the package, and home folders as ~. */
+/** Shown command line: the program's name, the package or the repository, and home folders as ~. */
 const shown = (s: McpServer) => s.transport === 'http' ? s.url
-  : [/^(npm|pypi):/.test(s.command ?? '') ? s.command! : (s.command ?? '').split(/[\\/]/).pop() ?? '', ...(s.args ?? []).map(tildeHome)].map(quote).join(' ');
+  : [fromAnywhere(s.command ?? '') ? s.command! : (s.command ?? '').split(/[\\/]/).pop() ?? '', ...(s.args ?? []).map(tildeHome)].map(quote).join(' ');
 
 /** Settings › MCP servers: one list for the whole app; projects switch servers on for their lead and workers. */
 export function McpSection({ engine, everywhere = false }: {
@@ -84,6 +84,7 @@ export function McpSection({ engine, everywhere = false }: {
     try { await navigator.clipboard.writeText(device.userCode); setCopied(true); } catch { setCopied(false); }
   };
   const config = text.trim() ? parseMcpConfig(text) : null;
+  const elsewhere = notOffered(text);
   const save = async () => {
     if (!config) return;
     setProblem('');
@@ -126,10 +127,12 @@ export function McpSection({ engine, everywhere = false }: {
         <p class="d">{editing
           ? `Secrets you leave out stay as they are; null removes one. A new command or address needs every secret again${everywhere ? '' : ' and switches the server off in every project'}.`
           : 'Paste the mcpServers text from the tool’s own instructions. Secrets go only in env or headers. If it needs a sign-in, a button appears here.'}</p>
+        <p class="d">A server can also come from a repository’s releases. GitHub, GitLab and Forgejo (such as Codeberg) are supported. The command is then <code>github:owner/repository</code>, <code>gitlab:owner/repository</code> or <code>forgejo:owner/repository</code>.</p>
         <textarea class="field mcp-json" rows={editing ? Math.min(24, Math.max(12, text.split('\n').length + 2)) : 7} spellcheck={false} placeholder={EXAMPLE} value={text} onInput={e => setText((e.target as HTMLTextAreaElement).value)} />
-        {text.trim() && !config && <p class="send-error">That isn’t an {'{ "mcpServers": { … } }'} object with at least one server.</p>}
+        {elsewhere ? <p class="send-error">The app can’t get a server from {elsewhere}. It supports repositories on GitHub, GitLab and Forgejo: github:owner/repository, gitlab:owner/repository or forgejo:owner/repository.</p>
+          : text.trim() && !config && <p class="send-error">That isn’t an {'{ "mcpServers": { … } }'} object with at least one server.</p>}
         <div class="btnrow">{editing && <button type="button" class="bt" onClick={() => { setEditing(null); setText(''); }}>Cancel</button>}
-          <button type="button" class="bt pri" disabled={!config} onClick={() => void save()}>{editing ? 'Save' : 'Add'}</button></div>
+          <button type="button" class="bt pri" disabled={!config || Boolean(elsewhere)} onClick={() => void save()}>{editing ? 'Save' : 'Add'}</button></div>
       </div></>}
     {problem && servers !== null && <p class="send-error" role="alert">{problem}</p>}
   </section>;

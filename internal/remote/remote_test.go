@@ -155,15 +155,21 @@ func (p programs) Install(ctx context.Context, name string) error { return p.c.i
 
 const released = "a server for "
 
-func (programs) Release(_ context.Context, from, system string) (string, error) {
+func (programs) Release(_ context.Context, from, key, system string) (string, error) {
+	if key != commandKey {
+		return "", errors.New("the server's key is missing")
+	}
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(released+system+" from "+from))), nil
 }
 
 func (programs) Archive(context.Context, string) (io.ReadCloser, error) {
-	return io.NopCloser(strings.NewReader(released + "a system from customer/sketch")), nil
+	return io.NopCloser(strings.NewReader(released + "a system from gitlab:customer/sketch")), nil
 }
 
-func (programs) Unpacked(ctx context.Context, _ string, release func(ctx context.Context, from, system string) (string, error), fetch func(ctx context.Context, sum, file string) error) (string, error) {
+func (programs) Unpacked(ctx context.Context, _, key string, release func(ctx context.Context, from, system string) (string, error), fetch func(ctx context.Context, sum, file string) error) (string, error) {
+	if key != "" {
+		return "", errors.New("the key to the repository left the main computer")
+	}
 	file, err := os.CreateTemp("", "")
 	if err != nil {
 		return "", err

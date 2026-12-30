@@ -1671,13 +1671,15 @@ func TestTheYesAddsAServerThatAnAgentNamed(t *testing.T) {
 		t.Error("only one of two parts says that the server needs a key")
 	}
 	p.state.Plan.Parts[1].Needs = []connectorNeed{named}
-	for _, wrong := range []string{"npx -y @example/browser@1.2.3", "npm:@example/browser", "npm:--call=sh@1.2.3", "npm:@example/browser@latest", "npm:@example/browser@1.2.x", "npm:@example/browser@1.2.3_beta", "npm:@example/browser@1", "github:example/browser", "github:example/browser@latest", "github:example/browser@v1"} {
+	for _, wrong := range []string{"npx -y @example/browser@1.2.3", "npm:@example/browser", "npm:--call=sh@1.2.3", "npm:@example/browser@latest", "npm:@example/browser@1.2.x", "npm:@example/browser@1.2.3_beta", "npm:@example/browser@1", "github:example/browser", "github:example/browser@latest", "github:example/browser@v1", "github:github.com/example/browser@v1.2.0", "gitlab:example/browser", "gitlab:git.example.com:example/browser@v1.2.0", "bitbucket:example/browser@v1.2.0"} {
 		if err := p.engine.cfg.Addable(t.Context(), "browser", store.NewServer{Command: wrong}); err == nil {
 			t.Errorf("the app would add %q", wrong)
 		}
 	}
-	if err := p.engine.cfg.Addable(t.Context(), "browser", store.NewServer{Command: "github:example/browser@v1.2.0 --headless"}); err != nil {
-		t.Error(err)
+	for _, right := range []string{"github:example/browser@v1.2.0 --headless", "gitlab:example/tools/browser@v1.2.0", "forgejo:git.example.com:8443/example/browser@1.2.0"} {
+		if err := p.engine.cfg.Addable(t.Context(), "browser", store.NewServer{Command: right}); err != nil {
+			t.Error(err)
+		}
 	}
 	for _, wrong := range []string{"BROWSER_KEY", "https://example.com/keys", "BROWSER_KEY=secret https://example.com/keys", "BROWSER_KEY http://example.com/keys"} {
 		if err := p.engine.cfg.Addable(t.Context(), "browser", store.NewServer{Command: named.Command, Key: wrong}); err == nil {

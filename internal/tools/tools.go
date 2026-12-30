@@ -55,6 +55,8 @@ type Tools struct {
 
 	dir     string
 	assets  map[string]asset   // by repository and system
+	keys    map[string]string  // to the private repositories, never written down
+	wanted  map[string]string  // which of the assets somebody asked for last, by SHA-256
 	once    singleflight.Group // a release looked up or downloaded for several sessions
 	busy    chan struct{}      // one change to the folder at a time
 	mu      sync.Mutex
@@ -75,7 +77,7 @@ func Open(ctx context.Context, dir string) (*Tools, error) {
 	if err := fence.Close(dir); err != nil { // the app ended while it installed something
 		slog.Warn("the folder with the installed programs stays open for writing", "error", err)
 	}
-	t := &Tools{dir: dir, busy: make(chan struct{}, 1), allowed: map[string]string{}, assets: map[string]asset{}}
+	t := &Tools{dir: dir, busy: make(chan struct{}, 1), allowed: map[string]string{}, assets: map[string]asset{}, keys: map[string]string{}, wanted: map[string]string{}}
 	if data, err := os.ReadFile(t.yes()); err == nil {
 		_ = json.Unmarshal(data, &t.allowed) // else the app asks again
 	}

@@ -10,6 +10,16 @@ export function parseMcpConfig(text: string): { mcpServers: Record<string, unkno
   } catch { return null; }
 }
 
+/** Whether the app gets a server from what its command names: a package, or a repository with releases. */
+export const fromAnywhere = (command: string) => /^(npm|pypi):.|^(github:[\w-]+|(gitlab|forgejo):([\w-]+[.:][\w.:-]+\/)?[\w.-]+(\/[\w.-]+)*)\/[\w.-]+(@[\w.+-]+)?$/.test(command);
+
+/** What a config, or text that is none, names in place of a program and the app gets no servers from: another host, or a repository's web address. */
+export function notOffered(text: string): string | undefined {
+  const servers = parseMcpConfig(text)?.mcpServers;
+  const commands = servers ? Object.values(servers).map(s => (s as { command?: unknown }).command) : [text.trim()];
+  return commands.find((c): c is string => typeof c === 'string' && /^[\w.@+-]{2,}:/.test(c) && !fromAnywhere(c));
+}
+
 /** The editable part of a server, without secret values (those are never sent back). */
 export function mcpDraft(server: McpServer): string {
   const spec = server.transport === 'http' ? { url: server.url } : { command: server.command, ...(server.args?.length ? { args: server.args } : {}) };

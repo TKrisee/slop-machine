@@ -1,12 +1,22 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
-import { allowable, mcpDraft, parseMcpConfig, serverTools, switchedOn } from '../ui/sources.ts';
+import { allowable, mcpDraft, notOffered, parseMcpConfig, serverTools, switchedOn } from '../ui/sources.ts';
 
 it('accepts the standard mcpServers object and nothing else', () => {
   assert.deepEqual(parseMcpConfig('{"mcpServers":{"boost":{"command":"php","args":["artisan","boost:mcp"]}}}'),
     { mcpServers: { boost: { command: 'php', args: ['artisan', 'boost:mcp'] } } });
   for (const text of ['', 'not json', '{}', '{"mcpServers":{}}', '{"mcpServers":[]}', '{"mcpServers":{"x":"cmd"}}', '{"boost":{"command":"php"}}'])
     assert.equal(parseMcpConfig(text), null, text);
+});
+
+it('knows a place that the app gets no servers from', () => {
+  const config = command => JSON.stringify({ mcpServers: { docs: { url: 'https://x' }, sketch: { command } } });
+  for (const command of ['bitbucket:you/sketch', 'https://github.com/you/sketch', 'git@gitlab.com:you/sketch.git', 'github:https://github.com/you/sketch', 'github:github.com/you/sketch', 'gitlab:sketch', 'gitlab:git.example.com:you/sketch'])
+    assert.equal(notOffered(config(command)), command);
+  for (const command of ['php', '/opt/sketch', 'C:\\tools\\sketch.exe', 'npm:@you/sketch@1.2.3', 'github:you/sketch', 'gitlab:you/tools/sketch@v1.2.0', 'forgejo:git.example.com:8443/you/sketch'])
+    assert.equal(notOffered(config(command)), undefined, command);
+  assert.equal(notOffered('https://codeberg.org/you/sketch'), 'https://codeberg.org/you/sketch');
+  assert.equal(notOffered('{"mcpServers":'), undefined);
 });
 
 it('edits a server without echoing secrets', () => {

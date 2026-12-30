@@ -28,6 +28,7 @@ import (
 	"github.com/TKrisee/slop-machine/internal/link"
 	"github.com/TKrisee/slop-machine/internal/mcpproxy"
 	"github.com/TKrisee/slop-machine/internal/store"
+	"github.com/TKrisee/slop-machine/internal/tools"
 	"github.com/TKrisee/slop-machine/internal/transfer"
 	"github.com/TKrisee/slop-machine/internal/workspace"
 )
@@ -355,7 +356,12 @@ func (c *Computers) start(ctx context.Context, at *desk, asked server) (start, e
 		return start{}, errors.New("it didn't start on this computer a short while ago")
 	}
 	how, err := one.Resolve(ctx)
-	return start{Command: how.Command, Args: how.Args, Env: how.Env}, err
+	key := ""
+	if tools.FromRepository(how.Command) {
+		key = how.Env[tools.RepositoryKey]
+		delete(how.Env, tools.RepositoryKey)
+	}
+	return start{how.Command, how.Args, how.Env, key}, err
 }
 
 // program is what the other computer installs for a server's command.
@@ -373,7 +379,7 @@ func (c *Computers) release(ctx context.Context, at *desk, asked server) (string
 	if err != nil {
 		return "", err
 	}
-	return c.cfg.Bench.Programs.Release(ctx, strings.TrimPrefix(how.Command, "github:"), asked.System)
+	return c.cfg.Bench.Programs.Release(ctx, how.Command, how.repositoryKey, asked.System)
 }
 
 // noStart is how long a server that didn't start on a computer, or a program

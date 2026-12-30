@@ -28,8 +28,8 @@ func (i *installer) Install(_ context.Context, name string) error {
 	return nil
 }
 
-func (*installer) Unpacked(_ context.Context, from string, _ func(context.Context, string, string) (string, error), _ func(context.Context, string, string) error) (string, error) {
-	return "/unpacked/" + from, nil
+func (*installer) Unpacked(_ context.Context, from, key string, _ func(context.Context, string, string) (string, error), _ func(context.Context, string, string) error) (string, error) {
+	return "/unpacked/" + key + "/" + from, nil
 }
 
 // The operator's own server starts as they set it up. One that the app gets has
@@ -38,10 +38,10 @@ func (*installer) Unpacked(_ context.Context, from string, _ func(context.Contex
 func TestHowAServerStarts(t *testing.T) {
 	b := newTestBench(t)
 	t.Setenv("PATH", t.TempDir()) // nothing is installed
-	var started []string
+	var started, its []string
 	var limits checks.Request
-	b.cfg.Server = func(req checks.Request, argv, _ []string) (*platform.Group, func(), error) {
-		started, limits = argv, req
+	b.cfg.Server = func(req checks.Request, argv, env []string) (*platform.Group, func(), error) {
+		started, limits, its = argv, req, env
 		return &platform.Group{}, func() {}, nil
 	}
 	folder := t.TempDir()
@@ -50,7 +50,7 @@ func TestHowAServerStarts(t *testing.T) {
 		programs := &installer{}
 		b.cfg.Programs, started, limits = programs, nil, checks.Request{}
 		u.Program = b.cfg.ProgramFor
-		cmd, _, _, err := b.cfg.process(b.project, role, folder)(t.Context(), u, command, []string{"--flag"}, nil)
+		cmd, _, _, err := b.cfg.process(b.project, role, folder)(t.Context(), u, command, []string{"--flag"}, []string{"REPOSITORY_KEY=theirs", "OTHER=1"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -75,11 +75,14 @@ func TestHowAServerStarts(t *testing.T) {
 	}{
 		{"worker", "npm:@example/one@1.2.3", folder, []string{"npx", "-y", "@example/one@1.2.3", "--flag"}, []string{"node", "node@1"}},
 		{"lead", "pypi:two@4.5", "", []string{"uvx", "two@4.5", "--flag"}, []string{"uv", "uv@1"}},
-		{"worker", "github:customer/sketch", folder, []string{"/unpacked/customer/sketch", "--flag"}, nil},
+		{"worker", "gitlab:customer/tools/sketch", folder, []string{"/unpacked/theirs/gitlab:customer/tools/sketch", "--flag"}, nil},
 	} {
 		if cmd, installed := start(public.role, mcpproxy.Upstream{}, public.command); cmd == nil || !slices.Equal(started, public.argv) || limits.Worktree != public.in ||
 			limits.Cache == "" || !slices.Equal(installed, public.installed) {
 			t.Errorf("%s: %q in %q, installed %q", public.command, started, limits.Worktree, installed)
+		}
+		if gets := slices.Contains(its, "REPOSITORY_KEY=theirs"); gets != (public.installed != nil) || !slices.Contains(its, "OTHER=1") {
+			t.Errorf("%s gets %q", public.command, its)
 		}
 	}
 }

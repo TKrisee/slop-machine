@@ -80,7 +80,7 @@ func (s *Store) PermissionOn(ctx context.Context, req PermissionRequest) (bool, 
 	return req.enabled(project), err
 }
 
-var publicPackage = regexp.MustCompile(`^(npm:(@[a-z0-9][\w.-]*/)?[A-Za-z0-9][\w.-]*@\d+\.\d+\.\d+([-+][A-Za-z0-9.+-]+)?|pypi:[A-Za-z0-9][\w.-]*@\d[\w.+-]*|github:[\w-]+/[\w.-]+@v?\d+\.\d+\.\d+[\w.+-]*)( [^\s\x60]+)*$`)
+var publicPackage = regexp.MustCompile(`^(npm:(@[a-z0-9][\w.-]*/)?[A-Za-z0-9][\w.-]*@\d+\.\d+\.\d+([-+][A-Za-z0-9.+-]+)?|pypi:[A-Za-z0-9][\w.-]*@\d[\w.+-]*|(github:[\w-]+|(gitlab|forgejo):([\w-]+[.:][\w.:-]+/)?[\w.-]+(/[\w.-]+)*)/[\w.-]+@v?\d+\.\d+\.\d+[\w.+-]*)( [^\s\x60]+)*$`)
 
 var serverKey = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]* https://[^\s\x60]+$`)
 
@@ -98,7 +98,7 @@ func (s *Store) saveCardKey(ctx context.Context, questionID string, req Permissi
 }
 
 // Addable reports whether the app can add this server with this name: a package on
-// a public list or a release on GitHub, with its exact version, and the server's
+// a public list or a release of a repository, with its exact version, and the server's
 // arguments.
 func (n NewServer) Addable(name string) bool {
 	return mcpName.MatchString(name) && len(n.Command) < 1000 && publicPackage.MatchString(n.Command) &&

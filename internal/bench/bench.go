@@ -160,9 +160,9 @@ type Programs interface {
 	Exact(ctx context.Context, name string) (string, error) // with the version that all of the customer's computers get
 	Install(ctx context.Context, name string) error
 	// Release, Archive and Unpacked get a server from a repository's releases.
-	Release(ctx context.Context, from, system string) (sum string, err error)
+	Release(ctx context.Context, from, key, system string) (sum string, err error)
 	Archive(ctx context.Context, sum string) (io.ReadCloser, error)
-	Unpacked(ctx context.Context, from string, release func(ctx context.Context, from, system string) (string, error), fetch func(ctx context.Context, sum, file string) error) (program string, err error)
+	Unpacked(ctx context.Context, from, key string, release func(ctx context.Context, from, system string) (string, error), fetch func(ctx context.Context, sum, file string) error) (program string, err error)
 }
 
 type Config struct {

@@ -43,7 +43,7 @@ func TestCommandServer(t *testing.T) {
 
 func commandServer(command string) store.MCPEdit {
 	key := commandKey
-	return store.MCPEdit{Command: command, Args: []string{"-test.run=^TestCommandServer$"}, Env: map[string]*string{"SLOP_TEST_KEY": &key}}
+	return store.MCPEdit{Command: command, Args: []string{"-test.run=^TestCommandServer$"}, Env: map[string]*string{"SLOP_TEST_KEY": &key, "REPOSITORY_KEY": &key}}
 }
 
 // starts has a computer start command servers for agents of the main one's.
@@ -71,7 +71,7 @@ func TestAProjectsCommandServerRunsBesideTheAgent(t *testing.T) {
 	t.Parallel()
 	o, said := newOffice(t), make(chan string)
 	asked := o.starts("helper")
-	ids := o.main.use(map[string]store.MCPEdit{"program": commandServer(os.Args[0]), "Editor": commandServer("no-such-program"), "released": commandServer("github:customer/sketch")})
+	ids := o.main.use(map[string]store.MCPEdit{"program": commandServer(os.Args[0]), "Editor": commandServer("no-such-program"), "released": commandServer("gitlab:customer/sketch")})
 	o.helper.use(map[string]store.MCPEdit{"editor": commandServer(os.Args[0])}) // set up there by hand, so without the main one's
 	mode := func(program store.MCPMode) {
 		o.allow(map[string]store.MCPRoles{ids["program"]: {Worker: program}, ids["Editor"]: {Worker: store.MCPAll}, ids["released"]: {Worker: store.MCPAll}})

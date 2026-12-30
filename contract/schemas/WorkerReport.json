@@ -80,7 +80,7 @@
             },
             "command": {
               "type": ["string", "null"],
-              "description": "With access mcp, for a new server only: its package with the exact version, and the server's arguments after it, as in npm:@scope/name@1.2.3 --flag, pypi:name@1.2.3 or, with the tag of a release that has all three numbers, github:owner/repository@v1.2.3. Otherwise null."
+              "description": "With access mcp, for a new server only: its package with the exact version, and the server's arguments after it, as in npm:@scope/name@1.2.3 --flag, pypi:name@1.2.3 or, with the tag of a release that has all three numbers, github:owner/repository@v1.2.3, gitlab:owner/repository@v1.2.3 or forgejo:owner/repository@v1.2.3 (Codeberg). Otherwise null."
             },
             "key": {
               "type": ["string", "null"],

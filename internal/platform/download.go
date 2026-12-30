@@ -62,7 +62,14 @@ func Get(client *http.Client, request *http.Request) (io.ReadCloser, error) {
 	if response.StatusCode != http.StatusOK {
 		return nil, errors.Join(fmt.Errorf("%s answered %s", request.URL, response.Status), response.Body.Close())
 	}
-	return response.Body, nil
+	if response.ContentLength < 0 {
+		return response.Body, nil
+	}
+	// Codeberg often doesn't end its answer after the last byte.
+	return struct {
+		io.Reader
+		io.Closer
+	}{io.LimitReader(response.Body, response.ContentLength), response.Body}, nil
 }
 
 // Unpack puts what is in a zip or tar.gz archive into a new folder. It uses the

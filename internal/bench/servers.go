@@ -19,16 +19,13 @@ import (
 	"github.com/TKrisee/slop-machine/internal/mcpproxy"
 	"github.com/TKrisee/slop-machine/internal/platform"
 	"github.com/TKrisee/slop-machine/internal/store"
+	"github.com/TKrisee/slop-machine/internal/tools"
 )
 
 // lists are the public lists of packages with servers. A server's command can
 // name one of those in place of a program, as in npm:@playwright/mcp@0.0.88.
 // Each has the command that gets a package and starts it.
 var lists = map[string][]string{"npm": {"npx", "-y"}, "pypi": {"uvx"}}
-
-// gitHub begins a command that is a repository there, whose releases have the
-// server ready to run.
-const gitHub = "github:"
 
 // runners are the programs with the commands that do that.
 var runners = map[string]string{"npx": "node", "npm": "node", "uvx": "uv", "bunx": "bun"}
@@ -38,7 +35,7 @@ func unpack(command string, args []string) (string, []string, bool) {
 	list, name, found := strings.Cut(command, ":")
 	get := lists[list]
 	if !found || get == nil {
-		return command, args, strings.HasPrefix(command, gitHub)
+		return command, args, tools.FromRepository(command)
 	}
 	return get[0], slices.Concat(get[1:], []string{name}, args), true
 }
@@ -104,9 +101,17 @@ func (c *Config) process(projectID, role, folder string) func(context.Context, m
 			return nil, nil, nil, errors.New("agents can't work on this computer now, see Settings > Agents")
 		}
 		var err error
-		if from, ok := strings.CutPrefix(command, gitHub); ok {
+		if tools.FromRepository(command) {
+			from, key := command, ""
+			env = slices.DeleteFunc(env, func(one string) bool {
+				value, its := strings.CutPrefix(one, tools.RepositoryKey+"=")
+				if its {
+					key = value
+				}
+				return its
+			})
 			command, err = lasting(ctx, func(ctx context.Context) (string, error) {
-				return c.Programs.Unpacked(ctx, from, u.Release, u.Fetch)
+				return c.Programs.Unpacked(ctx, from, key, u.Release, u.Fetch)
 			})
 		} else {
 			err = c.provide(ctx, command, u.Program)

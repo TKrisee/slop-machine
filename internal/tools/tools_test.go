@@ -40,10 +40,14 @@ use)
 	test "${4%@*}" = godot || { echo "$4 is broken" >&2; exit 1; }
 	echo "$to" > used ;;
 bin-paths) echo "$PWD/installs/$(cat used)" ;;
-lock) while read -r line; do test "$line" != '"github:customer/sketch" = "latest"' || asked=1; done < mise.toml
-	test "$asked$MISE_GITHUB_TOKEN" = 1theirs || { echo "HTTP status 404" >&2; exit 1; }
+lock) while read -r line; do case "$line" in
+	'"github:customer/sketch" = "latest"') asked=$MISE_GITHUB_TOKEN ;;
+	'"forgejo:customer/sketch" = { version = "latest", api_url = "https://127.0.0.1:'*'/api/v1" }') asked=$MISE_FORGEJO_TOKEN ;;
+	esac; done < mise.toml
+	test "$asked" = theirs || { echo "HTTP status 404" >&2; exit 1; }
 	test "$MISE_PROVENANCE_API_FAILURES_FATAL" = 0 || { echo "attestation API query failed: 403" >&2; exit 1; }
-	while read -r line; do echo "$line"; done < "$MISE_DATA_DIR/$3.lock" > mise.lock ;;
+	test ! -e mise.lock || had="# $4"
+	{ echo "$had"; while read -r line; do echo "$line"; done < "$MISE_DATA_DIR/$3.lock"; } > mise.lock ;;
 esac
 `
 
@@ -217,24 +221,85 @@ func TestAllComputersGetTheSameVersion(t *testing.T) {
 }
 
 // A server of the customer's own comes from their repository's newest release,
-// also on a computer that has no sign-in to GitHub.
+// also on a computer that has no key to it. The key goes to that host only.
 func TestAServerFromARepository(t *testing.T) {
-	files := map[string][]byte{}
-	gitHub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if file := files[r.URL.Path]; file == nil || r.Header.Get("Authorization") != "Bearer theirs" {
-			http.NotFound(w, r)
-		} else {
-			_, _ = w.Write(file)
+	t.Run("GitHub", func(t *testing.T) { aServerFromARepository(t, "github:", "", "theirs") })
+	t.Run("an own Forgejo", func(t *testing.T) { aServerFromARepository(t, "forgejo:SITE/", "theirs", "for GitHub") })
+}
+
+// Go itself sends a key on to an address under the host's.
+func TestAKeyStaysAtItsHost(t *testing.T) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Host == "example.com" {
+			http.Redirect(w, r, "https://files.example.com/", http.StatusFound)
+		} else if r.Header.Get("Authorization") != "" {
+			http.Error(w, "it came along", http.StatusForbidden)
 		}
 	}))
-	defer gitHub.Close()
+	defer server.Close()
+	client.Transport = server.Client().Transport
+	defer func() { client.Transport = nil }()
+	request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "https://example.com/", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("Authorization", "Bearer theirs")
+	if body, err := platform.Get(client, request); err != nil {
+		t.Error(err)
+	} else {
+		body.Close()
+	}
+}
+
+func TestWhereARepositoryIs(t *testing.T) {
+	for from, want := range map[string]string{
+		"github:owner/name@v1.2.0":                  "api.github.com owner/name v1.2.0",
+		"gitlab:group/subgroup/name":                "gitlab.com group/subgroup/name ",
+		"gitlab:our.group/name":                     "gitlab.com our.group/name ",
+		"gitlab:git.example.com/group/sub/name":     "git.example.com group/sub/name ",
+		"forgejo:git.example.com:8443/owner/name@1": "git.example.com:8443 owner/name 1",
+		"github:git.example.com/owner/name":         "",
+		"github:https://github.com/owner/name":      "",
+		"bitbucket:owner/name":                      "",
+		"gitlab:name":                               "",
+	} {
+		r, err := parse(from)
+		if got := r.site + " " + r.path + " " + r.tag; err == nil && got != want || (err != nil) != (want == "") {
+			t.Errorf("%s is %q, %v", from, got, err)
+		}
+	}
+}
+
+func aServerFromARepository(t *testing.T, where, key, signIn string) {
+	files := map[string][]byte{}
+	serve := func(authorization string) string {
+		server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if file := files[r.URL.Path]; file == nil || r.Header.Get("Authorization") != authorization {
+				http.NotFound(w, r)
+			} else {
+				_, _ = w.Write(file)
+			}
+		}))
+		t.Cleanup(server.Close)
+		client.Transport = server.Client().Transport
+		return server.URL
+	}
+	gitHub := hosts["github"]
+	t.Cleanup(func() { client.Transport, hosts["github"] = nil, gitHub })
+	host, elsewhere := serve("Bearer theirs"), serve("")
+	site := strings.TrimPrefix(host, "https://")
+	here := gitHub
+	here.site = site
+	hosts["github"] = here
+	from := strings.ReplaceAll(where, "SITE", site) + "customer/sketch"
+	name, _, _ := strings.Cut(from, ":")
 	main, helper := withInstaller(t, filepath.Join(t.TempDir(), "tools")), withInstaller(t, filepath.Join(t.TempDir(), "tools"))
-	main.GitHub = func(context.Context) (string, error) { return "theirs", nil }
+	main.GitHub = func(context.Context) (string, error) { return signIn, nil }
 	program := "sketch"
 	if runtime.GOOS == "windows" {
 		program += ".cmd"
 	}
-	publish := func(version string) {
+	publish := func(at, version string) {
 		t.Helper()
 		dir := t.TempDir()
 		err := errors.Join(os.Mkdir(filepath.Join(dir, "sketch-"+version), 0o700), os.WriteFile(filepath.Join(dir, "sketch-"+version, program), []byte(version), 0o700))
@@ -246,7 +311,7 @@ func TestAServerFromARepository(t *testing.T) {
 			t.Fatal(err)
 		}
 		files["/"+version] = file
-		lock := fmt.Sprintf("checksum = \"sha256:%x\"\nurl = \"https://127.0.0.1/a-page\"\nurl_api = \"%s/%s\"\n", sha256.Sum256(file), gitHub.URL, version)
+		lock := fmt.Sprintf("checksum = \"sha256:%x\"\nurl = \"https://127.0.0.1/a-page\"\nurl_api = \"%s/%s\"\n", sha256.Sum256(file), at, version)
 		if err := os.WriteFile(filepath.Join(main.dir, system+".lock"), []byte(lock), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -262,41 +327,69 @@ func TestAServerFromARepository(t *testing.T) {
 	}
 	has := func(version string) {
 		t.Helper()
-		here, err := main.Unpacked(t.Context(), "customer/sketch", nil, nil)
-		there, thereErr := helper.Unpacked(t.Context(), "customer/sketch", main.Release, fetch)
+		here, err := main.Unpacked(t.Context(), from, key, nil, nil)
+		there, thereErr := helper.Unpacked(t.Context(), from, "", func(ctx context.Context, from, system string) (string, error) {
+			return main.Release(ctx, from, key, system)
+		}, fetch)
 		for _, path := range []string{here, there} {
 			if text, readErr := os.ReadFile(path); string(text) != version || filepath.Base(path) != program {
 				t.Errorf("%s is %q instead of %s: %v", path, text, version, errors.Join(err, thereErr, readErr))
 			}
 		}
 	}
-	publish("one")
+	publish(host, "one")
 	has("one")
-	publish("two")
+	publish(host, "two")
 	has("one")
-	later := func(tools *Tools) {
-		for key, one := range tools.assets {
-			one.Found = time.Now().Add(-lookAgain)
-			tools.assets[key] = one
+	later := func(tools *Tools, after time.Duration) {
+		for name, one := range tools.assets {
+			one.Found, one.Read = one.Found.Add(-after), one.Read.Add(-after)
+			tools.assets[name] = one
 		}
 	}
-	later(main)
+	// Without a digest from the host, a look downloads the file unless it has the
+	// notes of the last one, which count for a day.
+	notes := func() bool { return strings.Contains(main.assets[from+" "+system].Notes, "# --bump") }
+	later(main, lookAgain)
 	has("two")
+	if hosts[name].digests == notes() {
+		t.Errorf("the notes of the last look are used for %s: %t", name, hosts[name].digests)
+	}
+	later(main, lookAtTag)
+	if has("two"); notes() {
+		t.Error("the notes of the last look are used after a day")
+	}
+	publish(elsewhere, "three") // where the key may not go
+	later(main, lookAgain)
+	has("three")
 	again, err := Open(t.Context(), main.dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	later(again)
-	if here, err := again.Unpacked(t.Context(), "customer/sketch", nil, nil); err != nil || !strings.Contains(here, "sketch-two") { // it has no sign-in now, like without a network
+	// The same release is there twice when they give it a tag. The key opens it.
+	pinned := asset{URL: host + "/two", Sum: fmt.Sprintf("%x", sha256.Sum256(files["/two"])), Found: time.Now()}
+	for i := range 20 {
+		again.assets[fmt.Sprintf("%s@v%d %s", from, i, system)] = pinned
+		again.keys[fmt.Sprintf("%s@v%d", from, i)] = "one that ran out"
+	}
+	if sum, err := again.Release(t.Context(), from+"@v7", key, system); err != nil {
+		t.Error(err)
+	} else if name != "github" {
+		if err := again.fetch(t.Context(), sum, filepath.Join(t.TempDir(), "file")); err != nil {
+			t.Error("a key isn't used:", err)
+		}
+	}
+	later(again, lookAgain)
+	if here, err := again.Unpacked(t.Context(), from, "", nil, nil); err != nil || !strings.Contains(here, "sketch-three") { // it has no sign-in now, like without a network
 		t.Errorf("after a restart it is %q, %v", here, err)
 	}
-	if kept, _ := filepath.Glob(filepath.Join(main.dir, "releases", "*", "*", "*", program)); len(kept) != 1 || !strings.Contains(kept[0], "sketch-two") {
+	if kept, _ := filepath.Glob(filepath.Join(main.dir, "releases", "*", "*", "*", program)); len(kept) != 1 || !strings.Contains(kept[0], "sketch-three") {
 		t.Errorf("after a restart there is %q", kept)
 	}
-	if _, err := main.Release(t.Context(), "customer/sketch", "other-system"); err == nil {
+	if _, err := main.Release(t.Context(), from, key, "other-system"); err == nil {
 		t.Error("there is a file for a system without one")
 	}
-	if _, err := main.Release(t.Context(), "customer/other", system); err == nil || !strings.Contains(err.Error(), "Settings > MCP servers") {
-		t.Errorf("a repository that GitHub doesn't show: %v", err)
+	if _, err := main.Release(t.Context(), name+":customer/other", key, system); err == nil || !strings.Contains(err.Error(), "Settings > MCP servers") {
+		t.Errorf("a repository that the host doesn't show: %v", err)
 	}
 }
