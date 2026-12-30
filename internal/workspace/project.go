@@ -6,10 +6,45 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
+	"strings"
 )
 
-func (m *Manager) Create(ctx context.Context, folder string) (project Project, err error) {
+var slugPattern = regexp.MustCompile(`[^a-z0-9]+`)
+
+// FreeFolder is a folder that isn't there yet, in the operator's projects folder and
+// named after a project.
+func FreeFolder(projects, name string) (string, error) {
+	if err := os.MkdirAll(projects, 0700); err != nil {
+		return "", err
+	}
+	slug := strings.Trim(slugPattern.ReplaceAllString(strings.ToLower(name), "-"), "-")
+	if slug == "" {
+		slug = "project"
+	}
+	if len(slug) > 48 {
+		slug = strings.TrimRight(slug[:48], "-")
+	}
+	folder := filepath.Join(projects, slug)
+	for n := 2; ; n++ {
+		if _, err := os.Lstat(folder); err != nil {
+			return folder, nil
+		}
+		folder = filepath.Join(projects, fmt.Sprintf("%s-%d", slug, n))
+	}
+}
+
+// Create makes a new folder with an empty repository, attached to the app.
+func (m *Manager) Create(ctx context.Context, folder string) (Project, error) {
+	project, err := m.create(ctx, folder, "Initialize Slop Machine project", nil)
+	project.AppCreated = true
+	return project, err
+}
+
+// create makes a new folder with a repository, attached to the app, whose first commit has
+// what fill puts there, or nothing without one.
+func (m *Manager) create(ctx context.Context, folder, title string, fill func(folder string) error) (project Project, err error) {
 	if !filepath.IsAbs(folder) || filepath.Dir(folder) == filepath.Clean(folder) {
 		return Project{}, ErrUnsafe
 	}
@@ -33,12 +68,18 @@ func (m *Manager) Create(ctx context.Context, folder string) (project Project, e
 	if _, err := m.line(ctx, folder, "init", "--initial-branch=main", "--template="); err != nil {
 		return Project{}, err
 	}
-	if _, err := m.line(ctx, folder, "commit", "--no-verify", "--allow-empty", "-m", "Initialize Slop Machine project"); err != nil {
+	if fill != nil {
+		if err := fill(folder); err != nil {
+			return Project{}, err
+		}
+		if _, err := m.line(ctx, folder, "add", "--all", "--force"); err != nil {
+			return Project{}, err
+		}
+	}
+	if _, err := m.line(ctx, folder, "commit", "--no-verify", "--allow-empty", "-m", title); err != nil {
 		return Project{}, err
 	}
-	project, err = m.Attach(ctx, folder, "work")
-	project.AppCreated = true
-	return project, err
+	return m.Attach(ctx, folder, "work")
 }
 
 // Attach takes a folder into the app: its checked-out branch, that branch's

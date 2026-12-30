@@ -24,8 +24,10 @@ type Release struct {
 	Folder  string `json:"folder,omitempty"` // the project's folder it is of
 }
 
-func (q *QuestionCard) publishes() bool {
-	return q.Permission != nil && q.Permission.Kind == publishVersion
+// aside reports a card whose yes the app acts on beside the project's work: with what is
+// finished. New work leaves it, and a press on it is no message.
+func (q *QuestionCard) aside() bool {
+	return q.Permission != nil && (q.Permission.Kind == publishVersion || q.Permission.Kind == toolProject)
 }
 
 // AskToPublish puts the card in the project's chat, in the place of an open one for the
@@ -38,7 +40,7 @@ func (s *Store) AskToPublish(ctx context.Context, projectID, where, notes string
 		}
 		open, err := openQuestions(ctx, tx, channel.ID)
 		for _, old := range open {
-			if old.Card.publishes() && old.Card.Permission.Folder == what.Folder {
+			if asked := old.Card.Permission; asked != nil && asked.Kind == publishVersion && asked.Folder == what.Folder {
 				old.Card.Answered = replacedCard
 				err = errors.Join(err, saveResolvedQuestion(ctx, tx, old))
 			}
@@ -59,8 +61,14 @@ func (s *Store) AskToPublish(ctx context.Context, projectID, where, notes string
 // Publishing are the cards that the operator said yes to, as long as the chat doesn't say
 // how it went.
 func (s *Store) Publishing(ctx context.Context) ([]Message, error) {
-	return queryMessages(ctx, s.db, `WHERE m.kind='question' AND json_extract(CAST(m.card AS TEXT),'$.permission.kind')=? AND json_extract(CAST(m.card AS TEXT),'$.permissionGranted')
-AND NOT EXISTS(SELECT 1 FROM messages said WHERE said.author_id='app' AND said.channel_id=m.channel_id AND said.client_id=?||m.id) ORDER BY m.seq`, publishVersion, publishedNote)
+	return allowedCards(ctx, s.db, publishVersion, publishedNote)
+}
+
+// allowedCards are those of a kind that the operator said yes to, without the message that
+// says how it went, whose ID begins with note.
+func allowedCards(ctx context.Context, q querier, kind, note string) ([]Message, error) {
+	return queryMessages(ctx, q, `WHERE m.kind='question' AND json_extract(CAST(m.card AS TEXT),'$.permission.kind')=? AND json_extract(CAST(m.card AS TEXT),'$.permissionGranted')
+AND NOT EXISTS(SELECT 1 FROM messages said WHERE said.author_id='app' AND said.channel_id=m.channel_id AND said.client_id=?||m.id) ORDER BY m.seq`, kind, note)
 }
 
 // Published says in the chat how it went, for the Lead to act on.

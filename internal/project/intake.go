@@ -8,8 +8,6 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -231,10 +229,10 @@ func (e *Engine) forwardIntake(ctx context.Context, message store.Message, n int
 	return err
 }
 
-// openProject makes the project and its chat at once, in a new folder or in
-// the folders the customer named. Its first state is saved with it, so the
-// Lead goes on from there also after a restart. With more, the message opens
-// another project after this one.
+// openProject makes the project and its chat at once, in a new folder, in the
+// folders the customer named or in the one with the copy of a tool. Its first
+// state is saved with it, so the Lead goes on from there also after a restart.
+// With more, the message opens another project after this one.
 func (e *Engine) openProject(ctx context.Context, message store.Message, out destination, more bool, request string, files []store.Attachment, repos []workspace.Project) error {
 	setActor(ctx, "Shop", "is setting up the project")
 	if len(repos) == 0 || repos[0].CommonDir == "" {
@@ -242,8 +240,11 @@ func (e *Engine) openProject(ctx context.Context, message store.Message, out des
 		if len(repos) != 0 {
 			folder = repos[0].Folder
 		} else {
-			var err error
-			if folder, err = e.freeFolder(ctx, *out.Name); err != nil {
+			settings, err := e.cfg.Store.Settings(ctx)
+			if err != nil {
+				return err
+			}
+			if folder, err = workspace.FreeFolder(settings.ProjectsDir, *out.Name); err != nil {
 				return err
 			}
 		}
@@ -269,8 +270,8 @@ func (e *Engine) openProject(ctx context.Context, message store.Message, out des
 		}
 	}
 	for i, repo := range repos {
-		if repo.AppCreated {
-			continue
+		if repo.AttachmentID != "" {
+			continue // the app has just made it
 		}
 		if err := e.cfg.AdmitWork(repo.Folder); err != nil {
 			return err
@@ -301,32 +302,9 @@ func (e *Engine) openProject(ctx context.Context, message store.Message, out des
 	return nil
 }
 
-var slugPattern = regexp.MustCompile(`[^a-z0-9]+`)
-
-// freeFolder is a new folder in the operator's projects folder, named after
-// the project.
-func (e *Engine) freeFolder(ctx context.Context, name string) (string, error) {
-	settings, err := e.cfg.Store.Settings(ctx)
-	if err != nil {
-		return "", err
-	}
-	if err := os.MkdirAll(settings.ProjectsDir, 0700); err != nil {
-		return "", err
-	}
-	slug := strings.Trim(slugPattern.ReplaceAllString(strings.ToLower(name), "-"), "-")
-	if slug == "" {
-		slug = "project"
-	}
-	if len(slug) > 48 {
-		slug = strings.TrimRight(slug[:48], "-")
-	}
-	folder := filepath.Join(settings.ProjectsDir, slug)
-	for n := 2; ; n++ {
-		if _, err := os.Lstat(folder); err != nil {
-			return folder, nil
-		}
-		folder = filepath.Join(settings.ProjectsDir, fmt.Sprintf("%s-%d", slug, n))
-	}
+// OpenTool makes a project of a tool that the app has copied out of another one.
+func (e *Engine) OpenTool(ctx context.Context, card store.Message, request string, copied workspace.Project) error {
+	return e.openProject(ctx, card, destination{Name: &card.Card.Permission.NewProject.Title}, false, request, nil, []workspace.Project{copied})
 }
 
 func operatorFolder(text string) (string, error) {

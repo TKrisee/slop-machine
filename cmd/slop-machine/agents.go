@@ -22,6 +22,7 @@ import (
 	"github.com/TKrisee/slop-machine/internal/runner"
 	"github.com/TKrisee/slop-machine/internal/server"
 	"github.com/TKrisee/slop-machine/internal/skills"
+	"github.com/TKrisee/slop-machine/internal/toolproject"
 	"github.com/TKrisee/slop-machine/internal/tools"
 	"github.com/TKrisee/slop-machine/internal/update"
 	"github.com/TKrisee/slop-machine/internal/workspace"
@@ -120,7 +121,7 @@ func openAgentRuns(ctx context.Context, providers *providerRuntime, platformRunt
 	engine := project.New(project.Config{
 		Config: here, Computers: computers,
 		PullRequests: binding.pulls, ProgramsWriting: platform.ProgramsWriting, ProjectsDir: projects, CostUsage: providers.usageView,
-		WorkActivity: platformRuntime.WorkActivity, AdmitWork: admitWork, Gate: gate, Release: release.New(database, workspaces, binding.pulls),
+		WorkActivity: platformRuntime.WorkActivity, AdmitWork: admitWork, Gate: gate, Release: release.New(database, workspaces, binding.pulls), ToolProjects: toolproject.New(database, workspaces, admitWork),
 	})
 	keepProviders = true
 	app := backup.App{Version: server.Version, Store: database, Workspaces: workspaces, Data: dataDirectory, Install: programs.Install}

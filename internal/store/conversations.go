@@ -34,10 +34,10 @@ func (s *Store) ProjectChannel(ctx context.Context, id string) (channel string, 
 	return channel, recordError(err)
 }
 
-// CreateProject saves a project with its chat. A messageID is the Shop
-// request it is for: that request is handled in the same write, unless it
-// opens more, so a restart finds the project with its first state, or the
-// request still waiting.
+// CreateProject saves a project with its chat. A messageID is what it is for: a
+// Shop request, which is handled in the same write, unless it opens more, so a
+// restart finds the project with its first state, or the request still
+// waiting. Or the card of a tool in another project (openedTool).
 func (s *Store) CreateProject(ctx context.Context, messageID string, input ProjectInput) (Project, Channel, error) {
 	name := strings.TrimSpace(input.Name)
 	if name == "" || !filepath.IsAbs(input.Folder) {
@@ -53,13 +53,14 @@ func (s *Store) CreateProject(ctx context.Context, messageID string, input Proje
 	channel := Channel{
 		ID: "channel-" + rand.Text(), Kind: "project", ProjectID: project.ID, Title: project.Name,
 	}
-	err := s.write(ctx, func(tx *sql.Tx) error {
+	err := s.write(ctx, func(tx *sql.Tx) (err error) {
+		asked := Message{ChannelID: ShopID}
 		if messageID != "" {
-			if _, err := queryMessage(ctx, tx, "WHERE m.id=? AND m.channel_id=?", messageID, ShopID); err != nil {
+			if asked, err = queryMessage(ctx, tx, "WHERE m.id=?", messageID); err != nil {
 				return err
 			}
 		}
-		if messageID != "" && !input.More {
+		if messageID != "" && asked.ChannelID == ShopID && !input.More {
 			if marked, err := markInput(ctx, tx, messageID); err != nil {
 				return err
 			} else if !marked {
@@ -76,7 +77,6 @@ INSERT INTO projects(id,name,initials,color,folder,status,status_text) VALUES(?,
 			channel.ID, channel.Kind, channel.ProjectID, channel.Title); err != nil {
 			return err
 		}
-		var err error
 		if project, channel, err = lookupProjectChannel(ctx, tx, project.ID); err != nil {
 			return err
 		}
@@ -102,6 +102,9 @@ INSERT INTO projects(id,name,initials,color,folder,status,status_text) VALUES(?,
 		}
 		if err := writeMember(ctx, tx, channel.ID, idleLead(project.ID)); err != nil || messageID == "" {
 			return err
+		}
+		if asked.ChannelID != ShopID {
+			return openedTool(ctx, tx, asked, project, channel)
 		}
 		_, err = insertMessage(ctx, tx, Message{
 			ChannelID: ShopID, Kind: "app", Author: appAuthor, ProjectChannelID: channel.ID,

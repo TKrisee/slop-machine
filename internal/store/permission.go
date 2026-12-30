@@ -31,6 +31,7 @@ type PermissionRequest struct {
 	Programs       string `json:"programs,omitempty"` // names, with spaces between
 	Folders        string `json:"folders,omitempty"`  // names, a line for each
 	Release               // which the yes publishes
+	NewProject     *Tool  `json:"newProject,omitempty"` // which the yes makes
 	// The call that an agent waits to make: the tool, what its server says of
 	// it, and the arguments, a line for each.
 	Tool      string `json:"tool,omitempty"`

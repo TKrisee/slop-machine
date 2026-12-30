@@ -170,12 +170,18 @@ AND m.created_at>max(?,(SELECT coalesce(max(created_at),'') FROM messages WHERE 
 // connect does what the operator allowed on a card.
 func connect(ctx context.Context, tx *sql.Tx, card Message) error {
 	message, err := queryMessage(ctx, tx, "WHERE m.id=?", card.ReplyTo.MessageID)
-	settings, settingsErr := readSettings(ctx, tx)
-	if err := errors.Join(err, settingsErr); err != nil {
+	if err != nil {
 		return err
 	}
-	pair := [2]string{projectOf(message.Author.ID), projectOf(message.TargetMemberID)}
-	if err := setConnected(ctx, tx, &settings, append(settings.ConnectedProjects, pair)); err != nil {
+	return connectPair(ctx, tx, projectOf(message.Author.ID), projectOf(message.TargetMemberID))
+}
+
+func connectPair(ctx context.Context, tx *sql.Tx, one, other string) error {
+	settings, err := readSettings(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if err := setConnected(ctx, tx, &settings, append(settings.ConnectedProjects, [2]string{one, other})); err != nil {
 		return err
 	}
 	return errors.Join(writeSettings(ctx, tx, settings), addEvent(ctx, tx, ShopID, "settings.updated", settings))
