@@ -42,6 +42,7 @@ use)
 bin-paths) echo "$PWD/installs/$(cat used)" ;;
 lock) while read -r line; do test "$line" != '"github:customer/sketch" = "latest"' || asked=1; done < mise.toml
 	test "$asked$MISE_GITHUB_TOKEN" = 1theirs || { echo "HTTP status 404" >&2; exit 1; }
+	test "$MISE_PROVENANCE_API_FAILURES_FATAL" = 0 || { echo "attestation API query failed: 403" >&2; exit 1; }
 	while read -r line; do echo "$line"; done < "$MISE_DATA_DIR/$3.lock" > mise.lock ;;
 esac
 `

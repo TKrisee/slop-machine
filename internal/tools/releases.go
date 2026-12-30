@@ -110,7 +110,9 @@ func (t *Tools) look(ctx context.Context, from, system string) (asset, error) {
 	}
 	// mise's own list of versions on the web would learn the names of private
 	// repositories. A new release counts at once, not after a day as elsewhere.
-	_, err = t.runIn(ctx, temp, temp, []string{"MISE_TRUSTED_CONFIG_PATHS=" + temp, "MISE_STATE_DIR=" + temp, "MISE_USE_VERSIONS_HOST=0", "MISE_MINIMUM_RELEASE_AGE=0s", "MISE_GITHUB_TOKEN=" + token},
+	// GitHub doesn't show the app's sign-in where the files of a private
+	// repository were built, and that must not stop it: their checksums count.
+	_, err = t.runIn(ctx, temp, temp, []string{"MISE_TRUSTED_CONFIG_PATHS=" + temp, "MISE_STATE_DIR=" + temp, "MISE_USE_VERSIONS_HOST=0", "MISE_MINIMUM_RELEASE_AGE=0s", "MISE_PROVENANCE_API_FAILURES_FATAL=0", "MISE_GITHUB_TOKEN=" + token},
 		"lock", "--platform", system)
 	switch {
 	case err != nil && strings.Contains(err.Error(), "404"):
