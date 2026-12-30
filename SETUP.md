@@ -6,7 +6,7 @@ The user may not be a programmer. Tell them in plain words what you are about to
 
 ## 1. See what is there
 
-Read **Requirements** in [docs/install.md](docs/install.md), and **On Linux** on a Linux computer. It has the versions this app needs. Skip Git LFS and `gh` unless the user needs them. In WSL, set everything up in Windows itself. Then check:
+Read **Requirements** in [docs/install.md](docs/install.md), and **On Linux** on a Linux computer. It has the versions this app needs. Skip Git LFS unless the user needs it. In WSL, set everything up in Windows itself. Then check:
 
 - The system: a Mac with an Apple chip, Windows on Intel or AMD, or Linux on Intel, AMD or ARM. There is no download for others: say so and stop.
 - On Linux, whether there is a desktop: `ls /usr/share/xsessions /usr/share/wayland-sessions`. If neither folder has anything in it, such as on a server or a small Raspberry Pi, read [Linux without a desktop](#linux-without-a-desktop) first. You may be on that computer, or work on it over SSH from another one of the user's.

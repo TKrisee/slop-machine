@@ -22,8 +22,12 @@ import (
 // remotes use it).
 type noGitHub struct{ t *testing.T }
 
-func (g noGitHub) Ensure(context.Context, githubpr.Request) (githubpr.PullRequest, error) {
-	g.t.Error("GitHub Ensure called")
+func (g noGitHub) Find(context.Context, githubpr.Repository, string, string) (githubpr.PullRequest, error) {
+	g.t.Error("GitHub Find called")
+	return githubpr.PullRequest{}, githubpr.ErrRefused
+}
+func (g noGitHub) Open(context.Context, githubpr.Request) (githubpr.PullRequest, error) {
+	g.t.Error("GitHub Open called")
 	return githubpr.PullRequest{}, githubpr.ErrRefused
 }
 func (g noGitHub) Checks(context.Context, githubpr.Repository, string) (githubpr.Checks, error) {
@@ -198,29 +202,111 @@ func sshRemote(t *testing.T, root, folder, path string) {
 	gittest.Git(t, folder, "config", "ssh.variant", "simple")
 }
 
-// Without GitHub the finished work goes online on the app's branch, and the
-// customer merges it there. Their folder gets it with the milestone.
-func TestPushingToAnyGitHostNeedsNoGitHub(t *testing.T) {
+// appBranch is the app's own branch online, "" when there is none.
+func (p *onlineProject) appBranch(t *testing.T) string {
+	t.Helper()
+	return gittest.Git(t, p.online, "for-each-ref", "--format=%(refname:short)", "refs/heads/slop-machine")
+}
+
+func (p *onlineProject) look(t *testing.T) {
+	t.Helper()
+	p.engine.publish(t.Context(), p.state, func(step func() error) error { return step() })
+}
+
+// Git alone brings the finished work into main on any host, with nothing left
+// beside it, also when somebody else is faster.
+func TestFinishedWorkGoesIntoMainOnAnyGitHost(t *testing.T) {
+	t.Parallel()
+	p := newOnlineProject(t, "ssh://git@gitlab.example/team/app.git")
+	p.engine.cfg.PullRequests = noGitHub{t}
+	p.run(t)
+	if gittest.Git(t, p.online, "rev-parse", "main") != gittest.Git(t, p.folder, "rev-parse", "HEAD") || p.appBranch(t) != "" {
+		t.Fatalf("online are\n%s", gittest.Git(t, p.online, "for-each-ref"))
+	}
+	clone := t.TempDir()
+	gittest.Git(t, clone, "clone", "--quiet", "--template=", p.online, ".")
+	gittest.Commit(t, clone, gittest.Files{"theirs.txt": "theirs\n"})
+	gittest.Hook(t, p.folder, "pre-push", `[ -e "`+filepath.ToSlash(clone)+`/pushed" ] && exit
+touch "`+filepath.ToSlash(clone)+`/pushed"
+unset GIT_DIR GIT_PREFIX
+git -C "`+filepath.ToSlash(clone)+`" push --quiet origin HEAD:main`)
+	p.next(t)
+	p.run(t)
+	expectDelivered(t, p.folder, "m1.txt", "m2.txt")
+	if files := gittest.Git(t, p.online, "ls-tree", "--name-only", "main"); files != "README.md\nm1.txt\nm2.txt\ntheirs.txt" || p.appBranch(t) != "" {
+		t.Fatalf("main holds %q beside %q:\n%s", files, p.appBranch(t), p.chat(t))
+	}
+	if chat := p.chat(t); strings.Count(chat, "merged into main online") != 2 || strings.Contains(chat, "pull request") || strings.Contains(chat, "may not") {
+		t.Fatalf("the chat says:\n%s", chat)
+	}
+}
+
+// Where main is protected, the work waits beside it on one branch, and the
+// customer reads once what they can do. The app goes on trying.
+func TestWorkWaitsBesideAProtectedMain(t *testing.T) {
 	t.Parallel()
 	p := newOnlineProject(t, "ssh://git@gitlab.example/team/app.git")
 	before := gittest.Git(t, p.online, "rev-parse", "main")
+	gittest.Hook(t, p.online, "update", `[ "$1" != refs/heads/main ] || { echo "GitLab: $3 may not go into a protected branch." >&2; exit 1; }`)
 	p.run(t)
-	branch := strings.TrimSpace(gittest.Git(t, p.online, "branch", "--list", "--format=%(refname:short)", "slop-machine/milestone-1-*"))
+	branch := p.appBranch(t)
 	first := gittest.Git(t, p.online, "rev-parse", branch)
-	if gittest.Git(t, p.folder, "rev-parse", "HEAD") != first {
+	if first != gittest.Git(t, p.folder, "rev-parse", "HEAD") {
 		t.Fatal("the folder doesn't have the commit that is online")
 	}
-	if chat := p.chat(t); !strings.Contains(chat, "on the branch "+branch) || strings.Contains(chat, "pull request") || strings.Contains(chat, "merged into") {
-		t.Fatalf("the chat doesn't say where the work is online:\n%s", chat)
+	integrateFiles(t, p.engine.cfg.Workspaces, p.state.Repository, gittest.Files{"newer.txt": "newer\n"})
+	p.look(t)
+	waits := "they wait there on the branch " + branch
+	if said := p.said(t, waits); len(said) != 1 || said[0].TargetMemberID != "" || !strings.Contains(said[0].Detail, "may not go into a protected branch") {
+		t.Fatalf("said %+v", said)
+	}
+	if text, _ := p.engine.leadChat(t.Context(), p.state, nil); !strings.Contains(text, waits) {
+		t.Fatalf("the Lead reads: %s", text)
 	}
 	p.next(t)
 	p.run(t)
 	expectDelivered(t, p.folder, "m1.txt", "m2.txt")
-	if gittest.Git(t, p.online, "rev-parse", branch+"^") != first || gittest.Git(t, p.online, "for-each-ref", "--format=%(refname:short)", "refs/heads/slop-machine") != branch {
-		t.Fatal("the second milestone doesn't go on where the first one waits for the customer")
+	if p.appBranch(t) != branch || gittest.Git(t, p.online, "rev-parse", branch+"~2") != first || gittest.Git(t, p.online, "rev-parse", "main") != before {
+		t.Fatal("the second milestone doesn't go on where the first one waits")
 	}
-	if gittest.Git(t, p.online, "rev-parse", "main") != before {
-		t.Fatal("the app moved main itself")
+	gittest.Hook(t, p.online, "update", "")
+	// The customer merges it there, as the chat says, and more is finished.
+	clone := t.TempDir()
+	gittest.Git(t, clone, "clone", "--quiet", "--template=", p.online, ".")
+	gittest.Git(t, clone, "merge", "--quiet", "--no-ff", "-m", "Merge the app's branch", "origin/"+branch)
+	gittest.Git(t, clone, "push", "--quiet", "origin", "HEAD")
+	integrateFiles(t, p.engine.cfg.Workspaces, p.state.Repository, gittest.Files{"newest.txt": "newest\n"})
+	p.look(t)
+	if gittest.Git(t, p.online, "ls-tree", "--name-only", "main", "newest.txt") == "" || p.state.BranchMode.Left {
+		t.Fatalf("the work still waits:\n%s", p.chat(t))
+	}
+}
+
+// Pull requests are an extra on GitHub: without them Git alone merges there
+// too, and the customer reads once how to have them.
+func TestWithoutPullRequestsGitAloneMergesOnGitHub(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		refuse error
+		text   string
+	}{
+		"no sign-in": {githubpr.ErrSignedOut, "sign in to GitHub"},
+		"no access":  {githubpr.ErrNotAllowed, "press Choose repos"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			p := newOnlineProject(t, onGitHub)
+			p.github.refuse = tc.refuse
+			p.run(t)
+			p.next(t)
+			p.run(t)
+			if files := gittest.Git(t, p.online, "ls-tree", "--name-only", "main"); files != "README.md\nm1.txt\nm2.txt" || p.appBranch(t) != "" || len(p.github.opened) != 0 {
+				t.Fatalf("main holds %q beside %q:\n%s", files, p.appBranch(t), p.chat(t))
+			}
+			if said := p.said(t, tc.text); len(said) != 1 {
+				t.Fatalf("said %+v", said)
+			}
+		})
 	}
 }
 

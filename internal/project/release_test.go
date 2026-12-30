@@ -156,11 +156,11 @@ func TestTheLeadHearsWhyAVersionDidNotGoOut(t *testing.T) {
 func TestAVersionGoesToAnyGitHost(t *testing.T) {
 	t.Parallel()
 	p := newReleasing(t, "ssh://git@gitlab.example/team/app.git")
-	if said := p.publish(t, "v1.0.0", "- New.", ""); !strings.Contains(said, "finished work is still missing online") || !strings.Contains(said, "- Write p-one") {
-		t.Fatalf("work that nobody has merged yet: %s", said)
+	integrateFiles(t, p.engine.cfg.Workspaces, p.state.Repository, gittest.Files{"newer.txt": "newer\n"})
+	if said := p.publish(t, "v1.0.0", "- New.", ""); !strings.Contains(said, "finished work is still missing online") {
+		t.Fatalf("work that isn't in main yet: %s", said)
 	}
-	branch := gittest.Git(t, p.online, "for-each-ref", "--format=%(refname)", "refs/heads/slop-machine")
-	gittest.Git(t, p.online, "update-ref", "refs/heads/main", branch)
+	p.look(t)
 	p.publish(t, "v1.0.0", "- New.", "")
 	p.publish(t, "v1.0.0", "- Newer.", p.state.Members[0].Name) // one card for one folder
 	p.press(t, "allow_permission")

@@ -57,24 +57,32 @@ Git ignores `Finished`, so nothing in it is committed or uploaded. Slop Machine 
 
 Pushing is off by default. Turn on **Settings** > **General** > **Upload finished work** for every project, or set a project to **Default**, **Allowed** or **Not allowed** in its settings.
 
-When pushing is allowed and your checked-out branch follows a branch on a remote (its upstream, such as `main` on GitHub), your upstream gets each task as soon as it is finished, and your project folder gets the whole milestone:
+When pushing is allowed and your checked-out branch follows a branch on a remote (its upstream, such as `main` on GitHub or GitLab), your upstream gets each task as soon as it is finished, and your project folder gets the whole milestone:
 
-- **A task is finished.** It has passed its check and the Reviewer has tried it. Slop Machine pushes it to its own branch, `slop-machine/milestone-1-1a2b3c`, and on GitHub opens a pull request and merges it at once. Tasks that finish meanwhile go into the next pull request together. So your upstream can hold half of a milestone. When a pull request isn't merged yet at the end of its milestone, such as while a check fails, the milestone is delivered all the same, and the next one's tasks go into that pull request too. The delivery in the chat says why, with a link to the pull request, until it is merged.
+- **A task is finished.** It has passed its check and the Reviewer has tried it. Slop Machine puts it into your upstream at once, with Git alone, so any host works. On GitHub it can do that [through pull requests](#pull-requests-on-github). Your upstream can hold half of a milestone. When something still keeps finished tasks from getting there at the end of a milestone, the milestone is delivered all the same, and the next one's tasks go there together with them. The delivery in the chat says why until they are in.
 - **A milestone is finished.** The lead has reviewed all of it together. The same commits then go into your project folder, joined with commits you made there yourself.
 - **In between.** When finished tasks, or changes others made online, aren't in your folder yet, **Now** in the project's sidebar says how many, and **Update my folder** brings them in. Files that you changed and didn't save in Git are listed first and put aside for the update only when you say so. They come back after it. When a program has the project open, such as an editor, it is named first too, so that you can save your work there. A finished milestone doesn't wait for that: its message names the program and says what to do when it asks about changed files. Slop Machine only sees programs that keep a file of the project open, as most big editors do, and none on Windows.
-- **Others change the upstream.** Their commits join the agents' work, and an agent brings conflicts together. The lead is told and looks at what it means for the plan. What others add to the tasks' own branch joins too, such as the commit of a GitHub job that formats the code. Slop Machine then uploads the work once more, because GitHub runs no checks for such a commit.
+- **Others change the upstream.** Their commits join the agents' work, and an agent brings conflicts together. The lead is told and looks at what it means for the plan.
 
 When a release tool such as release-please or semantic-release reads the titles of your commits or pull requests, or a linter checks them, the lead looks for that in your repository's workflows, settings and latest commits, and titles the work in that form: `feat: export bookings to Excel`. The version number, the changelog and the release stay with that tool. In a repository without such a form, tasks are titled as in the chat.
 
 The lead knows what is merged and what your folder has, also when you merge or pull yourself, because Slop Machine asks Git each time. Every merge, failed merge and update of your folder is in the project's chat. The **Details** of a merge say what changed in each task and what the Reviewer tried. When something fails, the chat says why once (a lost connection only when the next try fails too), and Slop Machine tries again when you come back to its page, and every ten minutes.
 
-- Pushing uses plain `git push` and your own Git setup. Slop Machine pushes only its own branches, only forward, and never overwrites or deletes a branch. The first milestone starts from the remote version of your branch, so your unpushed local commits stay out unless you chose **Commit them**. When you allow pushing later, after a milestone was delivered on your computer only, what that work was built on goes online with it, your own commits included.
+- Pushing uses plain `git push` and your own Git setup. Slop Machine pushes only to your upstream and to its own branches, only forward, and never overwrites or deletes a branch. The first milestone starts from the remote version of your branch, so your unpushed local commits stay out unless you chose **Commit them**. When you allow pushing later, after a milestone was delivered on your computer only, what that work was built on goes online with it, your own commits included.
 - Every folder of the project, and every changed submodule, needs a branch with an upstream. A submodule goes before the project that uses it.
-- With GitLab, Bitbucket or another host, finished tasks arrive on Slop Machine's branch and you merge it there.
-- On GitHub, Slop Machine waits for the checks. When one fails, or GitHub refuses the merge, the lead gets the reviews, comments and check results. It plans a fix, or says in the chat why the work waits and what you can do.
-- GitHub needs the [Slop Machine MCP GitHub App](https://github.com/apps/slop-machine-mcp). Install it for the repository with **Choose repos** and sign in under **Settings** > **MCP servers**. It needs read and write access to **Contents** and **Pull requests**, and read access to **Checks** and **Commit statuses**. Slop Machine runs `gh` with that sign-in's token, so your own `gh` login isn't used or changed.
+- Slop Machine doesn't wait for tests that run on the host, such as a GitLab pipeline. Only pull requests on GitHub wait for them.
+- When you may not push to your upstream, such as to a protected `main`, finished tasks wait on the host on Slop Machine's own branch, `slop-machine/milestone-1-1a2b3c`. The chat says so once. Merge that branch there, or allow your account to push to your upstream: Slop Machine tries it again every ten minutes.
 
 With pushing off, or no upstream, every milestone is delivered into your project folder only, as one commit. In a repository with a form for titles it is one for each task that changed files, unless you sign your commits or committed something yourself meanwhile: then it is one with all their titles.
+
+### Pull requests on GitHub
+
+Sign in to GitHub under **Settings** > **MCP servers**, and a project on GitHub gets a pull request for each finished task. Slop Machine waits for GitHub's checks and merges it once they pass. Tasks that finish meanwhile go into the next pull request together. One that isn't merged at the end of its milestone takes in the next one's tasks too.
+
+- When a check fails, or GitHub refuses the merge, the lead gets the reviews, comments and check results. It plans a fix, or says in the chat why the work waits and what you can do.
+- What others add to the pull request's branch joins the work, such as the commit of a GitHub job that formats the code. Slop Machine then uploads the work once more, because GitHub runs no checks for such a commit.
+- It needs the [Slop Machine MCP GitHub App](https://github.com/apps/slop-machine-mcp). Install it for the repository with **Choose repos**. It needs read and write access to **Contents** and **Pull requests**, and read access to **Checks** and **Commit statuses**.
+- Without the sign-in, or in a repository that you didn't choose, finished tasks go into your upstream with Git alone, as on any other host, and don't wait for GitHub's checks. The chat says so once.
 
 ## Publishing a version
 
@@ -82,9 +90,9 @@ When others should get what is finished, say "publish it" in the project's chat.
 
 Slop Machine then puts the version's Git tag, such as `v1.2.0`, with those lines on the finished work in your main branch online. It pushes nothing else, with your own Git setup, so it works with any Git host. What is merged after the card came goes into the next version. When your repository has a release process that starts with a new tag, such as a GitHub Actions or GitLab pipeline that packs the downloads, it runs by itself. When it has none and people should get a download, the lead has one added first.
 
-On GitHub, Slop Machine watches what runs for the version, and the chat says how it went, with a link. When something fails, the lead looks at why and plans the repair, which goes out as the next version. With another host the chat says that the version is online, and you see the rest there.
+On GitHub, when you are signed in for [pull requests](#pull-requests-on-github), Slop Machine watches what runs for the version, and the chat says how it went, with a link. When something fails, the lead looks at why and plans the repair, which goes out as the next version. With another host the chat says that the version is online, and you see the rest there.
 
-Publishing needs **Upload finished work**, and all finished work has to be in your main branch online first. Where you merge it yourself, do that and write to the lead. A version that is out is never replaced.
+Publishing needs **Upload finished work**, and all finished work has to be in your main branch online first. Where it [waits for you to merge it](#branches-pushing-and-pull-requests), do that and write to the lead. A version that is out is never replaced.
 
 ## Opening the app
 

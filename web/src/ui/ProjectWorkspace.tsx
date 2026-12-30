@@ -30,7 +30,7 @@ export function ProjectWorkspace({ engine, project, pushDefault }: { engine: Eng
     <AccessLevel key={project.id} access={project.access} save={saveAccess}
       low="Agents work in a sandbox with this project. When they need more, a card asks you. Windows has no such sandbox: there they can already start your programs and read your files." />
     <div class="setting"><div><h2>Upload finished work</h2>
-      <p>{project.pushAllowed ? 'Each finished task goes online if the project is hosted, for example on GitHub. There the app also merges it into the main branch. Your own commits that the work was built on go with it.' : 'Finished work stays on this computer. When you allow it, each finished task goes online, with your own commits that it was built on.'}</p></div>
+      <p>{project.pushAllowed ? 'Each finished task goes into the main branch online if the project is hosted, for example on GitHub or GitLab. Your own commits that the work was built on go with it.' : 'Finished work stays on this computer. When you allow it, each finished task goes online, with your own commits that it was built on.'}</p></div>
       <Select class="wide-select" label="Upload finished work" value={project.push} onChange={v => setPush(v as ProjectPush)}
         options={[{ value: 'inherit', label: `Default (${pushDefault ? 'allowed' : 'not allowed'})` }, { value: 'allowed', label: 'Allowed' }, { value: 'denied', label: 'Not allowed' }]} /></div>
     <div class="setting"><div><h2>Worker copies start with</h2>

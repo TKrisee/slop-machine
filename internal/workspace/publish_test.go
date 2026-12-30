@@ -89,6 +89,29 @@ func TestPushNeverReplacesOthersCommits(t *testing.T) {
 	}
 }
 
+// Git alone brings the work into main. Somebody who was faster only means to
+// look again, and what the host refuses comes with its words.
+func TestMergeMovesMainOnlyForward(t *testing.T) {
+	t.Parallel()
+	m, p, remotes := onlineProject(t)
+	main := func() string { return gittest.Git(t, remotes[""], "rev-parse", "main") }
+	tip := integratePart(t, m, p, gittest.Files{"scene.txt": "scene\n"})
+	before := publications(t, m, p, tip)[0]
+	other := addOnline(t, remotes[""], gittest.Files{"other.txt": "other\n"})
+	if err := m.Merge(t.Context(), before); !errors.Is(err, ErrOvertaken) || main() != other {
+		t.Fatalf("somebody else was faster: %v", err)
+	}
+	now := publications(t, m, p, tip)[0]
+	gittest.Hook(t, remotes[""], "update", "echo This branch is protected. >&2; exit 1")
+	if err := m.Merge(t.Context(), now); err == nil || errors.Is(err, ErrOvertaken) || !strings.Contains(err.Error(), "This branch is protected.") || main() != other {
+		t.Fatalf("protected: %v", err)
+	}
+	gittest.Hook(t, remotes[""], "update", "")
+	if err := m.Merge(t.Context(), now); err != nil || gittest.Git(t, remotes[""], "ls-tree", "--name-only", "main") != "other.txt\nscene.txt" {
+		t.Fatalf("main holds %q: %v", gittest.Git(t, remotes[""], "ls-tree", "--name-only", "main"), err)
+	}
+}
+
 // What others put online joins the work: nothing to do when it has it, their
 // commit when it has all of the work, otherwise a merge with both histories.
 // A conflict becomes a merge once it is resolved.
@@ -190,26 +213,12 @@ func TestDeliverAsIsKeepsTheCommits(t *testing.T) {
 }
 
 // Only github.com remotes carry owner and repo for pull requests.
-func TestOnlyGitHubRemotesGetPullRequests(t *testing.T) {
-	t.Parallel()
-	for _, raw := range []string{"git@github.com:octo/app.git", "ssh://git@github.com/octo/app.git", "ssh://git@github.com:22/octo/app", "https://github.com/octo/app.git"} {
-		if owner, repo := githubRepository(raw); owner != "octo" || repo != "app" {
-			t.Fatalf("%s: %q %q", raw, owner, repo)
-		}
-	}
-	for _, raw := range []string{"../remote.git", "/srv/app.git", "git@example.com:octo/app.git", "file:///srv/app.git"} {
-		if owner, repo := githubRepository(raw); owner != "" || repo != "" {
-			t.Fatalf("%s: GitHub repository %q %q", raw, owner, repo)
-		}
-	}
-}
-
 // A card names the remote as people write it, without the sign-in that can be in it.
 func TestARemotesAddressHasNoSignIn(t *testing.T) {
 	t.Parallel()
 	for raw, want := range map[string]string{
-		"git@github.com:octo/app.git": "github.com/octo/app", "https://octo:secret@git.example.com:8443/team/app.git": "git.example.com/team/app",
-		"/srv/app.git": "", "https://octo:sec%ret@git.example.com/app.git": "",
+		"git@github.com:octo/app.git": "github.com/octo/app", "ssh://git@GitHub.com:22/octo/app": "github.com/octo/app", "https://octo:secret@git.example.com:8443/team/app.git": "git.example.com/team/app",
+		"/srv/app.git": "", "../remote.git": "", "file:///srv/app.git": "", "https://octo:sec%ret@git.example.com/app.git": "",
 	} {
 		if got := plainAddress(raw); got != want {
 			t.Fatalf("%s: %q", raw, got)

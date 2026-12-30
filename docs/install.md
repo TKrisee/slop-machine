@@ -7,7 +7,6 @@
 - Codex CLI 0.177.1 or newer on the `PATH` the app starts with. The app uses Codex's sandbox for checks, so it is needed even if Claude does all the work. Sign in to it only if you want Codex agents.
 - Claude Code 2.1.353 or newer, if you want Claude agents. Install it on Windows with `irm https://claude.ai/install.ps1 | iex` in PowerShell: the one from npm can't take an agent's long instructions on Windows.
 - On Linux, `bubblewrap` and `socat` from your package manager, which the CLIs' sandboxes use. Ubuntu 24.04 also needs a [permission for them](#on-linux).
-- The [GitHub CLI](https://cli.github.com) (`gh`), for GitHub pull requests. Slop Machine runs it with its own GitHub sign-in, not yours (see [Branches, pushing and pull requests](delivery.md#branches-pushing-and-pull-requests)).
 - Programs your projects need, such as Node.js or Godot, can be missing: Slop Machine installs many of them itself, once you allow it (see [Missing programs](settings.md#missing-programs)). Others, such as Unity, you install yourself.
 
 Sign in through each provider's own CLI. One of the two is enough. With a subscription the agents use that, also when `ANTHROPIC_API_KEY` is set. If there is only a key, **Settings** > **Providers & limits** says that each use costs money. Slop Machine shows a missing or outdated CLI at startup and in **Settings** > **Providers & limits**. When agents can't start, the chat still works.

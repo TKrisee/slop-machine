@@ -269,28 +269,42 @@ func TestTheProjectNeverRecordsASubmoduleThatIsNotOnline(t *testing.T) {
 	}
 }
 
-// On other hosts the submodules and the project are all there on the app's
-// branch, for the customer to merge.
-func TestSubmodulesOnAnyGitHostAreAllPushed(t *testing.T) {
+// On other hosts Git alone brings each submodule into its own main before the
+// project's records it. Where one is protected, the project waits too.
+func TestSubmodulesGoFirstOnAnyGitHost(t *testing.T) {
 	t.Parallel()
 	engine, state, _ := submoduleMilestone(t, &submodulePart{})
 	parent := state.Repository.Folder
-	goOnline(t, engine, filepath.Dir(parent))
+	root := filepath.Dir(parent)
+	goOnline(t, engine, root)
 	engine.cfg.PullRequests = noGitHub{t}
 	for _, path := range []string{"", "art", "audio", "unused"} {
 		folder, name := filepath.Join(parent, path), "example/"+cmp.Or(path, "app")+".git"
-		sshRemote(t, filepath.Dir(parent), folder, name)
+		sshRemote(t, root, folder, name)
 		followOnline(t, folder, "ssh://git@host.example/"+name)
 	}
+	art, audio, app := filepath.Join(root, "example/art.git"), filepath.Join(root, "example/audio.git"), filepath.Join(root, "example/app.git")
+	clone := t.TempDir() // others work in a submodule too, which the project doesn't take in
+	gittest.Git(t, clone, "clone", "--quiet", "--template=", art, ".")
+	gittest.Commit(t, clone, gittest.Files{"theirs.txt": "theirs\n"})
+	gittest.Git(t, clone, "push", "--quiet", "origin", "HEAD")
+	gittest.Hook(t, audio, "update", `[ "$1" != refs/heads/main ]`)
+	before := gittest.Git(t, app, "rev-parse", "main")
 	if err := engine.executeMilestone(t.Context(), state); err != nil {
 		t.Fatal(err)
 	}
-	for name, want := range map[string]bool{"app": true, "art": true, "audio": true, "unused": false} {
-		if there := gittest.Git(t, filepath.Join(filepath.Dir(parent), "example", name+".git"), "for-each-ref", "refs/heads/slop-machine") != ""; there != want {
-			t.Errorf("%s is on the app's branch online: %t", name, there)
+	if gittest.Git(t, app, "rev-parse", "main") != before || !state.BranchMode.Left {
+		t.Fatal("the project records a submodule's commit that isn't in its main")
+	}
+	gittest.Hook(t, audio, "update", "")
+	engine.publish(t.Context(), state, func(step func() error) error { return step() })
+	for name, want := range map[string]string{"art": "main^1", "audio": "main", "unused": "main"} {
+		if recorded, there := gittest.Git(t, app, "rev-parse", "main:"+name), gittest.Git(t, filepath.Join(root, "example", name+".git"), "rev-parse", want); recorded != there {
+			t.Errorf("main records %s for %s, where %s is %s", recorded, name, want, there)
 		}
 	}
-	if !state.BranchMode.Left {
-		t.Error("the app doesn't look again whether it was merged")
+	gittest.Git(t, art, "cat-file", "-e", "main:theirs.txt")
+	if state.BranchMode.Left || gittest.Git(t, app, "rev-parse", "main") == before {
+		t.Error("the project isn't online")
 	}
 }

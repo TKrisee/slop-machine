@@ -98,6 +98,18 @@ func Repo(t testing.TB, dir string, files Files) string {
 	return Commit(t, dir, files)
 }
 
+// Hook makes script a hook of the repository in dir.
+func Hook(t testing.TB, dir, name, script string) {
+	t.Helper()
+	hooks := filepath.Join(dir, Git(t, dir, "rev-parse", "--git-path", "hooks"))
+	if err := os.MkdirAll(hooks, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(hooks, name), []byte("#!/bin/sh\n"+script+"\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func initialize(t testing.TB, dir string, options ...string) {
 	t.Helper()
 	if err := os.MkdirAll(dir, 0o700); err != nil {

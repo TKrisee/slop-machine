@@ -27,7 +27,7 @@ type fakeGitHub struct {
 	t      *testing.T
 	root   string
 	mu     sync.Mutex
-	refuse error           // what it answers to a new pull request
+	refuse error           // what it answers to a look for a pull request
 	barred error           // what it answers to a merge
 	unread error           // what it answers to a look at the checks
 	checks githubpr.Checks // "" is none
@@ -40,22 +40,23 @@ type fakeGitHub struct {
 	merged    []string // as in "app#1"
 }
 
-func (g *fakeGitHub) Ensure(_ context.Context, r githubpr.Request) (githubpr.PullRequest, error) {
+func (g *fakeGitHub) Find(_ context.Context, repo githubpr.Repository, _, head string) (githubpr.PullRequest, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if g.refuse != nil {
-		return githubpr.PullRequest{}, g.refuse
+	return g.open[repo.Name+":"+head], g.refuse
+}
+
+func (g *fakeGitHub) Open(_ context.Context, r githubpr.Request) (githubpr.PullRequest, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.onOpen != nil {
+		g.onOpen()
 	}
-	key := r.Repository.Name + ":" + r.Head
-	if _, ok := g.open[key]; !ok {
-		if g.onOpen != nil {
-			g.onOpen()
-		}
-		g.opened = append(g.opened, r)
-		n := len(g.opened)
-		g.open[key] = githubpr.PullRequest{Number: n, State: "OPEN", URL: fmt.Sprintf("https://github.com/%s/%s/pull/%d", r.Repository.Owner, r.Repository.Name, n)}
-	}
-	return g.open[key], nil
+	g.opened = append(g.opened, r)
+	n := len(g.opened)
+	pr := githubpr.PullRequest{Number: n, URL: fmt.Sprintf("https://github.com/%s/%s/pull/%d", r.Repository.Owner, r.Repository.Name, n)}
+	g.open[r.Repository.Name+":"+r.Head] = pr
+	return pr, nil
 }
 
 func (g *fakeGitHub) Checks(_ context.Context, _ githubpr.Repository, commit string) (githubpr.Checks, error) {
@@ -408,11 +409,9 @@ func TestWhatCannotBeMergedIsSaidOnceAndTriedAgain(t *testing.T) {
 		detail  string
 		forLead bool
 	}{
-		"no access":     {refuse: githubpr.ErrNotAllowed, text: "press Choose repos", detail: "a permission is missing"},
 		"no answer":     {refuse: githubpr.ErrRefused, text: "couldn't open a pull request for the finished tasks", detail: "could not perform"},
 		"may not merge": {barred: githubpr.ErrNotAllowed, text: "doesn't let the app merge pull request [#1]", detail: "a permission is missing"},
 		"may not read":  {unread: githubpr.ErrNotAllowed, text: "doesn't let the app read the checks of pull request [#1]", detail: "a permission is missing"},
-		"no sign-in":    {refuse: githubpr.ErrSignedOut, text: "sign in to GitHub"},
 		"failed checks": {checks: githubpr.ChecksFailed, text: "checks failed on pull request [#1]", detail: "- check build: FAILURE", forLead: true},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -560,8 +559,8 @@ func TestPartsWaitForTheChecksOfTheOneBefore(t *testing.T) {
 	}
 	p.github.checks = githubpr.ChecksPassed
 	p.engine.publish(t.Context(), p.state, func(step func() error) error { return step() })
-	if got := strings.Join(p.github.merged, " "); got != "app#1 app#2" || p.github.opened[1].Title != "Write p-two" {
-		t.Fatalf("merged %q", got)
+	if got := strings.Join(p.github.merged, " "); got != "app#1 app#2" || p.github.opened[1].Title != "Write p-two" || strings.Contains(p.github.opened[1].Body, "submodule") {
+		t.Fatalf("merged %q, the last one with the text %q", got, p.github.opened[1].Body)
 	}
 }
 

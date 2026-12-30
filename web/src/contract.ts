@@ -184,7 +184,7 @@ export interface Settings {
   debugFlag?: boolean;
   /** Look for newer releases on GitHub. This only tells the operator. Default on. */
   checkUpdates: boolean;
-  /** "Upload finished work": each finished task goes online (and on GitHub into the main branch), unless a project says otherwise. Default off. */
+  /** "Upload finished work": each finished task goes into the main branch online, unless a project says otherwise. Default off. */
   allowPush: boolean;
   /** Where new projects go; the start card can change it. */
   projectsDir: string;

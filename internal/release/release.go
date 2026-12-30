@@ -108,7 +108,7 @@ func (d *Desk) offer(ctx context.Context, projects Projects, projectID, version,
 	case len(now.Tags) != 0 && !slices.ContainsFunc(now.Tags, sameForm):
 		err = fmt.Errorf("no version here is called like %s, and a release process may not start with it", version)
 	case len(now.Left) != 0:
-		err = errors.New("finished work is still missing online. Tell the customer that, with what the chat says about why or who merges it, and publish the version once it is in")
+		err = errors.New("finished work is still missing online. The app merges it by itself, and when it can't, the chat says why and what the customer can do. Tell the customer that, and publish the version once it is in")
 	case strings.TrimSpace(notes) == "":
 		err = errors.New("say in notes what is new in it for those who use it")
 	}
@@ -159,8 +159,8 @@ func (d *Desk) publish(ctx context.Context, projects Projects, card store.Messag
 	text, detail := asked.Version+" is online in "+place(pub)+". The app can't see there whether a release process runs for it.", ""
 	if err != nil {
 		text, detail = asked.Version+" isn't published, because the app couldn't put it online. The Lead looks at it.", err.Error()
-	} else if pub.Owner != "" {
-		text, detail = d.onGitHub(ctx, githubpr.Repository{Owner: pub.Owner, Name: pub.Repo}, asked.Version, pub.Commit)
+	} else if repo, ok := githubpr.At(pub.Address); ok {
+		text, detail = d.onGitHub(ctx, repo, asked.Version, pub.Commit)
 	}
 	if ctx.Err() != nil {
 		return // the next start goes on with it
@@ -184,7 +184,7 @@ func (d *Desk) onGitHub(ctx context.Context, repo githubpr.Repository, version, 
 		checks, err := d.github.Checks(ctx, repo, commit)
 		if err != nil {
 			failures++
-			if failures == mostLate || errors.Is(err, githubpr.ErrUnavailable) || errors.Is(err, githubpr.ErrNotAllowed) {
+			if failures == mostLate || errors.Is(err, githubpr.ErrSignedOut) || errors.Is(err, githubpr.ErrNotAllowed) {
 				return at + " is online, but the app can't see on GitHub how its release process goes.", err.Error()
 			}
 			wait = later

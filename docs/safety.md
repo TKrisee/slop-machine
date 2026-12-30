@@ -5,7 +5,7 @@
 - Copies and temporary folders left by a crash are removed at the next start. A copy's unsaved work is saved first on an archive ref in your repository, where it outlives the copy. A copy whose repository Git can't reach, such as one on a drive that isn't plugged in, stays, and the log names it. Your own worktrees and branches are never touched.
 - Your uncommitted work is committed, stashed or left alone. It is thrown away only when you press **Throw them away**.
 - Every milestone is proved by the worker's own run of its check and reviewed by the lead before delivery.
-- The app pushes only its own branches, only forward, and only when you allow it. No remote branch is overwritten or deleted.
+- The app pushes only finished work, to the branch that yours follows and to its own branches, only forward, and only when you allow it. No remote branch is overwritten or deleted.
 - Files that look like passwords or keys (`.env`, `.envrc`, SSH private keys) and private key contents are never committed.
 - Agents can't change `.lfsconfig`.
 - Agents' GitHub tools are read-only.
