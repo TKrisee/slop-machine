@@ -156,7 +156,7 @@ func (e *Engine) settled(ctx context.Context, s *projectState, out leadTurn, hea
 		if memberErr == nil && held[id] == "" &&
 			!slices.ContainsFunc(out.Questions, func(q question) bool { return q.Blocking && (len(q.Parts) == 0 || slices.Contains(q.Parts, id)) }) &&
 			!writes(worker.Name) &&
-			!slices.ContainsFunc(pending, func(m store.Message) bool { return m.For(worker.ID) && !isNonWorkInput(m) }) {
+			!slices.ContainsFunc(pending, func(m store.Message) bool { return m.Wakes(worker.ID) }) {
 			asked, askedErr := e.cfg.Store.WaitForAnswer(ctx, s.ChannelID, worker.ID, id)
 			if asked != "" {
 				askedErr = errors.Join(askedErr, e.rest(ctx, s, id, asked))

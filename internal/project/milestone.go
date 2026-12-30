@@ -71,6 +71,16 @@ func (e *Engine) execute(ctx context.Context, s *projectState) error {
 	return nil
 }
 
+func (e *Engine) waitForStorage(ctx context.Context, s *projectState, disk *platform.LowDiskError) error {
+	s.pause(time.Time{}, "not enough free disk space")
+	shown := errors.Join(e.save(ctx, s), e.progress(ctx, s, "paused", "Waiting for free disk space"))
+	_, err := e.cfg.Store.SendAppMessage(ctx, store.AppMessageInput{
+		ChannelID: s.ChannelID, ClientID: fmt.Sprintf("disk:%d", s.Plan.Revision),
+		Title: "Waiting for free disk space", Text: "Waiting for free disk space. Now: " + disk.Error() + ". Press Resume once there is room.", MentionOperator: true,
+	})
+	return errors.Join(shown, err)
+}
+
 // pauseOnFailure pauses the project on a failure nothing else handled. An
 // open access card stays the wait, and answering it lets the work go on,
 // so then the message says that instead of asking for Resume.

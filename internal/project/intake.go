@@ -59,6 +59,7 @@ func (e *Engine) intake(ctx context.Context, message store.Message, states map[s
 		return e.inputError(ctx, message, err)
 	}
 	defer bench.Close(channel)
+	_, _ = e.cfg.Store.Heard(ctx, message.HeardAs())
 	var out intake
 	var repos [][]workspace.Project // of each destination
 	prompt := "Customer's request:\n" + input + e.attachedTo("", request.Attachments) + "\nManaged projects (ID name: folders):\n" + strings.Join(catalog, "\n")
@@ -166,7 +167,7 @@ func (e *Engine) settle(ctx context.Context, message store.Message, clientID, te
 	}); err != nil {
 		return err
 	}
-	return e.cfg.Store.MarkProjectInput(ctx, message.ID)
+	return e.cfg.Store.MarkProjectInput(ctx, message.HeardAs())
 }
 
 func questionOptions(choices []choice) []store.QuestionOption {

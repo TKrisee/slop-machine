@@ -138,9 +138,7 @@ func (e *Engine) runParts(ctx context.Context, s *projectState, packet string) e
 				return errInputPending
 			}
 			if !s.milestoneDone() && s.Control == "" && e.hasOpenQuestion(ctx, s) {
-				if err := e.showQuestion(ctx, s); err != nil {
-					return err
-				}
+				return errors.Join(e.showQuestion(ctx, s), e.flushCleanup(ctx, s))
 			}
 			return e.flushCleanup(ctx, s)
 		}

@@ -67,6 +67,9 @@ func (s *Store) Post(ctx context.Context, in ChatPost) (message Message, gets st
 	if in.On != 0 {
 		var err error
 		on, err = s.Numbered(ctx, in.ProjectID, in.On)
+		if errors.Is(err, ErrDeleted) {
+			return Message{}, "", err
+		}
 		if err == nil && on.Action != nil && on.Action.OptionID != "" { // the chat shows a press on its card
 			on, err = s.Message(ctx, on.Action.SourceMessageID)
 		}
@@ -193,9 +196,14 @@ func (m Member) gets(from Member) string {
 	return m.Name + " gets it right away. Go on with your work; an answer reaches you in this turn."
 }
 
-// Numbered is the message with this number in a project's chat.
+// Numbered is the message with this number in a project's chat. For one that the
+// operator deleted it returns ErrDeleted.
 func (s *Store) Numbered(ctx context.Context, projectID string, number int64) (Message, error) {
-	return queryMessage(ctx, s.db, "WHERE m.seq=? AND NOT m.deleted AND m.channel_id=(SELECT id FROM channels WHERE project_id=? AND part_id IS NULL)", number, projectID)
+	message, err := queryMessage(ctx, s.db, "WHERE m.seq=? AND m.channel_id=(SELECT id FROM channels WHERE project_id=? AND part_id IS NULL)", number, projectID)
+	if message.Deleted {
+		err = ErrDeleted
+	}
+	return message, err
 }
 
 // AnswerTo is what a member, or the operator, last wrote on a message, on
@@ -235,17 +243,33 @@ func memberNames(members []Member) string {
 // oldest first: all of it, or only what was written to or by one member or
 // contains a text. A press on Stop, Pause or Resume concerns every member,
 // and whoever looks for one finds them all, so that nobody takes a pause that is
-// over for a current one.
+// over for a current one. A deleted message is in it when an agent had read it: any of
+// them can go by it still.
 func (s *Store) ChatLog(ctx context.Context, projectID, member, find string, limit int) ([]Message, error) {
 	messages, err := queryMessages(ctx, s.db, `
 JOIN channels c ON c.id=m.channel_id
-WHERE c.project_id=? AND c.part_id IS NULL AND NOT m.deleted AND m.kind IN ('text','question','delivery') AND (m.body<>'' OR EXISTS(SELECT 1 FROM attachments a WHERE a.message_id=`+sentOfM+`))
+WHERE c.project_id=? AND c.part_id IS NULL AND (NOT m.deleted OR m.consumed_before) AND m.kind IN ('text','question','delivery') AND (m.body<>'' OR EXISTS(SELECT 1 FROM attachments a WHERE a.message_id=`+sentOfM+`))
 AND coalesce(json_extract(CAST(m.interaction AS TEXT),'$.Action.kind'),'')<>'remove'
 AND (?='' OR m.author_id=? OR json_extract(CAST(m.interaction AS TEXT),'$.TargetMemberID')=?
  OR json_extract(CAST(m.interaction AS TEXT),'$.Action.kind') IN ('stop','pause','pause-now','resume'))
 AND instr(CASE WHEN json_extract(CAST(m.interaction AS TEXT),'$.Action.kind') IN ('stop','pause','pause-now','resume') THEN '/stop /pause /pause-now pause now /resume' ELSE lower(m.body) END,lower(?))>0 ORDER BY m.seq DESC LIMIT ?`, projectID, member, member, member, find, limit)
 	slices.Reverse(messages)
-	return messages, err
+	return messages, errors.Join(err, s.readBy(ctx, messages))
+}
+
+// readBy keeps that an agent has what the operator wrote in these messages.
+func (s *Store) readBy(ctx context.Context, messages []Message) error {
+	var news []string
+	for _, message := range messages {
+		if message.Author.Kind == "operator" && message.Action == nil && !message.Deleted && !message.handled && !message.read {
+			news = append(news, message.HeardAs())
+		}
+	}
+	if len(news) == 0 {
+		return nil
+	}
+	_, err := s.Heard(ctx, news...)
+	return err
 }
 
 // FileLog is what the project chat says about its files: the messages that
@@ -258,7 +282,7 @@ WHERE c.project_id=? AND c.part_id IS NULL AND NOT m.deleted AND (?=0 OR m.seq<?
 AND `+firstHere+` AND (m.author_kind='operator' AND m.body<>'' OR EXISTS(SELECT 1 FROM attachments a WHERE a.message_id=`+sentOfM+`))
 ORDER BY m.seq DESC LIMIT ?`, projectID, before, before, limit)
 	slices.Reverse(messages)
-	return messages, err
+	return messages, errors.Join(err, s.readBy(ctx, messages))
 }
 
 // Answers are the agents' questions the operator answered, with the answer.

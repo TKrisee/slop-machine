@@ -17,13 +17,13 @@ func (s *Store) AppNotesSince(ctx context.Context, channelID, prefix string) (n 
 }
 
 // PendingProjectInputs is the durable queue: the operator's messages, and the
-// ones agents wrote to each other, that nobody has yet. Provider work is
-// enabled by the application only when requested. A failed in-memory wake
-// never loses a send.
+// ones agents wrote to each other, that nobody has yet. One that the operator
+// deleted waits only when an agent has it. Provider work is enabled by the
+// application only when requested. A failed in-memory wake never loses a send.
 func (s *Store) PendingProjectInputs(ctx context.Context) ([]Message, error) {
 	return queryMessages(ctx, s.db, `
 LEFT JOIN handled_inputs h ON h.message_id=m.id
-WHERE h.message_id IS NULL AND NOT m.deleted AND (m.author_kind='operator' OR
+WHERE h.message_id IS NULL AND (NOT m.deleted OR m.consumed_before) AND (m.author_kind='operator' OR
  json_extract(CAST(m.interaction AS TEXT),'$.TargetMemberID')<>'') ORDER BY m.seq`)
 }
 
@@ -48,8 +48,8 @@ func (s *Store) SaveProjectState(ctx context.Context, projectID string, inputs [
 
 // MarkProjectInput counts messages as handled: the agent they are for has them.
 // See markInputs.
-func (s *Store) MarkProjectInput(ctx context.Context, ids ...string) error {
-	return s.write(ctx, func(tx *sql.Tx) error { return markInputs(ctx, tx, ids) })
+func (s *Store) MarkProjectInput(ctx context.Context, messages ...string) error {
+	return s.write(ctx, func(tx *sql.Tx) error { return markInputs(ctx, tx, messages) })
 }
 
 // markInput records a handled message once and tells the open chats that it
@@ -74,19 +74,16 @@ INSERT INTO handled_inputs(message_id) SELECT id FROM messages WHERE id=? ON CON
 }
 
 // markInputs counts messages as handled, each with those of its rows that the
-// Lead answers with it.
-func markInputs(ctx context.Context, tx *sql.Tx, ids []string) error {
-	for _, id := range ids {
-		message, err := queryMessage(ctx, tx, "WHERE m.id=?", id)
-		if err != nil {
-			return err
-		}
-		rows, err := sentRows(ctx, tx, message)
+// Lead answers with it. One named as an agent heard it (HeardAs) isn't, when the
+// operator has changed it since.
+func markInputs(ctx context.Context, tx *sql.Tx, messages []string) error {
+	for _, what := range messages {
+		rows, now, err := heard(ctx, tx, what)
 		if err != nil {
 			return err
 		}
 		for _, row := range rows {
-			if row.HeardAs() == message.HeardAs() {
+			if now {
 				if _, err := markInput(ctx, tx, row.ID); err != nil {
 					return err
 				}

@@ -181,7 +181,7 @@ func (e *Engine) begin(ctx context.Context, s *projectState, card string, answer
 		e.cfg.Programs.Allow(strings.Fields(programs)...)
 	}
 	s.goOn(answer)
-	err = e.change(ctx, s, func() { s.Starting = false }, append(handled, answer.ID)...)
+	err = e.change(ctx, s, func() { s.Starting = false }, append(handled, answer.HeardAs())...)
 	return errors.Join(err, e.progress(ctx, s, "running", "Starting"))
 }
 

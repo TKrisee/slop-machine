@@ -377,7 +377,7 @@ export function MessageView({ m, me, onChannel, onOpenChannel, linkedKind, onOpe
               {editError && <div class="send-error" role="alert">{editError}</div>}
             </form>
           : <MessageText m={m} onChannel={onChannel} />}
-        {m.edited?.consumedBefore && editing === null && <div class="note">The agent had already read the original. Your edit goes to its next turn. Anything already done stays done.</div>}
+        {m.edited?.consumedBefore && editing === null && <div class="note">An agent had already read the original{m.channelId === 'shop' ? '' : ', and gets your edit too'}. Anything already done stays done.</div>}
         <Enclosed m={m} actions={actions} onChannel={onChannel} onOpenPart={onOpenPart} />
         {stands && <div class="note waiting">{stands}</div>}
         {m.reactions.length > 0 && <div class="reacts">{[...new Set(m.reactions.map(r => r.emoji))].map(emoji => {

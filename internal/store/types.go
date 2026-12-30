@@ -14,6 +14,7 @@ var (
 	ErrInvalid     = errors.New("invalid request")
 	ErrNotFound    = errors.New("record not found")
 	ErrUnsupported = errors.New("unsupported request")
+	ErrDeleted     = errors.New("not posted: the customer has deleted that message, so nobody answers it")
 )
 
 type User struct {
@@ -164,7 +165,9 @@ type Message struct {
 	Instead string         `json:"instead,omitempty"`
 	With    string         `json:"-"` // the row of the same message that the Lead answers this one with
 	Told    int            `json:"-"` // how often its worker was told of it, until it answers
+	Was     string         `json:"-"` // the text of a deleted message, for the agent that has it
 	handled bool           // it is no longer in the queue
+	read    bool           // the Lead has it as it is now
 	Action  *ProjectAction `json:"action,omitempty"`
 	// Waiting is an operator message or press in a project chat that isn't handled yet.
 	Waiting bool         `json:"waiting,omitempty"`

@@ -90,15 +90,7 @@ func (e *Engine) keepRules(ctx context.Context, s *projectState, out *leadTurn) 
 // app's line about the customer's change, which waits for it. A worker takes
 // the news at its next step, when the talk it came from may be over.
 func (e *Engine) RulesChanged(ctx context.Context, channelID, news string) {
-	ctx = context.WithoutCancel(ctx)
 	e.Wake()
-	e.activeMu.Lock()
-	defer e.activeMu.Unlock()
-	for _, live := range e.live {
-		if live.channelID == channelID && live.name != "Lead" {
-			live.giving.Go(func() {
-				_ = live.turn.Steer(ctx, "The project's rules changed:\n"+news+"\n\nGo by that from now on, also for what you have made already. Don't answer this.")
-			})
-		}
-	}
+	e.tell(context.WithoutCancel(ctx), channelID, "The project's rules changed:\n"+news+"\n\nGo by that from now on, also for what you have made already. Don't answer this.",
+		func(live *liveTurn) bool { return live.name != "Lead" })
 }

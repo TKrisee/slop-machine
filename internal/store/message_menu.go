@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"strings"
 	"time"
 	"unicode"
@@ -13,27 +14,95 @@ func (s *Store) EditMessage(ctx context.Context, id, text string) (Message, erro
 	if strings.TrimSpace(text) == "" {
 		return Message{}, ErrInvalid
 	}
+	now := time.Now().UTC().Format(time.RFC3339Nano) // the same on all of its rows
 	return s.mutateMessage(ctx, id, func(tx *sql.Tx, message Message) error {
 		if message.Author.Kind != "operator" || message.Deleted || message.Action != nil {
 			return ErrInvalid
 		}
-		_, err := tx.ExecContext(ctx, `
-UPDATE messages SET body=?,edited_at=?,consumed_before=(consumed_before OR EXISTS(SELECT 1 FROM handled_inputs WHERE message_id=?))
-WHERE id=?`, text, time.Now().UTC().Format(time.RFC3339Nano), message.ID, message.ID)
-		return err
+		_, err := tx.ExecContext(ctx, "UPDATE messages SET body=? WHERE id=?", text, message.ID)
+		return errors.Join(err, changeAnswer(ctx, tx, message, text), changed(ctx, tx, message, now, true))
 	})
 }
 
 func (s *Store) DeleteMessage(ctx context.Context, id string) (Message, error) {
+	now := time.Now().UTC().Format(time.RFC3339Nano)
 	return s.mutateMessage(ctx, id, func(tx *sql.Tx, message Message) error {
 		if message.Author.Kind != "operator" || message.Action != nil {
 			return ErrInvalid
 		}
-		_, err := tx.ExecContext(ctx, `
-UPDATE messages SET deleted=1,pinned=0,edited_at=?,consumed_before=(consumed_before OR EXISTS(SELECT 1 FROM handled_inputs WHERE message_id=?))
-WHERE id=? AND NOT deleted`, time.Now().UTC().Format(time.RFC3339Nano), message.ID, message.ID)
-		return err
+		if message.Deleted {
+			return nil
+		}
+		over, rests, err := workIsOver(ctx, tx, message)
+		if err == nil && !over {
+			err = changeAnswer(ctx, tx, message, "")
+		}
+		if err == nil {
+			_, err = tx.ExecContext(ctx, "UPDATE messages SET deleted=1,pinned=0 WHERE id=?", message.ID)
+		}
+		message.Deleted = true
+		return errors.Join(err, changed(ctx, tx, message, now, !message.Beside() && !over && !rests && message.ChannelID != ShopID))
 	})
+}
+
+// changeAnswer keeps on the agents' questions that a message answered what the operator
+// made of it. With text empty they deleted it, and those questions are open again.
+func changeAnswer(ctx context.Context, tx *sql.Tx, message Message, text string) error {
+	questions, err := queryMessages(ctx, tx, "WHERE m.channel_id=? AND m.kind='question' AND json_extract(CAST(m.card AS TEXT),'$.answerMessageId')=?", message.ChannelID, message.ID)
+	for _, question := range questions {
+		if !question.Card.AgentQuestion() {
+			continue // what a start card began goes on
+		}
+		if question.Card.Answered = strings.Replace(question.Card.Answered, message.Text, text, 1); text == "" {
+			question.Card.Answered, question.Card.AnswerMessageID, question.Card.AnswerFiles = "", "", nil
+			_, openErr := tx.ExecContext(ctx, "UPDATE inbox_items SET resolved=0 WHERE message_id=?", question.ID)
+			err = errors.Join(err, openErr)
+		}
+		err = errors.Join(err, saveQuestionCard(ctx, tx, question))
+		item, itemErr := inboxItem(ctx, tx, question.ID)
+		err = errors.Join(err, itemErr, addEvent(ctx, tx, question.ChannelID, "inbox.updated", item))
+	}
+	return err
+}
+
+// workIsOver reports that nothing more can come of a message that an agent has read: over
+// when what was made since is delivered or its worker has finished, and rests when the
+// project has nothing to do since its last delivery.
+func workIsOver(ctx context.Context, tx *sql.Tx, message Message) (over, rests bool, err error) {
+	if !message.handled {
+		return false, false, nil
+	}
+	if message.Instead == "" && strings.HasPrefix(message.TargetMemberID, "worker:") {
+		err = tx.QueryRowContext(ctx, "SELECT NOT EXISTS(SELECT 1 FROM project_members WHERE id=? AND json_extract(CAST(data AS TEXT),'$.state')<>'offline')", message.TargetMemberID).Scan(&over)
+		return over, false, err
+	}
+	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM messages d JOIN messages m ON m.id=? WHERE d.channel_id=m.channel_id AND d.kind='delivery' AND d.seq>m.seq
+ AND (m.edited_at='' OR julianday(d.created_at)>julianday(m.edited_at)))
+,EXISTS(SELECT 1 FROM projects p JOIN channels c ON c.project_id=p.id WHERE c.id=? AND p.status='done' AND p.milestone_index>0)`,
+		message.ID, message.ChannelID).Scan(&over, &rests)
+	return over, rests, err
+}
+
+// changed keeps when the operator edited or deleted a message. When an agent has it, that
+// waits for an agent like a new message, or, without tell, for nobody.
+func changed(ctx context.Context, tx *sql.Tx, message Message, at string, tell bool) error {
+	had := message.had()
+	_, err := tx.ExecContext(ctx, "UPDATE messages SET edited_at=?,consumed_before=? WHERE id=?", at, had, message.ID)
+	if err != nil || !had || message.ChannelID == ShopID && tell {
+		return err
+	}
+	if !tell {
+		_, err = markInput(ctx, tx, message.ID)
+		return err
+	}
+	_, err = tx.ExecContext(ctx, "DELETE FROM handled_inputs WHERE message_id=?", message.ID)
+	if message.Deleted && message.With != "" {
+		with, withErr := queryMessage(ctx, tx, "WHERE m.id=?", message.With)
+		if err = errors.Join(err, withErr); !with.had() { // so nobody hears of that row, and this one's agent does
+			err = errors.Join(err, note(ctx, tx, message, "'$.Instead','','$.With',''"))
+		}
+	}
+	return errors.Join(err, note(ctx, tx, message, "'$.Read',json('false'),'$.Told',0"))
 }
 
 func (s *Store) PinMessage(ctx context.Context, id string, on bool) (Message, error) {

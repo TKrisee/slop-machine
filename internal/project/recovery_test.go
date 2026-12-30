@@ -323,7 +323,7 @@ func TestAPauseDoesNotWaitForTheReview(t *testing.T) {
 				defer engine.activeMu.Unlock()
 				live := engine.live[leadID(state.ProjectID)]
 				if live != nil {
-					engine.given[message.ID], live.heard = true, append(live.heard, message)
+					engine.given[message.HeardAs()], live.heard = true, append(live.heard, message)
 				}
 				return live != nil
 			})
@@ -539,7 +539,7 @@ func TestBlockingQuestionHoldsTheDeliveryUntilItIsAnswered(t *testing.T) {
 	if e.hasOpenQuestion(ctx, s) || s.Control != "pause" || candidateOf(s).Candidate != candidate {
 		t.Fatalf("the answer didn't settle the question alone: %+v", s)
 	}
-	if err := e.forLead(ctx, s, &seat{member: leadID(s.ProjectID), channelID: s.ChannelID}); err != nil || !e.given[answer.ID] {
+	if err := e.forLead(ctx, s, &seat{member: leadID(s.ProjectID), channelID: s.ChannelID}); err != nil || !e.given[answer.HeardAs()] {
 		t.Fatalf("the Lead doesn't read the answer: %v", err)
 	}
 	if answers, err := e.answers(ctx, s); err != nil || len(answers) != 1 || !strings.Contains(answers[0], "Use plain text") {

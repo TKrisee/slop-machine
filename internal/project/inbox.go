@@ -96,7 +96,7 @@ func (e *Engine) letGo(messages ...store.Message) {
 	e.activeMu.Lock()
 	defer e.activeMu.Unlock()
 	for _, message := range messages {
-		delete(e.given, message.ID)
+		delete(e.given, message.HeardAs())
 	}
 }
 
@@ -117,6 +117,8 @@ func (s *projectState) instead(message store.Message) string {
 		return !done && workerID(s.storedID(part)) == message.TargetMemberID
 	})
 	switch {
+	case message.Deleted && at >= 0 && !s.Done:
+		return message.Instead // whoever has it hears of that
 	case message.TargetMemberID == leadID(s.ProjectID):
 		return ""
 	case message.Told > 1:
@@ -127,7 +129,7 @@ func (s *projectState) instead(message store.Message) string {
 		return "has finished"
 	case message.Author.Kind != "operator":
 		return ""
-	case isNonWorkInput(message) && message.Skill != "status":
+	case message.Beside() && message.Skill != "status":
 		return "doesn't answer /" + message.Skill
 	case s.Control != "" || s.paused():
 		return "is paused"
@@ -164,19 +166,25 @@ func (e *Engine) handOver(ctx context.Context, s *projectState, messages []store
 			live = nil // a turn that opens with the skill, or with the server the app names
 		}
 		switch {
-		case e.given[message.ID], !message.Says(s.instead(message)): // the next look has it as it is now
+		case e.given[message.HeardAs()], !message.Says(s.instead(message)): // the next look has it as it is now
 		case live == nil && member == lead:
 			talk = true
 		case live == nil:
 			e.wakeBuild(s.ChannelID) // it may be what the member's part waits for
-		case !live.offered[message.ID]:
+		case !live.offered[message.HeardAs()]:
 			e.wakeBuild(s.ChannelID) // another part may wait for this answer
-			e.given[message.ID], live.offered[message.ID] = true, true
+			e.given[message.HeardAs()], live.offered[message.HeardAs()] = true, true
 			live.giving.Go(func() { e.give(ctx, s, live, message) })
 		}
 		e.activeMu.Unlock()
 	}
 	return talk
+}
+
+// takenBack is what an agent that has a message reads once the customer has deleted it.
+func takenBack(message store.Message) string {
+	return fmt.Sprintf("The customer has deleted their message #%d from the project chat: “%s” Take it as if they had never written it: don't answer it or mention it, and drop what you do only because of it. What is finished stays. "+
+		"The Lead also tells the agents it had passed it on to. When unfinished work is planned only because of it, the Lead returns a revised plan without that and tells the customer in a sentence what it took out.", message.Seq, cmp.Or(message.Was, "only files"))
 }
 
 // give hands one message to a running turn. A turn that ends first leaves it
@@ -191,14 +199,17 @@ func (e *Engine) give(ctx context.Context, s *projectState, live *liveTurn, mess
 		return
 	}
 	then := "Answer the sender now with " + postTool + ", in a sentence or two and with the message's number as `on`. The customer always gets an answer; when their message needs no words, such as a thank-you, an emoji on it is enough. Another agent gets one only if it needs it. Then go on with your work and take the message into account."
+	if message.Deleted {
+		then = "Go on with your work."
+	}
 	if live.member == leadID(s.ProjectID) {
 		then += " If it changes the plan or answers an open question, say so in this turn's result."
 	}
 	e.activeMu.Lock()
-	_, answered := e.unheard[message.ID]
+	_, answered := e.unheard[message.HeardAs()]
 	e.activeMu.Unlock()
 	patient := ctx
-	if live.member == leadID(s.ProjectID) && message.Author.Kind == "operator" && !answered {
+	if live.member == leadID(s.ProjectID) && message.Author.Kind == "operator" && !message.Deleted && !answered {
 		var stop context.CancelFunc
 		patient, stop = context.WithTimeout(ctx, e.patience)
 		defer stop()
@@ -206,26 +217,32 @@ func (e *Engine) give(ctx context.Context, s *projectState, live *liveTurn, mess
 	err = live.turn.Steer(patient, "A message for you in the project chat:\n"+e.leadLine(ctx, s, live.member, message, text)+"\n\n"+then)
 	if err != nil && patient.Err() != nil && ctx.Err() == nil {
 		e.activeMu.Lock()
-		e.unheard[message.ID] = true
-		delete(live.offered, message.ID)
+		e.unheard[message.HeardAs()] = true
+		delete(live.offered, message.HeardAs())
 		e.activeMu.Unlock()
 		return // answerOnce answers it, and then it is offered again
 	}
-	if worker := live.member != leadID(s.ProjectID); worker || err != nil {
-		if err == nil {
-			_ = e.cfg.Store.TakenByWorker(ctx, message.ID) // or it waits for the next turn
-		}
+	now := false
+	if err == nil && live.member == leadID(s.ProjectID) {
+		now, _ = e.cfg.Store.Heard(ctx, message.HeardAs())
+	} else if err == nil {
+		_ = e.cfg.Store.TakenByWorker(ctx, message.HeardAs()) // or it waits for the next turn
+	}
+	if !now {
 		e.letGo(message)
 		return
 	}
 	e.activeMu.Lock()
-	live.heard = append(live.heard, message)
+	live.heard = append(slices.DeleteFunc(live.heard, func(old store.Message) bool { return old.ID == message.ID }), message)
 	e.activeMu.Unlock()
 }
 
 // leadLine is a message as an agent reads it, with what that agent has already
 // answered to it.
 func (e *Engine) leadLine(ctx context.Context, s *projectState, member string, message store.Message, text string) string {
+	if message.Deleted {
+		return takenBack(message)
+	}
 	line := e.chatLine(ctx, s.ProjectID, e.quoted(ctx, s.ProjectID, message), text)
 	if said, err := e.cfg.Store.AnswerTo(ctx, message.ID, member); err == nil && said != "" {
 		line += "\n(You have already answered this: “" + said + "” Don't say it again, only what is new. Do what the message still asks for.)"
@@ -269,10 +286,15 @@ func (e *Engine) Reacted(ctx context.Context, on store.Message, emoji string) {
 	if err != nil {
 		return // the Shop has no agents at work
 	}
+	e.tell(ctx, channel, what, func(live *liveTurn) bool { return live.member == on.Author.ID || live.name == "Lead" })
+}
+
+// tell says something to those of a project's running turns.
+func (e *Engine) tell(ctx context.Context, channel, what string, to func(*liveTurn) bool) {
 	e.activeMu.Lock()
 	defer e.activeMu.Unlock()
 	for _, live := range e.live {
-		if live.channelID == channel && (live.member == on.Author.ID || live.name == "Lead") {
+		if live.channelID == channel && to(live) {
 			live.giving.Go(func() { _ = live.turn.Steer(ctx, what) })
 		}
 	}
@@ -288,12 +310,13 @@ func (e *Engine) forLead(ctx context.Context, s *projectState, at *seat) error {
 	}
 	e.activeMu.Lock()
 	defer e.activeMu.Unlock()
+	at.heard = store.Unchanged(at.heard, pending)
 	for _, message := range pending {
-		if message.ChannelID != s.ChannelID || !message.ForAgent() || isNonWorkInput(message) || e.given[message.ID] || message.With != "" ||
+		if message.ChannelID != s.ChannelID || !message.ForAgent() || message.Beside() || e.given[message.HeardAs()] || message.With != "" ||
 			!message.Says(s.instead(message)) || s.addressee(message) != at.member || len(at.heard) != 0 && (message.Skill != "" || at.heard[0].Skill != "") {
 			continue
 		}
-		e.given[message.ID] = true
+		e.given[message.HeardAs()] = true
 		at.heard = append(at.heard, message)
 	}
 	return nil
@@ -309,7 +332,7 @@ func (e *Engine) inputQueued(ctx context.Context, s *projectState) error {
 	e.activeMu.Lock()
 	defer e.activeMu.Unlock()
 	if e.seats[s.ChannelID] || len(e.handed[s.ChannelID]) != 0 || slices.ContainsFunc(inputs, func(message store.Message) bool {
-		return message.ChannelID == s.ChannelID && !isNonWorkInput(message) && (!e.given[message.HeardAs()] || e.unheard[message.HeardAs()]) &&
+		return message.ChannelID == s.ChannelID && !message.Beside() && (!e.given[message.HeardAs()] || e.unheard[message.HeardAs()]) &&
 			(!message.ForAgent() || s.addressee(message) == leadID(s.ProjectID))
 	}) {
 		return errInputPending
@@ -379,8 +402,8 @@ func (e *Engine) wakeBuild(channelID string) bool {
 func (e *Engine) toBuild(s *projectState, message store.Message, act stateChange) bool {
 	e.activeMu.Lock()
 	_, building := e.builds[s.ChannelID]
-	given := e.given[message.ID]
-	e.given[message.ID] = given || building
+	given := e.given[message.HeardAs()]
+	e.given[message.HeardAs()] = given || building
 	e.activeMu.Unlock()
 	if building && !given {
 		e.hand(s.ChannelID, func(ctx context.Context, s *projectState) error {

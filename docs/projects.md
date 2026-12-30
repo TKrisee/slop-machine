@@ -118,7 +118,11 @@ Type `/` in the message box. Without the slash, a word such as "stop" is an ordi
 
 ### Messages
 
-You can attach up to 10 files of up to 50 MB each (paste them, use **+**, or drop them anywhere in the window), which the message box shows before you send them and the agents can open, reply to a message with or without a ping, edit or delete your own messages, react, pin, mark as unread and copy a link to a message. For a larger file, or one you don't want to copy, write its whole path in the message, such as `/Users/you/Movies/intro.mov`. It then shows on the message like an attached one and stays where it is: the agents read it there, also when it changes later, and an agent on [another computer](computers.md) gets a copy. The project's own files need no path, because the agents have them. Desktop notifications for mentions and deliveries appear while the tab is in the background. Turn them off in **Settings** > **General**.
+You can attach up to 10 files of up to 50 MB each (paste them, use **+**, or drop them anywhere in the window), which the message box shows before you send them and the agents can open, reply to a message with or without a ping, edit or delete your own messages, react, pin, mark as unread and copy a link to a message. For a larger file, or one you don't want to copy, write its whole path in the message, such as `/Users/you/Movies/intro.mov`. It then shows on the message like an attached one and stays where it is: the agents read it there, also when it changes later, and an agent on [another computer](computers.md) gets a copy. The project's own files need no path, because the agents have them.
+
+You can edit or delete a message also when an agent has it already. A message no agent has read yet is simply gone, or read as you changed it. One that an agent has read is taken back: the agent hears at once that you deleted it, doesn't answer it any more and drops what it was doing only because of it, and the lead takes unfinished work that came only from it out of the plan. After an edit the agent gets the new text and goes by that. When you delete your answer to an agent's question, the question is open again. What is finished stays, and once it is delivered, nobody is told of a deletion. If you want it undone, say so in a new message.
+
+Desktop notifications for mentions and deliveries appear while the tab is in the background. Turn them off in **Settings** > **General**.
 
 ### Pictures and videos to pass on
 

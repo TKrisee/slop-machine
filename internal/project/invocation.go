@@ -37,5 +37,5 @@ func (e *Engine) invocation(ctx context.Context, message store.Message) ([]strin
 }
 
 func (e *Engine) rejectSkillCommand(ctx context.Context, message store.Message, cause error) error {
-	return e.settle(ctx, message, "skill-refused:"+message.ID, "That command didn’t work.", learningTail(cause.Error()))
+	return e.settle(ctx, message, "skill-refused:"+message.HeardAs(), "That command didn’t work.", learningTail(cause.Error()))
 }

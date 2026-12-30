@@ -67,13 +67,11 @@ func scanMessage(row scanner) (Message, error) {
 		}
 		message.Edited = &MessageEdit{At: at, ConsumedBefore: consumedBefore}
 	}
-	if message.Deleted {
-		message.Text = ""
-	}
 	message.TargetMemberID, message.CopyOf, message.Action = interaction.TargetMemberID, interaction.CopyOf, interaction.Action
 	message.Skill, message.Folder, message.Instead, message.With, message.Told = interaction.Skill, interaction.Folder, interaction.Instead, interaction.With, interaction.Told
-	if !message.Deleted {
-		message.Collection = interaction.Collection
+	message.Collection, message.read = interaction.Collection, interaction.Read
+	if message.Deleted {
+		message.Was, message.Text, message.Skill, message.Collection = message.Text, "", "", nil
 	}
 	message.Waiting = message.waits() && (!message.handled || message.Told > 0 && message.Instead == "")
 	if reply.MessageID != "" {

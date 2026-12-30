@@ -1,6 +1,6 @@
 import type { Author, Member, Message, Part, Project } from '../contract';
 
-/** Commands that the Lead answers, whoever is tagged (`isNonWorkInput` in the engine). A worker at work answers /status itself. */
+/** Commands that the Lead answers, whoever is tagged (`Beside` in the store). A worker at work answers /status itself. */
 const LEADS = new Set(['how', 'why', 'teach', 'learn', 'approved']);
 
 /** What becomes of a message to this agent, in words that follow its name, before it is sent. `question` is

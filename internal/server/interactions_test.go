@@ -117,6 +117,8 @@ func TestProjectInteractionHTTP(t *testing.T) {
 		t.Fatalf("wrong pins: %+v", pins)
 	}
 	post("/api/react", map[string]any{"messageId": message.ID, "emoji": "👍", "on": true}, 200)
+	woken := 0 // an agent may have the message
+	handler.WakeProjects = func() { woken++ }
 	output(post("/api/edit", map[string]any{"messageId": message.ID, "text": "Edited inventory"}, 200), "message", &message)
 	if message.Edited == nil || !slices.Equal(message.Reactions, []store.Reaction{{Emoji: "👍"}}) {
 		t.Fatalf("edit/reaction not projected: %+v", message)
@@ -127,7 +129,9 @@ func TestProjectInteractionHTTP(t *testing.T) {
 	if unread.LastReadSeq != message.Seq-1 || unread.Unread != 1 {
 		t.Fatalf("wrong unread cursor: %+v", unread)
 	}
-	post("/api/delete", map[string]any{"messageId": message.ID}, 200)
+	if post("/api/delete", map[string]any{"messageId": message.ID}, 200); woken != 2 {
+		t.Fatalf("an edit and a deletion wake the engine %d times", woken)
+	}
 	get(attachment.URL, 404)
 	post("/api/settings", map[string]any{"storage": map[string]any{"freeGB": 100}}, 400)
 	projects := filepath.Join(t.TempDir(), "synthetic-projects-choice")

@@ -647,9 +647,7 @@ func (e *Engine) finishDelivery(ctx context.Context, s *projectState, programs [
 	}
 	if !s.Done && e.hasOpenQuestion(ctx, s) {
 		// The next milestone waits for the customer, who sees that now.
-		if err := e.showQuestion(ctx, s); err != nil {
-			return err
-		}
+		return errors.Join(e.showQuestion(ctx, s), e.flushCleanup(ctx, s))
 	}
 	return e.flushCleanup(ctx, s)
 }

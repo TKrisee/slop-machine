@@ -188,7 +188,7 @@ type messageMenuInput struct {
 	On        *bool  `json:"on"`
 }
 
-// messageMenu answers the message menu's edit, delete, react and pin.
+// messageMenu answers the message menu's react and pin.
 func (s *Server) messageMenu(change func(context.Context, messageMenuInput) (store.Message, error)) http.HandlerFunc {
 	return jsonRoute(s, func(ctx context.Context, input messageMenuInput) (any, error) {
 		message, err := change(ctx, input)
@@ -196,12 +196,13 @@ func (s *Server) messageMenu(change func(context.Context, messageMenuInput) (sto
 	})
 }
 
-func (s *Server) editMessage(ctx context.Context, input messageMenuInput) (store.Message, error) {
-	return s.Store.EditMessage(ctx, input.MessageID, input.Text)
+// An agent that has the message hears of an edit or a deletion.
+func (s *Server) editMessage(ctx context.Context, input messageMenuInput) (any, error) {
+	return s.queued(s.Store.EditMessage(ctx, input.MessageID, input.Text))
 }
 
-func (s *Server) deleteMessage(ctx context.Context, input messageMenuInput) (store.Message, error) {
-	return s.Store.DeleteMessage(ctx, input.MessageID)
+func (s *Server) deleteMessage(ctx context.Context, input messageMenuInput) (any, error) {
+	return s.queued(s.Store.DeleteMessage(ctx, input.MessageID))
 }
 
 func (s *Server) reactMessage(ctx context.Context, input messageMenuInput) (store.Message, error) {

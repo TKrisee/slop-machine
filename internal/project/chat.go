@@ -213,6 +213,11 @@ func (e *Engine) chatLine(ctx context.Context, projectID string, message store.M
 	if message.Action != nil && pressed[message.Action.Kind] != "" {
 		return message.At.Local().Format(clock) + " The customer " + pressed[message.Action.Kind]
 	}
+	if message.Deleted {
+		text = "(The customer has deleted this message. Take it as if it had never been written.)"
+	} else if message.Edited != nil && message.Edited.ConsumedBefore {
+		text += "\n(The customer has changed this message after it was read. Go by it as it is now, also in what was begun because of it.)"
+	}
 	from := message.Author.Name
 	switch {
 	case message.Author.Kind == "operator":
@@ -258,7 +263,7 @@ func (e *Engine) leadChat(ctx context.Context, s *projectState, at *seat) (strin
 		return "", err
 	}
 	log, err := e.chatLog(ctx, s.ProjectID, "", "", func(message store.Message) bool {
-		return at != nil && (isNonWorkInput(message) || slices.ContainsFunc(at.heard, func(heard store.Message) bool { return heard.ID == message.HeardAs() }))
+		return at != nil && (message.Beside() || slices.Contains(messageIDs(at.heard), message.HeardAs()))
 	})
 	if err != nil {
 		return "", err
@@ -355,13 +360,17 @@ func (e *Engine) workerChat(ctx context.Context, projectID, member string) (stri
 	}
 	e.activeMu.Lock()
 	pending = slices.DeleteFunc(pending, func(message store.Message) bool {
-		return !message.For(member) || isNonWorkInput(message) || e.given[message.HeardAs()] // the Lead answers it
+		return !message.For(member) || message.Beside() || e.given[message.HeardAs()] // the Lead answers it
 	})
 	e.activeMu.Unlock()
 	asked, waited := "", []string(nil)
 	for _, message := range pending { // there may be many newer ones
-		log = append(slices.DeleteFunc(log, func(said store.Message) bool { return said.ID == message.ID }), e.quoted(ctx, projectID, message))
-		waited = append(waited, fmt.Sprintf("#%d", message.Seq))
+		if message.Deleted {
+			asked += "\n" + takenBack(message)
+		} else {
+			log = append(slices.DeleteFunc(log, func(said store.Message) bool { return said.ID == message.ID }), e.quoted(ctx, projectID, message))
+			waited = append(waited, fmt.Sprintf("#%d", message.Seq))
+		}
 		if message.Skill != "" {
 			_, request, err := e.invocation(ctx, message)
 			if err != nil {
@@ -369,7 +378,8 @@ func (e *Engine) workerChat(ctx context.Context, projectID, member string) (stri
 			}
 			asked += "\n" + request
 		}
-		if err := e.cfg.Store.TakenByWorker(ctx, message.ID); err != nil {
+		message.With = "" // it has the row that names it
+		if err := e.cfg.Store.TakenByWorker(ctx, message.HeardAs()); err != nil {
 			return "", err
 		}
 	}

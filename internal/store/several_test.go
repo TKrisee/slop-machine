@@ -129,8 +129,8 @@ func TestAMessageToSeveralAgentsIsARowForEach(t *testing.T) {
 		t.Fatal(err)
 	}
 	all("the deletion", func(m Message) bool { return m.Deleted })
-	if got := waitingIDs(t, s); len(got) != 0 {
-		t.Errorf("what was deleted still waits: %v", got)
+	if got := waitingIDs(t, s); !slices.Equal(got, []string{rows[0].ID, rows[1].ID}) { // they were read with the chat's files
+		t.Errorf("of the deletion, these have yet to hear: %v", got)
 	}
 
 	// All or nothing.
@@ -256,8 +256,8 @@ func TestTheLeadHasAMessageToSeveralOnce(t *testing.T) {
 	if got := waitingIDs(t, s); !slices.Equal(got, []string{rows[3].ID, green[1].ID}) {
 		t.Errorf("the first has its own, and these wait: %v", got)
 	}
-	if row, err := s.Message(ctx, green[1].ID); err != nil || row.HeardAs() != row.ID || row.Instead != "" {
-		t.Errorf("the Lead answers the second with %s: %q, %v", row.HeardAs(), row.Instead, err)
+	if row, err := s.Message(ctx, green[1].ID); err != nil || row.With != "" || row.Instead != "" {
+		t.Errorf("the Lead answers the second with %s: %q, %v", row.With, row.Instead, err)
 	}
 	instead(green[1], "has finished", false)
 

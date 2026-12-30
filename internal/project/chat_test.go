@@ -1462,7 +1462,7 @@ func TestAWorkerThatGoesOnWhileTheLeadAnswersForIt(t *testing.T) {
 	// A look while the Lead answers a /status for a worker without a turn.
 	asked, err := f.cfg.Store.Send(ctx, store.SendInput{ClientID: "status", ChannelID: f.state.ChannelID, Skill: "status", TargetMemberIDs: []string{first, lead}})
 	handled(t, err)
-	f.given[asked.ID] = true
+	f.given[asked.HeardAs()] = true
 	_, err = f.cfg.Store.InputsFor(ctx, func(m store.Message) string {
 		if m.ID == asked.ID {
 			return "isn't at work right now"
@@ -1985,11 +1985,11 @@ func TestNothingGoesOnOverAnUnheardMessage(t *testing.T) {
 	t.Parallel()
 	f := newChatFixture(t)
 	wish := f.send("Don't deliver it yet.", "")
-	f.given[wish.ID] = true
+	f.given[wish.HeardAs()] = true
 	if err := f.inputQueued(t.Context(), f.state); err != nil {
 		t.Fatal("a message that an agent has holds up the work")
 	}
-	f.unheard[wish.ID] = true
+	f.unheard[wish.HeardAs()] = true
 	if f.inputQueued(t.Context(), f.state) == nil {
 		t.Fatal("the work goes on over a message nobody heard")
 	}
@@ -1997,7 +1997,7 @@ func TestNothingGoesOnOverAnUnheardMessage(t *testing.T) {
 	f.state.Control = "pause"
 	red := f.send("Stop using red.", f.worker("p-main"), f.worker("p-tests"))
 	f.look(t.Context(), f.state)
-	f.given[red.ID], f.unheard[red.ID] = true, true
+	f.given[red.HeardAs()], f.unheard[red.HeardAs()] = true, true
 	at := f.takeLead(f.state)
 	if err := f.forLead(t.Context(), f.state, at); err != nil || len(at.heard) != 0 {
 		t.Fatalf("it reads %d messages, %v", len(at.heard), err)

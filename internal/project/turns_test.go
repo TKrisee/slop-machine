@@ -388,7 +388,7 @@ func TestPendingExplanationDoesNotHoldARepair(t *testing.T) {
 	p := newAnyRemoteProject(t, false, nil)
 	p.engine.cfg.Skills = seedSkills(t)
 	how, err := p.db.Send(ctx, store.SendInput{ClientID: "how", ChannelID: p.state.ChannelID, Skill: "how", Text: "How does the scene work?"})
-	if err != nil || !isNonWorkInput(how) {
+	if err != nil || !how.Beside() {
 		t.Fatalf("fixture explanation: %v", err)
 	}
 	var leadPrompts []string

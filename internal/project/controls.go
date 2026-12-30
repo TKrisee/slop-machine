@@ -3,6 +3,7 @@ package project
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -15,11 +16,8 @@ var errInputPending = errors.New("work deferred until queued project input is ha
 // messageControl names the control a message carries. The text never does:
 // slash commands and buttons send an action.
 func messageControl(message store.Message) string {
-	if message.Action != nil {
-		switch message.Action.Kind {
-		case "pause", "pause-now", "stop", "resume", "remove":
-			return message.Action.Kind
-		}
+	if message.Action != nil && slices.Contains([]string{"pause", "pause-now", "stop", "resume", "remove"}, message.Action.Kind) {
+		return message.Action.Kind
 	}
 	return ""
 }
@@ -120,6 +118,9 @@ func (e *Engine) preempt(channel, command string) {
 	}
 }
 
+// restsAs is the status of a project that a button keeps from going on.
+var restsAs = map[string]string{"stop": "Stopped", "pause": "Paused"}
+
 func (e *Engine) handleControl(ctx context.Context, s *projectState, message store.Message, command string) error {
 	if command == "remove" {
 		return e.handleRemoval(ctx, s, message)
@@ -127,48 +128,31 @@ func (e *Engine) handleControl(ctx context.Context, s *projectState, message sto
 	if message.Seq < s.ControlSeq { // a build left it, and what was pressed since counts
 		return e.save(ctx, s, message.ID)
 	}
-	switch command {
-	case "stop", "pause", "pause-now":
+	halted := map[string]string{
+		"stop":      "Project stopped. The files made so far are kept, and Resume goes on from them.",
+		"pause":     "Project paused. Whoever is at work finishes that first, unless you press Pause now. Nothing new starts until you press Resume.",
+		"pause-now": "Project force paused. Whoever is still at work writes down where they are and stops, after 3 minutes at the latest. Resume goes on from there.",
+	}[command]
+	if halted == "" {
+		s.goOn(message)
+	} else {
 		s.mu.Lock()
 		s.Control, s.ControlSeq = strings.TrimSuffix(command, "-now"), message.Seq
 		s.mu.Unlock()
-		if err := e.save(ctx, s, message.ID); err != nil {
-			return err
-		}
-		e.releaseLead(s.ProjectID)
-		if command == "stop" {
-			if err := e.progress(ctx, s, "paused", "Stopped"); err != nil {
-				return err
-			}
-			return e.post(ctx, s, "Project stopped. The files made so far are kept, and Resume goes on from them.")
-		}
-		if err := e.progress(ctx, s, "paused", "Paused"); err != nil {
-			return err
-		}
-		if command == "pause-now" {
-			return e.post(ctx, s, "Project force paused. Whoever is still at work writes down where they are and stops, after 3 minutes at the latest. Resume goes on from there.")
-		}
-		return e.post(ctx, s, "Project paused. Whoever is at work finishes that first, unless you press Pause now. Nothing new starts until you press Resume.")
-	case "resume":
-		s.goOn(message)
-		if err := e.save(ctx, s, message.ID); err != nil {
-			return err
-		}
-		if e.hasOpenQuestion(ctx, s) {
-			return errors.Join(e.showQuestion(ctx, s), e.post(ctx, s, "Project resumed. The open question still waits for your answer."))
-		}
-		if s.Done {
-			text := "This project's roadmap is already delivered."
-			if s.Starting {
-				text = "The project is ready. Write here when you want something."
-			}
-			return errors.Join(e.restStatus(ctx, s), e.post(ctx, s, text))
-		}
-		if err := e.progress(ctx, s, "running", "Resuming"); err != nil {
-			return err
-		}
-		return e.post(ctx, s, "Project resumed.")
-	default:
-		return errors.New("unknown project control")
 	}
+	if err := e.save(ctx, s, message.ID); err != nil {
+		return err
+	}
+	switch {
+	case halted != "":
+		e.releaseLead(s.ProjectID)
+		return errors.Join(e.progress(ctx, s, "paused", restsAs[s.Control]), e.post(ctx, s, halted))
+	case e.hasOpenQuestion(ctx, s):
+		return errors.Join(e.showQuestion(ctx, s), e.post(ctx, s, "Project resumed. The open question still waits for your answer."))
+	case s.Done && s.Starting:
+		return errors.Join(e.restStatus(ctx, s), e.post(ctx, s, "The project is ready. Write here when you want something."))
+	case s.Done:
+		return errors.Join(e.restStatus(ctx, s), e.post(ctx, s, "This project's roadmap is already delivered."))
+	}
+	return errors.Join(e.progress(ctx, s, "running", "Resuming"), e.post(ctx, s, "Project resumed."))
 }

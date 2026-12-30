@@ -1,6 +1,7 @@
 package project
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -60,6 +61,10 @@ func (e *Engine) talk(ctx context.Context, at *seat) error {
 	if len(at.heard) == 0 {
 		return err
 	}
+	pending, pendingErr := e.cfg.Store.PendingProjectInputs(ctx)
+	if pendingErr != nil || len(store.Unchanged(at.heard, pending)) != len(at.heard) {
+		return pendingErr // it reads them again as they are now
+	}
 	if err != nil {
 		return e.unreadable(ctx, s, at, err)
 	}
@@ -107,10 +112,8 @@ func (e *Engine) restStatus(ctx context.Context, s *projectState) error {
 	switch {
 	case e.hasOpenQuestion(ctx, s):
 		return nil
-	case s.Control == "stop":
-		return e.progress(ctx, s, "paused", "Stopped")
-	case s.Control == "pause":
-		return e.progress(ctx, s, "paused", "Paused")
+	case s.Control != "":
+		return e.progress(ctx, s, "paused", restsAs[s.Control])
 	case s.Done && s.Starting:
 		return e.progress(ctx, s, "done", "Ready")
 	case s.Done:
@@ -162,10 +165,8 @@ func (e *Engine) unreadable(ctx context.Context, s *projectState, at *seat, caus
 // its session is open, so messages that came in quick succession are read
 // together.
 func (e *Engine) readChat(ctx context.Context, s *projectState, at *seat) (change leadChange, err error) {
-	if len(at.heard) == 0 {
-		if err := e.forLead(ctx, s, at); err != nil || len(at.heard) == 0 {
-			return change, err
-		}
+	if err := e.forLead(ctx, s, at); err != nil || len(at.heard) == 0 {
+		return change, err
 	}
 	skill := store.Message{}
 	if at.heard[0].Skill != "" {
@@ -195,21 +196,26 @@ func (e *Engine) readChat(ctx context.Context, s *projectState, at *seat) (chang
 		return change, err
 	}
 	defer bench.Close(lead)
+	if err := e.forLead(ctx, s, at); err != nil || len(at.heard) == 0 {
+		return change, err
+	}
+	if first := at.heard[0]; first.HeardAs() != skill.HeardAs() && (first.Skill != "" || skill.ID != "") {
+		return change, errInputPending // it changed while the session opened, which is for that command
+	}
+	if now, err := e.cfg.Store.Heard(ctx, messageIDs(at.heard)...); !now {
+		return change, err
+	}
 	hears := at
-	var lines []string
 	if skill.ID != "" {
-		lines, hears = []string{e.leadLine(ctx, s, at.member, skill, asked)}, nil
-	} else {
-		if err := e.forLead(ctx, s, at); err != nil {
-			return change, err
+		hears = nil
+	}
+	var lines []string
+	for _, message := range at.heard {
+		line := e.leadLine(ctx, s, at.member, message, cmp.Or(asked, message.Text))
+		if message.Author.ID == at.member {
+			line = "Your message came too late, so plan the work if it is still needed. " + line
 		}
-		for _, message := range at.heard {
-			line := e.leadLine(ctx, s, at.member, message, message.Text)
-			if message.Author.ID == at.member {
-				line = "Your message came too late, so plan the work if it is still needed. " + line
-			}
-			lines = append(lines, line)
-		}
+		lines = append(lines, line)
 	}
 	prompt := "New for you in the project chat:\n" + strings.Join(lines, "\n") + "\n\nAnswer now. The project's state is at " + packet + "."
 	if !s.Starting {
@@ -351,6 +357,9 @@ func (e *Engine) speak(ctx context.Context, s *projectState, out *leadTurn, key 
 		for j, to := range eachOf(reply.To) {
 			post := store.ChatPost{ProjectID: s.ProjectID, From: leadID(s.ProjectID), To: to, ClientID: fmt.Sprintf("%s:%d.%d", key, i, j), Text: reply.Text, Detail: reply.Detail, On: reply.On}
 			_, _, err := e.say(ctx, post)
+			if errors.Is(err, store.ErrDeleted) {
+				continue
+			}
 			if errors.Is(err, store.ErrInvalid) { // the agent left meanwhile, or another project was asked too often
 				post.To, post.Text = "", "For "+to+": "+post.Text
 				_, _, err = e.say(ctx, post)
@@ -388,20 +397,21 @@ func (e *Engine) speak(ctx context.Context, s *projectState, out *leadTurn, key 
 	return nil
 }
 
-// operatorMessage is the customer's latest of these messages.
+// operatorMessage is the customer's latest of these messages that they didn't delete.
 func operatorMessage(messages []store.Message) store.Message {
 	for i := len(messages) - 1; i >= 0; i-- {
-		if messages[i].Author.Kind == "operator" {
+		if messages[i].Author.Kind == "operator" && !messages[i].Deleted {
 			return messages[i]
 		}
 	}
 	return store.Message{}
 }
 
+// messageIDs names messages as they were heard (store.Message.HeardAs).
 func messageIDs(messages []store.Message) []string {
 	ids := make([]string, len(messages))
 	for i, message := range messages {
-		ids[i] = message.ID
+		ids[i] = message.HeardAs()
 	}
 	return ids
 }
