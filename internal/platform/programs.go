@@ -1,6 +1,7 @@
 package platform
 
 import (
+	"cmp"
 	"context"
 	"os"
 	"os/exec"
@@ -9,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/shirou/gopsutil/v4/process"
 )
 
 // ProgramsWriting names the programs that have files under the folders open
@@ -76,4 +79,50 @@ func programsWriting(ctx context.Context, folders []string, self int) []string {
 	}
 	slices.Sort(names)
 	return slices.CompactFunc(names, func(a, b string) bool { return strings.HasPrefix(b, a) })
+}
+
+// EndPrograms ends what an agent left behind in a folder that is to go, and names
+// it: a program that runs in there, or whose command names something in there. One
+// that started a session of its own isn't in the agent's Group. Whoever started it
+// has ended by then. What still has a program above it, such as an agent at work or
+// a terminal of the operator's, isn't left behind.
+func EndPrograms(ctx context.Context, folder string) (names []string) {
+	folders := []string{folder}
+	if real, err := filepath.EvalSymlinks(folder); err == nil && real != folder {
+		folders = append(folders, real)
+	}
+	plain := func(path string) string { return strings.ToLower(filepath.ToSlash(path)) + "/" }
+	self := int32(os.Getpid())
+	all, _ := process.ProcessesWithContext(ctx)
+	running, parents := map[int32]*process.Process{}, map[int32]int32{} // parents are of those in the folder
+	for _, p := range all {
+		running[p.Pid] = p
+		at, _ := p.CwdWithContext(ctx) // it fails for the programs of others
+		command, _ := p.CmdlineSliceWithContext(ctx)
+		if p.Pid != self && slices.ContainsFunc(folders, func(folder string) bool {
+			return at != "" && Inside(folder, at) || slices.ContainsFunc(command, func(word string) bool { return strings.Contains(plain(word), plain(folder)) })
+		}) {
+			parents[p.Pid], _ = p.PpidWithContext(ctx)
+		}
+	}
+	for pid := range parents {
+		above := pid
+		for range parents { // Windows gives the number of one that has ended to another
+			above = cmp.Or(parents[above], above)
+		}
+		over := running[above]
+		if above == pid || above == self {
+			continue
+		}
+		if above != 1 && over != nil {
+			if name, _ := over.NameWithContext(ctx); name != "systemd" { // which takes them in on Linux
+				continue
+			}
+		}
+		name, _ := running[pid].NameWithContext(ctx)
+		if running[pid].KillWithContext(ctx) == nil {
+			names = append(names, name)
+		}
+	}
+	return names
 }

@@ -3,10 +3,14 @@ package workspace
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/TKrisee/slop-machine/internal/gittest"
 )
@@ -65,6 +69,35 @@ func TestCleanCopiesSavesUnsavedWorkThenRemovesTheCopy(t *testing.T) {
 	expectFile(t, src, "operator.generated", "untouched")
 	expectFile(t, src, "draft.md", "local change")
 	expectFile(t, src, "art/asset.txt", "original\n")
+}
+
+// An agent can leave a server running that nothing else ends.
+func TestDroppingACopyEndsWhatStillRunsInIt(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("no sh")
+	}
+	m, root := testManager(t)
+	src := filepath.Join(root, "project")
+	gittest.Repo(t, src, gittest.Files{"a.txt": "a"})
+	tree := prepare(t, m, attach(t, m, src), "")
+	read, write, err := os.Pipe() // which the sleep keeps open
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer read.Close()
+	cmd := exec.Command("sh", "-c", "sleep 60 &")
+	cmd.Dir, cmd.Stdout = tree.Path, write
+	if err := errors.Join(cmd.Run(), write.Close()); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Drop(t.Context(), "project-1", tree); err != nil {
+		t.Fatal(err)
+	}
+	dropped := time.Now()
+	if _, err := read.Read(make([]byte, 1)); err != io.EOF || time.Since(dropped) > 10*time.Second {
+		t.Fatalf("it ended by itself %v later: %v", time.Since(dropped), err)
+	}
 }
 
 // What needs no saving leaves no archive ref: a combined part's folder, one

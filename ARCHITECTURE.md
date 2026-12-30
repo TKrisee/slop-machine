@@ -412,7 +412,7 @@ Every part works in its own copy under `worktrees/`. The code is in `workspace/w
   - Edit rules limited to the copy.
 - **Claude leads** get only `Read`, `Glob` and `Grep` in the project's folders, except its `.env` files, plus web search and the app's MCP connection when those are on. They get no shell.
 
-What a worker leaves running ends with its session at the latest. A command of Claude's ends its own process group (`endLeftovers` in `claude_shell_scratch.go`), and Claude's background tasks end with Claude. For Codex, `session.Close` sends `thread/backgroundTerminals/clean`. A program that starts a session of its own isn't covered.
+What a worker leaves running ends with its session at the latest. A command of Claude's ends its own process group (`endLeftovers` in `claude_shell_scratch.go`), and Claude's background tasks end with Claude. For Codex, `session.Close` sends `thread/backgroundTerminals/clean`. A program that starts a session of its own isn't covered there: it ends before its copy goes. `dropSet` has `platform.EndPrograms` end every program that runs in the copy or whose command names something in it, but only when what started it has ended: so no agent at work, and nothing from a terminal of the operator's.
 
 Both CLIs start without the operator's local settings:
 
@@ -467,7 +467,7 @@ The operator's cache folder is open too (`checks.launch`): programs such as Unit
 
 The fence covers what the app starts itself. Codex's own shell runs in Codex's sandbox, which on Windows doesn't stop deletes outside the copy. So there every agent in a copy of the project has only `run_host_command` (`shell_tool` off in `Codex.Open`), also the one that resolves a merge conflict. Read-only agents and the one that makes a picture in a folder of its own keep Codex's shell. "Commands outside the sandbox" in `docs/safety.md` lists what else the fence doesn't cover.
 
-`platform.Group` ends a command together with everything it started: a process group on macOS and Linux, a job object on Windows. A program that starts a session of its own leaves the group; it stays behind the fence.
+`platform.Group` ends a command together with everything it started: a process group on macOS and Linux, a job object on Windows. A program that starts a session of its own leaves the group on macOS and Linux; it stays behind the fence, and ends with the copy it works in (`EndPrograms`).
 
 On Windows the app's own binary is also the shell (`internal/shell`), through the interpreter of `mvdan.cc/sh`. The shell Git for Windows brings can't start at low integrity. It is a POSIX shell there too, so paths are written with `/`; the tool texts and the plan schema say so. Simple commands such as `rm` and `mkdir` are part of it. For those with options that its own lack, and for `sort`, it takes the tools that come with Git (`full`). Its `mktemp` takes a template's folder only by itself, so `inItsFolder` splits the two. Those read the command line of another program a second time, so `unix` starts them with every argument quoted for that. Paths such as `/c/folder` work for a program, a redirect and with `cd`. Scripts add to PATH with colons, as in `PATH="/c/tools:$PATH"`, which would spoil a list that has semicolons. The shell puts it right before it looks for a program (`found`).
 

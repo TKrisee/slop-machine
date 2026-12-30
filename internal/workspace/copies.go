@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -140,8 +141,12 @@ func (m *Manager) Drop(ctx context.Context, projectID string, trees ...Worktree)
 // dropSet removes folders that were set up together, and Git's record of
 // each. One Git can't save stays, with the others. They move away in one
 // step first: a folder half deleted when the app is killed would be saved
-// again, over the work already saved from it.
+// again, over the work already saved from it. What an agent left running in them
+// ends before.
 func (m *Manager) dropSet(ctx context.Context, set string, trees []Worktree, projectID string) error {
+	if ended := platform.EndPrograms(ctx, set); len(ended) != 0 {
+		slog.Info("Slop Machine ended what still ran in a copy that it removes", "programs", ended, "folder", set)
+	}
 	if _, err := os.Lstat(filepath.Join(set, workFile)); err == nil {
 		for _, tree := range trees {
 			if err := m.archive(ctx, tree, ArchiveRef(projectID, filepath.Base(set))); err != nil {
