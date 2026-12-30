@@ -1,6 +1,6 @@
 // Package githubpr opens, reads and merges the app's pull requests with the
-// gh CLI. gh runs with GH_TOKEN set to the app's GitHub App token, which no
-// agent ever sees.
+// gh CLI, and reads the checks of a commit. gh runs with GH_TOKEN set to the
+// app's GitHub App token, which no agent ever sees.
 package githubpr
 
 import (
@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"os/exec"
 	"slices"
@@ -54,7 +55,7 @@ type Service interface {
 	// rules don't allow it yet.
 	Merge(ctx context.Context, repo Repository, pr PullRequest, head string) error
 	// Feedback is what reviewers said about the pull request, and the failed
-	// checks of its commit.
+	// checks of its commit. Without a pull request it is only those.
 	Feedback(ctx context.Context, repo Repository, pr PullRequest, commit string) (string, error)
 }
 
@@ -117,6 +118,11 @@ func (c *Client) run(ctx context.Context, stdin string, args ...string) (out []b
 		return nil, fmt.Errorf("%w: %s", refused, strings.TrimSpace(stderr.String()))
 	}
 	return out, nil
+}
+
+// Version is the page of a version there, with what was released for it.
+func (r Repository) Version(tag string) string {
+	return "https://github.com/" + r.Owner + "/" + r.Name + "/releases/tag/" + url.PathEscape(tag)
 }
 
 func (r Repository) flag() string { return "--repo=" + r.Owner + "/" + r.Name }
@@ -195,24 +201,26 @@ func (c *Client) Feedback(ctx context.Context, repo Repository, pr PullRequest, 
 			Body   string
 		}
 	}
-	number := strconv.Itoa(pr.Number)
-	if err := c.view(ctx, repo, number, "reviews,comments", &view); err != nil {
-		return "", err
-	}
-	// gh pr view has no comments on code.
-	raw, err := c.run(ctx, "", "api", "repos/"+repo.Owner+"/"+repo.Name+"/pulls/"+number+"/comments?per_page=100")
-	if err != nil {
-		return "", err
-	}
 	var code []struct {
 		User       author
 		Path, Body string
 		Line       int
 	}
-	if err := json.Unmarshal(raw, &code); err != nil {
-		return "", err
+	if number := strconv.Itoa(pr.Number); pr.Number != 0 {
+		if err := c.view(ctx, repo, number, "reviews,comments", &view); err != nil {
+			return "", err
+		}
+		// gh pr view has no comments on code.
+		raw, err := c.run(ctx, "", "api", "repos/"+repo.Owner+"/"+repo.Name+"/pulls/"+number+"/comments?per_page=100")
+		if err != nil {
+			return "", err
+		}
+		if err := json.Unmarshal(raw, &code); err != nil {
+			return "", err
+		}
 	}
-	if raw, err = c.query(ctx, failedChecks, repo, commit, ".data.repository.object.statusCheckRollup.contexts.nodes // []"); err != nil {
+	raw, err := c.query(ctx, failedChecks, repo, commit, ".data.repository.object.statusCheckRollup.contexts.nodes // []")
+	if err != nil {
 		return "", err
 	}
 	// A check run, or a commit status with a context and a state instead.

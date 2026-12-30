@@ -13,7 +13,7 @@ Slop Machine is one Go program, `cmd/slop-machine`, that runs on the operator's 
 - **The bench** (`internal/bench`) is where agents work. The engine decides what a part needs and what its result means; its bench makes the part's folder, opens the agents' sessions in it, and runs their commands and their check. See "The bench".
 - **The agents** are the operator's own CLIs, Codex and Claude Code. The app starts them and drives them (`internal/runner`). It never calls a model API itself.
 - **Git** does all the version control. The app runs the operator's own `git`, with their config, hooks, SSH agent and credential helpers (`internal/workspace`).
-- **`gh`** opens and merges GitHub pull requests (`internal/githubpr`).
+- **`gh`** opens and merges GitHub pull requests and reads checks (`internal/githubpr`).
 - **mise** installs the programs a project needs and the computer doesn't have (`internal/tools`).
 
 `cmd/slop-machine/main.go` wires everything together. In order, it:
@@ -308,7 +308,13 @@ The delivery of such a milestone (`DeliverAsIs`) brings the integration branch's
 
 `gh` runs with `GH_TOKEN` set to the app's GitHub App token from the MCP device sign-in (`server/github_pull_requests.go`). Agents never run `gh` and never see that token.
 
-### 10. Learning
+### 10. Publishing a version
+
+A version is a tag on the remote, which works with every Git host, and what a repository does with a new tag is its own matter. `internal/release` is all of it. The Lead calls `publish_version` (`Desk.Tool`). Without a version the tool says what the latest ones are and what is new since (`workspace.Versions`), and it refuses in plain words what can't go out: a name that is taken or not in the form of the others, or finished work that isn't merged yet. Otherwise `MakeTag` writes the tag object, with the Lead's notes, for the upstream's commit, without a ref, and a question card of kind `publishVersion` holds it (`Store.AskToPublish`). A press goes to the card and is no message (`answerCall`).
+
+The engine calls `Desk.Look` each time it wakes. It takes every card with a yes whose result isn't in the chat (`Store.Publishing`), so nothing else is saved, and a press counts after a restart too: Git pushes the same object again as "up to date". `PushTag` pushes only the tag, with the operator's own Git. On GitHub the Desk then reads the checks of the commit (`githubpr.Checks`), where the runs that a tag starts show too, a minute after the push and every minute until none runs any more. After about two hours it stops looking and says that. The result goes to the Lead as the app's message (`Store.Published`), with what failed in its detail, and the Lead has to answer the customer or plan the repair (`askLead`). What isn't GitHub's says only that the version is online.
+
+### 11. Learning
 
 What agents learn goes into the skill library, for every project, and only through the Lead's `save_skill` tool (`skillTool` in `learning.go`). It writes a new skill, gives an existing one a new text, or takes one out of use, and posts the Lead's sentence about it in the chat. Skills published by others keep their text. The Lead uses it in three places:
 

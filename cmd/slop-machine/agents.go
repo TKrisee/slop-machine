@@ -18,6 +18,7 @@ import (
 	"github.com/TKrisee/slop-machine/internal/mcpproxy"
 	"github.com/TKrisee/slop-machine/internal/platform"
 	"github.com/TKrisee/slop-machine/internal/project"
+	"github.com/TKrisee/slop-machine/internal/release"
 	"github.com/TKrisee/slop-machine/internal/remote"
 	"github.com/TKrisee/slop-machine/internal/runner"
 	"github.com/TKrisee/slop-machine/internal/server"
@@ -123,7 +124,7 @@ func openAgentRuns(ctx context.Context, providers *providerRuntime, platformRunt
 	engine := project.New(project.Config{
 		Config: here, Computers: computers,
 		PullRequests: binding.pulls, ProgramsWriting: platform.ProgramsWriting, ProjectsDir: projects, CostUsage: providers.usageView,
-		WorkActivity: platformRuntime.WorkActivity, AdmitWork: admitWork, Gate: gate,
+		WorkActivity: platformRuntime.WorkActivity, AdmitWork: admitWork, Gate: gate, Release: release.New(database, workspaces, binding.pulls),
 	})
 	keepProviders = true
 	app := backup.App{Version: server.Version, Store: database, Workspaces: workspaces, Data: dataDirectory, Install: programs.Install}

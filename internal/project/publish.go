@@ -497,7 +497,7 @@ func (e *Engine) sayNews(ctx context.Context, s *projectState, member memberStat
 		}
 		if len(others) != 0 {
 			if err := e.sayNew(ctx, s, "others:"+pub.Main, leadID(s.ProjectID),
-				fmt.Sprintf("Others changed %s online. The agents work with that from now on, and the Lead looks at what it means.", where), listed(others), false); err != nil {
+				fmt.Sprintf("Others changed %s online. The agents work with that from now on, and the Lead looks at what it means.", where), workspace.Listed(others), false); err != nil {
 				return err
 			}
 		}
@@ -509,31 +509,6 @@ func (e *Engine) sayNew(ctx context.Context, s *projectState, id, to, text, deta
 	_, err := e.cfg.Store.SendAppMessage(ctx, store.AppMessageInput{ChannelID: s.ChannelID, ClientID: id, TargetMemberID: to, Text: text, Detail: detail, MentionOperator: mention})
 	e.Wake()
 	return err
-}
-
-// taskTitles are the first lines of commits. Of a part whose repository has no
-// form for them, that is the part's title.
-func taskTitles(commits []workspace.Commit) []string {
-	titles := make([]string, len(commits))
-	for i, commit := range commits {
-		titles[i] = commit.Subject
-		if rest, part := strings.CutPrefix(commit.Subject, "Part p-"); part {
-			_, titles[i], _ = strings.Cut(rest, ": ")
-		}
-	}
-	return titles
-}
-
-const listedAtMost = 20
-
-// listed is one line for each of the first commits, and how many more there are.
-func listed(commits []workspace.Commit) string {
-	titles, more := taskTitles(commits), ""
-	if len(titles) > listedAtMost {
-		more = fmt.Sprintf("\n- and %d more", len(titles)-listedAtMost)
-		titles = titles[:listedAtMost]
-	}
-	return "- " + strings.Join(titles, "\n- ") + more
 }
 
 // behind is the plan's part that this commit came from, and what it left.
@@ -550,7 +525,7 @@ func (s *projectState) behind(commit workspace.Commit) (partSpec, partReceipt) {
 func (s *projectState) merged(commits []workspace.Commit) (titles []string, details string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	titles = taskTitles(commits)
+	titles = workspace.Titles(commits)
 	for i, commit := range commits {
 		part, left := s.behind(commit)
 		titles[i] = cmp.Or(part.Title, titles[i])
@@ -562,7 +537,7 @@ func (s *projectState) merged(commits []workspace.Commit) (titles []string, deta
 // pullRequestText is the title and the description of a pull request with
 // these commits. child links the pull request of a submodule's part of them.
 func (s *projectState) pullRequestText(commits []workspace.Commit, child string) (title, body string) {
-	titles := taskTitles(commits)
+	titles := workspace.Titles(commits)
 	if len(titles) == 0 {
 		return s.Plan.Milestone.Title, ""
 	}
@@ -602,13 +577,13 @@ func (e *Engine) whereWorkIs(ctx context.Context, s *projectState) string {
 		}
 		if seen := git.Seen(ctx, repo); seen != "" {
 			if left, err := git.Missing(ctx, repo, tip, seen); err == nil && len(left) != 0 {
-				text += " Not merged yet" + at + ":\n" + listed(left) + "\n" + s.BranchMode.Why[member.ID]
+				text += " Not merged yet" + at + ":\n" + workspace.Listed(left) + "\n" + s.BranchMode.Why[member.ID]
 			} else if err == nil {
 				text += " All finished parts" + at + " are merged."
 			}
 		}
 		if left, err := git.Missing(ctx, repo, tip, repo.TargetRef); err == nil && len(left) != 0 {
-			text += " The customer's own project folder" + at + " doesn't have these yet. It gets finished parts when the milestone is delivered, and all of this when the customer presses Update my folder in the project's sidebar:\n" + listed(left) + "\n"
+			text += " The customer's own project folder" + at + " doesn't have these yet. It gets finished parts when the milestone is delivered, and all of this when the customer presses Update my folder in the project's sidebar:\n" + workspace.Listed(left) + "\n"
 		} else if err == nil {
 			text += " The customer's own project folder" + at + " has all finished parts."
 		}

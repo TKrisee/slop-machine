@@ -24,6 +24,7 @@ var githubName = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,99}$`)
 // the project's, or that of the submodule at Path.
 type Publication struct {
 	Path, Remote string
+	Address      string   // of the remote, as people write it; "" when it is a folder
 	Owner, Repo  string   // on GitHub only
 	Branch       string   // the app's own branch there
 	Upstream     string   // the remote branch it goes into
@@ -36,19 +37,25 @@ type Publication struct {
 	folder       string
 }
 
-// githubRepository only recognises github.com remotes for the optional
-// GitHub features. Any other remote Git accepts is pushed to as is.
-func githubRepository(raw string) (owner, repo string) {
+// plainAddress is a remote's host and path, without the sign-in that its address
+// can have. A folder has none.
+func plainAddress(raw string) string {
 	if host, path, ok := strings.Cut(raw, ":"); ok && !strings.ContainsAny(host, "/\\") && !strings.HasPrefix(path, "//") {
 		raw = "ssh://" + host + "/" + path // scp-like user@host:path
 	}
 	u, err := url.Parse(raw)
-	if err != nil || !strings.EqualFold(u.Hostname(), "github.com") {
-		return "", ""
+	if err != nil || u.Hostname() == "" {
+		return ""
 	}
-	owner, repo, _ = strings.Cut(strings.Trim(u.Path, "/"), "/")
-	repo = strings.TrimSuffix(repo, ".git")
-	if !githubName.MatchString(owner) || !githubName.MatchString(repo) {
+	return strings.ToLower(u.Hostname()) + "/" + strings.TrimSuffix(strings.Trim(u.Path, "/"), ".git")
+}
+
+// githubRepository only recognises github.com remotes for the optional
+// GitHub features. Any other remote Git accepts is pushed to as is.
+func githubRepository(raw string) (owner, repo string) {
+	path, ok := strings.CutPrefix(plainAddress(raw), "github.com/")
+	owner, repo, _ = strings.Cut(path, "/")
+	if !ok || !githubName.MatchString(owner) || !githubName.MatchString(repo) {
 		return "", ""
 	}
 	return owner, repo
@@ -65,6 +72,7 @@ func (m *Manager) upstream(ctx context.Context, p Project) (Publication, error) 
 	}
 	pub := Publication{Remote: remote, Upstream: name, folder: p.Folder}
 	address, err := m.line(ctx, p.Folder, "remote", "get-url", remote)
+	pub.Address = plainAddress(address)
 	pub.Owner, pub.Repo = githubRepository(address)
 	return pub, err
 }
@@ -95,11 +103,18 @@ func (m *Manager) fetchUpstream(ctx context.Context, p Project) (Publication, er
 	return pub, err
 }
 
+// fetch asks where the branch is and then gets what is missing here. Git's FETCH_HEAD
+// can't say it: the operator's own fetch, or another of the app's, writes it too.
 func (m *Manager) fetch(ctx context.Context, pub Publication, branch string) (string, error) {
-	if _, err := m.remote(ctx, pub.folder, "fetch", "--quiet", "--no-tags", "--no-recurse-submodules", "--no-auto-maintenance", "--refmap=", pub.Remote, "refs/heads/"+branch); err != nil {
+	out, err := m.remote(ctx, pub.folder, "ls-remote", "--exit-code", pub.Remote, "refs/heads/"+branch)
+	tip, _, _ := strings.Cut(out, "\t")
+	if _, missing := m.resolve(ctx, pub.folder, tip); err == nil && missing != nil {
+		_, err = m.remote(ctx, pub.folder, "fetch", "--quiet", "--no-write-fetch-head", "--no-tags", "--no-recurse-submodules", "--no-auto-maintenance", "--refmap=", pub.Remote, "refs/heads/"+branch)
+	}
+	if err != nil {
 		return "", fmt.Errorf("%w: cannot read the branch %s on the remote. %s", ErrPending, branch, gitAccessHint)
 	}
-	return m.resolve(ctx, pub.folder, "FETCH_HEAD")
+	return m.resolve(ctx, pub.folder, tip)
 }
 
 // seenRef holds where the upstream was when the app last told about it. It
@@ -221,7 +236,11 @@ func (m *Manager) compare(ctx context.Context, p Project, pub *Publication, work
 // whether it wasn't there yet. Git refuses a branch of that name that has
 // other commits.
 func (m *Manager) Push(ctx context.Context, pub Publication) (bool, error) {
-	out, err := m.remote(ctx, pub.folder, "push", "--porcelain", "--no-follow-tags", "--recurse-submodules=no", pub.Remote, pub.Commit+":refs/heads/"+pub.Branch)
+	return m.push(ctx, pub, pub.Commit+":refs/heads/"+pub.Branch)
+}
+
+func (m *Manager) push(ctx context.Context, pub Publication, ref string) (moved bool, err error) {
+	out, err := m.remote(ctx, pub.folder, "push", "--porcelain", "--no-follow-tags", "--recurse-submodules=no", pub.Remote, ref)
 	return !strings.Contains(out, "\n=\t"), branchError(pub.Path, err)
 }
 
@@ -302,6 +321,31 @@ func (m *Manager) Contains(ctx context.Context, p Project, tip, commit string) b
 
 // Commit names one commit and its subject.
 type Commit struct{ ID, Subject string }
+
+// Titles are the first lines of commits. Of a part whose repository has no
+// form for them, that is the part's title.
+func Titles(commits []Commit) []string {
+	titles := make([]string, len(commits))
+	for i, commit := range commits {
+		titles[i] = commit.Subject
+		if rest, part := strings.CutPrefix(commit.Subject, "Part p-"); part {
+			_, titles[i], _ = strings.Cut(rest, ": ")
+		}
+	}
+	return titles
+}
+
+const listedAtMost = 20
+
+// Listed is one line for each of the first commits, and how many more there are.
+func Listed(commits []Commit) string {
+	titles, more := Titles(commits), ""
+	if len(titles) > listedAtMost {
+		more = fmt.Sprintf("\n- and %d more", len(titles)-listedAtMost)
+		titles = titles[:listedAtMost]
+	}
+	return "- " + strings.Join(titles, "\n- ") + more
+}
 
 // Missing lists the commits that lead to from and to none of have, oldest
 // first, without merges.

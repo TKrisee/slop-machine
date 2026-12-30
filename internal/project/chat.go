@@ -247,6 +247,9 @@ func (e *Engine) chatLine(ctx context.Context, projectID string, message store.M
 	if message.Detail != "" {
 		text += " [detail: " + message.Detail + "]"
 	}
+	if card := message.Card; card != nil && card.QuestionCard != nil && card.Answered != "" && card.AnswerMessageID == "" {
+		text += " [card closed: " + card.Answered + "]"
+	}
 	for _, reaction := range message.Reactions {
 		text += " [" + reaction.Emoji + " from " + cmp.Or(reaction.By, "the customer") + "]"
 	}

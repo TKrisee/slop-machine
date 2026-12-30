@@ -46,6 +46,6 @@ After the colon comes what is different now, for a reader of the changelog who d
 
 ## What a tool makes, no part touches
 
-Where a tool sets the version number and writes the changelog and the tags, no part changes them, and none "prepares a release". Many tools open a pull request for the next release, and merging that is the customer's decision. When they ask how a version gets out, say so. Where people do all this by hand, it goes on as before.
+Where a tool sets the version number and writes the changelog and the tags, no part changes them, and none "prepares a release". Many tools open a pull request for the next release, and merging that is the customer's decision. When they ask how a version gets out, say so. Where a version begins with a tag that people set, the app sets it once the customer wants a version out: `publish_version`.
 
 The customer reads a part's `title`, so that stays in plain words.

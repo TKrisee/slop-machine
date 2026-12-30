@@ -203,3 +203,16 @@ func TestOnlyGitHubRemotesGetPullRequests(t *testing.T) {
 		}
 	}
 }
+
+// A card names the remote as people write it, without the sign-in that can be in it.
+func TestARemotesAddressHasNoSignIn(t *testing.T) {
+	t.Parallel()
+	for raw, want := range map[string]string{
+		"git@github.com:octo/app.git": "github.com/octo/app", "https://octo:secret@git.example.com:8443/team/app.git": "git.example.com/team/app",
+		"/srv/app.git": "", "https://octo:sec%ret@git.example.com/app.git": "",
+	} {
+		if got := plainAddress(raw); got != want {
+			t.Fatalf("%s: %q", raw, got)
+		}
+	}
+}

@@ -107,7 +107,7 @@ func (e *Engine) UpdateFolder(ctx context.Context, projectID string, anyway bool
 	if err != nil {
 		return store.FolderUpdate{}, err
 	}
-	_, err = e.cfg.Store.SendAppMessage(ctx, store.AppMessageInput{ChannelID: s.ChannelID, Text: text, Detail: "New there:\n" + listed(fresh)})
+	_, err = e.cfg.Store.SendAppMessage(ctx, store.AppMessageInput{ChannelID: s.ChannelID, Text: text, Detail: "New there:\n" + workspace.Listed(fresh)})
 	return store.FolderUpdate{Note: text}, err
 }
 

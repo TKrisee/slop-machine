@@ -189,6 +189,10 @@ func TestFeedbackPassesReviewsCommentsAndFailedChecksAsText(t *testing.T) {
 	if asked := strings.Join(calls(t, dir), "\n"); strings.Contains(asked, "=statusCheckRollup") || !strings.Contains(asked, "oid="+sha) {
 		t.Fatalf("gh was asked for what the app may not read, or not about the commit:\n%s", asked)
 	}
+	// A version has no pull request.
+	if alone, err := client.Feedback(t.Context(), repo, PullRequest{}, sha); err != nil || alone != summary[strings.Index(summary, "- check build"):] {
+		t.Fatalf("the failed checks alone: %v\n%s", err, alone)
+	}
 }
 
 func TestWithoutGHOrASignInItIsUnavailable(t *testing.T) {

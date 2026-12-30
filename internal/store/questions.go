@@ -81,8 +81,8 @@ func saveQuestion(ctx context.Context, tx *sql.Tx, input QuestionInput) (Message
 			return Message{}, err
 		}
 		for _, prior := range open {
-			if prior.Author.Kind != "app" || prior.Card.connects() {
-				continue // what an agent asked about its own work stands, and what waits to go to another project
+			if prior.Author.Kind != "app" || prior.Card.connects() || prior.Card.publishes() {
+				continue // what an agent asked about its own work stands, what waits to go to another project, and a version of what is finished
 			}
 			prior.Card.Answered = replacedCard
 			if err := saveResolvedQuestion(ctx, tx, prior); err != nil {
@@ -136,7 +136,7 @@ func (s *Store) QueueAnswer(ctx context.Context, questionID, clientID, text, opt
 	if err := s.db.QueryRowContext(ctx, "SELECT channel_id,card FROM messages WHERE id=? AND kind='question'", questionID).Scan(&channelID, asJSON{&card}); err != nil {
 		return Message{}, recordError(err)
 	}
-	if card.toolCall() || card.connects() {
+	if card.toolCall() || card.connects() || card.publishes() {
 		return s.answerCall(ctx, questionID, optionID)
 	}
 	chosen := option(card.QuestionCard, optionID)

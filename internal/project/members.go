@@ -41,6 +41,19 @@ func (s *projectState) member(folder string) (*memberState, error) {
 	return nil, fmt.Errorf("unknown project folder %q; name one member from the plan context", folder)
 }
 
+// Folder is one of a project's folders, as it is now.
+func (e *Engine) Folder(ctx context.Context, projectID, name string) (workspace.Project, error) {
+	s, err := e.copyOf(ctx, projectID)
+	if s == nil {
+		return workspace.Project{}, cmp.Or(err, store.ErrNotFound)
+	}
+	member, err := s.member(name)
+	if err != nil {
+		return workspace.Project{}, err
+	}
+	return member.Repository, nil
+}
+
 func (s *projectState) validateMemberPlan(next *plan) error {
 	for i, part := range next.Parts {
 		member, err := s.member(part.Folder)

@@ -76,6 +76,16 @@ The lead knows what is merged and what your folder has, also when you merge or p
 
 With pushing off, or no upstream, every milestone is delivered into your project folder only, as one commit. In a repository with a form for titles it is one for each task that changed files, unless you sign your commits or committed something yourself meanwhile: then it is one with all their titles.
 
+## Publishing a version
+
+When others should get what is finished, say "publish it" in the project's chat. The lead looks which versions are online, picks the next name and writes in a few lines what is new. A card shows you both, with **Publish** and **Not now**. Agents can't publish anything themselves, and nothing goes out before you press **Publish**.
+
+Slop Machine then puts the version's Git tag, such as `v1.2.0`, with those lines on the finished work in your main branch online. It pushes nothing else, with your own Git setup, so it works with any Git host. What is merged after the card came goes into the next version. When your repository has a release process that starts with a new tag, such as a GitHub Actions or GitLab pipeline that packs the downloads, it runs by itself. When it has none and people should get a download, the lead has one added first.
+
+On GitHub, Slop Machine watches what runs for the version, and the chat says how it went, with a link. When something fails, the lead looks at why and plans the repair, which goes out as the next version. With another host the chat says that the version is online, and you see the rest there.
+
+Publishing needs **Upload finished work**, and all finished work has to be in your main branch online first. Where you merge it yourself, do that and write to the lead. A version that is out is never replaced.
+
 ## Opening the app
 
 When a milestone is delivered, the lead says how to open the result: a file to open, a finished one from the folder `Finished`, such as a packed game for this computer's system, or a command that starts the app and the local address it serves. **Open project** or **Run project** in the project header (or `/open`) opens the file, as a double click would, or runs the command in the project folder with your environment plus `HOST` and `PORT`. The header button and **Open the app** on the delivery card show the exact command first, such as "Runs: npm start"; when the header has no room for all of it, hover to read the rest. The app opens the address once it answers, waiting up to two minutes. **Stop app** stops it, and is there for as long as it runs, also when a later milestone has nothing to open. A program with a window of its own, such as a game, just opens; close its window when you're done. For a finished file the header button has its name, such as **Open Tower.app**. Only the newest delivery card offers **Open the app**.

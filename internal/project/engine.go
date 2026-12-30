@@ -16,6 +16,7 @@ import (
 	"github.com/TKrisee/slop-machine/internal/bench"
 	"github.com/TKrisee/slop-machine/internal/checks"
 	"github.com/TKrisee/slop-machine/internal/githubpr"
+	"github.com/TKrisee/slop-machine/internal/release"
 	"github.com/TKrisee/slop-machine/internal/runner"
 	"github.com/TKrisee/slop-machine/internal/store"
 	"github.com/TKrisee/slop-machine/internal/update"
@@ -32,6 +33,7 @@ type Config struct {
 	CostUsage       func(context.Context) []store.ProviderUsage
 	Computers       bench.Computers // that share the work; nil is only this one
 	Gate            *update.Gate    // where turns begin
+	Release         *release.Desk   // publishes versions
 }
 
 type Engine struct {
@@ -376,6 +378,7 @@ func (e *Engine) Run(stop context.Context) (runErr error) {
 			deferred[result.key] = errors.Is(result.err, errInputPending)
 			e.Wake()
 		case <-e.wake:
+			e.cfg.Release.Look(ctx, e, workers.Go)
 			states, err := e.load(ctx)
 			if err != nil {
 				return err

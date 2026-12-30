@@ -97,6 +97,7 @@ export type Card =
       waitingParts?: string[];
       // A setting grant: only its two buttons answer it, never typed text. A skill import names the skill.
       permission?: { kind: string; projectId: string; serverId?: string; role?: string; serverRevision?: string; serverName?: string; command?: string; /** The variable for a key that the operator enters, and where they get it. */ key?: string; skillName?: string; programs?: string; folders?: string;
+        /** A version to publish: its name, the Git object of its tag, and the project's folder it is of. */ version?: string; tag?: string; folder?: string;
         /** A call that an agent waits to make: the tool, what its server says of it, and the arguments, a line for each. */
         tool?: string; about?: string; arguments?: string }; permissionGranted?: boolean;
       /** An operator-changes card: the uncommitted files it asks about, with Git's state of each, and the lead's message for Commit them. */
