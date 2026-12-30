@@ -10,7 +10,7 @@ import { searchKeys } from './format';
 import { answeredSince, receivedAnswers, together, unanswered } from './cards';
 import { Composer, type Unsent } from './Composer';
 import { milestoneOf } from './plan';
-import { reaches, stands, writable } from './reaches';
+import { reaches, recipient, stands, writable } from './reaches';
 import { Doing } from './Doing';
 import { FolderBrowser } from './FolderBrowser';
 import { Icon } from './icons';
@@ -170,7 +170,7 @@ export function Chat({ s, engine, channelId, onChannel, onOpenChannel, onOpenPar
             onOpenPart={openPart} onJump={id => void goTo(id)}
             replying={replyTo?.id === m.id} actions={m.id === latestDelivery ? actions : olderActions}
             agentMemberId={m.author.kind === 'lead' || m.author.kind === 'worker' ? memberFor(m) : undefined}
-            recipientName={all.map(x => members.find(member => member.id === x.targetMemberId)?.name).filter(Boolean).join(', ') || undefined} stands={stands(all, msgs, members)} />
+            recipientName={all.map(x => recipient(x, members, s.projects)).filter(Boolean).join(', ') || undefined} stands={stands(all, msgs, members)} />
           </Fragment>;
         })}
         </div>

@@ -58,6 +58,7 @@ type SettingsPatch struct {
 	Role                 *string                    `json:"role"`
 	WorkAccess           *Access                    `json:"workAccess"`
 	ProjectComputers     map[string]string          `json:"projectComputers"` // "" lets the app choose
+	ConnectedProjects    *[][2]string               `json:"connectedProjects"`
 	Notifications        *string                    `json:"notifications"`
 	StartOnLogin         *bool                      `json:"startOnLogin"`
 	KeepAwake            *bool                      `json:"keepAwake"`
@@ -133,6 +134,11 @@ func (s *Store) UpdateSettingsWithCatalog(ctx context.Context, patch SettingsPat
 		if err := setProjectComputers(ctx, tx, &settings, patch.ProjectComputers); err != nil {
 			return Settings{}, err
 		}
+		if patch.ConnectedProjects != nil {
+			if err := setConnected(ctx, tx, &settings, *patch.ConnectedProjects); err != nil {
+				return Settings{}, err
+			}
+		}
 		if patch.ProjectsDir != nil {
 			path, err := AbsoluteFolder(*patch.ProjectsDir)
 			if err != nil {
@@ -174,7 +180,7 @@ func (s *Store) UpdateSettingsWithCatalog(ctx context.Context, patch SettingsPat
 		}
 		return settings, nil
 	})
-	if err == nil && (patch.WorkerLimit != nil || len(patch.ProjectWorkers) != 0 || len(patch.ProjectComputers) != 0) {
+	if err == nil && (patch.WorkerLimit != nil || len(patch.ProjectWorkers) != 0 || len(patch.ProjectComputers) != 0 || patch.ConnectedProjects != nil) {
 		s.wakeForAccess()
 	}
 	return settings, err

@@ -27,26 +27,26 @@ func TestEveryChatMessageIsSharedAndWaitsForTheMemberItNames(t *testing.T) {
 	s := newStore(t)
 	p, room, worker := chatRoomFixture(t, s)
 	lead := "lead:" + p.ID
-	post := func(in ChatPost) (Message, *Member) {
+	post := func(in ChatPost) (Message, string) {
 		t.Helper()
 		in.ProjectID = p.ID
-		message, to, err := s.Post(ctx, in)
+		message, gets, err := s.Post(ctx, in)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return message, to
+		return message, gets
 	}
 	long := strings.Repeat("The opening hours are in /Users/me/site and at https://example.com. ", 40)
-	update, to := post(ChatPost{From: worker, ClientID: "report", Text: long})
-	if to != nil || update.Text != strings.TrimSpace(long) || update.Author.Name != "Worker 1" || update.Author.Model != "worker-model" {
+	update, gets := post(ChatPost{From: worker, ClientID: "report", Text: long})
+	if gets != "" || update.Text != strings.TrimSpace(long) || update.Author.Name != "Worker 1" || update.Author.Model != "worker-model" {
 		t.Fatalf("update changed or misattributed: %+v", update)
 	}
 	if again, _ := post(ChatPost{From: worker, ClientID: "report", Text: long}); again.ID != update.ID {
 		t.Fatal("a repeated post was saved twice")
 	}
-	question, to := post(ChatPost{From: worker, To: "@lead", Text: "Which times can be booked?"})
-	if to == nil || to.ID != lead {
-		t.Fatalf("question reached %+v", to)
+	question, gets := post(ChatPost{From: worker, To: "@lead", Text: "Which times can be booked?"})
+	if question.TargetMemberID != lead || !strings.HasPrefix(gets, "Lead gets it right away") {
+		t.Fatalf("question reached %q: %s", question.TargetMemberID, gets)
 	}
 	answer, _ := post(ChatPost{From: lead, To: "Worker 1", Text: "Half hours from nine."})
 	told, err := s.Send(ctx, SendInput{ChannelID: room.ID, ClientID: "tag", Text: "Make it blue", TargetMemberIDs: []string{worker}})
@@ -174,7 +174,7 @@ func TestAFinishedWorkerStaysAMemberUntilTheNextMilestone(t *testing.T) {
 	if err := s.UpdatePart(ctx, Part{ID: partID, ProjectID: p.ID, Status: "merged"}); err != nil {
 		t.Fatal(err)
 	}
-	members, err := s.ChatMembers(ctx, p.ID)
+	members, err := s.ChatMembers(ctx, p.ID, "")
 	if err != nil || len(members) != 2 || members[0].Kind != "lead" || members[1].State != "offline" {
 		t.Fatalf("members: %+v %v", members, err)
 	}
@@ -185,7 +185,7 @@ func TestAFinishedWorkerStaysAMemberUntilTheNextMilestone(t *testing.T) {
 	if err := s.SaveProjectPlan(ctx, p.ID, ProjectPlan{Revision: 2, Milestone: 2, Parts: []Part{next}}); err != nil {
 		t.Fatal(err)
 	}
-	members, err = s.ChatMembers(ctx, p.ID)
+	members, err = s.ChatMembers(ctx, p.ID, "")
 	if err != nil || len(members) != 2 || members[1].ID != "worker:"+next.ID || members[1].Name != "Worker 1" || members[1].State != "waiting" {
 		t.Fatalf("members of the next milestone: %+v %v", members, err)
 	}

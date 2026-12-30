@@ -43,7 +43,7 @@ func (m Message) Says(why string) bool {
 // sentRows are all rows of the message that this is one of.
 func sentRows(ctx context.Context, q querier, message Message) ([]Message, error) {
 	first := cmp.Or(message.CopyOf, message.ID)
-	return queryMessages(ctx, q, "WHERE m.channel_id=? AND m.seq>=(SELECT seq FROM messages WHERE id=?) AND "+sentOfM+"=? ORDER BY m.seq", message.ChannelID, first, first)
+	return queryMessages(ctx, q, "WHERE m.channel_id=? AND m.seq>=coalesce((SELECT seq FROM messages WHERE id=?),0) AND "+sentOfM+"=? ORDER BY m.seq", message.ChannelID, first, first)
 }
 
 // answeredInstead keeps on the operator's message why the Lead answers it and not
@@ -115,7 +115,12 @@ func (s *Store) NamesOf(ctx context.Context, projectID string, message Message) 
 			continue
 		}
 		name := "someone who left"
-		if member, err := s.Member(ctx, projectID, row.TargetMemberID); err == nil {
+		member, err := s.Member(ctx, projectID, row.TargetMemberID)
+		if strings.HasPrefix(row.TargetMemberID, "lead:") && errors.Is(err, ErrNotFound) {
+			member, err = otherLead(ctx, s.db, projectID, row.TargetMemberID)
+			member.State = "idle"
+		}
+		if err == nil {
 			name = member.Name
 			if member.State == "offline" && member.Kind != "reviewer" {
 				name += " (finished)"

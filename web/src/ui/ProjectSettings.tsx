@@ -24,6 +24,19 @@ export function ProjectList({ s, open }: { s: Snapshot; open: (projectId: string
   </section>;
 }
 
+/** The projects whose leads can write to this one's. A card asks for it too, when a lead first writes to one. */
+function ConnectedProjects({ s, project, save }: { s: Snapshot; project: Project; save: (pairs: [string, string][], done: string) => void }) {
+  const pairs = s.settings.connectedProjects, others = s.projects.filter(p => p.id !== project.id);
+  const connected = (p: Project) => pairs.some(pair => pair.includes(p.id) && pair.includes(project.id));
+  const name = (id: string) => others.find(p => p.id === id)?.name;
+  return <div class="setting"><div><h2>Connected projects</h2>
+    <p>Their leads and this project’s lead can ask each other questions, and you see it in both chats. A change that one asks the other for starts only if you say yes.</p>
+    {others.some(connected) && <p class="connected">{others.filter(connected).map(p => <span class="pill" key={p.id}>{p.name} <button type="button" class="x" aria-label={`Disconnect ${p.name}`} title="Disconnect"
+      onClick={() => save(pairs.filter(pair => !(pair.includes(p.id) && pair.includes(project.id))), `${p.name} isn’t connected any more.`)}>✕</button></span>)}</p>}</div>
+    {!others.every(connected) && <Select class="wide-select" label="Connect a project" value="" options={[{ value: '', label: 'Connect a project' }, ...others.filter(p => !connected(p)).map(p => ({ value: p.id, label: p.name }))]}
+      onChange={id => save([...pairs, [project.id, id]], `Connected with ${name(id)}.`)} />}</div>;
+}
+
 /** One project's settings, all of them. */
 export function ProjectPage({ s, engine, project, back, go }: { s: Snapshot; engine: Engine; project: Project; back: () => void; go: (channelId: string) => void }) {
   const [note, setNote] = useState('');
@@ -44,6 +57,7 @@ export function ProjectPage({ s, engine, project, back, go }: { s: Snapshot; eng
       <div class="setting"><div><h2>Worker limit</h2><p>All projects together have {s.settings.workerLimit} {s.settings.workerLimit === 1 ? 'worker' : 'workers'}. Those without their own limit share what the others leave.</p></div>
         <ProjectWorkers settings={s.settings} project={project}
           save={projectWorkers => void save(engine.updateSettings({ projectWorkers }), 'Saved. It holds for the next worker that starts.')} /></div>
+      {s.projects.length > 1 && <ConnectedProjects s={s} project={project} save={(connectedProjects, done) => void save(engine.updateSettings({ connectedProjects }), done)} />}
       {s.computers && s.computers.computers.length > 1 && <RunsOn s={s} view={s.computers} engine={engine} project={project} />}
       {note && <p class="muted pop-note" role="status">{note}</p>}
     </section>

@@ -351,8 +351,8 @@ func (e *Engine) speak(ctx context.Context, s *projectState, out *leadTurn, key 
 		for j, to := range eachOf(reply.To) {
 			post := store.ChatPost{ProjectID: s.ProjectID, From: leadID(s.ProjectID), To: to, ClientID: fmt.Sprintf("%s:%d.%d", key, i, j), Text: reply.Text, Detail: reply.Detail, On: reply.On}
 			_, _, err := e.say(ctx, post)
-			if errors.Is(err, store.ErrInvalid) { // the agent left meanwhile
-				post.To = ""
+			if errors.Is(err, store.ErrInvalid) { // the agent left meanwhile, or another project was asked too often
+				post.To, post.Text = "", "For "+to+": "+post.Text
 				_, _, err = e.say(ctx, post)
 			}
 			if err != nil {

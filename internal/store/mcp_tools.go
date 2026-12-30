@@ -182,8 +182,9 @@ func (s *Store) askForCall(ctx context.Context, call ToolCall, agent string) (st
 	return card.ID, err
 }
 
-// answerCall settles the card of a call with the button that the operator
-// pressed. It is no message in the chat: only the agent's call waits for it.
+// answerCall settles the card of a call, or of connecting two projects, with the
+// button that the operator pressed. It is no message in the chat: only the agent's
+// call or message waits for it.
 func (s *Store) answerCall(ctx context.Context, cardID, pressed string) (Message, error) {
 	return writeValue(ctx, s, func(tx *sql.Tx) (Message, error) {
 		card, err := queryMessage(ctx, tx, "WHERE m.id=?", cardID)
@@ -197,6 +198,8 @@ func (s *Store) answerCall(ctx context.Context, cardID, pressed string) (Message
 		card.Card.Answered, card.Card.PermissionGranted = chosen.Label, pressed == allowPermission || pressed == alwaysAllow
 		if pressed == alwaysAllow || pressed == neverAllow {
 			err = decideTool(ctx, tx, asked.ProjectID, ToolDecision{asked.ServerID, asked.Role, asked.Tool, pressed == alwaysAllow}, true)
+		} else if card.Card.connects() && pressed == allowPermission {
+			err = connect(ctx, tx, card)
 		}
 		return card, errors.Join(err, saveResolvedQuestion(ctx, tx, card))
 	})

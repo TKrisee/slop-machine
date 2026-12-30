@@ -16,6 +16,8 @@ import (
 const (
 	sentOfM = `coalesce(json_extract(CAST(m.interaction AS TEXT),'$.CopyOf'),m.id)`
 	sentOfR = `coalesce(json_extract(CAST(r.interaction AS TEXT),'$.CopyOf'),r.id)`
+	// Only another project's Lead has a copy whose first row is in another chat.
+	firstHere = "(m.id=" + sentOfM + " OR m.author_kind='lead')"
 )
 
 const messageColumns = `m.id,coalesce(m.client_id,''),m.channel_id,m.author_kind,m.author_id,m.author_name,m.author_provider,m.author_model,

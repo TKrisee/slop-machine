@@ -47,12 +47,12 @@
           "to": {
             "type": "array",
             "items": {"type": "string"},
-            "description": "Empty for the customer, or the names of the workers this message is for, such as Worker 1"
+            "description": "Empty for the customer, or the names of those this message is for: workers, such as Worker 1, or the Lead of a connected project, such as Lead of Flower shop"
           },
           "text": {"type": "string"},
           "detail": {
             "type": ["string", "null"],
-            "description": "Only to a worker: exact names, files, formats or errors it needs. The customer sees it folded away"
+            "description": "Only to another agent: exact names, files, formats or errors it needs. The customer sees it folded away"
           },
           "on": {
             "type": ["integer", "null"],

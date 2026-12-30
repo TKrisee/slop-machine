@@ -119,7 +119,7 @@ export interface Message {
   card?: Card; edited?: { at: string; consumedBefore: boolean };
   deleted?: boolean; reactions: Reaction[];
   targetMemberId?: string; pinned?: boolean;
-  /** The first row of a message of the operator's to several agents, on the rows for the others. */
+  /** The first row of a message of the operator's to several agents, on the rows for the others. Of another project's lead: the row in its chat. */
   copyOf?: string;
   /** Why the Lead answers the operator's message and not the agent it is for, in words that follow that agent's name. */
   instead?: string;
@@ -222,6 +222,8 @@ export interface Settings {
   projectReadiness: Record<string, Record<string, Readiness>>;
   /** The decided tools of MCP servers, by project. */
   projectTools: Record<string, ToolDecision[]>;
+  /** Pairs of projects, by id, whose leads can write to each other. */
+  connectedProjects: [string, string][];
   /** What agents may use here while this computer belongs to another. */
   workAccess: Access;
 }
@@ -257,7 +259,7 @@ export interface ProviderStatus {
   signInState: 'signed_in' | 'signed_out' | 'unknown'; /** That it works with, as in ComputerNow. */ account?: string;
   models?: { id: string; label: string; isDefault?: boolean; efforts?: string[] }[];
 }
-export type EditableSettings = Pick<Settings, 'switchWorkersOnLimit' | 'reservePct' | 'workerLimit' | 'projectWorkers' | 'notifications' | 'startOnLogin' | 'keepAwake' | 'debugLogs' | 'projectsDir' | 'profile' | 'freeFloorGB' | 'port' | 'chatter' | 'checkUpdates' | 'allowPush' | 'role' | 'workAccess' | 'projectComputers'>;
+export type EditableSettings = Pick<Settings, 'switchWorkersOnLimit' | 'reservePct' | 'workerLimit' | 'projectWorkers' | 'notifications' | 'startOnLogin' | 'keepAwake' | 'debugLogs' | 'projectsDir' | 'profile' | 'freeFloorGB' | 'port' | 'chatter' | 'checkUpdates' | 'allowPush' | 'role' | 'workAccess' | 'projectComputers' | 'connectedProjects'>;
 /** An empty `backupFolder` ends the daily backups. `goOn` starts the agents after beginning from a backup. In `projectWorkers`, 0 takes a project's own limit away. In `projectComputers`, an empty one lets the app choose. In `profiles`, an empty cheapModel or leadModel is automatic; an omitted field is kept. */
 export type SettingsPatch = Partial<Omit<EditableSettings, 'reservePct'>> & { backupFolder?: string; goOn?: true; reservePct?: Partial<Record<Provider, number>>; profiles?: Partial<Record<ProfileName, Partial<CostProfile>>> };
 export interface SearchHit {

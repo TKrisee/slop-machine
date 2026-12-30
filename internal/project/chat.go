@@ -27,35 +27,16 @@ func leadID(projectID string) string { return "lead:" + projectID }
 
 func workerID(partID string) string { return "worker:" + partID }
 
-// say posts a member's message, to everyone or to the member it names.
-func (e *Engine) say(ctx context.Context, post store.ChatPost) (store.Message, *store.Member, error) {
+// say posts a member's message, to everyone or to the member it names, and returns
+// when that one gets it.
+func (e *Engine) say(ctx context.Context, post store.ChatPost) (store.Message, string, error) {
 	post.Text, post.Detail = secret.Hide(post.Text), secret.Hide(post.Detail)
-	message, target, err := e.cfg.Store.Post(ctx, post)
+	message, gets, err := e.cfg.Store.Post(ctx, post)
 	e.alive(post.From)
-	if err == nil && target != nil {
+	if err == nil && gets != "" {
 		e.Wake()
 	}
-	return message, target, err
-}
-
-// tell posts an agent's message and says when the member it names gets it.
-func (e *Engine) tell(ctx context.Context, post store.ChatPost) (string, error) {
-	_, target, err := e.say(ctx, post)
-	if err != nil || target == nil {
-		return "Posted.", err
-	}
-	switch {
-	case target.Kind == "reviewer":
-		return "Posted. The Reviewer reads it when it looks again.", nil
-	case target.State == "waiting":
-		return "Posted. " + target.Name + " hasn't started and gets it with its assignment.", nil
-	case target.State == "offline":
-		if post.From == leadID(post.ProjectID) {
-			return "Posted, but " + target.Name + " has finished and won't act on it. Plan the work if it is still needed.", nil
-		}
-		return "Posted. " + target.Name + " has finished its part, so the Lead answers you.", nil
-	}
-	return "Posted. " + target.Name + " gets it right away. Go on with your work; an answer reaches you in this turn.", nil
+	return message, gets, err
 }
 
 const postTool = "post_message"
@@ -119,13 +100,14 @@ func (e *Engine) chatTools(projectID, member string) []mcpproxy.Internal {
 			}
 			var said []string
 			for _, to := range eachOf(in.To) {
-				told, err := e.tell(ctx, store.ChatPost{ProjectID: projectID, From: member, To: to, Text: in.Text, Detail: in.Detail, Files: files, On: in.On, Ask: in.Ask})
+				_, gets, err := e.say(ctx, store.ChatPost{ProjectID: projectID, From: member, To: to, Text: in.Text, Detail: in.Detail, Files: files, On: in.On, Ask: in.Ask})
 				if err != nil && len(in.To) < 2 {
 					return "", err
 				} else if err != nil {
-					told = to + " didn't get it: " + err.Error()
+					said = append(said, to+" didn't get it: "+err.Error())
+				} else {
+					said = append(said, strings.TrimSpace("Posted. "+gets))
 				}
-				said = append(said, told)
 			}
 			return strings.Join(said, "\n"), nil
 		},
@@ -180,7 +162,7 @@ func (e *Engine) chatter(ctx context.Context) string {
 
 // chatMembers lists who takes part besides the reader.
 func (e *Engine) chatMembers(ctx context.Context, projectID, reader string) (string, error) {
-	members, err := e.cfg.Store.ChatMembers(ctx, projectID)
+	members, err := e.cfg.Store.ChatMembers(ctx, projectID, reader)
 	if err != nil {
 		return "", err
 	}
@@ -325,20 +307,20 @@ func (e *Engine) openQuestions(ctx context.Context, s *projectState) ([]store.Me
 // validateReplies checks that replies go to agents who are here and that
 // numbers named as questions are some. One may have been settled meanwhile.
 func (e *Engine) validateReplies(ctx context.Context, s *projectState, out *leadTurn) error {
-	members, err := e.cfg.Store.ChatMembers(ctx, s.ProjectID)
+	members, err := e.cfg.Store.ChatMembers(ctx, s.ProjectID, leadID(s.ProjectID))
 	if err != nil {
 		return err
 	}
-	var workers []string
+	var names []string
 	for _, member := range members {
-		if member.Kind == "worker" && member.State != "offline" {
-			workers = append(workers, member.Name)
+		if member.Kind == "worker" && member.State != "offline" || member.ProjectID != s.ProjectID {
+			names = append(names, member.Name)
 		}
 	}
 	for _, reply := range out.Replies {
 		for _, to := range reply.To {
-			if !(reply.On != 0 && store.IsEmoji(reply.Text)) && !slices.ContainsFunc(workers, func(name string) bool { return strings.EqualFold(name, to) }) {
-				return fmt.Errorf("replies.to %q: use an empty list for the customer, or names of: %s", to, strings.Join(workers, ", "))
+			if !(reply.On != 0 && store.IsEmoji(reply.Text)) && !slices.ContainsFunc(names, func(name string) bool { return strings.EqualFold(name, to) }) {
+				return fmt.Errorf("replies.to %q: use an empty list for the customer, or names of: %s. Write to another project's Lead with %s", to, strings.Join(names, ", "), postTool)
 			}
 		}
 	}

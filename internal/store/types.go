@@ -157,7 +157,8 @@ type Message struct {
 	ThreadOf         string       `json:"threadOf,omitempty"`
 	TargetMemberID   string       `json:"targetMemberId,omitempty"`
 	// CopyOf is the first row of an operator's message to several agents, on
-	// the rows for the others.
+	// the rows for the others, and the row in the sender's chat, on what another
+	// project's Lead wrote.
 	CopyOf string `json:"copyOf,omitempty"`
 	// Instead is why the Lead answers and not the target, in words that follow its name.
 	Instead string         `json:"instead,omitempty"`
@@ -528,7 +529,9 @@ type Settings struct {
 	// ProjectTools is what the operator decided for good about tools of MCP
 	// servers, by project.
 	ProjectTools map[string][]ToolDecision `json:"projectTools"`
-	Backup       Backup                    `json:"backup"`
+	// ConnectedProjects are pairs of projects whose Leads can write to each other.
+	ConnectedProjects [][2]string `json:"connectedProjects"`
+	Backup            Backup      `json:"backup"`
 	// FromBackup is when the backup was made that this data comes from. No
 	// agent works until the operator has said that the computer it was made on
 	// doesn't go on.
@@ -596,6 +599,7 @@ func defaultSettings() Settings {
 		ProjectComputers:     map[string]string{},
 		ProjectReadiness:     map[string]map[string]Readiness{},
 		ProjectTools:         map[string][]ToolDecision{},
+		ConnectedProjects:    [][2]string{},
 	}
 }
 

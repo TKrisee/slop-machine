@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -290,4 +291,48 @@ func TestProjectInteractionHTTP(t *testing.T) {
 	}
 	post("/api/project", map[string]any{"projectId": project.ID, "access": "low"}, 200)
 	post("/api/answer", map[string]any{"messageId": full.ID, "clientId": "late-full", "optionId": "allow_permission"}, 400)
+}
+
+// The operator connects two projects in the settings or on the card, and what waited on
+// it reaches the other project at once.
+func TestTheOperatorConnectsProjects(t *testing.T) {
+	database := openStore(t, nil)
+	var ids []string
+	for _, name := range []string{"Flower shop", "Sign maker"} {
+		project, _, err := database.CreateProject(t.Context(), "", store.ProjectInput{Name: name, Folder: t.TempDir()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, project.ID)
+	}
+	handler, woken := newHandler(t, database, "127.0.0.1:8413"), 0
+	handler.WakeProjects = func() { woken++ }
+	cookie := signIn(t, handler)
+	settings := func(pairs string, status int) string {
+		t.Helper()
+		return apiCall(t, handler, cookie, http.MethodPost, "/api/settings", `{"connectedProjects":`+pairs+`}`, status).Body.String()
+	}
+	pair := fmt.Sprintf("[%q,%q]", ids[0], ids[1])
+	if out := settings("["+pair+","+pair+"]", http.StatusOK); !strings.Contains(out, `"connectedProjects":[`+pair+`]`) {
+		t.Fatalf("connected: %s", out)
+	}
+	settings(fmt.Sprintf("[[%q,%q]]", ids[0], ids[0]), http.StatusBadRequest)
+	settings(fmt.Sprintf("[[%q,%q]]", ids[0], "gone"), http.StatusNotFound)
+	if out := settings("[]", http.StatusOK); !strings.Contains(out, `"connectedProjects":[]`) {
+		t.Fatalf("not connected: %s", out)
+	}
+
+	asked, _, err := database.Post(t.Context(), store.ChatPost{ProjectID: ids[0], From: "lead:" + ids[0], To: "Lead of Sign maker", Text: "How wide is the sign?"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	messages, err := database.FilterMessages(t.Context(), asked.ChannelID, "", false, 0, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	card := messages[len(messages)-1].ID
+	apiCall(t, handler, cookie, http.MethodPost, "/api/answer", fmt.Sprintf(`{"messageId":%q,"clientId":"yes","optionId":"allow_permission"}`, card), http.StatusOK)
+	if pending, err := database.PendingProjectInputs(t.Context()); err != nil || len(pending) != 1 || woken != 1 {
+		t.Fatalf("waiting: %+v %v, the engine was woken %d times", pending, err, woken)
+	}
 }

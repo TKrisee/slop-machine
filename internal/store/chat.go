@@ -32,9 +32,15 @@ var emojiOnly = regexp.MustCompile(`^\p{So}[\p{So}\p{Sk}\x{200D}\x{FE0F}]{0,10}$
 func IsEmoji(text string) bool { return emojiOnly.MatchString(strings.TrimSpace(text)) }
 
 // ChatMembers are the project's current members: the Lead, and the workers of
-// the milestone's parts, whether they are waiting, running or finished.
-func (s *Store) ChatMembers(ctx context.Context, projectID string) ([]Member, error) {
-	return chatMembers(ctx, s.db, projectID)
+// the milestone's parts, whether they are waiting, running or finished. The Lead
+// can also write to those of the connected projects.
+func (s *Store) ChatMembers(ctx context.Context, projectID, reader string) ([]Member, error) {
+	members, err := chatMembers(ctx, s.db, projectID)
+	if err != nil || reader != idleLead(projectID).ID {
+		return members, err
+	}
+	others, err := otherLeads(ctx, s.db, projectID)
+	return append(members, slices.DeleteFunc(others, func(m Member) bool { return m.State == "offline" })...), err
 }
 
 func chatMembers(ctx context.Context, q querier, projectID string) ([]Member, error) {
@@ -47,13 +53,14 @@ ORDER BY p.rowid IS NOT NULL,p.rowid`, projectID)
 }
 
 // Post saves a member's message in the project chat, where the operator reads
-// it. It returns the member it is for, or none. The message stays among the
-// pending inputs until that member has it. One for the Reviewer doesn't: it
-// reads what its worker wrote when it looks. Neither does the Lead's to a
-// member that has finished, whose messages the Lead answers.
-func (s *Store) Post(ctx context.Context, in ChatPost) (Message, *Member, error) {
+// it. When it is for a member, it returns for the sender when that one gets it. The
+// message stays among the pending inputs until that member has it. One for the
+// Reviewer doesn't: it reads what its worker wrote when it looks. Neither does the
+// Lead's to a member that has finished, whose messages the Lead answers. One to another
+// project's Lead waits in that project's chat (toOtherLead).
+func (s *Store) Post(ctx context.Context, in ChatPost) (message Message, gets string, err error) {
 	if strings.TrimSpace(in.Text) == "" {
-		return Message{}, nil, ErrInvalid
+		return Message{}, "", ErrInvalid
 	}
 	var answers *ReplyRef
 	var on Message
@@ -71,14 +78,13 @@ func (s *Store) Post(ctx context.Context, in ChatPost) (Message, *Member, error)
 			if err == nil {
 				_, err = writeValue(ctx, s, func(tx *sql.Tx) ([]string, error) { return told(ctx, tx, in.From, 0, on.sameAs) })
 			}
-			return on, nil, err
+			return on, "", err
 		}
 		if err == nil && on.ForAgent() { // nobody answers a press on Resume: the customer wrote nothing
 			answers = replyTo(on)
 		}
 	}
-	var target *Member
-	message, err := writeValue(ctx, s, func(tx *sql.Tx) (Message, error) {
+	message, err = writeValue(ctx, s, func(tx *sql.Tx) (Message, error) {
 		_, channel, err := lookupProjectChannel(ctx, tx, in.ProjectID)
 		if err != nil {
 			return Message{}, err
@@ -109,22 +115,19 @@ func (s *Store) Post(ctx context.Context, in ChatPost) (Message, *Member, error)
 			}
 			message.Kind, message.MentionsMe, message.Card = "question", true, &MessageCard{Type: "question", QuestionCard: card}
 		}
+		if in.To == "" && len(in.Ask) == 0 && author.Kind == "lead" && on.Asks() {
+			in.To = on.Author.ID // whose question it answers
+		}
+		var target Member
+		var about Message // what another project's Lead asked and this answers
 		if in.To != "" {
-			members, err := chatMembers(ctx, tx, in.ProjectID)
-			if err != nil {
+			if target, err = addressee(ctx, tx, in, author); err != nil {
 				return Message{}, err
 			}
-			members = slices.DeleteFunc(members, func(m Member) bool { return m.ID == in.From })
-			name := strings.TrimPrefix(in.To, "@")
-			index := slices.IndexFunc(members, func(m Member) bool { return m.ID == in.To || strings.EqualFold(m.Name, name) })
-			if index < 0 {
-				return Message{}, fmt.Errorf("%w: %s is not in this chat; write to %s, or to nobody by name for the customer", ErrInvalid, in.To, memberNames(members))
-			}
-			target = &members[index]
-			if target.Kind == "tester" || target.Kind == "reviewer" && author.Kind != "worker" {
-				return Message{}, fmt.Errorf("%w: the %s takes no messages; you read what it finds", ErrInvalid, target.Name)
-			}
 			message.TargetMemberID = target.ID
+			if about, err = asked(ctx, tx, message); err != nil {
+				return Message{}, err
+			}
 		}
 		// An agent often ends its turn with the words it just posted itself,
 		// which come without a client ID.
@@ -136,15 +139,58 @@ func (s *Store) Post(ctx context.Context, in ChatPost) (Message, *Member, error)
 		if err == nil && message.Card != nil {
 			err = insertInbox(ctx, tx, message, "question", "Question from "+author.Name)
 		}
-		if err == nil && (in.Given || target != nil && (target.Kind == "reviewer" || author.Kind == "lead" && target.State == "offline")) {
+		if err == nil && target.ID != "" && target.ProjectID != in.ProjectID {
+			gets, err = toOtherLead(ctx, tx, message, about, target)
+			return message, err
+		}
+		if err == nil && (in.Given || target.Kind == "reviewer" || author.Kind == "lead" && target.State == "offline") {
 			_, err = markInput(ctx, tx, message.ID)
 		}
-		if err == nil && target == nil && in.On != 0 { // what came before it is answered with it
+		gets = target.gets(author)
+		if err == nil && target.ID == "" && in.On != 0 { // what came before it is answered with it
 			_, err = told(ctx, tx, in.From, 0, func(m Message) bool { return m.Seq < on.Seq || on.sameAs(m) })
 		}
 		return message, err
 	})
-	return message, target, err
+	return message, gets, err
+}
+
+// addressee is the member that a post names. The Lead can also name another project's.
+func addressee(ctx context.Context, q querier, in ChatPost, author Member) (Member, error) {
+	members, err := chatMembers(ctx, q, in.ProjectID)
+	if err != nil {
+		return Member{}, err
+	}
+	members = slices.DeleteFunc(members, func(m Member) bool { return m.ID == in.From })
+	name := strings.TrimPrefix(in.To, "@")
+	index := slices.IndexFunc(members, func(m Member) bool { return m.ID == in.To || strings.EqualFold(m.Name, name) })
+	switch {
+	case index < 0 && author.Kind == "lead" && (strings.HasPrefix(name, "lead:") || strings.HasPrefix(strings.ToLower(name), strings.ToLower(leadOf))):
+		return otherLead(ctx, q, in.ProjectID, name)
+	case index < 0:
+		return Member{}, fmt.Errorf("%w: %s is not in this chat; write to %s, or to nobody by name for the customer", ErrInvalid, in.To, memberNames(members))
+	case members[index].Kind == "tester" || members[index].Kind == "reviewer" && author.Kind != "worker":
+		return Member{}, fmt.Errorf("%w: the %s takes no messages; you read what it finds", ErrInvalid, members[index].Name)
+	}
+	return members[index], nil
+}
+
+// gets says for the sender when this member of the project gets its message, or nothing
+// when it is for nobody by name.
+func (m Member) gets(from Member) string {
+	switch {
+	case m.ID == "":
+		return ""
+	case m.Kind == "reviewer":
+		return "The Reviewer reads it when it looks again."
+	case m.State == "waiting":
+		return m.Name + " hasn't started and gets it with its assignment."
+	case m.State == "offline" && from.Kind == "lead":
+		return m.Name + " has finished and won't act on it. Plan the work if it is still needed."
+	case m.State == "offline":
+		return m.Name + " has finished its part, so the Lead answers you."
+	}
+	return m.Name + " gets it right away. Go on with your work; an answer reaches you in this turn."
 }
 
 // Numbered is the message with this number in a project's chat.
@@ -209,7 +255,7 @@ func (s *Store) FileLog(ctx context.Context, projectID string, before int64, lim
 	messages, err := queryMessages(ctx, s.db, `
 JOIN channels c ON c.id=m.channel_id
 WHERE c.project_id=? AND c.part_id IS NULL AND NOT m.deleted AND (?=0 OR m.seq<?)
-AND m.id=`+sentOfM+` AND (m.author_kind='operator' AND m.body<>'' OR EXISTS(SELECT 1 FROM attachments a WHERE a.message_id=m.id))
+AND `+firstHere+` AND (m.author_kind='operator' AND m.body<>'' OR EXISTS(SELECT 1 FROM attachments a WHERE a.message_id=`+sentOfM+`))
 ORDER BY m.seq DESC LIMIT ?`, projectID, before, before, limit)
 	slices.Reverse(messages)
 	return messages, err

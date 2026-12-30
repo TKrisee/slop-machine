@@ -167,12 +167,14 @@ func (s *Store) GiveAttachment(ctx context.Context, projectID string, a Attachme
 	}
 	s.filesMu.Lock()
 	defer s.filesMu.Unlock()
-	var data []byte
-	err := s.db.QueryRowContext(ctx, "SELECT data FROM attachments WHERE id=?", a.ID).Scan(&data)
-	if err != nil || len(data) < a.Size {
-		return recordError(err) // or it has moved
-	}
 	path := s.AttachmentPath(projectID, a)
+	if _, err := os.Stat(path); err == nil {
+		return nil
+	}
+	_, data, err := s.AttachmentContent(ctx, a.ID) // another project's agents may have it already
+	if err != nil {
+		return err
+	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}

@@ -35,6 +35,10 @@ type QuestionInput struct {
 const replacedCard = "Replaced by the newer version below."
 
 func (s *Store) SaveQuestion(ctx context.Context, input QuestionInput) (Message, error) {
+	return writeValue(ctx, s, func(tx *sql.Tx) (Message, error) { return saveQuestion(ctx, tx, input) })
+}
+
+func saveQuestion(ctx context.Context, tx *sql.Tx, input QuestionInput) (Message, error) {
 	if strings.TrimSpace(input.Question) == "" || input.ChannelID == "" || input.ClientID == "" {
 		return Message{}, ErrInvalid
 	}
@@ -48,55 +52,53 @@ func (s *Store) SaveQuestion(ctx context.Context, input QuestionInput) (Message,
 	if input.Start != nil {
 		title = "Ready to start"
 	}
-	return writeValue(ctx, s, func(tx *sql.Tx) (Message, error) {
-		if _, err := lookupChannel(ctx, tx, input.ChannelID); err != nil {
-			return Message{}, err
-		}
-		if existing, err := messageByClient(ctx, tx, input.ChannelID, appAuthor.ID, input.ClientID); !errors.Is(err, ErrNotFound) {
-			return existing, err
-		}
-		if card.Permission != nil {
-			project, err := permissionTarget(ctx, tx, input.ChannelID, *card.Permission)
-			if err != nil {
-				return Message{}, err
-			}
-			if card.Permission.enabled(project) {
-				return Message{}, ErrNotFound
-			}
-		}
-		message := Message{ChannelID: input.ChannelID, ClientID: input.ClientID, Author: appAuthor, Kind: card.Type, Text: input.Question, Card: card, MentionsMe: true}
-		if input.ReplyTo != "" {
-			source, err := queryMessage(ctx, tx, "WHERE m.id=? AND m.channel_id=?", input.ReplyTo, input.ChannelID)
-			if err != nil {
-				return Message{}, err
-			}
-			message.ReplyTo = replyTo(source)
-		}
-		if input.Replaces {
-			open, err := openQuestions(ctx, tx, input.ChannelID)
-			if err != nil {
-				return Message{}, err
-			}
-			for _, prior := range open {
-				if prior.Author.Kind != "app" {
-					continue // what an agent asked about its own work stands
-				}
-				prior.Card.Answered = replacedCard
-				if err := saveResolvedQuestion(ctx, tx, prior); err != nil {
-					return Message{}, err
-				}
-			}
-		}
-		message, err := insertMessage(ctx, tx, message)
+	if _, err := lookupChannel(ctx, tx, input.ChannelID); err != nil {
+		return Message{}, err
+	}
+	if existing, err := messageByClient(ctx, tx, input.ChannelID, appAuthor.ID, input.ClientID); !errors.Is(err, ErrNotFound) {
+		return existing, err
+	}
+	if card.Permission != nil {
+		project, err := permissionTarget(ctx, tx, input.ChannelID, *card.Permission)
 		if err != nil {
 			return Message{}, err
 		}
-		err = insertInbox(ctx, tx, message, card.Type, title)
-		if card.toolCall() {
-			err = errors.Join(err, projectUpdated(ctx, tx, card.Permission.ProjectID))
+		if card.Permission.enabled(project) {
+			return Message{}, ErrNotFound
 		}
-		return message, err
-	})
+	}
+	message := Message{ChannelID: input.ChannelID, ClientID: input.ClientID, Author: appAuthor, Kind: card.Type, Text: input.Question, Card: card, MentionsMe: true}
+	if input.ReplyTo != "" {
+		source, err := queryMessage(ctx, tx, "WHERE m.id=? AND m.channel_id=?", input.ReplyTo, input.ChannelID)
+		if err != nil {
+			return Message{}, err
+		}
+		message.ReplyTo = replyTo(source)
+	}
+	if input.Replaces {
+		open, err := openQuestions(ctx, tx, input.ChannelID)
+		if err != nil {
+			return Message{}, err
+		}
+		for _, prior := range open {
+			if prior.Author.Kind != "app" || prior.Card.connects() {
+				continue // what an agent asked about its own work stands, and what waits to go to another project
+			}
+			prior.Card.Answered = replacedCard
+			if err := saveResolvedQuestion(ctx, tx, prior); err != nil {
+				return Message{}, err
+			}
+		}
+	}
+	message, err := insertMessage(ctx, tx, message)
+	if err != nil {
+		return Message{}, err
+	}
+	err = insertInbox(ctx, tx, message, card.Type, title)
+	if card.toolCall() {
+		err = errors.Join(err, projectUpdated(ctx, tx, card.Permission.ProjectID))
+	}
+	return message, err
 }
 
 func validateQuestionAnswer(card *QuestionCard, optionID, text string) error {
@@ -134,7 +136,7 @@ func (s *Store) QueueAnswer(ctx context.Context, questionID, clientID, text, opt
 	if err := s.db.QueryRowContext(ctx, "SELECT channel_id,card FROM messages WHERE id=? AND kind='question'", questionID).Scan(&channelID, asJSON{&card}); err != nil {
 		return Message{}, recordError(err)
 	}
-	if card.toolCall() {
+	if card.toolCall() || card.connects() {
 		return s.answerCall(ctx, questionID, optionID)
 	}
 	chosen := option(card.QuestionCard, optionID)
@@ -341,7 +343,7 @@ func (s *Store) CloseQuestion(ctx context.Context, questionID, note string) erro
 
 func answerAgentQuestion(ctx context.Context, tx *sql.Tx, question, answer Message) error {
 	question.Card.AnswerMessageID, question.Card.Answered, question.Card.AnswerFiles = answer.ID, cmp.Or(answer.Text, "See your message"), answer.Attachments
-	return saveResolvedQuestion(ctx, tx, question)
+	return errors.Join(saveResolvedQuestion(ctx, tx, question), tellAsker(ctx, tx, question))
 }
 
 func saveResolvedQuestion(ctx context.Context, tx *sql.Tx, question Message) error {

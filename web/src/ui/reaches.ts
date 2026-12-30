@@ -8,6 +8,7 @@ const LEADS = new Set(['how', 'why', 'teach', 'learn', 'approved']);
  *  (`instead`): the engine decides that. */
 export function reaches(who: Pick<Author, 'id' | 'kind'>, members: Member[], project: Project | undefined, messages: Message[], question?: Message, skill = ''): string {
   if (who.kind === 'reviewer' || who.kind === 'tester') return 'doesn’t read messages, so the Lead answers';
+  if (who.kind === 'lead' && !members.some(m => m.id === who.id)) return 'is in another project, so the Lead here answers';
   if (who.kind !== 'worker') return 'gets it right away';
   const state = members.find(m => m.id === who.id)?.state ?? 'offline';
   if (state === 'offline') return 'has finished, so the Lead answers';
@@ -32,6 +33,10 @@ export function stands(rows: Message[], messages: Message[], members: Member[]):
   const waiting = rows.filter(m => m.waiting && !m.instead).map(m => name(m) ?? 'the Lead');
   return [instead.length ? `${list(instead)}, so the Lead answers` : '', waiting.length ? `Waiting for ${list(waiting)}` : ''].filter(Boolean).join('. ') || undefined;
 }
+
+/** Who a message is for, by name: a member of the project, or the lead of another one. */
+export const recipient = (m: Message, members: Member[], projects: Project[]) => members.find(x => x.id === m.targetMemberId)?.name
+  ?? projects.filter(p => m.targetMemberId === `lead:${p.id}`).map(p => `Lead of ${p.name}`)[0];
 
 /** Who can be written to: the Lead and the workers of this milestone and the next, finished ones too. */
 export const writable = (members: Member[], parts: Part[], project?: Project) => members.filter(m => m.kind === 'lead' || m.kind === 'worker' && m.state !== 'offline'

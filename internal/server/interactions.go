@@ -36,8 +36,7 @@ func (s *Server) control(ctx context.Context, input controlInput) (any, error) {
 // queued wakes the project engine for a sent message, answer or control, which
 // is already saved.
 func (s *Server) queued(message store.Message, err error) (any, error) {
-	// The press on a call's card is no message.
-	if err == nil && message.Author.Kind == "operator" && s.WakeProjects != nil {
+	if err == nil && s.WakeProjects != nil {
 		s.WakeProjects()
 	}
 	return map[string]any{"ok": true, "message": message}, err

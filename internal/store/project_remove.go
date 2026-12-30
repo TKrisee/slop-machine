@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"slices"
 )
 
 // QueueProjectRemoval is the only way to ask for a removal. Ordinary chat
@@ -52,6 +53,7 @@ func (s *Store) DeleteProject(ctx context.Context, projectID string) error {
 		}
 		for _, change := range []string{
 			"UPDATE messages SET linked_channel_id=NULL WHERE linked_channel_id IN (SELECT id FROM channels WHERE project_id=?)",
+			"INSERT INTO handled_inputs SELECT id FROM messages WHERE author_id='lead:'||? ON CONFLICT DO NOTHING", // nobody is left to answer
 			"DELETE FROM projects WHERE id=?",
 		} {
 			if _, err := tx.ExecContext(ctx, change, projectID); err != nil {
@@ -66,6 +68,9 @@ func (s *Store) DeleteProject(ctx context.Context, projectID string) error {
 		delete(settings.ProjectComputers, projectID)
 		delete(settings.ProjectReadiness, projectID)
 		delete(settings.ProjectTools, projectID)
+		if err := setConnected(ctx, tx, &settings, slices.DeleteFunc(settings.ConnectedProjects, func(pair [2]string) bool { return slices.Contains(pair[:], projectID) })); err != nil {
+			return err
+		}
 		return writeSettings(ctx, tx, settings)
 	})
 	if err == nil {

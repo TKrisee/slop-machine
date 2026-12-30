@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
-import { answersWorker, reaches, stands } from '../ui/reaches.ts';
+import { answersWorker, reaches, recipient, stands } from '../ui/reaches.ts';
 
 const who = (kind, id = `worker:shop:1:${kind}`) => ({ kind, id });
-const members = [{ id: 'worker:shop:1:door', state: 'running' }, { id: 'worker:shop:1:sign', state: 'waiting' }, { id: 'worker:shop:1:old', state: 'offline' }];
+const members = [{ id: 'lead:shop', state: 'waiting' }, { id: 'worker:shop:1:door', state: 'running' }, { id: 'worker:shop:1:sign', state: 'waiting' }, { id: 'worker:shop:1:old', state: 'offline' }];
 const door = who('worker', 'worker:shop:1:door'), sign = who('worker', 'worker:shop:1:sign'), old = who('worker', 'worker:shop:1:old');
 const running = { status: 'running' };
 const question = (id, answered, ...waitingParts) => ({ id, author: door, card: { type: 'question', blocking: true, answered, waitingParts } });
@@ -13,7 +13,8 @@ it('says before a message is sent who gets it', () => {
   assert.equal(reaches(door, members, running, [], undefined, 'why'), 'doesn’t answer /why, so the Lead answers');
   assert.equal(reaches(door, members, running, [], undefined, 'status'), 'gets it right away');
   assert.equal(reaches(sign, members, running, []), 'gets it when it starts');
-  assert.equal(reaches(who('lead'), members, { status: 'paused' }, []), 'gets it right away');
+  assert.equal(reaches(who('lead', 'lead:shop'), members, { status: 'paused' }, []), 'gets it right away');
+  assert.equal(reaches(who('lead', 'lead:signs'), members, running, []), 'is in another project, so the Lead here answers');
   assert.equal(reaches(old, members, { status: 'paused' }, []), 'has finished, so the Lead answers');
   assert.equal(reaches(who('worker', 'worker:shop:1:gone'), members, running, []), 'has finished, so the Lead answers');
   assert.equal(reaches(who('reviewer'), members, running, []), 'doesn’t read messages, so the Lead answers');
@@ -50,4 +51,12 @@ it('says under a message, or on the card that was pressed, why the Lead answers 
   const second = { id: 'b', targetMemberId: sign.id, waiting: true }, third = { id: 'c', targetMemberId: old.id, waiting: true };
   assert.equal(stands([wrote, second, third], [], named), 'Worker 3 has finished, so the Lead answers. Waiting for Worker 4 and Worker 12');
   assert.equal(stands([wrote, { ...second, instead: 'is paused' }, { ...third, waiting: false }], [], named), 'Worker 3 has finished and Worker 4 is paused, so the Lead answers');
+});
+
+it('names whom a message is for, also the lead of another project', () => {
+  const named = [{ id: door.id, name: 'Worker 3' }], projects = [{ id: 'signs', name: 'Sign maker' }];
+  assert.equal(recipient({ targetMemberId: door.id }, named, projects), 'Worker 3');
+  assert.equal(recipient({ targetMemberId: 'lead:signs' }, named, projects), 'Lead of Sign maker');
+  assert.equal(recipient({ targetMemberId: 'lead:gone' }, named, projects), undefined);
+  assert.equal(recipient({}, named, projects), undefined);
 });
