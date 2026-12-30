@@ -317,12 +317,19 @@ func (m *Manager) PointGit(tree Worktree) error {
 		return err
 	}
 	defer root.Close()
+	own, err := m.intact(tree.Path)
+	if err != nil {
+		return err
+	}
 	data := map[string]string{".": tree.GitDir}
 	for _, sub := range tree.Project.Submodules {
 		data[sub.Path] = ""
 	}
 	for _, child := range tree.Submodules {
 		data[child.Path] = child.Tree.GitDir
+		if own && child.ReadOnly { // a command may have removed it: Git then sees its files as deleted, and they come back
+			_ = root.MkdirAll(child.Path, 0o755)
+		}
 	}
 	for folder, gitDir := range data {
 		if intact, err := m.intact(filepath.Join(tree.Path, folder)); err != nil {

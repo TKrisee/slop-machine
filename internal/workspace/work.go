@@ -45,7 +45,7 @@ func (m *Manager) UndoCheck(ctx context.Context, tree Worktree) error {
 // Restore puts the folder and its submodules back to their last commit. Files
 // Git ignores stay: they are the build caches.
 func (m *Manager) Restore(ctx context.Context, tree Worktree) error {
-	if err := m.PointGit(tree); err != nil {
+	if err := m.PointGit(tree.Allow(nil)); err != nil { // all of them come back
 		return err
 	}
 	for _, t := range tree.repositories() {

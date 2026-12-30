@@ -851,6 +851,19 @@ func TestANewRuleReplacesTheOldOne(t *testing.T) {
 	}
 }
 
+// threeParts are the fixture's two parts and "p-more", which needs these.
+func threeParts(t *testing.T, needs ...string) *chatFixture {
+	t.Helper()
+	f := newChatFixture(t, "p-more")
+	more := f.state.Plan.Parts[0]
+	more.ID, more.Title, more.Dependencies = "p-more", "More", needs
+	f.state.Plan.Parts, f.state.Plan.Revision = append(f.state.Plan.Parts, more), f.state.Plan.Revision+1
+	if err := errors.Join(f.projectPlan(t.Context(), f.state), f.save(t.Context(), f.state)); err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
 // A worker that can't go on holds up nobody else: the Lead hears it at once and
 // has to say how the part goes on, and its answer or the customer's starts the
 // part again while the others still run.
@@ -895,16 +908,64 @@ func TestAStoppedPartGoesOnWhileTheOthersRun(t *testing.T) {
 	}
 }
 
+// Neither does one whose folder can't be made ready.
+func TestAPartThatCannotBeginHoldsUpOnlyItself(t *testing.T) {
+	t.Parallel()
+	f := threeParts(t, "p-main")
+	var refuses atomic.Bool
+	f.cfg.AdmitWork = func(string) error {
+		if refuses.Load() {
+			return errors.New("its folder can't be read")
+		}
+		return nil
+	}
+	name := ""
+	f.answer = func(string) leadTurn {
+		refuses.Store(false)
+		return leadTurn{Replies: []reply{{To: []string{name}, Text: "Go on."}}}
+	}
+	runEngine(t, f.Engine)
+	f.waitFor("both workers", func() bool { return len(f.workers) == 2 })
+	worker, err := f.cfg.Store.Member(t.Context(), f.state.ProjectID, workerID(f.state.partID(f.state.Plan.part("p-more"))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	name = worker.Name
+	f.mu.Unlock()
+	refuses.Store(true)
+	f.finish["p-main"] <- "Done."
+	f.waitFor("the third worker", func() bool { return f.workers["p-more"] != "" })
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.stopped) != 0 || len(f.lead) != 1 || !strings.Contains(f.lead[0], "Part p-more: its folder can't be read") {
+		t.Fatalf("stopped %v, the Lead heard: %v", f.stopped, f.lead)
+	}
+}
+
+// The customer reads at once that there is no space for the next part, and not
+// only when everyone else has finished.
+func TestAFullDiskIsSaidWhileAnotherPartRuns(t *testing.T) {
+	t.Parallel()
+	f := threeParts(t, "p-main")
+	var full atomic.Bool
+	f.cfg.AdmitWork = func(string) error {
+		if full.Load() {
+			return &platform.LowDiskError{Free: 1, Floor: 2}
+		}
+		return nil
+	}
+	runEngine(t, f.Engine)
+	f.waitFor("both workers", func() bool { return len(f.workers) == 2 })
+	full.Store(true)
+	f.finish["p-main"] <- "Done."
+	waitFor(t, "the project to wait", func() bool { return loadState(t, f.Engine, f.state.ChannelID).paused() })
+}
+
 // Neither does a finished part that can't be combined with the others.
 func TestAPartThatCannotBeCombinedHoldsUpOnlyItself(t *testing.T) {
 	t.Parallel()
-	f := newChatFixture(t, "p-more")
-	more := f.state.Plan.Parts[0]
-	more.ID, more.Title = "p-more", "More"
-	f.state.Plan.Parts, f.state.Plan.Revision = append(f.state.Plan.Parts, more), f.state.Plan.Revision+1
-	if err := errors.Join(f.projectPlan(t.Context(), f.state), f.save(t.Context(), f.state)); err != nil {
-		t.Fatal(err)
-	}
+	f := threeParts(t)
 	name := ""
 	f.answer = func(string) leadTurn {
 		return leadTurn{Replies: []reply{{To: []string{name}, Text: "Try it once more."}}}

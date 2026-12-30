@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -241,6 +242,48 @@ func TestARepositoryACommandMadeInACopyCountsForNothing(t *testing.T) {
 		clean(t, m, p)
 		if _, err := os.Stat(filepath.Join(temp, "ran")); !os.IsNotExist(err) {
 			t.Errorf("%s: Git ran a program the command named", place)
+		}
+	}
+}
+
+// An agent's script can empty the copy it runs in, its submodules' folders with
+// it. The work was committed before, so all of it comes back.
+func TestACopyThatACommandEmptiedComesBack(t *testing.T) {
+	t.Parallel()
+	if _, err := exec.LookPath("sh"); err != nil {
+		t.Skip("no sh")
+	}
+	m, p, _ := submoduleProject(t, "art", "audio")
+	tree := prepare(t, m, p, "", "art", "audio").Allow([]string{"art"})
+	gittest.Write(t, tree.Path, "main.txt", "the work\n")
+	gittest.Write(t, tree.Path, "art/asset.txt", "the art\n")
+	if err := m.Check(t.Context(), tree, "Work", func(string) error {
+		return runInCopy(tree.Path, "rm -rf ./* .git")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	expectFile(t, tree.Path, "main.txt", "the work\n")
+	expectFile(t, tree.Path, "art/asset.txt", "the art\n")
+	if _, err := os.Stat(filepath.Join(tree.Path, "audio", "asset.txt")); err != nil {
+		t.Error(err)
+	}
+	before, err := m.Commit(t.Context(), tree, "Nothing new")
+	if head := gittest.Git(t, tree.Path, "rev-parse", "HEAD"); err != nil || before != head || gittest.Git(t, tree.Path, "status", "--porcelain") != "" {
+		t.Fatalf("something is still missing: %v", err)
+	}
+	// While it works, only what isn't its own comes back.
+	for folder, back := range map[string]bool{"audio": true, "art": false} {
+		if err := errors.Join(runInCopy(tree.Path, "rm -rf "+folder), m.PointGit(tree)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := m.Commit(t.Context(), tree, "Without "+folder); err == nil {
+			t.Errorf("%s: nobody says that it is gone", folder)
+		}
+		if _, err := os.Stat(filepath.Join(tree.Path, folder, "asset.txt")); (err == nil) != back {
+			t.Errorf("%s: back %v, %v", folder, back, err)
+		}
+		if err := m.Restore(t.Context(), tree); err != nil {
+			t.Fatal(err)
 		}
 	}
 }

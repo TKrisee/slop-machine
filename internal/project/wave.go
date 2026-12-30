@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/TKrisee/slop-machine/internal/bench"
+	"github.com/TKrisee/slop-machine/internal/platform"
 	"github.com/TKrisee/slop-machine/internal/store"
 )
 
@@ -255,8 +256,11 @@ func (e *Engine) settlePart(ctx context.Context, s *projectState, item startedPa
 		return err
 	}
 	result := item.result
-	if item.setup != nil && result.err == nil {
-		return item.setup
+	if result.err == nil {
+		result.err = item.setup
+	}
+	if disk := (*platform.LowDiskError)(nil); errors.As(result.err, &disk) { // said now, and not once the others have finished
+		return e.waitForStorage(ctx, s, disk)
 	}
 	s.mu.Lock()
 	s.LearningEvidence = append(s.LearningEvidence, result.failures...)
