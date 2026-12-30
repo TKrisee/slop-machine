@@ -753,6 +753,8 @@ func TestAPartThatWaitsForItsTurnGoesToAFreerComputer(t *testing.T) {
 		t.Fatal("two are on the other computer, and none on the main one")
 	}
 	w.starts(2, "")
+	waitFor(t, "the folder it left there to go", func() bool { kept, _ := pc.folders(); return kept == 1 })
+	w.state.waitForDrops()
 }
 
 // It leaves its folder only once there is one on the other computer. Until

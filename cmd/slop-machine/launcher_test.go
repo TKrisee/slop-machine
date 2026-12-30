@@ -1,9 +1,9 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"errors"
-	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -80,7 +80,9 @@ func TestLauncherUsesExistingLockedInstance(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer connection.Close()
-	if reply, err := io.ReadAll(connection); err != nil || len(reply) < 2 || len(opens) != 1 {
+	// Like the app, it reads a line: Windows doesn't always tell that the other end has closed.
+	_ = connection.SetReadDeadline(time.Now().Add(time.Minute))
+	if reply, err := bufio.NewReader(connection).ReadString('\n'); err != nil || len(reply) < 2 || len(opens) != 1 {
 		t.Fatalf("a program that wrote no request opened the running instance: %q, %v", reply, err)
 	}
 	// The version the operator opens is the one that runs.
