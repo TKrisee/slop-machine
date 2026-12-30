@@ -349,10 +349,10 @@ func (c *Config) ServerTools(ctx context.Context, projectID, id string) ([]*mcp.
 	if err == nil && len(records) == 0 {
 		err = store.ErrNotFound
 	}
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second) // the system may ask for the saved keys
+	asking, cancel := context.WithTimeout(ctx, 30*time.Second) // the system may ask for the saved keys
 	defer cancel()
 	for _, record := range records { // says why, when it can't be used
-		_, err = c.Store.ResolveMCPRuntime(ctx, store.AnyProject, "worker", id, record.Revision)
+		_, err = c.Store.ResolveMCPRuntime(asking, store.AnyProject, "worker", id, record.Revision)
 	}
 	if err != nil {
 		return nil, err

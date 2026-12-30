@@ -64,7 +64,7 @@ You can also decide beforehand: in the project's settings, press a server's name
 
 Switching a server off, changing it or removing it also reaches the agents that are working, on other computers too: their next call to it is refused, and they go on without it. A call that is already running finishes. A server that was off when an agent started reaches it only in its next session.
 
-A server that doesn't answer within 15 seconds when an agent starts is left out for that agent, which works on with its other tools. A command-line server that a task can't do without gets up to five minutes, because it may have to be downloaded first.
+An agent waits 15 seconds for its servers when it starts, and then begins with the tools that are there. A command-line server gets up to five minutes, because it may have to be downloaded first, and the agent gets its tools as soon as they are there. A task that can't do without such a server begins only then.
 
 Slop Machine is the only MCP server agents talk to. It calls your servers for them and keeps the secrets and sign-ins itself, in your system's credential store (the macOS Keychain, the Linux Secret Service or the Windows Credential Manager). A tool whose description or answer contains a stored secret is withheld. A Linux computer that has none, as most without a desktop, keeps them in the file `secrets.json` in the app's data folder. When the app can't read the store, the servers show as locked.
 

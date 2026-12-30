@@ -526,6 +526,70 @@ func TestACommandServerThatDoesntStart(t *testing.T) {
 	}
 }
 
+// The first time a server can take minutes, when it is downloaded or built. The
+// agent doesn't wait for it then, and it isn't started over for that.
+func TestACommandServerIsNotStartedOver(t *testing.T) {
+	was := connectTime
+	connectTime = 100 * time.Millisecond
+	defer func() { connectTime = was }()
+	proxy := New(Config{})
+	defer proxy.Close()
+	downstream := httptest.NewServer(proxy)
+	defer downstream.Close()
+	var made, failed atomic.Int32
+	folder := t.TempDir()
+	server := Upstream{Command: os.Args[0], Args: []string{"-test.run=^TestMCPStdioFixture$"},
+		Env: map[string]string{"SLOP_MACHINE_MCP_FIXTURE": "child", "SLOP_MACHINE_FIXTURE_START": "2s"}, Failed: func(ctx context.Context) {
+			if ctx.Err() == nil { // else the main computer never hears of it
+				failed.Add(1)
+			}
+		}}
+	open := func() *Session {
+		session, err := proxy.Open(Scope{Rules: everything, MayCall: always, Servers: map[string]Upstream{"local": server},
+			Process: func(_ context.Context, _ Upstream, command string, args, env []string) (*platform.Group, func(), error) {
+				made.Add(1)
+				cmd := exec.Command(command, args...)
+				cmd.Dir, cmd.Env = folder, append(os.Environ(), env...)
+				return platform.NewGroup(cmd), func() {}, nil
+			}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return session
+	}
+	session, changed := open(), make(chan struct{}, 9)
+	defer session.Close()
+	client := agentClientWith(t, downstream.URL, session, &mcp.ClientOptions{ToolListChangedHandler: func(context.Context, *mcp.ToolListChangedRequest) {
+		changed <- struct{}{}
+	}})
+	if catalog, err := client.ListTools(t.Context(), nil); err != nil || len(catalog.Tools) != 0 {
+		t.Fatalf("catalog of a server that is starting = %v, %v", catalog, err)
+	}
+	select {
+	case <-changed:
+	case <-time.After(20 * time.Second):
+		t.Fatal("the agent never heard of the server's tools")
+	}
+	if catalog, err := client.ListTools(t.Context(), nil); err != nil || len(catalog.Tools) != 1 || made.Load() != 1 || failed.Load() != 0 {
+		t.Errorf("it was started %d times and failed %d: %v, %v", made.Load(), failed.Load(), catalog, err)
+	}
+	// The settings wait for it.
+	settings := open()
+	defer settings.Close()
+	if tools, err := settings.Tools(t.Context()); err != nil || len(tools) != 1 {
+		t.Errorf("the settings see %v: %v", tools, err)
+	}
+	// One that takes even longer counts as not started.
+	limit := startTime
+	startTime = 300 * time.Millisecond
+	defer func() { startTime = limit }()
+	never := open()
+	defer never.Close()
+	if err := never.Start(t.Context(), "local"); err == nil || failed.Load() != 1 {
+		t.Errorf("a start without an end failed %d times: %v", failed.Load(), err)
+	}
+}
+
 // npx fails when two of it download the same package at once.
 func TestTheSameServerStartsOnceAtATime(t *testing.T) {
 	proxy := New(Config{})
@@ -567,6 +631,9 @@ func TestMCPStdioFixture(t *testing.T) {
 	}
 	if len(os.Args) > 2 {
 		_ = os.WriteFile("fixture.args", []byte(os.Args[len(os.Args)-1]), 0600)
+	}
+	if long, err := time.ParseDuration(os.Getenv("SLOP_MACHINE_FIXTURE_START")); err == nil {
+		time.Sleep(long)
 	}
 	server := mcp.NewServer(&mcp.Implementation{Name: "stdio-fixture", Version: "1"}, nil)
 	server.AddTool(&mcp.Tool{Name: "where", InputSchema: map[string]any{"type": "object"}, Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}}, func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {

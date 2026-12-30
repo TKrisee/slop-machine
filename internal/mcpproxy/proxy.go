@@ -27,6 +27,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"golang.org/x/sync/singleflight"
 
 	"github.com/TKrisee/slop-machine/internal/platform"
 	"github.com/TKrisee/slop-machine/internal/secret"
@@ -141,6 +142,8 @@ type Session struct {
 
 type upstream struct {
 	name   string
+	begun  singleflight.Group // the start of a command server that a listing waits for
+	late   atomic.Bool        // a listing gave up on it, and a new one comes after it
 	mu     sync.Mutex
 	spec   Upstream
 	client *mcp.ClientSession
@@ -158,7 +161,8 @@ type upstream struct {
 // wait 30 seconds for all of them.
 var connectTime = 15 * time.Second
 
-const startTime = 5 * time.Minute
+// startTime is how long a command server's start gets.
+var startTime = 5 * time.Minute
 
 func New(cfg Config) *Proxy {
 	return &Proxy{cfg: cfg, sessions: make(map[string]*Session), starts: make(map[string]chan struct{})}
@@ -282,7 +286,7 @@ func (s *Session) list(ctx context.Context) (missing bool) {
 			if err != nil || rules.Mode == store.MCPOff {
 				return
 			}
-			client, err := u.connect(ctx, s)
+			client, err := s.begin(ctx, u)
 			if err != nil {
 				misses()
 				return
@@ -330,6 +334,36 @@ func (s *Session) list(ctx context.Context) (missing bool) {
 	return missing
 }
 
+// begin is connect for a listing. The first start of a command server can take
+// minutes, when it is downloaded or built. So it goes on when the listing gives
+// up, and once it is over the agent gets a new list.
+func (s *Session) begin(ctx context.Context, u *upstream) (*mcp.ClientSession, error) {
+	if u.spec.URL != "" {
+		return u.connect(ctx, s)
+	}
+	over := u.begun.DoChan("", func() (any, error) {
+		ctx, cancel := context.WithTimeout(s.ctx, startTime)
+		defer cancel()
+		return u.connect(ctx, s)
+	})
+	select {
+	case one := <-over:
+		client, _ := one.Val.(*mcp.ClientSession)
+		return client, one.Err
+	case <-ctx.Done():
+		if u.late.CompareAndSwap(false, true) {
+			go func() {
+				one := <-over
+				u.late.Store(false)
+				if one.Err == nil {
+					s.refresh(s.ctx)
+				}
+			}()
+		}
+		return nil, ctx.Err()
+	}
+}
+
 // StartError is a command server that didn't start.
 type StartError struct {
 	Server string
@@ -374,8 +408,13 @@ func (s *Session) Offers(ctx context.Context) []Offer {
 }
 
 // Tools lists what the session's servers have, by the servers' own names. It
-// fails when one can't be reached.
+// fails when one can't be reached, and gives a command server its minutes.
 func (s *Session) Tools(ctx context.Context) ([]*mcp.Tool, error) {
+	for name := range s.upstreams {
+		if s.Start(ctx, name) != nil {
+			return nil, ErrNoAnswer
+		}
+	}
 	if s.list(ctx) {
 		return nil, ErrNoAnswer
 	}
@@ -618,10 +657,10 @@ func (u *upstream) connect(ctx context.Context, s *Session) (session *mcp.Client
 		}
 	}
 	defer func() {
-		if err != nil && ctx.Err() == nil && s.ctx.Err() == nil {
+		if err != nil && !errors.Is(ctx.Err(), context.Canceled) && s.ctx.Err() == nil {
 			slog.Debug("an MCP server doesn't start", "server", u.name, "error", err)
 			if u.spec.Failed != nil {
-				u.spec.Failed(ctx)
+				u.spec.Failed(s.ctx)
 			}
 		}
 	}()
