@@ -47,7 +47,8 @@ func commandServer(command string) store.MCPEdit {
 }
 
 // starts has a computer start command servers for agents of the main one's.
-func (c *computer) starts(name string) *[]checks.Request {
+func (o *office) starts(name string) *[]checks.Request {
+	c := o.helper
 	var asked []checks.Request
 	c.bench.Server = func(req checks.Request, argv, env []string) (*platform.Group, func(), error) {
 		c.mu.Lock()
@@ -58,7 +59,9 @@ func (c *computer) starts(name string) *[]checks.Request {
 		return platform.NewGroup(cmd), func() {}, nil
 	}
 	c.Close()
+	eventually(o.t, "it is gone", func() bool { return !o.main.List()[1].Reachable })
 	c.start()
+	eventually(o.t, "it is back", func() bool { return o.main.List()[1].Reachable })
 	return &asked
 }
 
@@ -67,7 +70,7 @@ func (c *computer) starts(name string) *[]checks.Request {
 func TestAProjectsCommandServerRunsBesideTheAgent(t *testing.T) {
 	t.Parallel()
 	o, said := newOffice(t), make(chan string)
-	asked := o.helper.starts("helper")
+	asked := o.starts("helper")
 	ids := o.main.use(map[string]store.MCPEdit{"program": commandServer(os.Args[0]), "Editor": commandServer("no-such-program"), "released": commandServer("github:customer/sketch")})
 	o.helper.use(map[string]store.MCPEdit{"editor": commandServer(os.Args[0])}) // set up there by hand, so without the main one's
 	mode := func(program store.MCPMode) {
@@ -77,7 +80,6 @@ func TestAProjectsCommandServerRunsBesideTheAgent(t *testing.T) {
 	if err := o.main.bench.Store.UpdateMember(t.Context(), store.Member{ID: "worker:3", ProjectID: o.project, Kind: "worker", Name: "Worker 3", State: "running"}); err != nil {
 		t.Fatal(err)
 	}
-	eventually(t, "it is back", func() bool { return o.main.List()[1].Reachable })
 	there, tree := o.part()
 	place := o.sit(there, tree)
 	o.helper.agent = func(a *agent) (any, string) {
@@ -127,7 +129,7 @@ func TestAProjectsCommandServerRunsBesideTheAgent(t *testing.T) {
 func TestAServerThatDoesntStartOnAnotherComputer(t *testing.T) {
 	t.Parallel()
 	o := newOffice(t)
-	started := o.helper.starts("helper")
+	started := o.starts("helper")
 	var installed []string
 	o.helper.install = func(_ context.Context, program string) error {
 		installed = append(installed, program)
@@ -137,7 +139,6 @@ func TestAServerThatDoesntStartOnAnotherComputer(t *testing.T) {
 	ids := o.main.use(map[string]store.MCPEdit{"packaged": commandServer("no-such-program"), "own": commandServer(path),
 		"quits": {Command: os.Args[0], Args: []string{"-test.run=^TestCommandServer$"}}})
 	o.allow(map[string]store.MCPRoles{ids["packaged"]: {Worker: store.MCPAll}, ids["own"]: {Worker: store.MCPAll}, ids["quits"]: {Worker: store.MCPAll}})
-	eventually(t, "it is back", func() bool { return o.main.List()[1].Reachable })
 	there, tree := o.part()
 	place := o.sit(there, tree)
 	for server, why := range map[string]string{"packaged": "there is none for this computer", "own": "only-on-the-main-one"} {
