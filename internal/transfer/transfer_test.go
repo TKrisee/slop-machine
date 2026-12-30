@@ -658,6 +658,67 @@ func TestTheHelperGoesNowhereElse(t *testing.T) {
 	}
 }
 
+// The main computer's answer can begin before the relay's connection to it has
+// seen the end of Git's request. An error there would close that connection.
+func TestARequestEndsWellAfterItsAnswerHasBegun(t *testing.T) {
+	t.Parallel()
+	end := lateEnd{begun: make(chan struct{}), seen: make(chan error, 1)}
+	over := make(chan struct{})
+	main := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		_, _ = io.WriteString(flushing{w}, "one")
+		<-over
+	}))
+	defer main.Close()
+	defer close(over)
+	relay := (&setup{t: t}).relay(Peer{URL: main.URL, Transport: end})
+	request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, relay.address, strings.NewReader("1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	name, secret, _ := strings.Cut(strings.TrimPrefix(relay.env[2], "GIT_CONFIG_VALUE_0="), ": ")
+	request.Header.Set(name, secret)
+	answer, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer answer.Body.Close()
+	close(end.begun)
+	if err := <-end.seen; err != io.EOF {
+		t.Errorf("the request ended with %v", err)
+	}
+}
+
+// lateEnd sends a request of one byte, and looks for its end only once the
+// answer has begun.
+type lateEnd struct {
+	begun chan struct{}
+	seen  chan error
+}
+
+func (l lateEnd) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	r.Body = &lateBody{ReadCloser: r.Body, lateEnd: l}
+	return http.DefaultTransport.RoundTrip(r)
+}
+
+type lateBody struct {
+	io.ReadCloser
+	lateEnd
+	sent bool
+}
+
+func (b *lateBody) Read(p []byte) (int, error) {
+	if !b.sent {
+		b.sent = true
+		return b.ReadCloser.Read(p)
+	}
+	<-b.begun
+	n, err := b.ReadCloser.Read(p)
+	b.seen <- err
+	return n, err
+}
+
 // Another program here finds the relay's address in Git's arguments. That
 // isn't enough to use it.
 func TestTheRelayIsForGitOnly(t *testing.T) {

@@ -495,6 +495,10 @@ func startRelay(main Peer) (relay, error) {
 			http.Error(w, "this is for the app's own Git", http.StatusForbidden)
 			return
 		}
+		// Without this, the server closes a request when its answer begins. The
+		// Transport can still look for the request's end then, and gives up the
+		// connection, with the rest of the answer.
+		_ = http.NewResponseController(w).EnableFullDuplex()
 		proxy.ServeHTTP(w, r)
 	})}
 	go func() { _ = server.Serve(listener) }()
