@@ -71,6 +71,26 @@ func TestAutomaticModelsFavourNoProvider(t *testing.T) {
 	}
 }
 
+// Which provider leads is a draw, but not which of its models.
+func TestAnAutomaticLeadTakesWhatItsProviderListsFirst(t *testing.T) {
+	chosen := store.CostProfile{Models: []string{"codex:gpt-6.2-sol", "claude:fable", "codex:gpt-6.1-terra", "codex:gpt-6.3-astra", "claude:opus"}}
+	winners := map[string]bool{}
+	for i := range 64 {
+		p := New("all_in", fmt.Sprint("project-", i), chosen, offers())
+		if len(p.Leads) != 4 || !same(p.Leads[:2], "codex:gpt-6.3-astra", "claude:opus") || !same(p.Leads[2:], "codex:gpt-6.2-sol", "claude:fable") {
+			t.Fatalf("the leads: %v", p.Leads)
+		}
+		winners[p.LeadModel] = true
+	}
+	if len(winners) != 2 {
+		t.Fatalf("one provider always came first: %v", winners)
+	}
+	chosen.Models = chosen.Models[:3]
+	if p := New("all_in", "project", chosen, offers()); !same(p.Leads, "codex:gpt-6.2-sol", "claude:fable") {
+		t.Fatalf("without the first ones: %v", p.Leads)
+	}
+}
+
 func TestASignedOutProviderKeepsItsPlaceButGetsNoWork(t *testing.T) {
 	providers := offers()
 	providers[0].SignInState = "signed_out"

@@ -524,7 +524,7 @@ There are three profiles: Budget, Balanced and All-in. Each says how much the ag
 - The CLIs report the models and their efforts. All the app knows about models itself is which families are small (`smallFamilies`), which do the small edits, and that Budget has these and Claude's `sonnet` by default. Claude's models are the names that always mean the newest of a line, such as `opus`.
 - Planning turns get the allowed models with the remaining usage as guidance (`Policy.Guidance`), and pick each part's model by fit.
 - No provider is a default or a fallback.
-- An automatic Lead never runs on a small model, on any profile. Among the models that fit, the provider with the most usage left gets the turn.
+- An automatic Lead never runs on a small model, on any profile. Among the models that fit, the provider with the most usage left gets the turn, with the first of its own in the order that its CLI lists them. Codex sorts them by priority, and Claude Code begins with the one it recommends (`Policy.Leads`). When nobody knows the usage, a draw by project decides between the providers, never between one provider's models.
 
 ### Usage and reserves
 

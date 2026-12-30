@@ -46,7 +46,8 @@ type Policy struct {
 	store.CostProfile
 	Name string
 	// Leads and Small are the models for the Lead and for small edits: the
-	// one the operator chose, or every one that fits, in neutral order.
+	// one the operator chose, or every one that fits. No provider comes first
+	// for good. Those of one provider are for the Lead in the order of its list.
 	Leads, Small []string
 	offered      map[string][]string // each usable model's efforts
 }
@@ -92,10 +93,11 @@ func New(name, seed string, chosen store.CostProfile, providers []store.Provider
 	// Without a choice of models, Budget has the cheaper ones, Balanced adds
 	// each provider's own default, and All-in has them all. A default that
 	// Budget leaves out can still be its Lead.
-	standard, spare := []string{}, []string{}
+	listed, standard, spare := []string{}, []string{}, []string{}
 	for _, provider := range providers {
 		for _, model := range provider.Models {
 			id := provider.Provider + ":" + model.ID
+			listed = append(listed, id)
 			if provider.SignInState != "signed_out" {
 				p.offered[id] = model.Efforts
 			}
@@ -113,7 +115,8 @@ func New(name, seed string, chosen store.CostProfile, providers []store.Provider
 	}
 	p.Leads, p.Small = []string{chosen.LeadModel}, []string{chosen.CheapModel}
 	if p.LeadModelAuto {
-		p.Leads = Neutral(seed, slices.DeleteFunc(slices.Clone(able), func(id string) bool { return small(id) || p.offered[id] == nil }))
+		// Each CLI lists first the model that its provider recommends.
+		p.Leads = inTurn(seed, slices.DeleteFunc(listed, func(id string) bool { return small(id) || p.offered[id] == nil || !slices.Contains(able, id) }))
 	}
 	if p.CheapModelAuto {
 		p.Small = Neutral(seed, slices.DeleteFunc(slices.Clone(p.Models), func(id string) bool { return !small(id) || p.Check(id, "low") != nil }))
@@ -189,21 +192,27 @@ func (p Policy) LeadAt(model, limit string) string {
 // Neutral orders models so that no provider or model is preferred: by hash,
 // one of each provider per round. The same seed always gives the same order.
 func Neutral(seed string, models []string) []string {
-	hash := func(name string) string {
-		sum := sha256.Sum256([]byte(seed + "\x00" + name))
-		return string(sum[:])
-	}
+	return inTurn(seed, slices.SortedFunc(slices.Values(models), func(a, b string) int { return cmp.Compare(hash(seed, a), hash(seed, b)) }))
+}
+
+// inTurn takes one model of each provider per round, and each provider's own in
+// the order they are in. Which provider begins goes by hash.
+func inTurn(seed string, models []string) []string {
 	provider := func(model string) string { name, _, _ := strings.Cut(model, ":"); return name }
-	order := slices.SortedFunc(slices.Values(models), func(a, b string) int { return cmp.Compare(hash(a), hash(b)) })
 	round, seen := map[string]int{}, map[string]int{}
-	for _, model := range order {
+	for _, model := range models {
 		round[model] = seen[provider(model)]
 		seen[provider(model)]++
 	}
-	slices.SortFunc(order, func(a, b string) int {
-		return cmp.Or(cmp.Compare(round[a], round[b]), cmp.Compare(hash(provider(a)), hash(provider(b))))
+	slices.SortFunc(models, func(a, b string) int {
+		return cmp.Or(cmp.Compare(round[a], round[b]), cmp.Compare(hash(seed, provider(a)), hash(seed, provider(b))))
 	})
-	return order
+	return models
+}
+
+func hash(seed, name string) string {
+	sum := sha256.Sum256([]byte(seed + "\x00" + name))
+	return string(sum[:])
 }
 
 // Profiles are the cost profiles as Settings shows them.

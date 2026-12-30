@@ -57,7 +57,7 @@ This is what a profile tells the lead, the workers, the Reviewer and the Tester:
 
 After you change the profile, the lead follows it from its next turn, and workers from their next part at the latest.
 
-The models and their efforts are the ones your CLIs offer. The lead model **Automatic** never picks a small model, on any profile. A lead model you choose yourself is always used. You can't remove the chosen lead model from a profile's allowed models; switch the lead model first. To keep a project on one provider, give it a profile whose models all come from that provider.
+The models and their efforts are the ones your CLIs offer. The lead model **Automatic** never picks a small model, on any profile. It goes to the provider with the most usage left and takes, of its models that you allowed, the one that comes first in the table. That is the order of the CLI itself, which begins with the model that the provider recommends. **Budget** also lets each provider's default model lead without a tick, as long as you haven't changed its models. A lead model you choose yourself is always used. You can't remove the chosen lead model from a profile's allowed models; switch the lead model first. To keep a project on one provider, give it a profile whose models all come from that provider.
 
 ## Updates, start on login, keep awake and storage
 
