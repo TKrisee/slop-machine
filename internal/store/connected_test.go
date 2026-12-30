@@ -123,6 +123,25 @@ func TestALeadAsksAConnectedProject(t *testing.T) {
 	}
 }
 
+// The operator names a project by # and its name, as the message box writes it, by its
+// name or by a part of it.
+func TestALeadFindsTheProjectThatATagNames(t *testing.T) {
+	s, shop, signs, _, _ := twoProjects(t)
+	longer, _ := newProject(t, s, "Sign maker: the big one")
+	accents, _ := newProject(t, s, "Émile’s café")
+	newProject(t, s, "C#")
+	tools, _ := newProject(t, s, "C++ tools")
+	for name, want := range map[string]string{
+		"Lead of #sign-maker": signs.ID, "Lead of sign-maker": signs.ID, "lead of Sign maker": signs.ID,
+		"Lead of #sign-maker-the-big-one": longer.ID, "Lead of the big": longer.ID, "Lead of #émile-s-café": accents.ID, "Lead of C++": tools.ID,
+		"Lead of #sign": "", "Lead of #bakery": "",
+	} {
+		if lead, err := otherLead(t.Context(), s.db, shop.ID, name); strings.TrimPrefix(lead.ID, "lead:") != want || (err == nil) != (want != "") {
+			t.Errorf("%s: %q %v, want %q", name, lead.ID, err, want)
+		}
+	}
+}
+
 // Projects that the operator hasn't connected don't reach each other. A card asks them,
 // and the message goes out when they allow it.
 func TestAQuestionToAnotherProjectWaitsForTheOperator(t *testing.T) {

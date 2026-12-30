@@ -113,7 +113,7 @@ function Opened({ s, engine, go, onChannel, onOpenAttachment, onMarkUnread, item
     {problem && <p class="send-error" role="alert">{problem}</p>}
     {m && choosing && <FolderBrowser engine={engine} start={card?.start ? s.settings.projectsDir : undefined} newFolder={Boolean(card?.start)} onClose={() => setChoosing(false)}
       onPick={path => { setChoosing(false); void engine.answer(m.id, path, 'folder').catch(fail); }} />}
-    {m && typed && <Composer engine={engine} channelId={item.channelId} projectId={item.projectId} members={[]} placeholder="Answer in your own words…"
+    {m && typed && <Composer engine={engine} channelId={item.channelId} projectId={item.projectId} projects={s.projects} members={[]} placeholder="Answer in your own words…"
       replyTo={m} setReplyTo={() => undefined} target={null} setTarget={() => undefined} focusKey={writing} />}
   </section>;
 }

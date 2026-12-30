@@ -187,7 +187,7 @@ export function Chat({ s, engine, channelId, onChannel, onOpenChannel, onOpenPar
           if (replyTo?.id === folderQuestion.id) setReplyTo(null);
           void engine.answer(folderQuestion.id, path, 'folder').catch(fail);
         }} />}
-      <Composer engine={engine} channelId={channelId} projectId={project?.id} members={writable(members, parts, project)}
+      <Composer engine={engine} channelId={channelId} projectId={project?.id} projects={s.projects} members={writable(members, parts, project)}
         placeholder={isShop ? 'Tell the Shop what you want built…' : `Message ${project?.name ?? ''}`}
         replyTo={replyTo} setReplyTo={setReplyTo} offerReplyTo={currentFolderQuestion} target={target} setTarget={setTarget}
         reaches={project && ((who, question, skill) => reaches(who, members, project, msgs, question, skill))}

@@ -1,11 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { type Attachment, type Author, type ControlAction, type Engine, type Member, type Message as M, type SendCommand, UPLOAD_MAX_BYTES, UPLOAD_MAX_FILES } from '../contract';
+import { type Attachment, type Author, type ControlAction, type Engine, type Member, type Message as M, type Project, type SendCommand, UPLOAD_MAX_BYTES, UPLOAD_MAX_FILES } from '../contract';
 import { BUILTIN, parseSkillCommand } from './skillCommand';
 import { isGrant } from './Message';
 import { bytes } from './format';
 import { draftId, type DraftId } from './draft';
 import { answersWorker } from './reaches';
-import { mentioned, withoutTags } from './mentions';
+import { mentioned, projectsFor, slug, typing, withoutTags } from './mentions';
 
 interface Pending { key: string; name: string; size: number; progress: number; attachment?: Attachment; error?: string }
 
@@ -21,8 +21,8 @@ function loadSkills(engine: Engine) {
 // closed reply bar stays closed when the operator comes back to the chat.
 const offeredReplies = new Set<string>();
 
-export function Composer({ engine, channelId, projectId, members, placeholder, replyTo, setReplyTo, offerReplyTo, target, setTarget, owner, reaches, onLocal, focusKey, unsent, keepUnsent }: {
-  engine: Engine; channelId: string; projectId?: string; members: Member[]; placeholder: string;
+export function Composer({ engine, channelId, projectId, projects, members, placeholder, replyTo, setReplyTo, offerReplyTo, target, setTarget, owner, reaches, onLocal, focusKey, unsent, keepUnsent }: {
+  engine: Engine; channelId: string; projectId?: string; projects: Project[]; members: Member[]; placeholder: string;
   replyTo: M | null; setReplyTo: (m: M | null) => void;
   /** A current question a typed answer should go to. Offered once, only into an empty composer; closing the reply bar sends a new message instead. */
   offerReplyTo?: M;
@@ -91,13 +91,15 @@ export function Composer({ engine, channelId, projectId, members, placeholder, r
   }, [offerReplyTo?.id]);
 
   const sameName = (m: Member) => mentionable.filter(x => x.name === m.name).length > 1;
-  // @mention / slash suggestions for the word being typed at the end.
-  const word = /(^|\s)([@/][\w-]*)$/.exec(text)?.[2] ?? '';
+  // Suggestions for the word being typed at the end: an agent, another project or a command.
+  const word = typing(text);
+  const others = projects.filter(p => p.id !== projectId);
   const appCommands = [...BUILTIN].filter(([name]) => projectId && (onLocal || name !== 'model' && name !== 'open'));
   const isCommand = (name: string) => appCommands.some(([command]) => command === name);
   const options = word.startsWith('@')
     ? mentionable.filter(m => m.name.toLowerCase().replace(/\s/g, '').startsWith(word.slice(1).toLowerCase()))
-        .map(m => ({ key: m.id, label: `@${m.name}`, help: [m.kind === 'worker' && m.doing ? m.doing : sameName(m) ? m.model : '', m.state === 'offline' ? 'finished' : m.state].filter(Boolean).join(', '), member: m }))
+        .map(m => ({ key: m.id, label: `@${m.name}`, help: [m.kind === 'worker' && m.doing ? m.doing : sameName(m) ? m.model : '', m.state === 'offline' ? 'finished' : m.state].filter(Boolean).join(', '), member: m as Member | undefined }))
+    : word.startsWith('#') ? projectsFor(word.slice(1), others).map(p => ({ key: `#${p.id}`, label: `#${slug(p.name)}`, help: p.name, member: undefined }))
     : word.startsWith('/') && (text.trim() === word || skillText === word)
       ? [...appCommands.filter(([name]) => `/${name}`.startsWith(word)).map(([name, help]) => ({ key: `/${name}`, label: `/${name}`, help, member: undefined as Member | undefined })),
          ...skills.filter(s => s.menu && `/${s.name}`.startsWith(word.toLowerCase()) && !BUILTIN.has(s.name)).sort((a, b) => a.name.localeCompare(b.name))
@@ -106,7 +108,7 @@ export function Composer({ engine, channelId, projectId, members, placeholder, r
   // Keep the highlighted suggestion visible while arrowing through a long list.
   useEffect(() => { list.current?.querySelector('.sg.sel')?.scrollIntoView({ block: 'nearest' }); }, [suggest, options.length]);
   const pick = (o: (typeof options)[number]) => {
-    if (o.member) setText(text.slice(0, text.length - word.length) + `@${o.member.name} `);
+    if (!word.startsWith('/')) setText(`${text.slice(0, text.length - word.length)}${o.label} `);
     else setText(o.key.startsWith('skill:') ? `${/^[^/]*/.exec(trimmed)![0]}${o.label} ` : o.label);
     setSuggest(0);
     input.current?.focus();
@@ -192,6 +194,7 @@ export function Composer({ engine, channelId, projectId, members, placeholder, r
       {problem && <p class="send-error" role="alert">{problem}. Your draft is still here.</p>}
       {options.length > 0 && <div class="suggest" role="listbox" ref={list}>
         {options.map((o, i) => <>
+          {o.key.startsWith('#') && i === 0 && <div class="sg-head">Projects</div>}
           {o.key.startsWith('skill:') && (i === 0 || !options[i - 1].key.startsWith('skill:')) && <div class="sg-head">Skills</div>}
           <button type="button" role="option" aria-selected={i === suggest} title={o.help} class={`sg${i === suggest ? ' sel' : ''}`} onMouseDown={e => { e.preventDefault(); pick(o); }}>
             <b>{o.label}</b><span>{o.help}</span></button></>)}
@@ -215,11 +218,11 @@ export function Composer({ engine, channelId, projectId, members, placeholder, r
         <div class="row">
           <button type="button" class="plus" aria-label="Attach files" title="Attach files" onClick={() => picker.current?.click()}>+</button>
           <input ref={picker} type="file" multiple hidden onChange={e => { const t = e.target as HTMLInputElement; if (t.files) addFiles(t.files); t.value = ''; }} />
-          <textarea ref={input} rows={1} value={text} disabled={sending} aria-label={placeholder} placeholder={`${placeholder.replace(/…$/, '')} (${projectId ? '@ to mention, / for commands and skills' : '/ for skills'})`}
+          <textarea ref={input} rows={1} value={text} disabled={sending} aria-label={placeholder} placeholder={`${placeholder.replace(/…$/, '')} (${projectId ? '@ to mention, ' : ''}${others.length ? '# for a project, ' : ''}/ for ${projectId ? 'commands and ' : ''}skills)`}
             onInput={e => setText((e.target as HTMLTextAreaElement).value)}
             onPaste={e => { const list = e.clipboardData?.files; if (list && list.length) { e.preventDefault(); addFiles(list); } }}
             onKeyDown={e => {
-              if (options.length) {
+              if (options.length && !e.isComposing) {
                 if (e.key === 'ArrowDown') { e.preventDefault(); setSuggest((suggest + 1) % options.length); return; }
                 if (e.key === 'ArrowUp') { e.preventDefault(); setSuggest((suggest - 1 + options.length) % options.length); return; }
                 if (e.key === 'Tab' || (e.key === 'Enter' && !text.trim().startsWith('/'))) { e.preventDefault(); pick(options[Math.min(suggest, options.length - 1)]); return; }

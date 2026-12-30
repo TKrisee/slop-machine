@@ -2,8 +2,22 @@
 // highlighted there is what gets the message.
 import { Lexer, type Token, type Tokens } from 'marked';
 
-/** @mentions ("@Worker 2"), #channels and #12, a message's number, inside plain text. */
-export const CHAT_WORDS = /(?<![\w@])@([A-Za-z][\w-]*(?: \d+\b)?)|(?<![\w&#/])#([a-z0-9][a-z0-9-]*)/g;
+/** @mentions ("@Worker 2"), #projects and #12, a message's number, inside plain text. */
+export const CHAT_WORDS = /(?<![\w@])@([A-Za-z][\w-]*(?: \d+\b)?)|(?<![\w&#/])#(\d+(?![\w-])|[\p{Ll}\p{Lm}\p{Lo}\p{N}][\p{Ll}\p{Lm}\p{Lo}\p{M}\p{N}-]*)/gu;
+
+/** A project's name as the chat writes it behind a #. `tagOf` in the engine does the same. */
+export const slug = (name: string) => (name.toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) ?? []).join('-');
+
+/** The tag or the command being typed at the end of a text. Digits behind a # are a message's number. */
+export const typing = (text: string) => /(?:^|\s)([@/][\w-]*|#(?!\d+$)[\p{L}\p{M}\p{N}-]*)$/u.exec(text)?.[1] ?? '';
+
+/** The projects with a word in their name that begins like this, the one that has it first in front. A name that
+ *  is only a number would read as a message's. */
+export function projectsFor<T extends { name: string }>(typed: string, projects: T[]): T[] {
+  const word = `-${typed.toLowerCase()}`;
+  const at = (p: T) => `-${slug(p.name)}` === word ? -1 : `-${slug(p.name)}`.indexOf(word);
+  return projects.filter(p => !/^\d*$/.test(slug(p.name)) && `-${slug(p.name)}`.includes(word)).sort((a, b) => at(a) - at(b));
+}
 
 /** The plain text in a message: no code, and nothing in a link or a picture's name. */
 const texts = (tokens: Token[]): string[] => tokens.flatMap(token => {

@@ -12,7 +12,7 @@ import { ChooseRole } from './Computers';
 import { GoOnHere } from './BeginFromBackup';
 import { asksRole } from './computer-words';
 import { SearchOverlay, Viewer, type ViewerItem, type ViewerList } from './Overlays';
-import { slug } from './format';
+import { slug } from './mentions';
 import { plain } from './Markdown';
 import { messageActions } from './Message';
 import { reportPage } from '../debug';

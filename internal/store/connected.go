@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // The Leads of two projects can write to each other once the operator has connected
@@ -96,8 +97,13 @@ func otherLeads(ctx context.Context, q querier, projectID string) ([]Member, err
 	}, "SELECT id,name FROM projects WHERE id<>? ORDER BY name", projectID)
 }
 
-// otherLead is the one Lead of another project that a name or an ID means. A part of the
-// project's name is enough, because the operator seldom writes all of it.
+// tagOf is a project's name as the chat writes it behind a #. slug in mentions.ts does the same.
+func tagOf(name string) string {
+	return strings.Join(strings.FieldsFunc(strings.ToLower(name), func(r rune) bool { return !unicode.In(r, unicode.L, unicode.M, unicode.N) }), "-")
+}
+
+// otherLead is the one Lead of another project that a name, a #tag or an ID means. A part
+// of the project's name is enough, because the operator seldom writes all of it.
 func otherLead(ctx context.Context, q querier, projectID, name string) (Member, error) {
 	leads, err := otherLeads(ctx, q, projectID)
 	if err != nil {
@@ -106,6 +112,7 @@ func otherLead(ctx context.Context, q querier, projectID, name string) (Member, 
 	project := name[min(len(leadOf), len(name)):]
 	for _, means := range []func(Member) bool{
 		func(m Member) bool { return m.ID == name || strings.EqualFold(m.Name, name) },
+		func(m Member) bool { return tagOf(m.Name[len(leadOf):]) == strings.ToLower(strings.TrimPrefix(project, "#")) },
 		func(m Member) bool { return strings.Contains(strings.ToLower(m.Name), strings.ToLower(project)) },
 	} {
 		if found := slices.DeleteFunc(slices.Clone(leads), func(m Member) bool { return !means(m) }); len(found) == 1 {
