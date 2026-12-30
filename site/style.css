@@ -17,6 +17,11 @@ img { display: block; width: 100%; height: auto; }
 
 header { position: relative; padding: calc(2.8 * var(--u)) var(--side) 0; background: var(--slime); }
 h1 { width: min-content; margin-left: -.02em; font: 400 calc(14.6 * var(--u))/.84 "Gasoek One", system-ui, sans-serif; letter-spacing: -.01em; }
+.github { position: absolute; z-index: 1; top: calc(2.8 * var(--u)); right: var(--side); display: flex; align-items: center; gap: 14px; font-size: 20px; line-height: 1; text-decoration: none; }
+.github svg { display: block; width: 36px; fill: currentColor; }
+#stars:not([hidden]) { display: flex; align-items: center; gap: 6px; }
+#stars svg { width: 20px; }
+.github:hover { opacity: .7; }
 .machine { position: absolute; right: calc(21.8vw - 15.3 * var(--u)); bottom: 72px; width: calc(25 * var(--u)); } /* ends with the text beside it, its mouth above the longest drip */
 .say { width: 50vw; max-width: 760px; min-height: calc(20 * var(--u) + 116px); padding: 44px 0 72px; } /* never lower than the machine beside it */
 .lead { font-size: clamp(21px, 2vw, 32px); line-height: 1.35; }
@@ -89,6 +94,10 @@ footer { padding-bottom: 72px; }
   body { font-size: 17px; }
   header { padding-top: 24px; }
   h1 { font-size: 20vw; }
+  .github { top: 20px; gap: 9px; font-size: 17px; }
+  .github svg { width: 28px; }
+  #stars { gap: 5px; }
+  #stars svg { width: 17px; }
   .machine { right: 2.5vw; bottom: 28px; width: 32vw; }
   .say { width: auto; min-height: 0; padding: 24px 0 28px; }
   #download { min-height: 28vw; margin-top: 22px; }

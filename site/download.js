@@ -53,6 +53,16 @@ async function offer() {
 }
 offer().catch(() => {});
 
+async function countStars() {
+  const { stargazers_count: count } = await (await fetch('https://api.github.com/repos/TKrisee/slop-machine')).json();
+  if (count === undefined) return;
+  const stars = document.getElementById('stars');
+  stars.lastElementChild.textContent = count.toLocaleString('en');
+  stars.hidden = false;
+  stars.parentNode.ariaLabel += `, ${count} ${count === 1 ? 'star' : 'stars'}`;
+}
+countStars().catch(() => {});
+
 const copy = document.querySelector('.copy button');
 copy.hidden = !navigator.clipboard;
 copy.onclick = async () => {
