@@ -2860,8 +2860,8 @@ func TestASearchInTheChatShowsReportsButNotToTheReviewer(t *testing.T) {
 		return log
 	}
 	log := find(f.worker("p-tests"), "summer")
-	if !strings.Contains(log, "41 messages match, and these are 40 of them") || strings.Count(log, "Mind the summer") != 40 {
-		t.Errorf("the search doesn't say that there is more:\n%s", log)
+	if !strings.Contains(log, "41 messages match, and these are the best 40:") || strings.Count(log, "Mind the summer") != 40 || !strings.Contains(strings.Split(strings.SplitAfter(log, "the best 40:\n")[1], "\n")[0], "summer, 40.") || strings.Contains(log, "summer, 0.") {
+		t.Errorf("the search doesn't say that there is more, or doesn't begin with the newest:\n%s", log)
 	}
 	if !strings.Contains(log, " Worker 1 on “") || !strings.Contains(log, "”, milestone 1: The slots overlap in summer time.") {
 		t.Errorf("the report isn't shown with its part:\n%s", log)

@@ -233,9 +233,9 @@ func (s *Server) unread(ctx context.Context, input unreadInput) (any, error) {
 }
 
 func (s *Server) search(ctx context.Context, query url.Values) (any, error) {
-	before, limit, err := page(query, 50)
+	offset, limit, err := from(query)
 	if err != nil {
 		return nil, err
 	}
-	return s.Store.Search(ctx, query.Get("q"), query.Get("projectId"), before, limit)
+	return s.Store.Search(ctx, query.Get("q"), query.Get("projectId"), offset, limit)
 }

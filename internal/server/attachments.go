@@ -101,12 +101,21 @@ func (s *Server) collection(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) listAttachments(ctx context.Context, query url.Values) (any, error) {
+	offset, limit, err := from(query)
+	if err != nil {
+		return nil, err
+	}
+	return s.Store.ListAttachments(ctx, query.Get("projectId"), query.Get("images") == "1", offset, limit)
+}
+
+// from reads which part of a list the page asks for.
+func from(query url.Values) (offset, limit int, err error) {
 	offset, offsetErr := strconv.Atoi(cmp.Or(query.Get("offset"), "0"))
 	limit, limitErr := strconv.Atoi(cmp.Or(query.Get("limit"), "50"))
 	if offsetErr != nil || limitErr != nil {
-		return nil, store.ErrInvalid
+		return 0, 0, store.ErrInvalid
 	}
-	return s.Store.ListAttachments(ctx, query.Get("projectId"), query.Get("images") == "1", offset, limit)
+	return offset, limit, nil
 }
 
 func (s *Server) uploadAttachment(w http.ResponseWriter, r *http.Request) {

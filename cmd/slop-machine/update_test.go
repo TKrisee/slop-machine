@@ -64,7 +64,7 @@ func (r *releases) program(tag string, starts bool) string {
 	file := filepath.Join(r.build, fmt.Sprintf("%s-%t.exe", tag, starts))
 	if starts {
 		at := "github.com/TKrisee/slop-machine/internal/"
-		run(r.t, "go", "build", "-o", file, "-ldflags", fmt.Sprintf(`-X %[1]sserver.Version=%[2]s -X %[1]supdate.api=%[3]s -X %[1]supdate.home=%[3]s -X '%[1]supdate.madeBy=identifier "slop-machine"'`, at, tag, r.server.URL), ".")
+		run(r.t, "go", "build", "-tags", "sqlite_fts5", "-o", file, "-ldflags", fmt.Sprintf(`-X %[1]sserver.Version=%[2]s -X %[1]supdate.api=%[3]s -X %[1]supdate.home=%[3]s -X '%[1]supdate.madeBy=identifier "slop-machine"'`, at, tag, r.server.URL), ".")
 		return file
 	}
 	source := filepath.Join(r.build, "broken.go")

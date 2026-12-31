@@ -117,7 +117,7 @@ func (e *Engine) chatTools(projectID, member string) []mcpproxy.Internal {
 		InputSchema: map[string]any{
 			"type": "object", "additionalProperties": false,
 			"properties": map[string]any{
-				"find":   text("Only what has this text, or else all of its words: in a message, its detail or its file's name. A member's name, a message's number or a time works too. Everyone but the Reviewer also finds what workers reported about their parts, in earlier milestones too."),
+				"find":   text("Words to look for, the best matches first: in messages, their details and cards, and their files' names and kinds (video, picture, sound). It knows other forms of an English word, and a match may miss some of the words. A member's name, a message's number or a time works too. Everyone but the Reviewer also finds what workers reported about their parts, in earlier milestones too."),
 				"files":  map[string]any{"type": "boolean", "description": "Only the messages that came with pictures, videos or other files, and everything the customer wrote. The latest 100."},
 				"before": map[string]any{"type": "integer", "description": "With files: only messages before this number, to read further back."},
 			},
@@ -210,10 +210,10 @@ func (e *Engine) chatLines(ctx context.Context, projectID string, messages []sto
 func (e *Engine) foundLines(ctx context.Context, projectID string, found store.Found) string {
 	text := cmp.Or(e.chatLines(ctx, projectID, found.Messages, nil), "Nothing in the chat matches.")
 	if found.AllMessages > len(found.Messages) {
-		text = fmt.Sprintf("%d messages match, and these are %d of them. More words find fewer:\n", found.AllMessages, len(found.Messages)) + text
+		text = fmt.Sprintf("%d messages match, and these are the best %d:\n", found.AllMessages, len(found.Messages)) + text
 	}
 	if found.AllReports != 0 {
-		text += fmt.Sprintf("\n\nWhat workers reported about their parts, the latest %d of %d that match. Later work may have changed what they say:", len(found.Reports), found.AllReports)
+		text += fmt.Sprintf("\n\nWhat workers reported about their parts, the best %d of %d that match. Later work may have changed what they say:", len(found.Reports), found.AllReports)
 	}
 	for _, report := range found.Reports {
 		text += fmt.Sprintf("\n%s %s on “%s”, milestone %d: %s", report.At.Local().Format(clock), report.Author.Name, report.Part.Title, report.Part.Milestone, report.Text)

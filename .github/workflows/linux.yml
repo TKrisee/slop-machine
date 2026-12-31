@@ -39,7 +39,7 @@ jobs:
       - run: npm install --global "$CODEX"
       # Tests skip what needs a program that is missing.
       - run: uname -r && which codex git-lfs lsof python3 systemd-inhibit
-      - run: go vet ./...
+      - run: go vet -tags sqlite_fts5 ./...
       - run: make test
         env:
           GOFLAGS: -count=1

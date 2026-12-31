@@ -10,7 +10,9 @@ export CGO_CFLAGS := -O2 -g -mmacosx-version-min=13.0
 export CGO_LDFLAGS := -O2 -g -mmacosx-version-min=13.0
 endif
 
-build: TAGS := -tags frontend
+# SQLite has its full-text search only with the tag.
+TAGS := -tags sqlite_fts5
+build: TAGS := -tags frontend,sqlite_fts5
 build: frontend
 
 frontend:
@@ -24,7 +26,7 @@ ifeq ($(OS),Windows_NT)
 # app builds the download for Windows: with its logo and without a console window.
 app: frontend
 	windres -I packaging/windows packaging/windows/app.rc cmd/slop-machine/app_windows.syso
-	go build -tags frontend -trimpath -ldflags "$(LDFLAGS) -H windowsgui" -o "bin/Slop Machine.exe" ./cmd/slop-machine
+	go build -tags frontend,sqlite_fts5 -trimpath -ldflags "$(LDFLAGS) -H windowsgui" -o "bin/Slop Machine.exe" ./cmd/slop-machine
 	rm cmd/slop-machine/app_windows.syso
 	powershell -NoProfile -Command "Compress-Archive -Force 'bin/Slop Machine.exe', LICENSE, THIRD_PARTY_NOTICES.md 'bin/slop-machine-$(or $(VERSION),development)-windows-$(shell go env GOARCH).zip'"
 else
@@ -47,5 +49,5 @@ tarball:
 		bin/slop-machine packaging/linux/open web/src/logo.svg LICENSE THIRD_PARTY_NOTICES.md
 
 test:
-	go test ./...
+	go test $(TAGS) ./...
 	npm --prefix web test

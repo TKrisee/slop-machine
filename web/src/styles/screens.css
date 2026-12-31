@@ -80,7 +80,7 @@ pre.check-output{max-height:220px;overflow:auto;white-space:pre-wrap;overflow-wr
 .record strong{color:var(--tx0)}
 .match{background:var(--men-bg);color:var(--men)}
 .searchinput{display:flex;align-items:center;border:1px solid var(--acc);border-radius:8px;padding:6px 10px;margin:14px 0 10px;background:var(--bg1);color:var(--tx0);max-width:950px;gap:8px}
-.searchinput input{flex:1;background:transparent;border:0;outline:0;color:var(--tx0);font:inherit;font-size:14px}
+.searchinput input{flex:1;min-width:0;background:transparent;border:0;outline:0;color:var(--tx0);font:inherit;font-size:14px}
 /* Chat additions */
 .tools .tb{display:inline-flex;align-items:center;gap:6px;background:transparent;border:0;color:var(--tx2);font:inherit;font-size:13px;line-height:1;cursor:pointer;padding:5px 9px;border-radius:6px;text-decoration:none}
 .tools .tb:hover:not(:disabled){background:var(--bg3);color:var(--tx0)}
@@ -144,7 +144,7 @@ pre.check-output{max-height:220px;overflow:auto;white-space:pre-wrap;overflow-wr
 .inbox-list{min-height:0;overflow-y:auto;padding:0 10px 20px;border-right:1px solid var(--line)}
 .inbox-find{position:sticky;top:0;z-index:2;display:flex;flex-wrap:wrap;gap:8px;margin:0 -10px;padding:12px 12px 10px;background:var(--bg2);border-bottom:1px solid var(--line)}
 .inbox-find .searchinput{flex:1 0 100%;box-sizing:border-box;margin:0;border-color:var(--line2);color:var(--tx3)} .inbox-find .searchinput:focus-within{border-color:var(--acc)}
-.inbox-find .searchinput input{min-width:0} .inbox-find .dd{flex:1 1 0;min-width:0}
+.inbox-find .dd{flex:1 1 0;min-width:0}
 .inbox-list .lbl{margin:16px 8px 6px} .inbox-list .lbl .link-btn{color:var(--acc);font:inherit;text-transform:none;letter-spacing:0} .inbox-list>.muted{padding:16px 8px}
 .inbox-row{position:relative;display:flex;gap:10px;width:100%;padding:9px 10px;border:0;border-radius:8px;background:transparent;color:var(--tx2);font:inherit;font-size:13px;text-align:left;cursor:pointer}
 .inbox-row:hover{background:var(--bg1)} .inbox-row.sel{background:var(--bg3)} .inbox-row:focus-visible{outline:2px solid var(--acc);outline-offset:-2px}
@@ -360,7 +360,7 @@ ul.seg-help{list-style:none;padding:0;display:grid;gap:6px;max-width:72ch;color:
 .sel-check{position:absolute;right:8px;display:flex;color:var(--tx1)}
 .dd.narrow-select{width:140px;flex:none}
 .dd.wide-select{width:250px;flex:none}
-.dd.sel-scope{width:180px;flex:none}
+.dd.sel-scope{width:min(180px,42%);flex:none}
 .profile-table .dd{width:100%;height:auto;min-height:30px;padding-block:4px;font-size:12.5px;line-height:1.3;text-align:left;white-space:normal}
 @container (max-width:560px){ /* what a row is about goes above its three choices */
   .profile-table tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}

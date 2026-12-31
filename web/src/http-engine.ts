@@ -185,11 +185,11 @@ export function httpEngine() {
     },
     openFolder: (messageId: string) => command(`/api/messages/${messageId}/folder`),
     openInbox: (id: string) => command('/api/inbox', { id }),
-    async search(q: string, projectId?: string, before?: string) {
+    async search(q: string, projectId?: string, offset = 0) {
       const query = new URLSearchParams({ q, limit: '50' });
       if (projectId) query.set('projectId', projectId);
-      if (before) query.set('before', before);
-      return get<{ hits: SearchHit[]; nextBefore?: string }>(`/api/search?${query}`);
+      if (offset) query.set('offset', String(offset));
+      return get<{ hits: SearchHit[]; next?: number }>(`/api/search?${query}`);
     },
     async upload(channelId: string, file: File, onProgress?: (fraction: number) => void) {
       const form = new FormData();

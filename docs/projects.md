@@ -7,7 +7,7 @@ The sidebar has the **Shop**, the **Inbox**, your projects, and **Search everyth
 - The **Shop** is where you ask for new work. Its right side shows each provider's remaining usage.
 - The **Inbox** shows a number for what is new and for every question you haven't answered yet. **Needs you** (open questions) comes first, then what is new, then everything else by day, with what you answered. Search it by words from a question or an answer, or pick a project or a kind. Press an entry to see it with its pictures on the right and to answer it there, and **Open in chat** to see it where it was written. When an agent needs your word, such as an OK on a picture, its message has buttons and stays under **Needs you** until you press one, react with an emoji or reply.
 - Each project has a chat with a status dot and unread and mention counts.
-- A message's number in a text, such as #12, takes you to that message. Search finds it by its number too. It covers messages, cards, file names and commits. You can limit it to one project.
+- A message's number in a text, such as #12, takes you to that message. Search finds it by its number too. It covers messages, cards, file names and commits, in all projects or in one. Write what you remember, in any order. What you wrote word for word comes first, the newest at the top, and then the best of the others, also with only some of the words. “Vault” finds “vaulting” too (for English words). “Video”, “picture” or “sound” finds messages with such a file. The agents search the chat the same way.
 
 ## The Shop
 

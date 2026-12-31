@@ -3,42 +3,45 @@ import { Select } from './Select';
 import type { Attachment, Engine, SearchHit, Snapshot } from '../contract';
 import { bytes, time } from './format';
 import { Markdown } from './Markdown';
+import { withDay } from './when';
 
 export function SearchOverlay({ s, engine, projectId, onClose, go }: {
   s: Snapshot; engine: Engine; projectId?: string; onClose: () => void; go: (channelId: string, messageId?: string, threadOf?: string) => void;
 }) {
   const [q, setQ] = useState('');
   const [scope, setScope] = useState(projectId ?? '');
-  const [hits, setHits] = useState<SearchHit[]>([]);
-  const [next, setNext] = useState<string | undefined>();
+  const [found, setFound] = useState<{ hits: SearchHit[]; next?: number }>({ hits: [] });
   const [state, setState] = useState('');
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => { input.current?.focus(); }, []);
   useEffect(() => {
-    if (q.trim().length < 2) { setHits([]); setState(''); return; }
+    if (q.trim().length < 2) { setFound({ hits: [] }); setState(''); return; }
+    let current = true; // an answer can come after that of a later search
     const timer = setTimeout(() => {
       setState('Searching…');
       engine.search(q.trim(), scope || undefined)
-        .then(r => { setHits(r.hits); setNext(r.nextBefore); setState(r.hits.length ? '' : 'No matches'); })
-        .catch(e => setState(e instanceof Error ? e.message : 'Search failed'));
+        .then(r => { if (current) { setFound(r); setState(r.hits.length ? '' : 'No matches'); } })
+        .catch(e => { if (current) setState(e instanceof Error ? e.message : 'Search failed'); });
     }, 200);
-    return () => clearTimeout(timer);
+    return () => { current = false; clearTimeout(timer); };
   }, [q, scope]);
-  const more = () => engine.search(q.trim(), scope || undefined, next).then(r => { setHits(h => [...h, ...r.hits]); setNext(r.nextBefore); });
-  const where = (h: SearchHit) => s.projects.find(p => p.id === h.projectId)?.name ?? 'Shop';
-  const mark = (text: string) => {
-    const i = text.toLowerCase().indexOf(q.trim().toLowerCase());
-    return i < 0 ? text : <>{text.slice(0, i)}<span class="match">{text.slice(i, i + q.trim().length)}</span>{text.slice(i + q.trim().length)}</>;
+  const more = () => {
+    void engine.search(q.trim(), scope || undefined, found.next).then(r => setFound(now => now !== found ? now // another search has answered
+      : { hits: [...now.hits, ...r.hits.filter(x => !now.hits.some(y => y.messageId === x.messageId))], next: r.next })) // newer messages move the rest down
+      .catch(e => setState(e instanceof Error ? e.message : 'Search failed'));
   };
+  const where = (h: SearchHit) => s.projects.find(p => p.id === h.projectId)?.name ?? 'Shop';
+  // The words that match stand between two control characters.
+  const mark = (text: string) => text.split(/[\u0002\u0003]/).map((piece, i) => i % 2 ? <span class="match">{piece}</span> : piece);
   return <div class="search-overlay" onClick={onClose} onKeyDown={e => e.key === 'Escape' && onClose()}>
     <div class="search-box" onClick={e => e.stopPropagation()}>
       <div class="searchinput"><span>⌕</span><input ref={input} value={q} placeholder="Search messages, cards, files and commits" onInput={e => setQ((e.target as HTMLInputElement).value)} />
         <Select class="sel-scope" label="Search in" value={scope} options={[{ value: '', label: 'All projects' }, ...s.projects.map(p => ({ value: p.id, label: p.name }))]} onChange={setScope} /></div>
       {state && <p class="muted">{state}</p>}
-      <div class="list">{hits.map(h => <button type="button" class="record" onClick={() => { onClose(); go(h.channelId, h.messageId, h.threadOf); }}>
-        <div class="top"><strong>{where(h)}</strong><span>{h.kind}</span>{h.file && <code>{h.file}</code>}{h.commit && <code>{h.commit.slice(0, 7)}</code>}<span style="margin-left:auto">{time(h.at)}</span></div>
+      <div class="list">{found.hits.map(h => <button type="button" class="record" onClick={() => { onClose(); go(h.channelId, h.messageId, h.threadOf); }}>
+        <div class="top"><strong>{where(h)}</strong><span>{h.kind}</span>{h.file && <code>{h.file}</code>}{h.commit && <code>{h.commit.slice(0, 7)}</code>}<span style="margin-left:auto">{withDay(h.at)}</span></div>
         <div>{mark(h.snippet)}</div></button>)}
-        {next && <button type="button" class="bt" onClick={() => void more()}>More results</button>}</div>
+        {found.next && <button type="button" class="bt" onClick={more}>More results</button>}</div>
     </div>
   </div>;
 }

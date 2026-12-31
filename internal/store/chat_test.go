@@ -80,7 +80,7 @@ func TestEveryChatMessageIsSharedAndWaitsForTheMemberItNames(t *testing.T) {
 	if err != nil || len(everyone) != 4 || everyone[3].ID != told.ID || everyone[3].Waiting {
 		t.Fatalf("project chat: %+v %v", everyone, err)
 	}
-	if found, err := s.Find(ctx, p.ID, "HALF hours", true); err != nil || len(found.Messages) != 1 || found.Messages[0].ID != answer.ID {
+	if found, err := s.Find(ctx, p.ID, "HALF hours", true); err != nil || len(found.Messages) == 0 || found.Messages[0].ID != answer.ID {
 		t.Fatalf("looked up: %+v %v", found, err)
 	}
 	thread, err := s.FilterMessages(ctx, room.ID, strings.TrimPrefix(worker, "worker:"), false, 0, 20)

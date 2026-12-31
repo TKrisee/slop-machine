@@ -184,7 +184,7 @@ func TestSendIdempotencyUnderConcurrencyAndScopes(t *testing.T) {
 	}
 }
 
-func TestSearchPagesNewestFirst(t *testing.T) {
+func TestASearchGoesOnWithTheNextPage(t *testing.T) {
 	ctx := context.Background()
 	st := newStore(t)
 	var sent []Message
@@ -197,11 +197,11 @@ func TestSearchPagesNewestFirst(t *testing.T) {
 	}
 	first, err := st.Search(ctx, "APPLE", "", 0, 2)
 	if err != nil || len(first.Hits) != 2 || first.Hits[0].MessageID != sent[3].ID || first.Hits[1].MessageID != sent[2].ID ||
-		first.NextBefore != sent[2].Seq {
+		first.Next != 2 {
 		t.Fatalf("first page: %+v %v", first, err)
 	}
-	rest, err := st.Search(ctx, "apple", "", first.NextBefore, 2)
-	if err != nil || len(rest.Hits) != 1 || rest.Hits[0].MessageID != sent[0].ID || rest.NextBefore != 0 {
+	rest, err := st.Search(ctx, "apple", "", first.Next, 2)
+	if err != nil || len(rest.Hits) != 1 || rest.Hits[0].MessageID != sent[0].ID || rest.Next != 0 {
 		t.Fatalf("next page: %+v %v", rest, err)
 	}
 	number := fmt.Sprintf("#%d", sent[1].Seq)

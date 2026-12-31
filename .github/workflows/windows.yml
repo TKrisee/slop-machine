@@ -33,7 +33,7 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version: '1.27'
-      - run: go test -c ./internal/project
+      - run: go test -tags sqlite_fts5 -c ./internal/project
       - working-directory: internal/project
         run: |
           $all = @(../../project.test.exe '-test.list=.' | Where-Object { $_ -match '^(Test|Example|Fuzz)' })
@@ -61,7 +61,7 @@ jobs:
         with:
           go-version: '1.27'
       # Without -count, Go takes minutes to remember the results of the slow ones.
-      - run: go test -count=1 -timeout 30m ${{ matrix.packages }}
+      - run: go test -tags sqlite_fts5 -count=1 -timeout 30m ${{ matrix.packages }}
 
   check:
     if: github.ref_type == 'branch'
@@ -77,7 +77,7 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: web/package-lock.json
-      - run: go vet ./...
+      - run: go vet -tags sqlite_fts5 ./...
       - run: npm --prefix web ci
       - run: npm --prefix web test
 
