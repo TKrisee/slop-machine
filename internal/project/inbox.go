@@ -214,7 +214,7 @@ func (e *Engine) give(ctx context.Context, s *projectState, live *liveTurn, mess
 		patient, stop = context.WithTimeout(ctx, e.patience)
 		defer stop()
 	}
-	err = live.turn.Steer(patient, "A message for you in the project chat:\n"+e.leadLine(ctx, s, live.member, message, text)+"\n\n"+then)
+	err = live.turn.Steer(patient, "A message for you in the project chat:\n"+e.leadLine(ctx, s, live.member, message, text)+"\n\nIt is "+time.Now().Format(clock)+". "+then)
 	if err != nil && patient.Err() != nil && ctx.Err() == nil {
 		e.activeMu.Lock()
 		e.unheard[message.HeardAs()] = true

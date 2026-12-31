@@ -154,7 +154,7 @@ func TestWhatTheReviewerFindsGoesBackToTheSameWorker(t *testing.T) {
 	if m.workers != 1 || len(m.turns) != 2 || !strings.Contains(m.turns[1], pastDays.Message) || !strings.Contains(m.turns[1], pastDays.Detail) {
 		t.Fatalf("the findings aren't the next turn of the same worker: %d sessions, turns %q", m.workers, m.turns)
 	}
-	if len(m.looks) != 2 || !strings.Contains(m.looks[1], "Fixed. Past days are blocked.") {
+	if len(m.looks) != 2 || !tellsTime(m.looks[1]) || !strings.Contains(m.looks[1], "Fixed. Past days are blocked.") {
 		t.Fatalf("the Reviewer didn't look again with the worker's answer: %q", m.looks)
 	}
 	chat := m.read(t)

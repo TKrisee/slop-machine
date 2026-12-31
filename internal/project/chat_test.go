@@ -107,6 +107,9 @@ func (f *chatFixture) agents() *testRouter {
 				answer := f.answer
 				f.mu.Unlock()
 				if strings.Contains(turn.Input, "Answer once, ") {
+					if !tellsTime(turn.Input) {
+						return nil, errors.New("the Lead isn't told what time it is")
+					}
 					return jsonTurn(map[string]string{"answer": "It is made from your own pictures."})
 				}
 				return jsonTurn(answer(turn.Input))
@@ -1876,7 +1879,7 @@ func TestATagGoesToThatAgentAlone(t *testing.T) {
 	waitFor(t, "the running worker to get its message", func() bool {
 		return !slices.ContainsFunc(f.waiting(), func(m store.Message) bool { return m.ID != early.ID })
 	})
-	if len(turn.inputs) != 1 || !strings.Contains(turn.inputs[0], "Make it blue.") || len(f.waiting()) != 1 {
+	if len(turn.inputs) != 1 || !tellsTime(turn.inputs[0]) || !strings.Contains(turn.inputs[0], "Make it blue.") || len(f.waiting()) != 1 {
 		t.Fatalf("running worker heard %q, waiting: %+v", turn.inputs, f.waiting())
 	}
 	answer(first, blue)

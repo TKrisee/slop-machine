@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"time"
 
 	"github.com/TKrisee/slop-machine/internal/bench"
 	"github.com/TKrisee/slop-machine/internal/runner"
@@ -147,8 +148,8 @@ func (r *partReview) try(ctx context.Context, input string) (found finding, err 
 	}
 	defer r.reviewing(context.WithoutCancel(ctx), r.state.ProjectID, -1, nil, "")
 	check := r.result.check
-	input = strings.TrimSpace(r.about+rules+"\n"+input) + fmt.Sprintf("\nEverything the part changed: %s\nIts check %q passed. The end of its output:\n%s\n\nThe chat with %s so far:\n%s",
-		changes, check.Command, check.Stdout+check.Stderr, r.result.workerName, chat)
+	input = strings.TrimSpace(r.about+rules+"\n"+input) + fmt.Sprintf("\nEverything the part changed: %s\nIts check %q passed. The end of its output:\n%s\n\nIt is %s. The chat with %s so far:\n%s",
+		changes, check.Command, check.Stdout+check.Stderr, time.Now().Format(clock), r.result.workerName, chat)
 	if err := r.askValid(ctx, channel, nil, "Reviewer", input, &found, func() error { return nil }); err != nil {
 		return found, err
 	}
