@@ -199,8 +199,8 @@ func TestShopAnswersAPlainQuestion(t *testing.T) {
 func TestNewProjectOpensInAFreeFolder(t *testing.T) {
 	t.Parallel()
 	e, agents, root := shop(t)
-	for i, want := range []string{"grocery-list", "grocery-list-2"} {
-		agents.answers["intake"] = []any{newProject("Grocery List")}
+	for i, want := range []string{"kave-es-gyumolcs", "kave-es-gyumolcs-2"} {
+		agents.answers["intake"] = []any{newProject("Kávé és Gyümölcs")}
 		if err := e.intake(t.Context(), say(t, e, store.ShopID, strings.Repeat("Build a grocery list. ", i+1)), nil); err != nil {
 			t.Fatal(err)
 		}

@@ -18,6 +18,7 @@ require (
 	golang.org/x/oauth2 v0.35.0
 	golang.org/x/sync v0.25.0
 	golang.org/x/sys v0.50.0
+	golang.org/x/text v0.45.0
 	mvdan.cc/sh/moreinterp v0.0.0-20260907224004-5864ca90e1a1
 	mvdan.cc/sh/v3 v3.15.0
 )

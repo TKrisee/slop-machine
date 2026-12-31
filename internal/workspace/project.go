@@ -9,9 +9,11 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"golang.org/x/text/unicode/norm"
 )
 
-var slugPattern = regexp.MustCompile(`[^a-z0-9]+`)
+var slugPattern, accents = regexp.MustCompile(`[^a-z0-9]+`), regexp.MustCompile(`\p{Mn}`)
 
 // FreeFolder is a folder that isn't there yet, in the operator's projects folder and
 // named after a project.
@@ -19,6 +21,7 @@ func FreeFolder(projects, name string) (string, error) {
 	if err := os.MkdirAll(projects, 0700); err != nil {
 		return "", err
 	}
+	name = accents.ReplaceAllString(norm.NFD.String(name), "") // é as e
 	slug := strings.Trim(slugPattern.ReplaceAllString(strings.ToLower(name), "-"), "-")
 	if slug == "" {
 		slug = "project"

@@ -166,7 +166,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## golang.org/x/mod v0.43.0
+## golang.org/x/image v0.44.0, golang.org/x/mod v0.43.0, golang.org/x/oauth2 v0.35.0, golang.org/x/sync v0.25.0, golang.org/x/sys v0.50.0, golang.org/x/term v0.48.0, golang.org/x/text v0.45.0, golang.org/x/time v0.15.0
 
 ```text
 Copyright 2009 The Go Authors.
