@@ -5,8 +5,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"testing/synctest"
-	"time"
 
 	"github.com/TKrisee/slop-machine/internal/checks"
 	"github.com/TKrisee/slop-machine/internal/gittest"
@@ -188,31 +186,6 @@ func TestACheckThatEndedDuringAMessageIsToldNotRepeated(t *testing.T) {
 			t.Fatalf("%q %v, %d runs instead of %d", said, err, runs, want)
 		}
 	}
-}
-
-// Commands that may take long take turns, and others don't wait for them.
-func TestLongCommandsWaitForRoomOnTheComputer(t *testing.T) {
-	t.Parallel()
-	synctest.Test(t, func(t *testing.T) {
-		l := &Local{heavy: make(chan struct{}, 1)}
-		leave := l.room(t.Context(), time.Hour)
-		l.room(t.Context(), longCommand)()
-		began, started := time.Now(), make(chan func(), 1)
-		next := func() { started <- l.room(t.Context(), time.Hour) }
-		go next()
-		synctest.Wait()
-		if len(started) != 0 {
-			t.Fatal("a second long command didn't wait")
-		}
-		leave()
-		leave = <-started
-		go next()
-		(<-started)()
-		if waited := time.Since(began); waited != longestWait {
-			t.Fatalf("a command waited %v", waited)
-		}
-		leave()
-	})
 }
 
 // What the operator allows or takes back counts from an agent's next command,

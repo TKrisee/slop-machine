@@ -66,9 +66,9 @@ func (b *Background) Message() func() {
 
 // Run starts a tool's work and waits for it. With join it waits for that
 // tool's work that still runs instead, and a nil start only does that. early is
-// what the agent reads when a message ends the call first. The work ends with
-// the turn, or with a call that is given up while it waits.
-func (b *Background) Run(ctx context.Context, tool string, join bool, early string, start func(context.Context) (string, error)) (string, error) {
+// what the agent reads when a message ends the call first, or late, if any. The
+// work ends with the turn, or with a call that is given up while it waits.
+func (b *Background) Run(ctx context.Context, tool string, join bool, early string, late <-chan time.Time, start func(context.Context) (string, error)) (string, error) {
 	b.mu.Lock()
 	current, running := b.works[""], false
 	if current != nil {
@@ -93,7 +93,7 @@ func (b *Background) Run(ctx context.Context, tool string, join bool, early stri
 		current.tool = tool
 	}
 	b.mu.Unlock()
-	if ended, _ := b.await(ctx, "", current, nil); !ended {
+	if ended, _ := b.await(ctx, "", current, late); !ended {
 		return early, nil
 	}
 	return current.text, current.err

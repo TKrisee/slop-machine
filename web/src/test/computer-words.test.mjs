@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { accountsLine, asksRole, busyLine, listed, otherAccount, readiness, runsOnChoices, stateHelp, worksOn } from '../ui/computer-words.ts';
+import { accountsLine, asksRole, busyLine, limitHelp, limitLine, listed, otherAccount, readiness, runsOnChoices, stateHelp, worksOn } from '../ui/computer-words.ts';
 
 const pc = { id: 'pc', name: 'Studio PC', system: 'windows', state: 'connected', version: 'v0.5.0' };
 
@@ -79,4 +79,13 @@ it('says where every agent works once there are several computers', () => {
 it('lists names as a sentence does', () => {
   assert.equal(listed(['A']), 'A');
   assert.equal(listed(['A', 'B', 'C']), 'A, B and C');
+});
+
+it('says how much of a computer agents may use', () => {
+  const has = { processor: 7, memory: 40, cores: 10, memoryGB: 64 };
+  assert.equal(limitLine({ ...has, limits: { cores: 0, memoryGB: 0 } }), 'Agents may use all of it: 10 cores and 64 GB of memory.');
+  assert.equal(limitLine({ ...has, limits: { cores: 6, memoryGB: 32 } }), 'Agents may use 6 of 10 cores and 32 of 64 GB of memory.');
+  assert.equal(limitLine({ ...has, limits: { cores: 0, memoryGB: 32 } }), 'Agents may use all 10 cores and 32 of 64 GB of memory.');
+  assert.match(limitHelp('windows'), /processor never goes above/);
+  assert.doesNotMatch(limitHelp('darwin'), /never goes above/);
 });

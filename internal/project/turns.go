@@ -20,6 +20,7 @@ type modelOutcomeError = bench.OutcomeError
 
 var errInvalidResult = bench.ErrInvalid
 
+var errInputPending = bench.ErrPaused
 var errAllowance = errors.New("the milestone turn allowance is exhausted")
 
 // tryLimit is how long the Reviewer and the Tester may try something out. The
@@ -88,6 +89,7 @@ func (e *Engine) ask(ctx context.Context, channel runner.Channel, state *project
 			return errInputPending
 		default:
 		}
+		ctx = bench.WithPause(ctx, on) // it may have to wait before it begins
 		state.mu.Lock()
 		// The last turn is kept for the Lead, and work on the next milestone takes none.
 		limit := state.Allowance
@@ -120,7 +122,7 @@ func (e *Engine) ask(ctx context.Context, channel runner.Channel, state *project
 		paused = ends && report.Status == "blocked"
 		report.runID, report.paused = runID, paused
 	}
-	if charged && (paused || errors.Is(err, bench.ErrAway) || errors.Is(err, runner.ErrTurnNotDispatched)) { // it has to be done again
+	if charged && (paused || errors.Is(err, errInputPending) || errors.Is(err, bench.ErrAway) || errors.Is(err, runner.ErrTurnNotDispatched)) { // it has to be done again
 		err = errors.Join(err, e.change(ctx, state, func() { state.Turns = max(0, state.Turns-1) }))
 	}
 	return err

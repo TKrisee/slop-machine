@@ -63,6 +63,17 @@ export const lowHere = (system: string) => (system === 'windows'
 
 export const busyLine = (c: ComputerNow) => c.busy ? `Processor ${c.busy.processor}%, memory ${c.busy.memory}%${c.busy.small ? '. It has less memory than the 3 GB that a task takes.' : ''}` : '';
 
+/** How much of a computer the agents may use. */
+export function limitLine({ cores, memoryGB, limits }: NonNullable<ComputerNow['busy']>): string {
+  if (!limits.cores && !limits.memoryGB) return `Agents may use all of it: ${cores} cores and ${memoryGB} GB of memory.`;
+  const of = (some: number, all: number) => some && some < all ? `${some} of ${all}` : `all ${all}`;
+  return `Agents may use ${of(limits.cores, cores)} cores and ${of(limits.memoryGB, memoryGB)} GB of memory.`;
+}
+
+/** What a limit means there. */
+export const limitHelp = (system: string) => 'This counts for the agents and everything they start. The app keeps to it by starting less at once, and what doesn’t fit yet waits. '
+  + (system === 'windows' ? 'The processor never goes above it. A single program can take more memory for a while.' : 'A single program can go above it for a while.');
+
 /** Where an agent works, or nothing while there is only this computer. */
 export const worksOn = (view: Computers | undefined, name = 'this computer') => (view?.computers.length ?? 0) > 1 ? `on ${name}` : '';
 

@@ -61,6 +61,14 @@ func (c *someComputers) Remove(_ context.Context, id string) error {
 	return nil
 }
 
+func (c *someComputers) Limit(_ context.Context, id string, limits store.Limits) error {
+	if id != store.MainComputer {
+		return store.ErrNotThere
+	}
+	c.change(func(v *store.ComputersView) { v.Computers[0].Busy = &store.Busy{Limits: limits} })
+	return nil
+}
+
 func (c *someComputers) Join(_ context.Context, address, code string) error {
 	if address != "192.168.1.20" {
 		return store.ErrNobodyThere
@@ -106,6 +114,12 @@ func TestComputersThroughTheAPI(t *testing.T) {
 	}
 	if view := call("stop", "{}"); view.Adding != nil {
 		t.Fatalf("the code is still there: %+v", view)
+	}
+	if view := call("limit", `{"id":"main","cores":6,"memoryGB":32}`); view.Computers[0].Busy.Limits != (store.Limits{Cores: 6, MemoryGB: 32}) {
+		t.Fatalf("no limit: %+v", view)
+	}
+	if away := apiCall(t, handler, cookie, http.MethodPost, "/api/computers/limit", `{"id":"pc","cores":6,"memoryGB":0}`, http.StatusBadRequest); !strings.Contains(away.Body.String(), "can't be reached now") {
+		t.Fatalf("a limit for a computer that is away gave %s", away.Body.String())
 	}
 	if view := call("remove", `{"id":"pc"}`); len(view.Computers) != 1 {
 		t.Fatalf("the computer is still there: %+v", view)

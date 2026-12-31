@@ -23,6 +23,9 @@ type Computers interface {
 	// start again on another one.
 	Remove(ctx context.Context, id string) error
 
+	// Limit says how much of a computer agents may use.
+	Limit(ctx context.Context, id string, limits store.Limits) error
+
 	// Join makes this computer belong to the one at address. Leave ends that,
 	// also when the main computer can't be reached.
 	Join(ctx context.Context, address, code string) error
@@ -60,6 +63,13 @@ func (s *Server) removeComputer(ctx context.Context, in struct {
 	ID string `json:"id"`
 }) (any, error) {
 	return s.withComputers(func(c Computers) error { return c.Remove(ctx, in.ID) })
+}
+
+func (s *Server) limitComputer(ctx context.Context, in struct {
+	ID string `json:"id"`
+	store.Limits
+}) (any, error) {
+	return s.withComputers(func(c Computers) error { return c.Limit(ctx, in.ID, in.Limits) })
 }
 
 func (s *Server) joinComputer(ctx context.Context, in struct {

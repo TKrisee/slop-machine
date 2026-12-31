@@ -234,6 +234,8 @@ export type ComputerRole = 'main' | 'helper';
 export interface Computer { id: string; name: string; /** windows, darwin or linux. */ system: string; /** Where this computer reaches it, on the main computer of this one. */ address?: string }
 /** What an agent on a computer found out about working on a project there. */
 export interface Readiness { ready: boolean; /** What isn't there, in the agent's words. */ missing?: string; at: string }
+/** How much of a computer the agents and what they start may use. 0 is all. */
+export interface Limits { cores: number; memoryGB: number }
 /** A computer and what it does at this moment. */
 export interface ComputerNow extends Computer {
   state: 'connected' | 'connecting' | 'away' | 'outdated' | 'account' | 'removed'; /** Of being away. */ since?: string; version: string; /** Why it couldn't get this computer's version. */ problem?: string;
@@ -242,7 +244,7 @@ export interface ComputerNow extends Computer {
   /** The ones that work with another account there than here, in the state `account`. */
   differ?: Provider[];
   /** How much of it is in use, in percent. `small`: it has less memory in all than a task takes. */
-  busy?: { processor: number; memory: number; small?: boolean };
+  busy?: { processor: number; memory: number; small?: boolean; /** How many it has. */ cores: number; memoryGB: number; limits: Limits };
   work?: { project: string; who: string; doing: string; since?: string }[];
   /** The projects, by id, that it is trying out now. */
   trying?: string[];

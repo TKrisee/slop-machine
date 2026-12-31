@@ -183,7 +183,7 @@ func TestTheFirstCommandsMayTakeLong(t *testing.T) {
 		return checks.Result{}, nil
 	})
 	at := b.sit("true")
-	for role, want := range map[string]time.Duration{"ready": time.Hour, "tester": 10 * time.Minute} {
+	for role, want := range map[string]time.Duration{"ready": time.Hour, "tester": checks.MaxWorkerCommand} {
 		if _, err := at.Open(t.Context(), Seat{Role: role}); err != nil {
 			t.Fatal(err)
 		}

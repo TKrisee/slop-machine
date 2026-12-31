@@ -328,7 +328,7 @@ func TestATurnTakesItsCommandsAlong(t *testing.T) {
 	began, ended := make(chan struct{}), false
 	go func() {
 		defer close(early)
-		if said, err := s.commands.Run(t.Context(), "run_check", true, "a message", func(ctx context.Context) (string, error) {
+		if said, err := s.commands.Run(t.Context(), "run_check", true, "a message", nil, func(ctx context.Context) (string, error) {
 			close(began)
 			<-ctx.Done()
 			time.Sleep(50 * time.Millisecond)

@@ -27,6 +27,7 @@ type session struct {
 	runner.Channel
 	mcp      *mcpproxy.Session // nil without tools and servers
 	place    *place            // whose Git is readied before each turn, or nil
+	places   *Places           // where its turns need one, or nil
 	before   func(ctx context.Context, provider string) error
 	turn     atomic.Pointer[runningTurn]
 	commands mcpproxy.Background // the app's long calls, which a message sets aside
@@ -50,6 +51,19 @@ const Unconfirmed = "cancellation had no confirmed terminal event"
 // Start runs a turn. Input that comes while it runs sets a long call of the
 // app's aside first, and the turn is over only once those calls have ended.
 func (s *session) Start(ctx context.Context, options runner.TurnOptions) (*runner.Turn, error) {
+	leave, err := s.places.turn(ctx)
+	if err != nil {
+		return nil, err
+	}
+	turn, err := s.start(ctx, options, leave)
+	if err != nil {
+		leave()
+	}
+	return turn, err
+}
+
+// start runs a turn that has its place on the computer, and leaves that at its end.
+func (s *session) start(ctx context.Context, options runner.TurnOptions, leave func()) (*runner.Turn, error) {
 	if s.place != nil {
 		if err := s.place.cfg.Workspaces.PointGit(s.place.tree); err != nil {
 			return nil, FolderError{err}
@@ -104,6 +118,7 @@ func (s *session) Start(ctx context.Context, options runner.TurnOptions) (*runne
 			break
 		}
 		end()
+		leave()
 		send(last)
 	}()
 	return turn, nil
@@ -177,6 +192,9 @@ var spending = []string{"lead", "worker", "narrow", "conflict", "reviewer", "tes
 // allowed to, or "" for a session without them and without the app's tools.
 func (l *Local) openSession(ctx context.Context, opts runner.SessionOptions, role string, scope turnScope) (runner.Channel, error) {
 	s := &session{place: scope.place, before: l.cfg.Before}
+	if scope.KeepSession { // a worker's: the others need little, and some have only so much time
+		s.places = l.cfg.Places
+	}
 	s.reopen = func(next context.Context) (runner.Channel, error) { return l.openSession(next, opts, role, scope) }
 	with, err := opts, error(nil)
 	if slices.Contains(spending, opts.As) && !scope.AttachmentOnly {
@@ -232,7 +250,7 @@ func (l *Local) openMCP(ctx context.Context, s *session, opts *runner.SessionOpt
 		handle := tool.Handle
 		if tool.Aside {
 			handle = func(ctx context.Context, args json.RawMessage) (string, error) {
-				return s.commands.Run(ctx, tool.Name, true, messageCame+"Then call "+tool.Name+" again for the result.", func(ctx context.Context) (string, error) {
+				return s.commands.Run(ctx, tool.Name, true, goesOn+"Then call "+tool.Name+" again for the result.", nil, func(ctx context.Context) (string, error) {
 					return tool.Handle(ctx, args)
 				})
 			}

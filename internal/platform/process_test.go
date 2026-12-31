@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 )
@@ -32,6 +33,16 @@ func TestMain(m *testing.M) {
 		if as == "terminal" {
 			_ = child.Wait()
 		}
+		os.Exit(0)
+	case "spinner": // keeps a quarter of the processor busy: other tests run beside this one
+		_, _ = os.Stdout.WriteString("ready\n")
+		for range max(1, runtime.NumCPU()/4) {
+			go func() {
+				for {
+				}
+			}()
+		}
+		time.Sleep(30 * time.Second)
 		os.Exit(0)
 	case "child":
 		time.Sleep(30 * time.Second)

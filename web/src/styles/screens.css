@@ -505,6 +505,10 @@ ul.seg-help{list-style:none;padding:0;display:grid;gap:6px;max-width:72ch;color:
 .computer .pill{margin-left:4px}
 .pane .send-error{color:var(--bad)}
 .computer-work{margin:4px 0 6px;padding-left:18px;font-size:13px;overflow-wrap:anywhere}
+.limits{display:grid;gap:10px;max-width:460px;margin:8px 0 12px}
+.limits label{display:grid;grid-template-columns:80px minmax(0,1fr) 104px;gap:12px;align-items:center;font-size:13px}
+.limits input{accent-color:var(--acc);width:100%;margin:0}
+.limits output{text-align:right;font-variant-numeric:tabular-nums}
 .link-btn.accent{color:var(--acc);display:inline}
 .link-btn:focus-visible{outline:2px solid var(--acc);outline-offset:2px;border-radius:3px}
 .join-code{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 14px;align-items:baseline;margin:10px 0}

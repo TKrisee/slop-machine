@@ -177,6 +177,7 @@ type Config struct {
 	Skills           *skills.Library
 	CostPolicy       func(context.Context, string) (costprofile.Policy, error)
 	Programs         Programs
+	Places           *Places // for this computer's long commands; nil is without end
 	// Helps is for a computer that helps another one. What agents may use there
 	// is the same for every project of that one's, which the store doesn't know.
 	// And the worker says its check's command: the job's was written for another
@@ -209,15 +210,14 @@ func (c *Config) serversOf(projectID string) string {
 
 // Local is the bench of the computer the app runs on.
 type Local struct {
-	cfg   *Config
-	heavy chan struct{} // places for commands that may take long
-	warm  warm
+	cfg  *Config
+	warm warm
 }
 
 var _ Bench = (*Local)(nil)
 
 func New(cfg *Config) *Local {
-	return &Local{cfg: cfg, heavy: make(chan struct{}, max(2, runtime.NumCPU()/2)),
+	return &Local{cfg: cfg,
 		warm: warm{turns: map[string]chan struct{}{}, seeds: map[string][]string{}, finished: map[string][]left{}}}
 }
 

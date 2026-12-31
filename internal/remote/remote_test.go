@@ -97,7 +97,7 @@ func newComputer(t *testing.T) *computer {
 		choice, _ := costprofile.ChoiceOf(ctx)
 		return costprofile.New(choice.Name, projectID, choice.Choices, models), nil
 	}
-	c.bench = &bench.Config{Store: db, Workspaces: git, Skills: library, Runner: provider{c}, Checks: c, Programs: programs{c: c}, CostPolicy: cost, MCPProxy: proxy, MCPProxyURL: served.URL}
+	c.bench = &bench.Config{Store: db, Workspaces: git, Skills: library, Runner: provider{c}, Checks: c, Programs: programs{c: c}, CostPolicy: cost, MCPProxy: proxy, MCPProxyURL: served.URL, Places: bench.NewPlaces()}
 	c.uses("owner@example.com")
 	c.cfg = Config{Vault: vault, Version: "1.0.0", Data: data, Listen: "127.0.0.1:0", Bench: c.bench, Grace: grace,
 		Accounts: func(bool) map[string]link.Account { return *c.accounts.Load() }, Disk: func(string) error { return nil }}
@@ -1585,6 +1585,68 @@ func TestAComputerWorkingAloneShowsHowBusyItIs(t *testing.T) {
 	<-changed
 	if busy := c.View().Computers[0].Busy; busy.Processor > 100 || busy.Memory > 100 {
 		t.Errorf("%+v", busy)
+	}
+}
+
+// The main computer says how much of another one agents may use. That one
+// saves it, keeps to it and says so.
+func TestALimitIsSavedWhereItCounts(t *testing.T) {
+	t.Parallel()
+	o := newOffice(t)
+	other, limits := o.main.List()[1].ID, store.Limits{Cores: 1, MemoryGB: 4}
+	if err := o.main.Limit(t.Context(), other, limits); err != nil {
+		t.Fatal(err)
+	}
+	here, err := o.main.bench.Store.Settings(t.Context())
+	there, thereErr := o.helper.bench.Store.Settings(t.Context())
+	if err := errors.Join(err, thereErr); err != nil || here.Limits != (store.Limits{}) || there.Limits != limits {
+		t.Fatalf("saved %+v here and %+v there, %v", here.Limits, there.Limits, err)
+	}
+	if room := o.helper.bench.Places.Room(); room != 1 {
+		t.Errorf("room for %v workers", room)
+	}
+	eventually(t, "both pages show it", func() bool {
+		return o.main.View().Computers[1].Busy.Limits == limits && o.helper.View().Computers[0].Busy.Limits == limits
+	})
+	// Now one worker's turn runs there after the other.
+	bench2, tree := o.part()
+	place := o.sit(bench2, tree)
+	turns, next, over := make(chan bool, 2), make(chan bool), make(chan error, 2)
+	o.helper.agent = func(*agent) (any, string) {
+		turns <- true
+		<-next
+		return "done", runner.OutcomeCompleted
+	}
+	paused, waits := make(chan struct{}), make(chan string, 2)
+	turn := func(ctx context.Context) {
+		_, err := o.ask(bench.WithSteps(ctx, func(doing string) func() { waits <- doing; return func() {} }), place, bench.Seat{}, "Begin", nil)
+		over <- err
+	}
+	go turn(t.Context())
+	<-turns
+	go turn(bench.WithPause(t.Context(), paused))
+	if doing := <-waits; !strings.Contains(doing, "may not use more") {
+		t.Errorf("the second one shows %q", doing)
+	}
+	close(paused)
+	if err := <-over; !errors.Is(err, bench.ErrPaused) {
+		t.Errorf("a pause while it waited gave %v", err)
+	}
+	go turn(t.Context())
+	<-waits
+	next <- true
+	next <- true // only now the other one can begin
+	if err := errors.Join(<-over, <-over); err != nil || len(turns) != 1 {
+		t.Errorf("%v, %d turns", err, len(turns))
+	}
+	if err := o.main.Limit(t.Context(), other, store.Limits{Cores: -1}); err == nil {
+		t.Error("a limit that makes no sense was taken")
+	}
+	if err := o.main.Limit(t.Context(), store.MainComputer, limits); err != nil || o.main.View().Computers[0].Busy.Limits != limits {
+		t.Errorf("%+v, %v", o.main.View().Computers[0].Busy, err)
+	}
+	if err := o.main.Limit(t.Context(), "nobody", limits); !errors.Is(err, store.ErrNotThere) {
+		t.Error(err)
 	}
 }
 

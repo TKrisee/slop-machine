@@ -108,7 +108,7 @@ func (l *Local) pictureTool(projectID string) mcpproxy.Internal {
 					return "Saved as " + filepath.Join(at.folders[0], filepath.Clean(in.SaveAs)) + ". Open it and look at it before you use it or show it to anyone.", nil
 				}
 			}
-			return at.commands.Run(ctx, "make_picture", start == nil, messageCame+"Then call make_picture without a prompt for the picture.", start)
+			return at.commands.Run(ctx, "make_picture", start == nil, goesOn+"Then call make_picture without a prompt for the picture.", nil, start)
 		},
 	}
 }

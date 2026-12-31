@@ -73,11 +73,31 @@ const (
 	ComputerRemoved      = "removed"  // of the main one: it has removed this computer
 )
 
-// Busy is how much of a computer is in use, in percent.
+// Busy is how much of a computer is in use, in percent, and how much there is.
 type Busy struct {
-	Processor int  `json:"processor"`
-	Memory    int  `json:"memory"`
-	Small     bool `json:"small,omitempty"` // it has less memory in all than a task takes
+	Processor int    `json:"processor"`
+	Memory    int    `json:"memory"`
+	Small     bool   `json:"small,omitempty"` // it has less memory in all than a task takes
+	Cores     int    `json:"cores"`
+	MemoryGB  int    `json:"memoryGB"`
+	Limits    Limits `json:"limits"`
+}
+
+// Limits is how much of a computer the agents and what they start may use; 0 is all.
+type Limits struct {
+	Cores    int `json:"cores"`
+	MemoryGB int `json:"memoryGB"`
+}
+
+// Of is what that is of a computer with so many cores and bytes of memory.
+func (l Limits) Of(cores int, memory uint64) (int, uint64) {
+	if l.Cores > 0 {
+		cores = min(cores, l.Cores)
+	}
+	if l.MemoryGB > 0 {
+		memory = min(memory, uint64(l.MemoryGB)<<30)
+	}
+	return cores, memory
 }
 
 // Work is one agent at work on a computer.
@@ -107,6 +127,7 @@ const (
 	ErrNobodyThere  ComputerError = "Nothing answers at this address. Check that the main computer still shows the code. If it shows another address, try that one."
 	ErrOtherNetwork ComputerError = "This address isn't in your own network. Both computers have to be in the same home or office network."
 	ErrOtherVersion ComputerError = "The two computers have different versions of Slop Machine. About shows which. Put the newer one on both, then try again."
+	ErrNotThere     ComputerError = "This computer can't be reached now. Try again once it is connected."
 	ErrInUse        ComputerError = "A computer that has projects or other computers has to stay a main one."
 	ErrBelongs      ComputerError = "This computer belongs to another one. Disconnect it first."
 )

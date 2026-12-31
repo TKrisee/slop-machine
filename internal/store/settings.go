@@ -65,6 +65,7 @@ type SettingsPatch struct {
 	DebugLogs            *bool                      `json:"debugLogs"`
 	CheckUpdates         *bool                      `json:"checkUpdates"`
 	BackupFolder         *string                    `json:"backupFolder"` // "" ends the daily backups
+	Limits               *Limits                    `json:"-"`            // with the computers, so that they count at once
 	GoOn                 bool                       `json:"goOn"`         // here, and not where the backup was made
 }
 
@@ -131,6 +132,7 @@ func (s *Store) UpdateSettingsWithCatalog(ctx context.Context, patch SettingsPat
 			}
 		}
 		setPreference(&settings.WorkAccess, patch.WorkAccess)
+		setPreference(&settings.Limits, patch.Limits)
 		if err := setProjectComputers(ctx, tx, &settings, patch.ProjectComputers); err != nil {
 			return Settings{}, err
 		}
@@ -163,7 +165,7 @@ func (s *Store) UpdateSettingsWithCatalog(ctx context.Context, patch SettingsPat
 			settings.Backup.New = true
 		}
 		if !validProfileName(settings.Profile) || settings.WorkerLimit < 1 || settings.WorkerLimit > 64 ||
-			settings.Port < 1024 || settings.Port > 65535 || !slices.Contains([]string{"chatty", "brief"}, settings.Chatter) ||
+			settings.Port < 1024 || settings.Port > 65535 || settings.Limits.Cores < 0 || settings.Limits.MemoryGB < 0 || settings.Limits.MemoryGB > 1<<20 || !slices.Contains([]string{"chatty", "brief"}, settings.Chatter) ||
 			(settings.Notifications != "mentions_deliveries" && settings.Notifications != "off") {
 			return Settings{}, ErrInvalid
 		}

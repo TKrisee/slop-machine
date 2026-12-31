@@ -22,7 +22,7 @@ func (p *place) checkTool() mcpproxy.Internal {
 		Description: "Run the exact planned check once on your files as they are now, in your folder. What the check changes there is undone afterwards, except in folders Git ignores, so edit nothing until you have its result. Takes no arguments. Call after your last edit. Do not run that check separately in a shell.",
 		InputSchema: map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false},
 		Handle: func(ctx context.Context, args json.RawMessage) (string, error) {
-			const early = messageCame + "Then call run_check again for the result. Change no file before that: the folder is put back to how it was when the check began, so your change would be lost."
+			const early = goesOn + "Then call run_check again for the result. Change no file before that: the folder is put back to how it was when the check began, so your change would be lost."
 			var in struct{ Command string }
 			if p.cfg.Helps && json.Unmarshal(args, &in) != nil {
 				return "", errors.New("command must be a shell command")
@@ -33,7 +33,7 @@ func (p *place) checkTool() mcpproxy.Internal {
 			} else if strings.TrimSpace(in.Command) == "" {
 				start = nil // it waits for the one that still runs
 			}
-			said, err := workplaceOf(ctx).commands.Run(ctx, "run_check", true, early, start)
+			said, err := workplaceOf(ctx).commands.Run(ctx, "run_check", true, early, time.After(p.request.Timeout+longestWait), start)
 			if err == nil && said != early {
 				p.untold = false
 			}
@@ -48,8 +48,9 @@ func (p *place) checkTool() mcpproxy.Internal {
 	return tool
 }
 
-// messageCame is what a call returns when a message for the agent ends it early.
-const messageCame = "It still runs and goes on by itself. A message came for you: read it, and answer it now if it needs an answer you haven't given. "
+// goesOn is what a call returns that ends before its work: when a message for the
+// agent came, or a command has waited very long for its turn.
+const goesOn = "It still runs, or waits for its turn, and goes on by itself. If a message came for you, read it, and answer it now if it needs an answer you haven't given. "
 
 func (p *place) runCheckTool(ctx context.Context, command string) (string, error) {
 	again := command == p.request.Command
@@ -116,33 +117,6 @@ func (c *Config) currentAccess(ctx context.Context, projectID string, req *check
 	level := settings.Access
 	req.ChecksOutsideSandbox, req.UseHomeFolder, req.Unfenced = level.Programs(), level >= store.AccessHigh, level == store.AccessFull
 	return err
-}
-
-// A command that may take longer than longCommand is a build, a full test or
-// a game engine, which keeps several cores busy. Too many at once slow each
-// other down until they run out of time, so they take turns.
-const longCommand, longestWait = 2 * time.Minute, 10 * time.Minute
-
-// room waits until the computer has room for a command with this time limit.
-// The returned function gives the place back.
-func (l *Local) room(ctx context.Context, limit time.Duration) func() {
-	if limit <= longCommand {
-		return func() {}
-	}
-	leave := func() { <-l.heavy }
-	select {
-	case l.heavy <- struct{}{}:
-		return leave
-	default:
-	}
-	defer Step(ctx, " waits until the computer has room for the next step")()
-	select {
-	case l.heavy <- struct{}{}:
-		return leave
-	case <-time.After(longestWait):
-	case <-ctx.Done():
-	}
-	return func() {}
 }
 
 // runCheck runs a check on commit, where its folder is. The result keeps the
@@ -242,7 +216,7 @@ func (p *place) runHostCommand(ctx context.Context, args json.RawMessage) (strin
 	if wait {
 		start = nil
 	}
-	return at.commands.Run(ctx, "run_host_command", wait, messageCame+"Then call run_host_command without a command for the result.", start)
+	return at.commands.Run(ctx, "run_host_command", wait, goesOn+"Then call run_host_command without a command for the result.", time.After(p.longest()+longestWait), start)
 }
 
 // took is what an agent goes by when it says how long something takes.

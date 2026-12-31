@@ -1,9 +1,9 @@
 import { Fragment, type ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
-import type { ComputerNow, ComputerRole, Computers, Engine, Project, Provider, Snapshot } from '../contract';
+import type { ComputerNow, ComputerRole, Computers, Engine, Limits, Project, Provider, Snapshot } from '../contract';
 import { AccessLevel } from './AccessLevel';
 import { BeginFromBackup } from './BeginFromBackup';
-import { SIGN_IN, STATES, accountsLine, busyLine, listed, lowHere, otherAccount, projectsOnlyOn, readiness, runsOnChoices, stateHelp, systemName } from './computer-words';
+import { SIGN_IN, STATES, accountsLine, busyLine, limitHelp, limitLine, listed, lowHere, otherAccount, projectsOnlyOn, readiness, runsOnChoices, stateHelp, systemName } from './computer-words';
 import { Doing } from './Doing';
 import { time } from './format';
 import { intoView } from './into-view';
@@ -53,6 +53,30 @@ function WorkOn({ c }: { c: ComputerNow }) {
   return <ul class="computer-work">{c.work.map(w => <li key={`${w.project} ${w.who} ${w.since}`}><b>{w.project}</b>, {w.who}: <Doing activity={{ text: w.doing, since: w.since }} beside={w.who} /></li>)}</ul>;
 }
 
+/** How much of a computer the agents may use, and the sliders that change it. */
+function Limit({ c, engine }: { c: ComputerNow; engine: Engine }) {
+  const { busy: saving, problem, run } = useChange();
+  const [now, set] = useState<Limits>();
+  if (!c.busy?.cores) return null;
+  const { cores, memoryGB, limits } = c.busy;
+  const all: Limits = { cores, memoryGB }, least: Limits = { cores: 1, memoryGB: Math.min(4, memoryGB) };
+  const slider = (what: keyof Limits, label: string, unit: string) => <label><span>{label}</span>
+    <input type="range" min={least[what]} max={all[what]} value={now![what]} disabled={saving} onInput={e => set({ ...now!, [what]: Number(e.currentTarget.value) })} />
+    <output>{now![what]} of {all[what]} {unit}</output></label>;
+  const save = () => void run(() => engine.limitComputer(c.id, { cores: now!.cores < cores ? now!.cores : 0, memoryGB: now!.memoryGB < memoryGB ? now!.memoryGB : 0 })).then(done => done && set(undefined));
+  return <>
+    <p>{limitLine(c.busy)} {!now && <button type="button" class="link-btn accent" aria-label={`Change how much of ${c.name} agents may use`}
+      onClick={() => set({ cores: Math.min(limits.cores || cores, cores), memoryGB: Math.min(limits.memoryGB || memoryGB, memoryGB) })}>Change</button>}</p>
+    {now && <div class="limits" ref={intoView} role="group" aria-label={`How much of ${c.name} agents may use`}>
+      {slider('cores', 'Processor', cores === 1 ? 'core' : 'cores')}{slider('memoryGB', 'Memory', 'GB')}
+      <p>{limitHelp(c.system)}</p>
+      <div class="answer-row"><button type="button" class="btn pri" disabled={saving} onClick={save}>{saving ? 'Saving…' : 'Save'}</button>
+        <button type="button" class="btn" disabled={saving} onClick={() => set(undefined)}>Cancel</button></div>
+      {problem && <p class="send-error" role="alert">{problem}</p>}
+    </div>}
+  </>;
+}
+
 /** Settings > Computers on the main computer. */
 export function ComputersSection({ s, view, engine, openProjects }: { s: Snapshot; view: Computers; engine: Engine; openProjects: () => void }) {
   const { busy, problem, run } = useChange();
@@ -67,7 +91,7 @@ export function ComputersSection({ s, view, engine, openProjects }: { s: Snapsho
         <p>{[systemName(c.system), c.state === 'connected' && busyLine(c)].filter(Boolean).join('. ')}</p>
         {c.state === 'account' ? <OtherAccount c={c} here={here} /> : accountsLine(c, here) && <p>{accountsLine(c, here)}</p>}
         {help && <p>{help}{c.state === 'away' && ' After ten minutes, another computer takes over its tasks.'}</p>}
-        {c.state === 'connected' && <><WorkOn c={c} />
+        {c.state === 'connected' && <><Limit c={c} engine={engine} /><WorkOn c={c} />
           {c.noServers && <p>{listed(c.noServers)} {c.noServers.length === 1 ? 'doesn’t' : 'don’t'} start there. Tasks that need {c.noServers.length === 1 ? 'this MCP server' : 'these MCP servers'} run on another computer, and the app tries it there again after an hour.</p>}
           <p>Projects that can run there use it by themselves. <button type="button" class="link-btn accent" onClick={openProjects}>The projects’ settings</button> show which ones can.</p></>}
       </div>
@@ -84,7 +108,7 @@ export function ComputersSection({ s, view, engine, openProjects }: { s: Snapsho
     {problem && <p class="send-error" role="alert">{problem}</p>}
     <section class="sectionbox">
       <div class="setting computer"><div><h2>{here.name} <span class="pill">This computer</span></h2>
-        <p>{[systemName(here.system), busyLine(here)].filter(Boolean).join('. ')}</p>{others.length > 0 && accountsLine(here) && <p>{accountsLine(here)}</p>}<WorkOn c={here} /></div></div>
+        <p>{[systemName(here.system), busyLine(here)].filter(Boolean).join('. ')}</p>{others.length > 0 && accountsLine(here) && <p>{accountsLine(here)}</p>}<Limit c={here} engine={engine} /><WorkOn c={here} /></div></div>
       {others.map(other)}
     </section>
     <section class="sectionbox">
@@ -149,7 +173,7 @@ export function ThisComputer({ s, view, engine, signIns }: { s: Snapshot; view: 
           <button type="button" class="btn" disabled={busy} onClick={() => setLeaving(false)}>Cancel</button></div>
       </div>}
       {problem && <p class="send-error" role="alert">{problem}</p>}
-      <div class="setting"><div><h2>Now</h2>{busyLine(here) && <p>{busyLine(here)}</p>}<WorkOn c={here} /></div></div>
+      <div class="setting"><div><h2>Now</h2>{busyLine(here) && <p>{busyLine(here)}</p>}<Limit c={here} engine={engine} /><WorkOn c={here} /></div></div>
     </section> : <section class="sectionbox"><h2>Connect to your main computer</h2>
       <p>On your main computer, open Settings, then Computers, and press “Add a computer”. Type in here the address and the code that it shows.</p>
       <form class="join-form" onSubmit={e => {

@@ -1,4 +1,4 @@
-import type { Beginning, FolderListing, SkillFile, Attachment, ControlAction, EngineEvent, LocalSkill, McpServer, McpSignIn, McpSignInStatus, McpTool, Message, ProjectFile, ProjectPatch, SearchHit, SendCommand, SettingsPatch, SkillRow, Snapshot, ToolDecision, UpdateStatus } from './contract';
+import type { Beginning, FolderListing, SkillFile, Attachment, ControlAction, EngineEvent, Limits, LocalSkill, McpServer, McpSignIn, McpSignInStatus, McpTool, Message, ProjectFile, ProjectPatch, SearchHit, SendCommand, SettingsPatch, SkillRow, Snapshot, ToolDecision, UpdateStatus } from './contract';
 
 const eventTypes = [
   'message.created', 'message.updated', 'project.updated', 'channel.updated',
@@ -203,6 +203,8 @@ export function httpEngine() {
     addComputer: () => command('/api/computers/add'),
     stopAdding: () => command('/api/computers/stop'),
     removeComputer: (id: string) => command('/api/computers/remove', { id }),
+    /** Says how much of a computer the agents may use. */
+    limitComputer: (id: string, limits: Limits) => command('/api/computers/limit', { id, ...limits }),
     /** Has an agent there look again whether it can work on the project. */
     checkComputer: (projectId: string, computerId: string) => command('/api/computers/check', { projectId, computerId }),
     /** Makes this computer belong to the one at the address. */

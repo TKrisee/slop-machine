@@ -32,7 +32,7 @@ import (
 // MaxWorkerCommand is the longest a worker's command may run. Who works on a
 // project for the first time on a computer has MaxFirstCommand: a build or
 // import that has nothing to begin with can take most of an hour.
-const MaxWorkerCommand, MaxFirstCommand = 10 * time.Minute, time.Hour
+const MaxWorkerCommand, MaxFirstCommand = 20 * time.Minute, time.Hour
 
 // outputLimit is how much of the end of each output stream a result keeps.
 const outputLimit = 256 << 10

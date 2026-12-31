@@ -11,8 +11,6 @@ import (
 	"github.com/TKrisee/slop-machine/internal/store"
 )
 
-var errInputPending = errors.New("work deferred until queued project input is handled")
-
 // messageControl names the control a message carries. The text never does:
 // slash commands and buttons send an action.
 func messageControl(message store.Message) string {

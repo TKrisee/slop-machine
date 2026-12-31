@@ -133,7 +133,7 @@ func TestAMessageDoesNotWaitForAPicture(t *testing.T) {
 	b.turn = d.turn(redTile(t))
 	ctx, at := inTurn(t, folder)
 	at.commands.Message()()
-	if said, err := b.drawFor(ctx, map[string]any{"prompt": "A red tile.", "save_as": "tile.png"}); err != nil || !strings.HasPrefix(said, messageCame) {
+	if said, err := b.drawFor(ctx, map[string]any{"prompt": "A red tile.", "save_as": "tile.png"}); err != nil || !strings.HasPrefix(said, goesOn) {
 		t.Fatalf("%q %v", said, err)
 	}
 	close(d.hold)

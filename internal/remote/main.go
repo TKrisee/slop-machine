@@ -189,6 +189,7 @@ func (c *Computers) note(peer *link.Peer, said about, first bool) {
 	slices.Sort(said.Servers)
 	said.Room = min(max(said.Room, 0), 100)
 	said.Busy.Processor, said.Busy.Memory = min(max(said.Busy.Processor, 0), 100), min(max(said.Busy.Memory, 0), 100)
+	said.Busy.Cores, said.Busy.MemoryGB = max(said.Busy.Cores, 0), max(said.Busy.MemoryGB, 0)
 	id := peer.Fingerprint
 	c.mu.Lock()
 	was := c.others[id]

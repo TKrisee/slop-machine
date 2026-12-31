@@ -90,6 +90,7 @@ func (c *Controller) run(ctx context.Context, target store.LaunchTarget) (store.
 	// Servers that read HOST and PORT listen where the launch URL points.
 	cmd.Env = append(os.Environ(), "HOST="+address.Hostname(), "PORT="+address.Port())
 	group := platform.NewGroup(cmd)
+	group.Own = true
 	output := &platform.Tail{}
 	cmd.Stdout, cmd.Stderr = output, output
 	c.mu.Lock()
@@ -141,6 +142,7 @@ func show(folder string, command ...string) error {
 	cmd := exec.Command(command[0], command[1:]...)
 	cmd.Dir = folder
 	group := platform.NewGroup(cmd)
+	group.Own = true
 	output := &platform.Tail{}
 	cmd.Stdout, cmd.Stderr = output, output
 	if err := group.Start(); err != nil {

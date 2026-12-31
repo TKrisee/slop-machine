@@ -257,6 +257,9 @@ func (s *channel) Start(ctx context.Context, options runner.TurnOptions) (*runne
 			return nil, err
 		}
 		return turn, nil
+	case <-bench.Paused(ctx):
+		giveUp()
+		return nil, bench.ErrPaused
 	case <-ctx.Done():
 		giveUp()
 		return nil, ctx.Err()
@@ -297,7 +300,9 @@ func (r *running) hear(data json.RawMessage) {
 	if json.Unmarshal(data, &got) != nil {
 		return
 	}
-	r.begin(nil)
+	if got.Step == 0 { // it may have to wait there first
+		r.begin(nil)
+	}
 	if got.Event != nil && got.Event.Kind == runner.EventEnd {
 		r.end(*got.Event)
 		return

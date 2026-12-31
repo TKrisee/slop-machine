@@ -519,6 +519,7 @@ type Settings struct {
 	Providers            []ProviderStatus       `json:"providers"`
 	NoAgents             string                 `json:"noAgents,omitempty"` // why no agent can work on this computer now, and what to do
 	Storage              Storage                `json:"storage"`
+	Limits               Limits                 `json:"limits"` // of this computer
 
 	Role         string     `json:"role,omitempty"`         // "" until the operator has chosen; one with projects is a main computer
 	Computers    []Computer `json:"computers"`              // those that belong to this one

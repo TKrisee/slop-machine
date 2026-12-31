@@ -251,6 +251,7 @@ func (s *Server) routes() *http.ServeMux {
 		"POST /api/computers/add":             jsonRoute(s, s.addComputer),
 		"POST /api/computers/stop":            jsonRoute(s, s.stopAdding),
 		"POST /api/computers/remove":          jsonRoute(s, s.removeComputer),
+		"POST /api/computers/limit":           jsonRoute(s, s.limitComputer),
 		"POST /api/computers/check":           jsonRoute(s, s.checkComputer),
 		"POST /api/computers/join":            jsonRoute(s, s.joinComputer),
 		"POST /api/computers/leave":           jsonRoute(s, s.leaveComputer),

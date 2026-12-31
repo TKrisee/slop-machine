@@ -50,6 +50,9 @@ func Turn(ctx context.Context, channel runner.Channel, options runner.TurnOption
 	if folder := (FolderError{}); errors.As(err, &folder) {
 		return folder.Err
 	}
+	if errors.Is(err, ErrPaused) {
+		return ErrPaused
+	}
 	if err != nil {
 		return &OutcomeError{Outcome: runner.OutcomeFailed, Detail: err.Error(), Cause: err}
 	}
@@ -147,7 +150,9 @@ func WithSteps(ctx context.Context, show func(doing string) (done func())) conte
 func Untried(ctx context.Context) (context.Context, func() error) {
 	var tried atomic.Bool
 	return WithSteps(ctx, func(doing string) func() {
-			tried.Store(true)
+			if doing != waits {
+				tried.Store(true)
+			}
 			return Step(ctx, doing)
 		}), func() error {
 			if tried.Swap(true) {

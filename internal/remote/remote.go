@@ -35,6 +35,7 @@ import (
 	"github.com/TKrisee/slop-machine/internal/credential"
 	"github.com/TKrisee/slop-machine/internal/debug"
 	"github.com/TKrisee/slop-machine/internal/link"
+	"github.com/TKrisee/slop-machine/internal/platform"
 	"github.com/TKrisee/slop-machine/internal/store"
 	"github.com/TKrisee/slop-machine/internal/transfer"
 )
@@ -80,6 +81,7 @@ type Computers struct {
 	busy     store.Busy
 	speed    float64 // of one core, the best that was measured
 	room     float64
+	share    float64                          // of the processor that agents may use
 	disk     bool                             // there is enough space here
 	work     map[string][]store.Work          // by computer
 	trying   map[string]map[string]store.Work // that agents find out about, by computer and project
@@ -119,7 +121,7 @@ func goesOn(peer *link.Peer) bool {
 
 // New connects this computer as it was when the app ran last.
 func New(ctx context.Context, cfg Config) (*Computers, error) {
-	c := &Computers{cfg: cfg, store: cfg.Bench.Store, room: 1, others: map[string]*other{}, attempts: map[string]*attempt{},
+	c := &Computers{cfg: cfg, store: cfg.Bench.Store, room: 1, share: 1, others: map[string]*other{}, attempts: map[string]*attempt{},
 		work: map[string][]store.Work{}, trying: map[string]map[string]store.Work{}, broken: map[string]map[string]noServer{}, unmade: map[string]map[string]time.Time{}, viewed: make(chan struct{}), listed: make(chan struct{}),
 		// 20 GB is more than a part should ever make, and less than would fill a disk.
 		files: transfer.Main{Root: filepath.Join(cfg.Data, "away"), Workspaces: cfg.Bench.Workspaces, Limit: 20 << 30}}
@@ -340,6 +342,28 @@ func (c *Computers) forget(main *link.Main, id string) error {
 		err = errors.Join(err, a.close(context.WithoutCancel(c.ctx), false))
 	}
 	c.update()
+	return err
+}
+
+// Limit says how much of a computer agents may use. That computer saves it.
+func (c *Computers) Limit(ctx context.Context, id string, limits store.Limits) error {
+	if id != store.MainComputer {
+		main, _ := c.ends()
+		if main == nil || main.Peer(id) == nil {
+			return store.ErrNotThere
+		}
+		telling, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		_, err := ask[none](telling, main.Peer(id), "limit", limits, nil)
+		if errors.Is(err, bench.ErrAway) || telling.Err() != nil {
+			return store.ErrNotThere
+		}
+		return err
+	}
+	_, err := c.store.UpdateSettingsWithCatalog(ctx, store.SettingsPatch{Limits: &limits}, nil)
+	if err == nil {
+		c.look()
+	}
 	return err
 }
 
@@ -634,11 +658,24 @@ func (c *Computers) measure() {
 		c.work = work
 	}
 	c.disk = c.cfg.Disk(c.cfg.Data) == nil
-	if err != nil || memoryErr != nil || len(used) == 0 || memory.Total == 0 {
+	settings, settingsErr := c.store.Settings(c.ctx) // under mu, so that a limit saved meanwhile isn't undone
+	if err != nil || memoryErr != nil || settingsErr != nil || len(used) == 0 || memory.Total == 0 {
 		return
 	}
 	free := float64(memory.Available) / float64(memory.Total)
-	c.busy = store.Busy{Processor: int(used[0] + 0.5), Memory: int(100*(1-free) + 0.5), Small: bench.Small(memory.Total)}
+	c.busy = store.Busy{Processor: int(used[0] + 0.5), Memory: int(100*(1-free) + 0.5), Small: bench.Small(memory.Total),
+		Cores: runtime.NumCPU(), MemoryGB: int((memory.Total + 1<<29) >> 30), Limits: settings.Limits}
 	c.speed = speed
-	c.room = bench.Room((1-used[0]/100)*float64(runtime.NumCPU()), c.speed, float64(memory.Available))
+	cores, _ := settings.Limits.Of(c.busy.Cores, memory.Total)
+	if share := float64(cores) / float64(c.busy.Cores); share != c.share {
+		c.share = share
+		if err := platform.CapProcessor(share); err != nil {
+			slog.Warn("the limit for the processor doesn't count for what runs", "error", err)
+		}
+	}
+	c.room = bench.Room((1-used[0]/100)*float64(c.busy.Cores), c.speed, float64(memory.Available))
+	if places := c.cfg.Bench.Places; places != nil {
+		places.Set(settings.Limits, c.busy.Cores, memory.Total)
+		c.room = max(0, min(c.room, places.Room()))
+	}
 }

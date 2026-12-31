@@ -533,7 +533,7 @@ func TestACommandServerThatDoesntStart(t *testing.T) {
 // agent doesn't wait for it then, and it isn't started over for that.
 func TestACommandServerIsNotStartedOver(t *testing.T) {
 	was := connectTime
-	connectTime = 100 * time.Millisecond
+	connectTime = 400 * time.Millisecond // less than the server's start, and enough for a busy computer
 	defer func() { connectTime = was }()
 	proxy := New(Config{})
 	defer proxy.Close()

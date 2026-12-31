@@ -12,6 +12,7 @@ type longCall struct {
 	t    *testing.T
 	end  chan string
 	gone chan struct{} // closed when the work was cancelled
+	late <-chan time.Time
 }
 
 func newLongCall(t *testing.T) *longCall {
@@ -40,7 +41,7 @@ func (l *longCall) call(ctx context.Context, wait bool) <-chan string {
 func (l *longCall) tool(ctx context.Context, name string, join bool, start func(context.Context) (string, error)) <-chan string {
 	said := make(chan string, 1)
 	go func() {
-		text, err := l.Run(ctx, name, join, "early", start)
+		text, err := l.Run(ctx, name, join, "early", l.late, start)
 		if err != nil {
 			text = "error: " + err.Error()
 		}
@@ -86,6 +87,22 @@ func TestAMessageDoesNotEndTheWork(t *testing.T) {
 	l.end <- "result"
 	l.says(rest, "result")
 	l.says(l.call(t.Context(), true), "error: no command is running")
+}
+
+// A call that would last too long returns, and the work goes on.
+func TestACallThatLastsTooLongReturnsEarly(t *testing.T) {
+	l := newLongCall(t)
+	defer l.Open(t.Context())()
+	late := make(chan time.Time, 1)
+	l.late = late
+	first := l.call(t.Context(), false)
+	l.waits(first)
+	late <- time.Now()
+	l.says(first, "early")
+	rest := l.call(t.Context(), true)
+	l.waits(rest)
+	l.end <- "result"
+	l.says(rest, "result")
 }
 
 // A message handed over with one of several calls that the agent made at once

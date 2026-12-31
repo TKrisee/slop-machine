@@ -15,6 +15,7 @@ import (
 // app itself ends.
 type Group struct {
 	Cmd *exec.Cmd
+	Own bool // the operator started it, so the agents' limit doesn't count for it
 	mu  sync.Mutex
 	job windows.Handle
 }
@@ -48,6 +49,9 @@ func (g *Group) hold(start func() error) error {
 	var assigned error
 	if err == nil {
 		err = g.Cmd.Process.WithHandle(func(process uintptr) {
+			if all, err := together(); err == nil && !g.Own {
+				_ = windows.AssignProcessToJobObject(all, windows.Handle(process)) // before its own, which is then inside that one
+			}
 			assigned = windows.AssignProcessToJobObject(job, windows.Handle(process))
 		})
 	}
@@ -60,6 +64,25 @@ func (g *Group) hold(start func() error) error {
 	}
 	g.job = job
 	return nil
+}
+
+// together has the programs of all groups but the operator's own, so that one limit counts for them.
+var together = sync.OnceValues(func() (windows.Handle, error) { return windows.CreateJobObject(nil, nil) })
+
+// CapProcessor keeps the programs of all these groups together below a share of the
+// processor, also those that run already. 1 is no limit.
+func CapProcessor(share float64) error {
+	job, err := together()
+	if err != nil {
+		return err
+	}
+	const enable, hardCap = 0x1, 0x4
+	var rate struct{ flags, of10000 uint32 } // JOBOBJECT_CPU_RATE_CONTROL_INFORMATION
+	if share < 1 {
+		rate.flags, rate.of10000 = enable|hardCap, uint32(max(1, share*10000))
+	}
+	_, err = windows.SetInformationJobObject(job, windows.JobObjectCpuRateControlInformation, uintptr(unsafe.Pointer(&rate)), uint32(unsafe.Sizeof(rate)))
+	return err
 }
 
 // End ends every process of the group, also those the command left running.
