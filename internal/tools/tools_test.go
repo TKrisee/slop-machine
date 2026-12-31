@@ -42,7 +42,8 @@ use)
 bin-paths) echo "$PWD/installs/$(cat used)" ;;
 lock) while read -r line; do case "$line" in
 	'"github:customer/sketch" = "latest"') asked=$MISE_GITHUB_TOKEN ;;
-	'"forgejo:customer/sketch" = { version = "latest", api_url = "https://127.0.0.1:'*'/api/v1" }') asked=$MISE_FORGEJO_TOKEN ;;
+	'"github:customer/sketch" = "v1"') asked=${MISE_GITHUB_TOKEN:-theirs} ;;
+	'"forgejo:customer/sketch" = { version = "'*'", api_url = "https://127.0.0.1:'*'/api/v1" }') asked=$MISE_FORGEJO_TOKEN ;;
 	esac; done < mise.toml
 	test "$asked" = theirs || { echo "HTTP status 404" >&2; exit 1; }
 	test "$MISE_PROVENANCE_API_FAILURES_FATAL" = 0 || { echo "attestation API query failed: 403" >&2; exit 1; }
@@ -392,4 +393,25 @@ func aServerFromARepository(t *testing.T, where, key, signIn string) {
 	if _, err := main.Release(t.Context(), name+":customer/other", key, system); err == nil || !strings.Contains(err.Error(), "Settings > MCP servers") {
 		t.Errorf("a repository that the host doesn't show: %v", err)
 	}
+	// Other files in a release with a tag count soon, unless a look costs too much.
+	tagged := func(version string) {
+		t.Helper()
+		if sum, err := main.Release(t.Context(), from+"@v1", key, system); err != nil || sum != fmt.Sprintf("%x", sha256.Sum256(files["/"+version])) {
+			t.Errorf("the release with a tag isn't %s: %v", version, err)
+		}
+	}
+	tagged("three")
+	publish(host, "four")
+	if later(main, lookAgain); name == "github" {
+		tagged("four")
+	} else {
+		tagged("three")
+	}
+	signIn = ""
+	publish(host, "five")
+	if later(main, lookAgain); name == "github" {
+		tagged("four")
+	}
+	later(main, lookAtTag)
+	tagged("five")
 }

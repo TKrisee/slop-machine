@@ -88,10 +88,10 @@ type asset struct {
 	Read     time.Time // when it did that without earlier notes
 }
 
-// lookAgain is when the app looks for a newer release, and lookAtTag when it looks
-// whether the files of one that it knows, such as one with a tag, are still the
-// same. Without a sign-in GitHub answers only 60 questions in an hour, and one
-// look takes three or four.
+// lookAgain is when the app looks for a newer release, or for other files in one with
+// a tag. lookAtTag is when it does the latter where that costs more: a host without
+// digests makes it download the file, and without a sign-in GitHub answers only 60
+// questions in an hour, of which one look takes three or four.
 const lookAgain, lookAtTag = 10 * time.Minute, 24 * time.Hour
 
 // Release finds the file for a system, such as windows-x64, in the newest
@@ -107,11 +107,7 @@ func (t *Tools) Release(ctx context.Context, from, key, system string) (string, 
 		t.keys[from] = key
 		known := t.assets[name]
 		t.mu.Unlock()
-		after := lookAgain
-		if strings.Contains(from, "@") {
-			after = lookAtTag
-		}
-		if known.Sum != "" && time.Since(known.Found) < after {
+		if since := time.Since(known.Found); known.Sum != "" && (since < lookAgain || since < lookAtTag && t.costly(ctx, from)) {
 			return known.Sum, nil
 		}
 		found, err := t.look(ctx, from, system, known)
@@ -140,6 +136,16 @@ func (t *Tools) Release(ctx context.Context, from, key, system string) (string, 
 	defer t.mu.Unlock()
 	t.wanted[sum.(string)] = name
 	return sum.(string), nil
+}
+
+// costly reports a release with a tag that has to wait for its next look.
+func (t *Tools) costly(ctx context.Context, from string) bool {
+	r, _ := parse(from)
+	if r.tag == "" {
+		return false
+	}
+	key, _ := t.key(ctx, from)
+	return !r.digests || key == ""
 }
 
 // known is where the app keeps what it found, for when a host doesn't answer.

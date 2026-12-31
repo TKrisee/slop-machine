@@ -16,6 +16,7 @@ func TestTheVersionsOnline(t *testing.T) {
 	bare := remotes[""]
 	gittest.Git(t, bare, "tag", "v0.9.0", "main")
 	gittest.Git(t, bare, "tag", "very-latest", "main")
+	gittest.Git(t, bare, "tag", "v0.10.0-rc.1", "main")
 	gittest.Git(t, bare, "tag", "-a", "-m", "Ten", "v0.10.0", "main")
 	addOnline(t, bare, gittest.Files{"menu.txt": "menu\n"})
 	integratePart(t, m, p, gittest.Files{"scene.txt": "scene\n"})
@@ -23,7 +24,7 @@ func TestTheVersionsOnline(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(now.Tags, []string{"v0.10.0", "v0.9.0"}) || len(now.News) != 1 || len(now.Left) != 1 || now.Main != gittest.Git(t, bare, "rev-parse", "main") {
+	if !slices.Equal(now.Tags, []string{"v0.10.0", "v0.10.0-rc.1", "v0.9.0"}) || len(now.News) != 1 || len(now.Left) != 1 || now.Main != gittest.Git(t, bare, "rev-parse", "main") {
 		t.Fatalf("what is online: %+v", now)
 	}
 }

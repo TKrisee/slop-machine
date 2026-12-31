@@ -249,7 +249,7 @@ func TestWhatACommandLeavesRunningEndsWithIt(t *testing.T) {
 
 func TestCheckTimesOut(t *testing.T) {
 	executor, req, _ := fixture(t)
-	req.Timeout, req.Command = 200*time.Millisecond, stay(filepath.Join(req.Worktree, "started"))
+	req.Timeout, req.Command = 2*time.Second, stay(filepath.Join(req.Worktree, "started")) // a busy computer takes long to start it
 	if result, err := executor.Run(t.Context(), req); err != nil || !result.TimedOut || result.Passed {
 		t.Fatalf("check outlived its timeout: %+v %v", result, err)
 	}

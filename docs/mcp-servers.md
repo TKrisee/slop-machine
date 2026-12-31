@@ -32,7 +32,7 @@ A server that you make yourself can come from your repository's releases, on eve
 | Codeberg, which runs Forgejo | `forgejo:owner/repository` |
 | A GitLab or Forgejo server of your own | its address before the owner: `gitlab:git.example.com/owner/repository`, `forgejo:git.example.com/owner/repository`. It needs `https`. |
 
-The app uses the newest release, and looks for a newer one every ten minutes. With a tag, as in `github:owner/repository@v1.2.0`, it stays at that one. The limits are those of the servers above.
+The app uses the newest release. When an agent starts the server, the app looks for a newer one, at most every ten minutes. With a tag, as in `github:owner/repository@v1.2.0`, it stays at that one, and looks in the same way whether its files were replaced: every ten minutes on GitHub when you are signed in there, and otherwise once a day. The limits are those of the servers above.
 
 - Give the release one file for each system, a `.zip` or for Linux a `.tar.gz`, with the system in its name: `your-server-macos-arm64.zip`, `your-server-windows-x64.zip`, `your-server-linux-x64.tar.gz`. A draft or a pre-release doesn't count.
 - In the file, at the top or in its only folder, is a program that starts the server. It is called like the repository, with `.exe` or `.cmd` at the end on Windows. What it needs is in the file too.

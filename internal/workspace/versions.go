@@ -12,7 +12,7 @@ import (
 // Versions is what is online of a project, and what a new version would have.
 type Versions struct {
 	Publication
-	Tags []string // the highest version first
+	Tags []string // the highest version first, and v1.2.0 before v1.2.0-rc.1
 	News []Commit // online since that one
 	Left []Commit // finished work that isn't online yet
 }
@@ -24,7 +24,7 @@ func (m *Manager) Versions(ctx context.Context, p Project) (Versions, error) {
 		return Versions{}, err
 	}
 	now, at := Versions{Publication: pub}, map[string]string{}
-	out, err := m.remote(ctx, p.Folder, "ls-remote", "--tags", "--sort=-version:refname", pub.Remote)
+	out, err := m.remote(ctx, p.Folder, "-c", "versionsort.suffix=-", "ls-remote", "--tags", "--sort=-version:refname", pub.Remote)
 	if err != nil {
 		return now, fmt.Errorf("%w: cannot read the versions on the remote. %s", ErrPending, gitAccessHint)
 	}
