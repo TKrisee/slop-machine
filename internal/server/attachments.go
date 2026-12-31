@@ -138,12 +138,14 @@ func (s *Server) uploadAttachment(w http.ResponseWriter, r *http.Request) {
 	s.writeResult(w, map[string]any{"ok": true, "attachment": a}, err)
 }
 
-// readUpload reads a multipart body of at most one attachment's size into
-// memory. When the body is refused it answers the request itself.
+// readUpload reads a multipart body of at most one attachment's size. Large files
+// wait on the disk until the request is over, not in memory. When the body is
+// refused it answers the request itself.
 func (s *Server) readUpload(w http.ResponseWriter, r *http.Request) (*multipart.Form, bool) {
 	const limit = store.MaxAttachmentBytes + 64<<10
+	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(5 * time.Minute)) // it can come from a slow drive
 	r.Body = http.MaxBytesReader(w, r.Body, limit)
-	err := r.ParseMultipartForm(limit)
+	err := r.ParseMultipartForm(1 << 20)
 	var oversize *http.MaxBytesError
 	switch {
 	case errors.As(err, &oversize), errors.Is(err, multipart.ErrMessageTooLarge):
@@ -162,5 +164,7 @@ func uploaded(header *multipart.FileHeader) ([]byte, error) {
 		return nil, err
 	}
 	defer file.Close()
-	return io.ReadAll(file)
+	data := make([]byte, header.Size)
+	_, err = io.ReadFull(file, data)
+	return data, err
 }

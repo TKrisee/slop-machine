@@ -287,7 +287,7 @@ export interface LocalSkill { name: string; sourceLabel: string; imported: boole
 export interface SkillFile { path: string; size: number; text?: string; binary?: boolean }
 export type ControlAction = 'stop' | 'pause' | 'pause-now' | 'resume';
 export type ProjectFile = Attachment & { messageId: string; channelId: string; at: string; authorName: string };
-export const UPLOAD_MAX_BYTES = 50_000_000;
+export const UPLOAD_MAX_BYTES = 100_000_000;
 export const UPLOAD_MAX_FILES = 10;
 export interface Snapshot {
   seq: number; me: User; projects: Project[]; channels: Channel[]; messages: Record<string, Message[]>;

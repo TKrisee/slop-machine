@@ -155,7 +155,7 @@ The launch link carries a one-time token in the `#t=` fragment. The app opens it
 
 ## Attachments
 
-- `POST /api/attachments`: multipart with `channelId` and `file`, at most 50 MB (`413` above). Returns `{ok, attachment}`.
+- `POST /api/attachments`: multipart with `channelId` and `file`, at most 100 MB (`413` above). Returns `{ok, attachment}`.
 - `GET /api/attachments?projectId=…&images=1&offset=…&limit=…` (default 50) returns `{attachments: ProjectFile[], total}` for a page of the project's Files tab, newest first: its pictures with `images=1`, otherwise its other files.
 - `POST /api/messages/<id>/folder` shows the message's `folder` in the system's file manager. The app sets `folder` when it has put packed files into the project's `Finished` folder. `409` when it isn't there any more.
 - `GET /api/messages/<id>/collection` sends the files of a message's `collection` as one zip archive. A collection is a selection of files from other messages that the lead sends to pass on; nothing is stored twice.
@@ -169,7 +169,7 @@ The launch link carries a one-time token in the `#t=` fragment. The app opens it
 | `GET /api/skills` | | `{skills: SkillRow[]}` |
 | `POST /api/skills/state` | `name`, `archived` | `{ok}` |
 | `GET /api/skills/files?name=…` | | `{files: SkillFile[]}`, `SKILL.md` first, text up to 256 KB |
-| `POST /api/skills/upload` | multipart: one skill's files, each field named by the file's path. A zip, a folder's files or one `SKILL.md`, at most 50 MB | `{ok}`, or `400` with the reason in plain words |
+| `POST /api/skills/upload` | multipart: one skill's files, each field named by the file's path. A zip, a folder's files or one `SKILL.md`, at most 100 MB | `{ok}`, or `400` with the reason in plain words |
 | `GET /api/skills/local-imports` | | `{localImports: LocalSkill[]}` from `~/.agents/skills`, `~/.codex/skills`, `~/.claude/skills` and plugin folders |
 | `POST /api/skills/import` | `names` | `{ok}` |
 

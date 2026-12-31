@@ -17,7 +17,7 @@ import (
 	"time"
 )
 
-const MaxAttachmentBytes = 50_000_000
+const MaxAttachmentBytes = 100_000_000
 const MaxAttachments = 10
 
 type Attachment struct {
