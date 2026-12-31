@@ -186,7 +186,6 @@ type SendInput struct {
 	Ping            bool           `json:"ping"`
 	AttachmentIDs   []string       `json:"attachmentIds"`
 	TargetMemberIDs []string       `json:"targetMemberIds"` // each gets a row
-	Typed           bool           `json:"-"`               // by the operator, so the files whose path is in it come along
 	action          *ProjectAction // for a press: see QueueAnswer, QueueControl and QueueProjectRemoval
 }
 

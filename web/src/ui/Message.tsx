@@ -216,7 +216,7 @@ function AttachmentList({ m, onOpen }: { m: M; onOpen: (index: number) => void }
       <figcaption>{a.name}, {bytes(a.size)} <a download={a.name} href={`${a.url}?download=1`}>Download</a></figcaption></figure>)}
     {others.map(({ a, i }) => <div key={a.id} class="att-file">
       <span class={`fi ${cls(a.kind)}`}>{label(a.kind)}</span>
-      <div class="att-meta"><button type="button" class="fn link-btn" title={a.path} onClick={() => onOpen(i)}>{a.name}</button>
+      <div class="att-meta"><button type="button" class="fn link-btn" onClick={() => onOpen(i)}>{a.name}</button>
         <div class="fs">{bytes(a.size)}</div></div>
       <span class="fa"><a download={a.name} href={`${a.url}?download=1`} title="Download" aria-label={`Download ${a.name}`}>⤓</a></span>
     </div>)}

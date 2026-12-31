@@ -102,8 +102,8 @@ func TestProjectInteractionHTTP(t *testing.T) {
 		t.Fatal("attachment was not linked atomically")
 	}
 	post("/api/send", store.SendInput{ClientID: "reuse", ChannelID: channel.ID, AttachmentIDs: []string{attachment.ID}}, 404)
-	if got := get(attachment.URL, 200).Body.String(); got != "item,aisle\napple,1\n" {
-		t.Fatalf("wrong attachment payload %q", got)
+	if got := get(attachment.URL, 200); got.Body.String() != "item,aisle\napple,1\n" || !strings.Contains(got.Header().Get("Content-Disposition"), "inventory.csv") {
+		t.Fatalf("wrong attachment payload %q %v", got.Body, got.Header())
 	}
 	var hits []store.SearchHit
 	output(get("/api/search?q=inventory.csv", 200), "hits", &hits)

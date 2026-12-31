@@ -2,7 +2,6 @@ package store
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -27,16 +26,6 @@ type Attachment struct {
 	Size int    `json:"size"`
 	Kind string `json:"kind"`
 	URL  string `json:"url"`
-	// Path is where a file is that the operator wrote about instead of sending
-	// it. It stays there, and the database has the whole path for its name.
-	Path string `json:"path,omitempty"`
-}
-
-// place splits the name that the database has.
-func (a *Attachment) place() {
-	if filepath.IsAbs(a.Name) {
-		a.Path, a.Name = a.Name, filepath.Base(a.Name)
-	}
 }
 
 type AttachmentEntry struct {
@@ -80,7 +69,7 @@ func insertAttachment(ctx context.Context, tx *sql.Tx, channel string, a Attachm
 	a.ID = "attachment-" + rand.Text()
 	a.URL = "/api/attachments/" + a.ID
 	_, err := tx.ExecContext(ctx, "INSERT INTO attachments(id,channel_id,name,mime,kind,size,data,message_id,position) VALUES(?,?,?,?,?,?,?,?,?)",
-		a.ID, channel, cmp.Or(a.Path, a.Name), a.MIME, a.Kind, a.Size, data, message, position)
+		a.ID, channel, a.Name, a.MIME, a.Kind, a.Size, data, message, position)
 	return a, err
 }
 
@@ -91,7 +80,6 @@ UPDATE attachments SET message_id=?,position=? WHERE id=? AND channel_id=? AND m
 RETURNING id,name,mime,size,kind`, messageID, position, id, channel).
 		Scan(&a.ID, &a.Name, &a.MIME, &a.Size, &a.Kind)
 	a.URL = "/api/attachments/" + a.ID
-	a.place()
 	return a, recordError(err)
 }
 
@@ -103,7 +91,7 @@ func (s *Store) ProjectDir(projectID string) string {
 
 // AttachmentPath is where a file from a project's chat is once its agents have it.
 func (s *Store) AttachmentPath(projectID string, a Attachment) string {
-	return cmp.Or(a.Path, filepath.Join(s.ProjectDir(projectID), "files", a.ID, a.Name))
+	return filepath.Join(s.ProjectDir(projectID), "files", a.ID, a.Name)
 }
 
 // AttachmentContent reads all of a file.
@@ -117,8 +105,7 @@ func (s *Store) AttachmentContent(ctx context.Context, id string) (Attachment, [
 	return a, data, err
 }
 
-// OpenAttachment opens a file from the database, or where GiveAttachment put it
-// or the operator has it. One that isn't there any more is ErrNotFound.
+// OpenAttachment opens a file from the database, or where GiveAttachment put it.
 func (s *Store) OpenAttachment(ctx context.Context, id string) (a Attachment, content io.ReadSeekCloser, err error) {
 	var data []byte
 	var project string
@@ -131,7 +118,7 @@ WHERE a.id=? AND (m.id IS NULL OR NOT m.deleted)`, id).
 	if err != nil {
 		return a, nil, recordError(err)
 	}
-	if a.place(); a.Path == "" && len(data) == a.Size {
+	if len(data) == a.Size {
 		return a, inMemory{bytes.NewReader(data)}, nil
 	}
 	file, err := os.Open(s.AttachmentPath(project, a))
@@ -147,9 +134,6 @@ func (inMemory) Close() error { return nil }
 
 // CopyAttachment puts a file from another chat into this one, for a message there.
 func (s *Store) CopyAttachment(ctx context.Context, channel string, a Attachment) (Attachment, error) {
-	if a.Path != "" {
-		return s.saveAttachment(ctx, channel, a, []byte{})
-	}
 	a, data, err := s.AttachmentContent(ctx, a.ID)
 	if err != nil {
 		return a, err
@@ -159,12 +143,8 @@ func (s *Store) CopyAttachment(ctx context.Context, channel string, a Attachment
 
 // GiveAttachment puts a file's content at AttachmentPath, for the project's
 // agents to open. When it came with a message in the project's own chat it
-// leaves the database, so that it is stored once. One that the operator only
-// wrote about stays where it is.
+// leaves the database, so that it is stored once.
 func (s *Store) GiveAttachment(ctx context.Context, projectID string, a Attachment) error {
-	if a.Path != "" {
-		return nil
-	}
 	s.filesMu.Lock()
 	defer s.filesMu.Unlock()
 	path := s.AttachmentPath(projectID, a)
@@ -212,7 +192,6 @@ WHERE c.project_id=? AND NOT m.deleted AND (a.kind='image')=?`
 		if err := row.Scan(&a.ID, &a.Name, &a.MIME, &a.Size, &a.Kind, &a.URL, &a.MessageID, &a.ChannelID, &date, &a.AuthorName); err != nil {
 			return a, err
 		}
-		a.place()
 		var err error
 		a.At, err = time.Parse(time.RFC3339Nano, date)
 		return a, err

@@ -21,10 +21,6 @@ import (
 
 func (s *Server) attachment(w http.ResponseWriter, r *http.Request) {
 	a, content, err := s.Store.OpenAttachment(r.Context(), r.PathValue("id"))
-	if a.Path != "" && errors.Is(err, store.ErrNotFound) {
-		writeError(w, http.StatusNotFound, "This file isn't there any more. It was moved or deleted.")
-		return
-	}
 	if err != nil {
 		s.writeStoreError(w, err)
 		return

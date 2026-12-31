@@ -468,7 +468,6 @@ func (s *Server) messages(ctx context.Context, query url.Values) (any, error) {
 }
 
 func (s *Server) send(ctx context.Context, input store.SendInput) (any, error) {
-	input.Typed = true
 	return s.queued(s.Store.Send(ctx, input))
 }
 

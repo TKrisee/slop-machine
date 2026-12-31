@@ -154,7 +154,6 @@ func (e *Engine) shopRequest(ctx context.Context, message store.Message) (store.
 	}
 	request, err := e.shopRequest(ctx, source)
 	request.Text += fmt.Sprintf("\nWe asked: %s\nThe customer answered: %s", card.Card.Question, message.Text)
-	request.Attachments = append(request.Attachments, message.Attachments...)
 	return request, err
 }
 

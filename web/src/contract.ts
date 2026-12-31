@@ -79,8 +79,6 @@ export interface ReplyRef { messageId: string; authorName: string; authorKind: A
 export interface Attachment {
   id: string; name: string; mime: string; size: number;
   kind: 'image' | 'video' | 'audio' | 'pdf' | 'csv' | 'text' | 'archive' | 'code' | 'other'; url: string;
-  /** Where it is, when the operator wrote its path in the message instead of sending it. It stays there. */
-  path?: string;
 }
 export interface CheckSummary {
   cmd: string; exit: number | null; ok: boolean; outputTail?: string; treeId?: string;

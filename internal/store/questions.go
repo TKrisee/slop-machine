@@ -148,7 +148,7 @@ func (s *Store) QueueAnswer(ctx context.Context, questionID, clientID, text, opt
 		}
 		text = chosen.Label
 	}
-	return s.Send(ctx, SendInput{ChannelID: channelID, ClientID: clientID, Text: text, ReplyTo: questionID, Typed: chosen == nil,
+	return s.Send(ctx, SendInput{ChannelID: channelID, ClientID: clientID, Text: text, ReplyTo: questionID,
 		action: &ProjectAction{Kind: "answer", SourceMessageID: questionID, OptionID: optionID}})
 }
 

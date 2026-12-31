@@ -449,7 +449,7 @@ func (c *Computers) tool(ctx context.Context, from *link.Peer, asked call) (told
 			if err != nil {
 				return told{}, err
 			}
-			return mirror.tell(ctx, text)
+			return mirror.tell(text)
 		}
 	}
 	if at.web == nil {
@@ -740,9 +740,7 @@ func (b *away) Sit(ctx context.Context, job bench.Job, tree workspace.Worktree) 
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	a.mirror = &mirror{here: b.c.store.ProjectDir(job.Project), there: plain(there.Notes, 1000), written: func(ctx context.Context) ([]string, error) {
-		return b.c.store.WrittenPaths(ctx, job.Project)
-	}}
+	a.mirror = &mirror{here: b.c.store.ProjectDir(job.Project), there: plain(there.Notes, 1000)}
 	return &place{attempt: a, work: ctx}, nil
 }
 

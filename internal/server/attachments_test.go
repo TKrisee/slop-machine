@@ -4,38 +4,10 @@ import (
 	"archive/zip"
 	"bytes"
 	"io"
-	"os"
-	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/TKrisee/slop-machine/internal/store"
 )
-
-// A file that the operator only wrote about is served from where it is.
-func TestAWrittenFileIsServed(t *testing.T) {
-	t.Parallel()
-	db := openStore(t, nil)
-	path := filepath.Join(t.TempDir(), "notes.txt")
-	if err := os.WriteFile(path, []byte("one two"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	sent, err := db.Send(t.Context(), store.SendInput{ClientID: "one", ChannelID: store.ShopID, Text: "See " + path, Typed: true})
-	if err != nil || len(sent.Attachments) != 1 {
-		t.Fatalf("%+v %v", sent, err)
-	}
-	s := newHandler(t, db, "127.0.0.1:8412")
-	cookie := signIn(t, s)
-	if got := apiCall(t, s, cookie, "GET", sent.Attachments[0].URL, "", 200); got.Body.String() != "one two" || !strings.Contains(got.Header().Get("Content-Disposition"), "notes.txt") {
-		t.Errorf("%q %v", got.Body, got.Header())
-	}
-	if err := os.Remove(path); err != nil {
-		t.Fatal(err)
-	}
-	if got := apiCall(t, s, cookie, "GET", sent.Attachments[0].URL, "", 404); !strings.Contains(got.Body.String(), "moved or deleted") {
-		t.Errorf("%q", got.Body)
-	}
-}
 
 // A collection is one archive with the files under the names it gives them.
 func TestACollectionIsOneDownload(t *testing.T) {

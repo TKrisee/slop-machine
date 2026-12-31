@@ -160,7 +160,6 @@ The launch link carries a one-time token in the `#t=` fragment. The app opens it
 - `POST /api/messages/<id>/folder` shows the message's `folder` in the system's file manager. The app sets `folder` when it has put packed files into the project's `Finished` folder. `409` when it isn't there any more.
 - `GET /api/messages/<id>/collection` sends the files of a message's `collection` as one zip archive. A collection is a selection of files from other messages that the lead sends to pass on; nothing is stored twice.
 - `GET /api/attachments/<id>` serves the file inline, or as a download with `download=1` or for types that aren't safe to show. Parts of it can be asked for with `Range`, which browsers do for a `video` and `audio`.
-- A file whose whole path the operator writes in a message comes with it as an attachment too, of any size, up to 10 with those that were uploaded. Such an `Attachment` has a `path`: the file stays there and is served from there, and it is `404` when it isn't there any more. A project's own files and folders don't count.
 
 ## Skills
 
