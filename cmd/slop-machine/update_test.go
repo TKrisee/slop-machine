@@ -173,7 +173,7 @@ func open(t *testing.T, program string) *opened {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = data.Close() })
+	t.Cleanup(data.Close)
 	cmd := exec.Command(program, "--no-browser", "--data-dir", data.Path)
 	out, err := cmd.StdoutPipe()
 	if err == nil {

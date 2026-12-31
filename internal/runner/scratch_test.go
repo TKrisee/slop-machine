@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -41,7 +42,7 @@ func TestWritableCodexWorkerLaunchPathKeepsAbsoluteEntries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = scratch.close() })
+	t.Cleanup(scratch.close)
 	want := slices.DeleteFunc([]string{bin, "/usr/bin", "/bin", "/usr/sbin", "/sbin"}, func(dir string) bool { return !filepath.IsAbs(dir) }) // on Windows just bin
 	env := scratch.env()
 	if len(env) != 5+len(checkscratch.Env("", "")) || env["SLOP_MACHINE_FIXTURE_PRIVATE_ENV"] != "" || env["SystemRoot"] != os.Getenv("SystemRoot") ||
@@ -85,5 +86,31 @@ func TestOutsideCommandsNeedAProjectWorkerAndTheAppsTool(t *testing.T) {
 		if tools := args[slices.Index(args, "--tools")+1]; strings.Contains(tools, "Bash") == outside {
 			t.Fatalf("outside=%t: Claude's tools are %s", outside, tools)
 		}
+	}
+}
+
+// What a turn's last command still had open goes before the next turn.
+func TestATurnFindsNothingOfTheLastOne(t *testing.T) {
+	scratch, err := newTurnScratch("", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(scratch.close)
+	if err := scratch.prepare(); err != nil {
+		t.Fatal(err)
+	}
+	open, err := os.Create(filepath.Join(scratch.tmp(), "open"))
+	if err = errors.Join(err, os.Chmod(scratch.temp.Path, 0o500)); err != nil { // Windows goes by the open file, the others by the folder
+		t.Fatal(err)
+	}
+	scratch.clear()
+	if _, err := os.Stat(scratch.tmp()); err != nil || scratch.left == nil {
+		t.Fatalf("it doesn't know what is left: %v", err)
+	}
+	if err := errors.Join(open.Close(), os.Chmod(scratch.temp.Path, 0o700), scratch.prepare()); err != nil {
+		t.Fatal(err)
+	}
+	if left, err := os.ReadDir(scratch.tmp()); err != nil || len(left) != 0 || scratch.left != nil {
+		t.Fatalf("the next turn finds %v: %v", left, err)
 	}
 }

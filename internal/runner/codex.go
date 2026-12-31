@@ -134,7 +134,7 @@ func NewCodex(ctx context.Context, config Config) (*Codex, error) {
 				s.active.finishLocked(OutcomeDisconnected, ErrDisconnected.Error())
 			}
 			if !s.closed {
-				_ = s.scratch.close() // the app server has exited
+				s.scratch.close() // the app server has exited
 			}
 			s.closed = true
 		}
@@ -288,7 +288,7 @@ func (c *Codex) Open(ctx context.Context, opt SessionOptions) (Channel, error) {
 	keepScratch := false
 	defer func() {
 		if !keepScratch {
-			_ = scratch.close()
+			scratch.close()
 		}
 	}()
 	if opt.WritableRoot != "" {
@@ -516,8 +516,8 @@ func (s *session) Close(ctx context.Context) (err error) {
 		letGo(thread)
 	}
 	letGo(s.id)
-	if err != nil {
-		return err
+	if err == nil {
+		s.scratch.close()
 	}
-	return s.scratch.close()
+	return err
 }

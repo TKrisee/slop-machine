@@ -21,7 +21,7 @@ func TestLauncherUsesExistingLockedInstance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = temp.Close() })
+	t.Cleanup(temp.Close)
 	directory, err := privateDataDirectory(temp.Path)
 	if err != nil {
 		t.Fatal(err)

@@ -31,7 +31,7 @@ func TestWorkerWorkspaceHome(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = scratch.close() })
+	t.Cleanup(scratch.close)
 	codex := scratch.env()
 	if codex["HOME"] != home || runtime.GOOS != "windows" && len(codex["TMPDIR"]) >= 40 || platform.Inside(home, codex["TMPDIR"]) || codex["TMPDIR"] != codex["TEMP"] || filepath.Dir(codex["TMPPREFIX"]) != codex["TMPDIR"] || codex["TMPDIR"] != codex["TMP"] {
 		t.Fatal("Codex did not keep its private temp with opt-in HOME")

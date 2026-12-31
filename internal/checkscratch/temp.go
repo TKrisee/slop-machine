@@ -32,9 +32,7 @@ func Owner(dataDir string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := remove(leftovers...); err != nil { // the next start tries again
-		slog.Warn("Could not delete all temporary files of an earlier run", "error", err)
-	}
+	remove(leftovers...)
 	return owner, nil
 }
 
@@ -78,13 +76,12 @@ func (t *Temp) Clear() error {
 			err = errors.Join(err, RemoveAll(old))
 		}
 	}
-	return errors.Join(err, remove(aside))
+	remove(aside)
+	return err
 }
 
 // Close removes the folder and everything in it.
-func (t *Temp) Close() error {
-	return remove(t.Path)
-}
+func (t *Temp) Close() { remove(t.Path) }
 
 // patience is how long the end of a turn, or the app's start and end, waits
 // until files are deleted.
@@ -99,25 +96,35 @@ var (
 // disk will soon have more free space than it has now.
 func Deleting() bool { return deleting.Load() != 0 }
 
-// remove deletes folders. That goes on beside the work when it takes longer:
-// a tool can leave many gigabytes in them. What is still there when the app
-// ends goes at its next start.
-func remove(folders ...string) error {
-	done := make(chan error, 1)
+// remove deletes folders. That goes on beside the work when it takes longer: a
+// tool can leave many gigabytes in them, and on Windows a program that is just
+// ending still has its files open, so it tries for a minute. What is still there
+// when the app ends goes at its next start.
+func remove(folders ...string) {
+	done := make(chan struct{})
 	deleting.Add(1)
 	go func() {
-		defer deleting.Add(-1)
-		var failure error
-		for _, folder := range folders {
-			failure = errors.Join(failure, removeAll(folder))
+		defer close(done)
+		for wait := time.Second; ; wait *= 2 {
+			var failure error
+			for _, folder := range folders {
+				failure = errors.Join(failure, removeAll(folder))
+			}
+			deleting.Add(-1)
+			if failure == nil {
+				return
+			}
+			if wait > 32*time.Second {
+				slog.Warn("Could not delete all temporary files; the next start tries again", "error", failure)
+				return
+			}
+			time.Sleep(wait)
+			deleting.Add(1)
 		}
-		done <- failure
 	}()
 	select {
-	case err := <-done:
-		return err
+	case <-done:
 	case <-time.After(patience):
-		return nil
 	}
 }
 

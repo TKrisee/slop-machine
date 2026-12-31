@@ -2,8 +2,7 @@ package runner
 
 import (
 	"cmp"
-	"errors"
-	"io/fs"
+	"log/slog"
 	"maps"
 	"os"
 	"path/filepath"
@@ -21,6 +20,7 @@ import (
 type turnScratch struct {
 	temp                *checkscratch.Temp
 	operatorHome, cache string
+	left                error // why something of the last turn is still there
 }
 
 func newTurnScratch(owner, operatorHome, cache string) (*turnScratch, error) {
@@ -60,6 +60,11 @@ func (s *turnScratch) prepare() error {
 	if s == nil {
 		return nil
 	}
+	if s.left != nil {
+		if s.clear(); s.left != nil {
+			slog.Warn("A program still holds temporary files of the last turn", "error", s.left)
+		}
+	}
 	for _, dir := range s.writable() {
 		if err := os.MkdirAll(dir, 0700); err != nil {
 			return err
@@ -68,23 +73,19 @@ func (s *turnScratch) prepare() error {
 	return checkscratch.MakeHome(s.privateHome())
 }
 
-// clear empties the scratch after a turn.
-func (s *turnScratch) clear() error {
-	if s == nil {
-		return nil
+// clear empties the scratch after a turn. On Windows, a command that is just
+// ending may still have a file open there: then the next turn's prepare empties
+// it, or close.
+func (s *turnScratch) clear() {
+	if s != nil {
+		s.left = s.temp.Clear()
 	}
-	return s.temp.Clear()
 }
 
-func (s *turnScratch) close() error {
-	if s == nil {
-		return nil
+func (s *turnScratch) close() {
+	if s != nil {
+		s.temp.Close()
 	}
-	err := s.clear()
-	if errors.Is(err, fs.ErrNotExist) {
-		err = nil // already removed
-	}
-	return errors.Join(err, s.temp.Close())
 }
 
 // Keep only absolute launch paths. Empty or relative entries can resolve

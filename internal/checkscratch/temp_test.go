@@ -16,7 +16,7 @@ func TestTempClearEmptiesAndCloseRemoves(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = temp.Close() })
+	t.Cleanup(temp.Close)
 	if runtime.GOOS != "windows" && len(temp.Path) >= 32 {
 		t.Fatalf("temporary folder is too long for a socket path: %s", temp.Path)
 	}
@@ -32,9 +32,7 @@ func TestTempClearEmptiesAndCloseRemoves(t *testing.T) {
 	if entries, err := os.ReadDir(temp.Path); err != nil || len(entries) != 0 {
 		t.Fatalf("a turn's files outlived it: %v %v", entries, err)
 	}
-	if err := temp.Close(); err != nil {
-		t.Fatal(err)
-	}
+	temp.Close()
 	if _, err := os.Stat(temp.Path); !os.IsNotExist(err) {
 		t.Fatalf("temporary folder remained: %v", err)
 	}
@@ -62,7 +60,7 @@ func TestOwnerRemovesTheRunFoldersACrashLeft(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = crashed.Close() })
+	t.Cleanup(crashed.Close)
 	// macOS allows 104 bytes for a socket path; the run folder leaves 64 of
 	// them for the run's own sockets.
 	if runtime.GOOS != "windows" && len(crashed.Path) > 40 {
@@ -84,7 +82,7 @@ func TestOwnerRemovesTheRunFoldersACrashLeft(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(func() { _ = temp.Close() })
+		t.Cleanup(temp.Close)
 		running = append(running, temp)
 	}
 	if again, err := Owner(data); err != nil || again != owner {
@@ -140,7 +138,8 @@ func TestWhatTakesLongToDeleteHoldsNothingUp(t *testing.T) {
 		if entries, readErr := os.ReadDir(temp.Path); readErr != nil || len(entries) != 0 {
 			err = errors.Join(err, readErr, errors.New("the next turn finds the files of the last one"))
 		}
-		ended <- errors.Join(err, temp.Close())
+		temp.Close()
+		ended <- err
 	}()
 	select {
 	case err := <-ended:
@@ -162,5 +161,34 @@ func TestWhatTakesLongToDeleteHoldsNothingUp(t *testing.T) {
 	removeAll = RemoveAll
 	if left, err := filepath.Glob(filepath.Join(systemTemp(), "ac-"+owner+"*")); err != nil || len(left) != 0 {
 		t.Errorf("it left %v, %v", left, err)
+	}
+}
+
+// On Windows a program that is just ending still has its files open.
+func TestWhatIsStillOpenGoesALittleLater(t *testing.T) {
+	temp, err := NewTemp("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tries := 0
+	removeAll = func(path string) error {
+		if tries++; tries == 1 {
+			return errors.New("used by another process")
+		}
+		return RemoveAll(path)
+	}
+	temp.Close()
+	if Deleting() {
+		t.Error("others wait while it only waits itself")
+	}
+	for end := time.Now().Add(10 * time.Second); err == nil && time.Now().Before(end); time.Sleep(time.Millisecond) {
+		_, err = os.Stat(temp.Path)
+	}
+	for Deleting() {
+		time.Sleep(time.Millisecond)
+	}
+	removeAll = RemoveAll
+	if !os.IsNotExist(err) || tries != 2 {
+		t.Errorf("after %d tries: %v", tries, err)
 	}
 }

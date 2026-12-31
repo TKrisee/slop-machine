@@ -495,7 +495,8 @@ func (s *claudeChannel) Close(ctx context.Context) error {
 	s.parent.mu.Lock()
 	delete(s.parent.channels, s)
 	s.parent.mu.Unlock()
-	return errors.Join(s.private.remove(), s.shellScratch.close())
+	s.shellScratch.close()
+	return s.private.remove()
 }
 
 // read consumes the CLI's stream and says why it ended.
@@ -518,7 +519,7 @@ func (s *claudeChannel) read(stdout io.Reader) string {
 // ended runs once the CLI process is gone.
 func (s *claudeChannel) ended(class string) {
 	_ = s.private.remove()
-	_ = s.shellScratch.close()
+	s.shellScratch.close()
 	if last := s.stderr.LastLine(); last != "" {
 		class += ": " + last
 	}

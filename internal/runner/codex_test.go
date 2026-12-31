@@ -96,7 +96,7 @@ func TestCodexChannelLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	collect(t, abandoned, OutcomeDisconnected)
-	t.Cleanup(func() { _ = scratch.close() })
+	t.Cleanup(scratch.close)
 	reopened := openChannel(t, startCodex(t), options)
 	rebuilt := collect(t, startTurn(t, reopened, "rebuild from saved job"), OutcomeCompleted)
 	if err := reopened.Close(t.Context()); err != nil {

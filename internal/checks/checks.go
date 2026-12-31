@@ -300,9 +300,9 @@ func (e *Executor) furnish(run launch, fenced bool) (own furnished, err error) {
 	if err != nil {
 		return own, err
 	}
-	dropTemp := func() error { return nil }
+	dropTemp := func() {}
 	clear := func() {
-		_ = dropTemp()
+		dropTemp()
 		// A program that left the command's group can still be writing here.
 		// The next start clears what stays.
 		if err := checkscratch.RemoveAll(scratch); err != nil {

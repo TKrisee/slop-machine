@@ -20,7 +20,7 @@ func TestClaudeCommandLeavesNothingRunning(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = scratch.close() })
+	t.Cleanup(scratch.close)
 	if err := writeClaudeShellEnv(scratch); err != nil {
 		t.Fatal(err)
 	}

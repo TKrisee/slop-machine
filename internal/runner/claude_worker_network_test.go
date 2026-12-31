@@ -72,7 +72,7 @@ func TestClaudeOpensFilesInItsOwnTemporaryFolder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = scratch.close() })
+	t.Cleanup(scratch.close)
 	channel := claudeChannel{parent: &Claude{}, shellScratch: scratch, opts: SessionOptions{Role: "worker", WritableRoot: work, AllowWorkerNetwork: true}}
 	args, err := channel.args([]byte(echoSchema))
 	if err != nil {

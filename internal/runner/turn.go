@@ -161,12 +161,8 @@ func (t *Turn) end(event Event) {
 	if t.timer != nil {
 		t.timer.Stop()
 	}
-	// Nothing a turn wrote to its scratch outlives it. A folder that can't be
-	// emptied now doesn't fail the turn: the channel's close removes it.
 	if event.Outcome != OutcomeDisconnected {
-		if err := t.scratch.clear(); err != nil {
-			slog.Warn("Could not delete all of the turn's temporary files; the rest goes when the app starts again, or before", "error", err)
-		}
+		t.scratch.clear() // nothing a turn wrote there outlives it
 	}
 	if t.stalled && (event.Outcome == OutcomeCompleted || event.Outcome == OutcomeInterrupted || event.Outcome == OutcomeFailed) {
 		event.Outcome = OutcomeStalled
