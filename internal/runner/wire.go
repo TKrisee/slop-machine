@@ -154,6 +154,7 @@ type frame struct {
 	result                                                   json.RawMessage
 	method, failure                                          string
 	thread, turn, status, item, kind, phase, message, detail string
+	helper                                                   string // the thread of one that the agent started
 	willRetry                                                bool
 	image                                                    imageItem
 }
@@ -181,8 +182,8 @@ func decodeFrame(data []byte) (frame, error) {
 			Error      json.RawMessage
 		}
 		Item struct {
-			ID, Type, Phase, Text string
-			Status, SavedPath     any // strings in an image's item, the only one they are read from
+			ID, Type, Phase, Text, AgentThreadID string
+			Status, SavedPath                    any // strings in an image's item, the only one they are read from
 		}
 	}
 	if f.rawID == "" && len(envelope.Params) != 0 && slices.Contains(codexNotifications, f.method) {
@@ -214,7 +215,7 @@ func decodeFrame(data []byte) (frame, error) {
 		f.detail = nonNull(params.Error)
 	}
 	f.item, f.kind, f.phase = params.Item.ID, params.Item.Type, params.Item.Phase
-	f.message = params.Item.Text
+	f.message, f.helper = params.Item.Text, params.Item.AgentThreadID
 	return f, nil
 }
 

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -316,7 +317,7 @@ func (c *Codex) Open(ctx context.Context, opt SessionOptions) (Channel, error) {
 	if id == "" {
 		return nil, errors.New("Codex did not return a thread ID")
 	}
-	s := &session{c: c, id: id, opt: opt, scratch: scratch}
+	s := &session{c: c, id: id, opt: opt, scratch: scratch, helpers: map[string]string{}}
 	s.images = images
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -380,6 +381,7 @@ type session struct {
 	closed  bool // no turn begins any more
 	left    bool // Close has run
 	images  *imageScope
+	helpers map[string]string // the running turns of the helpers that the agent started, by thread
 }
 
 func (s *session) Start(ctx context.Context, opt TurnOptions) (*Turn, error) {
@@ -457,8 +459,9 @@ func turnInput(input string) []map[string]any {
 }
 
 // Close ends the session's turn and has Codex let go of its thread, which keeps
-// the folder open until then. Each step of that has its own time: waiting for
-// the turn, or for its scratch to be emptied, may have used up ctx.
+// the folder open until then. So do the threads of the agent's own helpers, which
+// also work on without it. Each step of that has its own time: waiting for the
+// turn, or for its scratch to be emptied, may have used up ctx.
 func (s *session) Close(ctx context.Context) (err error) {
 	s.c.mu.Lock()
 	gone := s.left
@@ -485,18 +488,34 @@ func (s *session) Close(ctx context.Context) (err error) {
 			err = turn.stopAndWait(ctx, "session closed", turn.disconnect)
 		}
 	}
-	ask := func(method string) {
+	request := func(method string, params map[string]string) error {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
-		if _, failed := s.c.w.request(ctx, method, map[string]string{"threadId": s.id}); failed != nil {
-			slog.Warn("Codex may keep a closed session's folder open", "asked", method, "error", failed)
-			err = errors.Join(err, failed)
+		_, err := s.c.w.request(ctx, method, params)
+		return err
+	}
+	letGo := func(thread string) {
+		methods := []string{"thread/backgroundTerminals/clean", "thread/unsubscribe"} // the first ends what its commands left running, such as a server
+		if s.opt.WritableRoot == "" {
+			methods = methods[1:]
+		}
+		for _, method := range methods {
+			if failed := request(method, map[string]string{"threadId": thread}); failed != nil {
+				slog.Warn("Codex may keep a closed session's folder open", "asked", method, "error", failed)
+				err = errors.Join(err, failed)
+			}
 		}
 	}
-	if s.opt.WritableRoot != "" {
-		ask("thread/backgroundTerminals/clean") // ends what the session's commands left running, such as a server
+	s.c.mu.Lock()
+	helpers := maps.Clone(s.helpers)
+	s.c.mu.Unlock()
+	for thread, turn := range helpers {
+		if turn != "" {
+			_ = request("turn/interrupt", map[string]string{"threadId": thread, "turnId": turn}) // it may be over by now
+		}
+		letGo(thread)
 	}
-	ask("thread/unsubscribe")
+	letGo(s.id)
 	if err != nil {
 		return err
 	}

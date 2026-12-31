@@ -84,7 +84,22 @@ func (c *Codex) notify(f frame) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	s := c.sessions[f.thread]
-	if s == nil || s.active == nil {
+	for _, other := range c.sessions {
+		if turn, is := other.helpers[f.thread]; is {
+			s = other
+			switch f.method {
+			case "turn/started":
+				turn = f.turn
+			case "turn/completed":
+				turn = ""
+			}
+			s.helpers[f.thread] = turn
+		}
+	}
+	if s != nil && f.helper != "" && c.sessions[f.helper] == nil { // a helper may have one of its own, and write to the agent
+		s.helpers[f.helper] = s.helpers[f.helper]
+	}
+	if s == nil || s.id != f.thread || s.active == nil {
 		return
 	}
 	t := s.active

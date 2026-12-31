@@ -76,6 +76,12 @@ func codexProcess() {
 			notify("item/completed", map[string]any{"item": map[string]string{"id": "final", "type": "agentMessage", "phase": "final_answer", "text": string(answer)}})
 			complete("completed", nil)
 		}
+		record := func(what string) {
+			file := os.Getenv("SLOP_MACHINE_FIXTURE_LEFT")
+			if before, _ := os.ReadFile(file); file != "" && os.WriteFile(file, append(before, what+"\n"...), 0o600) != nil {
+				os.Exit(94)
+			}
+		}
 		p := req.Params
 		switch req.Method {
 		case "initialize":
@@ -171,9 +177,7 @@ func codexProcess() {
 					os.Exit(96)
 				}
 			} else {
-				if record := os.Getenv("SLOP_MACHINE_FIXTURE_LEFT"); record != "" && os.WriteFile(record, []byte(thread), 0o600) != nil {
-					os.Exit(94)
-				}
+				record("let go of " + thread)
 				reply(map[string]string{"status": "unsubscribed"})
 			}
 		case "turn/start":
@@ -197,6 +201,16 @@ func codexProcess() {
 				notify("item/completed", map[string]any{"item": map[string]any{"id": "command-1", "type": "commandExecution", "command": "private fixture command", "status": "completed", "exitCode": 0, "durationMs": 123}})
 				final("done")
 			case "pending":
+			case "helpers":
+				starts := func(by, helper string) {
+					_ = writer.Encode(map[string]any{"method": "item/started", "params": map[string]any{"threadId": by, "item": map[string]string{"id": "call", "type": "subAgentActivity", "agentThreadId": helper}}})
+					_ = writer.Encode(map[string]any{"method": "turn/started", "params": map[string]any{"threadId": helper, "turn": map[string]string{"id": "turn of " + helper}}})
+				}
+				starts(thread, "helper")
+				starts("helper", "helper's helper")
+				starts("helper", thread) // it writes to the agent
+				_ = writer.Encode(map[string]any{"method": "turn/completed", "params": map[string]any{"threadId": "helper", "turn": map[string]string{"id": "turn of helper", "status": "completed"}}})
+				final("done")
 			case "host-command-policy":
 				if !hostCommands || !policy.NetworkAccess || p.ApprovalPolicy != "never" {
 					os.Exit(92)
@@ -227,6 +241,7 @@ func codexProcess() {
 			reply(map[string]string{"turnId": turn})
 			final(p.Input[0].Text)
 		case "turn/interrupt":
+			record("stopped " + turn)
 			reply(struct{}{})
 			complete("interrupted", nil)
 		case "model/list":

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -175,9 +176,29 @@ func TestCodexLetsGoOfEveryClosedSession(t *testing.T) {
 		for range turn.Events { // until it is over
 		}
 		_ = channel.Close(end.ctx)
-		if thread, _ := os.ReadFile(left); string(thread) != channel.(*session).id {
+		if done, _ := os.ReadFile(left); !strings.HasSuffix(string(done), "let go of "+channel.(*session).id+"\n") {
 			t.Errorf("%s: Codex still has the session", end.how)
 		}
+	}
+}
+
+// The helpers that an agent started, and those they started, end with it: Codex
+// keeps their threads and the folder open otherwise, and lets them work on.
+func TestCodexLetsGoOfAnAgentsHelpers(t *testing.T) {
+	left := filepath.Join(t.TempDir(), "left")
+	t.Setenv("SLOP_MACHINE_FIXTURE_LEFT", left)
+	channel := openChannel(t, startCodex(t), SessionOptions{CWD: t.TempDir()})
+	collect(t, startTurn(t, channel, "helpers"), OutcomeCompleted)
+	if err := channel.Close(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	done, _ := os.ReadFile(left)
+	got := strings.Split(strings.TrimSpace(string(done)), "\n")
+	last := len(got) - 1
+	slices.Sort(got[:last])
+	want := []string{"let go of helper", "let go of helper's helper", "stopped turn of helper's helper", "let go of " + channel.(*session).id}
+	if !slices.Equal(got, want) {
+		t.Fatalf("got %q, want %q", got, want)
 	}
 }
 
