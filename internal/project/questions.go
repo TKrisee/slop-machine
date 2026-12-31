@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/TKrisee/slop-machine/internal/store"
@@ -82,9 +83,9 @@ func (e *Engine) heldParts(ctx context.Context, s *projectState) (held map[strin
 	for id, on := range waits {
 		switch {
 		case held[id] != "" || !s.canWait(waits, id, cards):
-		case on == store.MilestoneID(s.ProjectID, s.Plan.part(id).Milestone):
+		case s.rests(waits, id):
 			held[id] = "waits for the next milestone"
-		case s.Plan.part(on).ID != "":
+		case s.Plan.part(on).ID != "" || strings.HasPrefix(on, s.nextFinished()):
 			held[id] = "waits for another task"
 		default:
 			held[id] = "waits for your answer"
@@ -103,24 +104,38 @@ func (e *Engine) waits(ctx context.Context, s *projectState) (map[string]string,
 	for _, part := range s.Plan.Parts {
 		id := s.storedID(part)
 		_, done := s.Completed[part.ID]
+		unread, _ := strconv.ParseInt(strings.TrimPrefix(stored[id], s.nextFinished()), 10, 64)
 		if on := stored[id]; on != "" && !done && (on == store.MilestoneID(s.ProjectID, part.Milestone) ||
-			!slices.ContainsFunc(pending, func(m store.Message) bool { return m.Wakes(workerID(id)) })) {
+			!slices.ContainsFunc(pending, func(m store.Message) bool { return m.Wakes(workerID(id)) && m.Seq > unread })) {
 			waits[part.ID] = on
 		}
 	}
 	return waits, errors.Join(err, pendingErr)
 }
 
+// nextFinished begins what a part of the next milestone waits for until one more part
+// of this one is finished, or this one is over: it is another text then. The number of
+// the last message that doesn't end the wait follows.
+func (s *projectState) nextFinished() string {
+	return fmt.Sprintf("%s:%d:", store.MilestoneID(s.ProjectID, s.Plan.Milestone.Number), len(s.Completed))
+}
+
+// rests reports whether a part of the next milestone is ready and waits for that.
+func (s *projectState) rests(waits map[string]string, id string) bool {
+	early := s.Plan.part(id).Milestone
+	return early != 0 && waits[id] == store.MilestoneID(s.ProjectID, early)
+}
+
 // canWait reports whether what a part waits for can still come: the answer to
-// an open question, the begin of its milestone, or an unfinished part that
-// doesn't itself need this one. The milestone waits for no part of the next one.
-// A message to its worker ends the wait too.
+// an open question, the begin of its milestone, nextFinished, or an unfinished
+// part that doesn't itself need this one. The milestone waits for no part of the next one,
+// and nobody for one that is ready. A message to its worker ends the wait too.
 func (s *projectState) canWait(waits map[string]string, id string, open []store.Message) bool {
 	on, early := waits[id], s.Plan.part(id).Milestone
-	if slices.ContainsFunc(open, func(card store.Message) bool { return card.ID == on }) || early != 0 && on == store.MilestoneID(s.ProjectID, early) {
+	if slices.ContainsFunc(open, func(card store.Message) bool { return card.ID == on }) || s.rests(waits, id) || early != 0 && strings.HasPrefix(on, s.nextFinished()) {
 		return true
 	}
-	if _, done := s.Completed[on]; done || s.Plan.part(on).ID == "" || early == 0 && s.Plan.part(on).Milestone != 0 {
+	if _, done := s.Completed[on]; done || s.Plan.part(on).ID == "" || early == 0 && s.Plan.part(on).Milestone != 0 || s.rests(waits, on) {
 		return false
 	}
 	needs := []string{on}

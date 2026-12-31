@@ -3,7 +3,6 @@ package project
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -67,16 +66,24 @@ func (f *chatFixture) second(prompt string, parts ...partSpec) leadTurn {
 		Plan: &plan{Milestone: s.Roadmap[1], Revision: revision + 1, BasedOn: &revision, Parts: parts}}
 }
 
-// The next milestone's first parts are built on free places. When the current
-// milestone is done, they stop, it is delivered without what is ready of them,
-// and they go on in their folders.
+// The next milestone's first parts are built on free places. One that stops goes
+// on with the Lead's word. When the current milestone is done, they stop, it is
+// delivered without what is ready of them, and they go on in their folders.
 func TestEarlyWorkStopsForTheReviewAndGoesOn(t *testing.T) {
 	t.Parallel()
 	f := earlyFixture(t, partSpec{ID: "p-next"}, partSpec{ID: "p-long"}, partSpec{ID: "p-after"}, partSpec{ID: "p-last", Dependencies: []string{"p-next"}})
 	review := make(chan struct{})
 	goOn := sync.OnceFunc(func() { close(review) })
 	defer goOn()
+	after := workerID(store.ProjectPartID(f.state.ProjectID, 2, "p-after"))
 	f.answer = func(prompt string) leadTurn {
+		if !strings.HasPrefix(prompt, "Review milestone") {
+			worker, err := f.cfg.Store.Member(t.Context(), f.state.ProjectID, after)
+			if err != nil {
+				t.Error(err)
+			}
+			return leadTurn{Replies: []reply{{To: []string{worker.Name}, Text: "Print its own name."}}}
+		}
 		if strings.HasPrefix(prompt, "Review milestone 1") {
 			<-review
 		}
@@ -91,14 +98,10 @@ func TestEarlyWorkStopsForTheReviewAndGoesOn(t *testing.T) {
 	})
 	f.waitFor("another one", func() bool { return f.began("p-after") })
 	f.finish["p-after"] <- "Which name should it print?"
-	waitFor(t, "the part to rest", func() bool {
-		waits, err := f.waits(ctx, loadState(t, f.Engine, f.state.ChannelID))
-		return err == nil && waits["p-after"] == store.MilestoneID(f.state.ProjectID, 2)
-	})
-	// The Lead answers the customer for it, and nothing starts it before.
-	worker := store.Message{TargetMemberID: workerID(store.ProjectPartID(f.state.ProjectID, 2, "p-after")), Author: store.Author{Kind: "operator"}}
+	f.waitFor("it to go on at once", func() bool { return strings.Contains(f.workers["p-after"], "Print its own name.") })
+	// The Lead answers the customer for the one that is ready, and nothing starts it.
+	worker := store.Message{TargetMemberID: workerID(store.ProjectPartID(f.state.ProjectID, 2, "p-next")), Author: store.Author{Kind: "operator"}}
 	f.mu.Lock()
-	delete(f.workers, "p-after")
 	delete(f.workers, "p-next")
 	f.mu.Unlock()
 	if _, _, err := f.cfg.Store.Post(ctx, store.ChatPost{ProjectID: f.state.ProjectID, From: leadID(f.state.ProjectID), To: worker.TargetMemberID, Text: "Print its own name."}); err != nil {
@@ -111,8 +114,8 @@ func TestEarlyWorkStopsForTheReviewAndGoesOn(t *testing.T) {
 	f.mu.Lock()
 	long, asked := f.folders["p-long"], len(f.lead)
 	f.mu.Unlock()
-	if asked != 0 {
-		t.Fatal("the Lead was asked about work of the next milestone")
+	if asked != 1 {
+		t.Fatalf("the Lead had %d turns for the part that stopped", asked)
 	}
 	f.finish["p-main"] <- "Done."
 	f.finish["p-tests"] <- "Done."
@@ -123,13 +126,13 @@ func TestEarlyWorkStopsForTheReviewAndGoesOn(t *testing.T) {
 		}
 		f.Wake()
 	}
-	f.waitFor("the review", func() bool { return len(f.lead) == 1 })
+	f.waitFor("the review", func() bool { return len(f.lead) == 2 })
 	f.mu.Lock()
-	if f.began("p-after") || f.began("p-next") || f.began("p-last") {
+	if f.began("p-next") || f.began("p-last") {
 		t.Error("a part that waits for its milestone started")
 	}
-	if !f.stopped["p-long"] || strings.Contains(f.lead[0], "p-next (p-next)") {
-		t.Errorf("stopped=%v, the Lead reads:\n%s", f.stopped, f.lead[0])
+	if !f.stopped["p-long"] || !f.stopped["p-after"] || strings.Contains(f.lead[1], "p-next (p-next)") {
+		t.Errorf("stopped=%v, the Lead reads:\n%s", f.stopped, f.lead[1])
 	}
 	clear(f.workers)
 	f.mu.Unlock()
@@ -425,8 +428,9 @@ func TestWhatAPlanCanSayAboutEarlyParts(t *testing.T) {
 }
 
 // A used-up allowance pauses the project only when this milestone needs it. The
-// Lead isn't asked about early work that no computer can do now either.
-func TestEarlyWorkThatNothingCanDoNowRests(t *testing.T) {
+// Lead isn't asked about early work without one either: it rests until any other
+// part is finished or a new message comes.
+func TestEarlyWorkWithoutAllowanceRests(t *testing.T) {
 	t.Parallel()
 	f := earlyFixture(t, partSpec{ID: "p-next"})
 	limited := &modelOutcomeError{Outcome: runner.OutcomeLimited, Provider: "codex"}
@@ -434,29 +438,73 @@ func TestEarlyWorkThatNothingCanDoNowRests(t *testing.T) {
 		f.state.known(part.ID, func(f *partFacts) { f.limited = limited })
 	}
 	next := f.state.Plan.part("p-next")
-	for _, stop := range []startedPart{
-		{result: partResult{part: next, err: limited}},
-		{result: partResult{part: next, err: fmt.Errorf("%w: none of the customer's computers can do this part now", errBlocked)}},
-		{result: partResult{part: next}, setup: errors.New("its folder can't be read")},
-	} {
-		if err := errors.Join(f.projectPlan(t.Context(), f.state), f.settlePart(t.Context(), f.state, stop, "")); err != nil {
+	writes := func(text string) {
+		t.Helper()
+		if _, err := f.cfg.Store.SendAppMessage(t.Context(), store.AppMessageInput{ChannelID: f.state.ChannelID, ClientID: text, TargetMemberID: workerID(f.state.partID(next)), Text: text}); err != nil {
 			t.Fatal(err)
 		}
-		if part, _ := storedPart(t, f, "p-next"); part.Status != "queued" || part.WaitsFor != store.MilestoneID(f.state.ProjectID, 2) || len(f.waiting()) != 0 {
-			t.Errorf("after %v and %v it is %q and waits for %q", stop.result.err, stop.setup, part.Status, part.WaitsFor)
+	}
+	rests := func(when string, want bool) {
+		t.Helper()
+		if held, _ := f.heldParts(t.Context(), f.state); held["p-next"] != "" != want {
+			t.Errorf("%s it %q", when, held["p-next"])
 		}
 	}
+	writes("Make it blue.")
+	if err := errors.Join(f.projectPlan(t.Context(), f.state), f.settlePart(t.Context(), f.state, startedPart{result: partResult{part: next, err: limited}}, "")); err != nil {
+		t.Fatal(err)
+	}
+	if part, _ := storedPart(t, f, "p-next"); part.Status != "queued" || len(f.waiting()) != 1 {
+		t.Errorf("it is %q, and %d messages wait", part.Status, len(f.waiting()))
+	}
+	rests("with a message that nobody could read", true)
+	writes("It's free now.")
+	rests("after another message", false)
+	if err := f.settlePart(t.Context(), f.state, startedPart{result: partResult{part: next, err: limited}}, ""); err != nil {
+		t.Fatal(err)
+	}
+	rests("after it stopped again", true)
+	f.state.Completed["p-tests"] = partReceipt{ID: "p-tests"}
+	rests("once any other task is finished", false)
 	if err := f.settlePart(t.Context(), f.state, startedPart{result: partResult{part: f.state.Plan.part("p-main"), err: limited}}, ""); len(limitedProviders(err)) != 1 {
 		t.Errorf("this milestone's own part: %v", err)
 	}
 }
 
+// The Lead looks at early work that stops, twice at most without a word from the
+// customer. It never pauses the project, also when the Lead can't be asked, and
+// this milestone's failures count beside it.
+func TestEarlyWorkThatStopsPausesNothing(t *testing.T) {
+	t.Parallel()
+	f := earlyFixture(t, partSpec{ID: "p-next"})
+	ctx, next := t.Context(), f.state.Plan.part("p-next")
+	for stop := range 4 {
+		if err := f.partStopped(ctx, f.state, partResult{part: next, workerName: "Worker 3", err: errors.New("its check failed")}); err != nil {
+			t.Fatal(err)
+		}
+		part, _ := storedPart(t, f, "p-next")
+		if asked := len(f.waiting()); asked != min(stop+1, 2) || (part.WaitsFor != "") != (stop > 1) || f.state.Failures != 0 {
+			t.Errorf("stop %d: the Lead was asked %d times, and it waits for %q", stop+1, asked, part.WaitsFor)
+		}
+	}
+	heard := f.waiting()
+	if err := f.partStopped(ctx, f.state, partResult{part: f.state.Plan.part("p-main"), workerName: "Worker 1", err: errors.New("its check failed")}); err != nil || f.state.Failures != 1 {
+		t.Errorf("%d failures of this milestone: %v", f.state.Failures, err)
+	}
+	if err := errors.Join(f.unreadable(ctx, f.state, &seat{channelID: f.state.ChannelID, heard: heard}, errors.New("no answer")), f.applyHanded(ctx, f.state)); err != nil || f.state.paused() {
+		t.Errorf("paused=%v: %v", f.state.paused(), err)
+	}
+}
+
 // One that has asked the customer something waits for that, also once its
-// milestone has begun.
+// milestone has begun. That ends every other wait.
 func TestEarlyWorkWaitsForItsAnswer(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	f := earlyFixture(t, partSpec{ID: "p-next"})
+	f := earlyFixture(t, partSpec{ID: "p-next"}, partSpec{ID: "p-other"})
+	if err := f.rest(ctx, f.state, "p-other", "p-main"); err != nil {
+		t.Fatal(err)
+	}
 	part := f.state.Plan.part("p-next")
 	question, _, err := f.say(ctx, store.ChatPost{ProjectID: f.state.ProjectID, From: workerID(f.state.partID(part)), Text: "Which name should it print?", Ask: []string{"Any"}})
 	if err := errors.Join(err, f.partStopped(ctx, f.state, partResult{part: part, workerName: "Worker 3", err: errBlocked})); err != nil {
@@ -467,19 +515,22 @@ func TestEarlyWorkWaitsForItsAnswer(t *testing.T) {
 	}
 	next := f.state.before(2)
 	next.Revision++
-	next.Changes = planChanges{Keep: []string{"p-next"}}
+	next.Changes = planChanges{Keep: []string{"p-next", "p-other"}}
 	applyRevision(f.state, next)
 	if err := f.projectPlan(ctx, f.state); err != nil {
 		t.Fatal(err)
 	}
-	if !f.hasOpenQuestion(ctx, f.state) {
-		t.Error("the part goes on without the answer")
+	if held, _ := f.heldParts(ctx, f.state); held["p-next"] != "waits for your answer" {
+		t.Errorf("without the answer the part %q", held["p-next"])
+	}
+	if other, _ := storedPart(t, f, "p-other"); other.WaitsFor != "" || other.Note != "" {
+		t.Errorf("the other part waits for %q: %q", other.WaitsFor, other.Note)
 	}
 	if _, err := f.cfg.Store.QueueAnswer(ctx, question.ID, "press", "", "1"); err != nil {
 		t.Fatal(err)
 	}
-	if f.hasOpenQuestion(ctx, f.state) {
-		t.Error("the part waits for an answer that is there")
+	if held, _ := f.heldParts(ctx, f.state); held["p-next"] != "" {
+		t.Errorf("with the answer there the part %q", held["p-next"])
 	}
 }
 
@@ -521,10 +572,21 @@ func TestTheEndOfAProjectWithEarlyWork(t *testing.T) {
 	}
 }
 
-// Nothing of this milestone waits for a part that has time until the next.
+// Nothing of this milestone waits for a part that has time until the next, and
+// early work waits for no other that is ready.
 func TestNoWaitForEarlyWork(t *testing.T) {
 	t.Parallel()
-	f := earlyFixture(t, partSpec{ID: "p-next"})
+	f := earlyFixture(t, partSpec{ID: "p-next"}, partSpec{ID: "p-other"})
+	waits := map[string]string{"p-next": "p-other"}
+	if !f.state.canWait(waits, "p-next", nil) {
+		t.Error("it can't wait for one that is at work")
+	}
+	if err := f.partStopped(t.Context(), f.state, partResult{part: f.state.Plan.part("p-other")}); err != nil {
+		t.Fatal(err)
+	}
+	if waits["p-other"] = store.MilestoneID(f.state.ProjectID, 2); f.state.canWait(waits, "p-next", nil) {
+		t.Error("it waits for one that is ready")
+	}
 	if f.state.canWait(map[string]string{"p-main": "p-next"}, "p-main", nil) || !f.state.canWait(map[string]string{"p-next": "p-main"}, "p-next", nil) {
 		t.Fatal("the wrong one can wait")
 	}

@@ -99,7 +99,7 @@ ON CONFLICT(project_id) DO UPDATE SET milestone=excluded.milestone,revision=excl
 			if old, ok := previous[part.ID]; ok && keep[part.ID] {
 				part.Status, part.Worker, part.Provider, part.Model, part.Effort = old.Status, old.Worker, old.Provider, old.Model, old.Effort
 				part.Note, part.Worktree, part.WaitsFor = old.Note, old.Worktree, old.WaitsFor
-				if old.WaitsFor == MilestoneID(projectID, plan.Milestone) { // it has begun
+				if plan.Milestone > currentMilestone && old.WaitsFor != "" && !strings.HasPrefix(old.WaitsFor, "message-") { // it begins, and only a question still holds it
 					part.Note, part.WaitsFor = "", ""
 				}
 				worker, err := projectMember(ctx, tx, projectID, "worker:"+part.ID)

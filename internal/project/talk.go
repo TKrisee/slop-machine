@@ -148,7 +148,7 @@ func (e *Engine) unreadable(ctx context.Context, s *projectState, at *seat, caus
 		}
 		notice.Text = "The Lead has used up its allowance. Please send your message again once it is back."
 	}
-	if len(s.stopped(at.heard)) != 0 { // the work can't go on without the Lead
+	if slices.ContainsFunc(s.stopped(at.heard), func(id string) bool { return s.Plan.part(id).Milestone == 0 }) { // the work can't go on without the Lead
 		e.hand(s.ChannelID, func(ctx context.Context, s *projectState) error {
 			return e.pauseOnFailure(ctx, s, cause)
 		})

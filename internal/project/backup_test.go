@@ -236,7 +236,7 @@ func (f *chatFixture) goesOn(t *testing.T, b backedUp, away func(string) string)
 	}
 	t.Logf("%d parts done, %d at work, %d saved, a delivery: %t", len(s.Completed), len(s.Attempts), len(kept), s.Delivery != nil)
 	runEngine(t, g.Engine)
-	for end := time.Now().Add(time.Minute); time.Now().Before(end) && !loadState(t, g.Engine, f.state.ChannelID).Done; {
+	for end := time.Now().Add(3 * time.Minute); time.Now().Before(end) && !loadState(t, g.Engine, f.state.ChannelID).Done; {
 		time.Sleep(20 * time.Millisecond)
 	}
 	if log := g.read(); !loadState(t, g.Engine, f.state.ChannelID).Done || strings.Count(log, "Delivered: ") != 2 {

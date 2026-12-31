@@ -54,8 +54,9 @@ func heardNote(heard []store.Message, kind string) bool {
 // and its worker can't solve it alone. One that only waits rests then, as long as
 // another part goes on. For another worker it does so at once, without the Lead.
 // One that waits for its turn on its computer may go on on another one instead.
-// One of the next milestone rests until its worker's question is answered or that
-// begins, as nothing waits for it. So does one that is ready.
+// One of the next milestone that is ready waits for that. When it stops, it goes to
+// the Lead like the others, but it pauses nothing: it rests instead, and so it does
+// without allowance or once this milestone is done.
 func (e *Engine) partStopped(ctx context.Context, s *projectState, r partResult) error {
 	if r.turn && errors.Is(r.err, errBlocked) {
 		to, err := e.freer(ctx, s, r.part)
@@ -68,16 +69,17 @@ func (e *Engine) partStopped(ctx context.Context, s *projectState, r partResult)
 			return e.partProgress(ctx, s, r.part, "queued", "", r.tree, r.provider, r.model)
 		}
 	}
-	if r.part.Milestone != 0 {
-		note, on := "It stopped, and goes on when its milestone begins", store.MilestoneID(s.ProjectID, r.part.Milestone)
-		if r.err == nil {
-			note = "It is ready, and comes in when its milestone begins"
-		}
+	early := r.part.Milestone != 0
+	if early {
 		asks, err := e.cfg.Store.WaitForAnswer(ctx, s.ChannelID, workerID(s.partID(r.part)), r.part.ID)
-		if asks != "" {
-			note, on = "Waits for your answer", asks
+		switch {
+		case asks != "":
+			return errors.Join(err, e.rest(ctx, s, r.part.ID, asks))
+		case r.err == nil:
+			return errors.Join(err, e.rest(ctx, s, r.part.ID, store.MilestoneID(s.ProjectID, r.part.Milestone)))
+		case err != nil || len(limitedProviders(r.err)) != 0 || s.milestoneDone():
+			return errors.Join(err, e.restEarly(ctx, s, r))
 		}
-		return errors.Join(err, e.cfg.Store.UpdatePart(ctx, store.Part{ID: s.partID(r.part), ProjectID: s.ProjectID, Status: "queued", Note: note, WaitsFor: on}))
 	}
 	waits, waitsErr := e.waits(ctx, s)
 	on, onErr := e.cfg.Store.PartOfWorker(ctx, s.ProjectID, s.Plan.Milestone.Number, r.awaits)
@@ -91,6 +93,9 @@ func (e *Engine) partStopped(ctx context.Context, s *projectState, r partResult)
 	}
 	note := fmt.Sprintf("%s%s:%d:", stoppedNote, r.part.ID, s.Plan.Milestone.Number) // another milestone may have the same ID
 	if before, err := e.cfg.Store.AppNotesSince(ctx, s.ChannelID, note); err != nil || before >= 2 {
+		if early {
+			return errors.Join(err, e.restEarly(ctx, s, r))
+		}
 		held, _ := e.heldParts(ctx, s)
 		for _, other := range readyParts(s.Plan, s.Completed) {
 			if errors.Is(r.err, errBlocked) && r.workerName != "" && other.ID != r.part.ID && other.Milestone == 0 && held[other.ID] == "" && !slices.Contains(s.stopped(pending), other.ID) {
@@ -99,7 +104,7 @@ func (e *Engine) partStopped(ctx context.Context, s *projectState, r partResult)
 		}
 		return errors.Join(err, e.pauseOnFailure(ctx, s, fmt.Errorf("%w on “%s”: %w", errStuck, r.part.Title, r.err)))
 	}
-	if !errors.Is(r.err, errBlocked) && len(s.stopped(pending)) == 0 {
+	if !early && !errors.Is(r.err, errBlocked) && !slices.ContainsFunc(s.stopped(pending), func(id string) bool { return s.Plan.part(id).Milestone == 0 }) {
 		if s.Failures >= 2 || errors.Is(r.err, errAllowance) {
 			return e.pauseOnFailure(ctx, s, r.err)
 		}
@@ -169,10 +174,27 @@ func (e *Engine) settled(ctx context.Context, s *projectState, out leadTurn, hea
 	return err
 }
 
-// rest has a part wait for another one or an answer, which its record keeps.
+// restEarly has a part of the next milestone wait for nextFinished. A message ends
+// that, but not one that its worker had no turn to read: it would only stop again.
+func (e *Engine) restEarly(ctx context.Context, s *projectState, r partResult) error {
+	pending, err := e.cfg.Store.PendingProjectInputs(ctx)
+	unread := int64(0)
+	if n := len(pending); n != 0 && (r.workerName == "" || len(limitedProviders(r.err)) != 0) {
+		unread = pending[n-1].Seq
+	}
+	return errors.Join(err, e.rest(ctx, s, r.part.ID, fmt.Sprint(s.nextFinished(), unread)))
+}
+
+// rest has a part wait for another one, an answer, nextFinished or its milestone,
+// which its record keeps.
 func (e *Engine) rest(ctx context.Context, s *projectState, part, on string) error {
 	note := "Waits for “" + s.Plan.part(on).Title + "”"
-	if s.Plan.part(on).ID == "" {
+	switch {
+	case on == store.MilestoneID(s.ProjectID, s.Plan.part(part).Milestone):
+		note = "It is ready, and comes in when its milestone begins"
+	case strings.HasPrefix(on, s.nextFinished()):
+		note = "It stopped, and tries again when another task is finished or its milestone begins"
+	case s.Plan.part(on).ID == "":
 		note = "Waits for your answer"
 	}
 	return e.cfg.Store.UpdatePart(ctx, store.Part{ID: s.partID(s.Plan.part(part)), ProjectID: s.ProjectID, Status: "queued", Note: note, WaitsFor: on})
