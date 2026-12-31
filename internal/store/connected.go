@@ -24,8 +24,9 @@ const connectProject = "connectProject"
 const leadOf = "Lead of "
 
 // mostAsked is how often a Lead can ask another project within an hour, counted from when
-// the operator last wrote to it, so that two Leads can't go on for ever.
-const mostAsked = 5
+// the operator last wrote to it. It only stops two Leads that would go on for ever: work
+// that both projects do together takes far fewer.
+const mostAsked = 20
 
 func (q *QuestionCard) connects() bool {
 	return q.Permission != nil && q.Permission.Kind == connectProject
@@ -144,7 +145,7 @@ AND m.created_at>max(?,(SELECT coalesce(max(created_at),'') FROM messages WHERE 
 			return "", err
 		}
 		if sent >= mostAsked {
-			return "", fmt.Errorf("%w: not posted: you have asked there %d times since the customer last wrote. Go on with what you know, or ask the customer", ErrInvalid, sent)
+			return "", fmt.Errorf("%w: not posted: you have written there %d times within an hour. Go on with what you know and write there later. Don't ask the customer about it", ErrInvalid, sent)
 		}
 		return to.Name + " answers in this chat, which can take a while. The answer reaches you by itself, so don't wait for it.", copyToOther(ctx, tx, message, about)
 	case about.ID != "":

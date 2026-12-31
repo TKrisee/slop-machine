@@ -111,7 +111,7 @@ func TestTheCustomerReadsWhatWasAskedTooOften(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := &leadTurn{}
-	for range 6 {
+	for range 21 {
 		out.Replies = append(out.Replies, reply{To: []string{"Lead of Sign maker"}, Text: "And now?"})
 	}
 	if err := f.speak(t.Context(), f.state, out, "turn", nil); err != nil {
