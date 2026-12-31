@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
-import { answeredByYou, answeredSince, changedFiles, grantCard, receivedAnswers, startLines, together, unanswered, waitsForYou } from '../ui/cards.ts';
+import { answeredSince, beforeAnswer, changedFiles, grantCard, receivedAnswers, startLines, together, unanswered, waitsForYou } from '../ui/cards.ts';
 
 it('shows only what a start card says, and takes no typed text as its Start', () => {
   const start = { adding: 'A reminder the day before.', first: 'A booking page.', assuming: 'One barber.' };
@@ -80,8 +80,9 @@ it('lets go of a reply once its question is answered, but not of one to an answe
   assert.equal(answeredSince(done, [done]), false);
 });
 
-it('ticks a card that the operator answered, and none that the app closed', () => {
+it('ticks a pressed button, and shows the operator’s own words as theirs', () => {
   const options = [{ id: 'allow_permission', label: 'Allow once' }, { id: 'never_allow', label: 'Never allow' }];
-  assert.ok(answeredByYou({ options, answered: 'Never allow' }) && answeredByYou({ answered: 'Blue.', answerMessageId: 'm1' }));
-  assert.ok(!answeredByYou({ options, answered: "Worker 2 isn't waiting for this any more." }) && !answeredByYou({ options }));
+  assert.equal(beforeAnswer({ options, answered: 'Never allow', answerMessageId: 'm1' }), '✓ ');
+  assert.equal(beforeAnswer({ options, answered: 'Neither, the wrist turns too much.', answerMessageId: 'm1' }), 'You: ');
+  assert.equal(beforeAnswer({ options, answered: "Worker 2 isn't waiting for this any more." }), '');
 });
