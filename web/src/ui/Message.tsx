@@ -6,7 +6,7 @@ import { beside } from './beside';
 import type { Message as M, Card, ChannelKind, Engine, Project } from '../contract';
 import { bytes, fmt, partLabel, partPill, time } from './format';
 import { Markdown, isBlock } from './Markdown';
-import { beforeAnswer, changedFiles, grantCard, startLines } from './cards';
+import { changedFiles, chosen, grantCard, startLines } from './cards';
 import { SetupSteps } from './SetupSteps';
 import { withDay } from './when';
 
@@ -115,7 +115,7 @@ function CardView({ c, engine, onChannel, onAnswer, onChooseFolder, onOpenPart, 
         {!c.answered && c.setup && <SetupSteps steps={c.setup} engine={engine} project={project} onChannel={onChannel} />}
         {!c.answered && explained && <ul>{c.options?.map(o => <li key={o.id}><b>{o.label}:</b> {fmt(o.detail, onChannel)}</li>)}</ul>}
         {c.answered
-          ? <div class="note answered">{beforeAnswer(c)}{fmt(c.answered, onChannel)}</div>
+          ? <div class="note answered">{chosen(c) && '✓ '}{fmt(c.answered, onChannel)}</div>
           : received ? <Received c={c} text={received} />
           : <AnswerRow c={c} onAnswer={onAnswer} onChooseFolder={c.folderPicker ? onChooseFolder : undefined} typed={!grantCard(c) && files.length === 0} />}
         {!c.answered && c.continuing && <p class="muted">{fmt(c.continuing, onChannel)}</p>}

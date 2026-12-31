@@ -7,10 +7,9 @@ type StartCard = NonNullable<Extract<Card, { type: 'question' }>['start']>;
  *  the start of a project. A typed reply to one is a normal message. */
 export const grantCard = (c?: Card) => c?.type === 'question' && Boolean(c.permission || c.start);
 
-/** What stands before a card's answer: a tick for one of its buttons, and who says it for the operator's own words,
- *  which often want something else than the card offers. The app may also have closed the card. */
-export const beforeAnswer = (c: Extract<Card, { type: 'question' }>) =>
-  c.options?.some(o => o.label === c.answered) ? '✓ ' : c.answerMessageId ? 'You: ' : '';
+/** Whether the operator chose one of the card's buttons. Their own words get no tick, as they often want something
+ *  else than the card offers, and neither does a card that the app closed. */
+export const chosen = (c: Extract<Card, { type: 'question' }>) => Boolean(c.options?.some(o => o.label === c.answered));
 
 /** The Inbox's number: what is new, and every question until it is answered, also one that was read in the chat. */
 export const waitsForYou = (inbox: InboxItem[]) => inbox.filter(i => !i.resolved && (i.unread || i.kind === 'question')).length;
