@@ -192,7 +192,7 @@ export function Chat({ s, engine, channelId, onChannel, onOpenChannel, onOpenPar
       <Composer engine={engine} channelId={channelId} projectId={project?.id} projects={s.projects} members={writable(members, parts, project)}
         placeholder={isShop ? 'Tell the Shop what you want built…' : `Message ${project?.name ?? ''}`}
         replyTo={replyTo} setReplyTo={setReplyTo} offerReplyTo={currentFolderQuestion} target={target} setTarget={setTarget}
-        reaches={project && ((who, question, skill) => reaches(who, members, project, msgs, question, skill))}
+        reaches={project && ((who, question, skill) => reaches(who, members, project, msgs, question, skill, parts))}
         onLocal={cmd => cmd === 'open' ? launch() : onSettings(project!.id)} focusKey={channelId}
         unsent={kept} keepUnsent={now => unsent.set(channelId, now)} />
     </main>

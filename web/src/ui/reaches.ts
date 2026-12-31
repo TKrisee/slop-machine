@@ -4,9 +4,9 @@ import type { Author, Member, Message, Part, Project } from '../contract';
 const LEADS = new Set(['how', 'why', 'teach', 'learn', 'approved']);
 
 /** What becomes of a message to this agent, in words that follow its name, before it is sent. `question` is
- *  the agent's own that it answers. Once it is sent, the message itself says why the Lead answers
+ *  the agent's own that it answers, and `parts` are the project's. Once it is sent, the message itself says why the Lead answers
  *  (`instead`): the engine decides that. */
-export function reaches(who: Pick<Author, 'id' | 'kind'>, members: Member[], project: Project | undefined, messages: Message[], question?: Message, skill = ''): string {
+export function reaches(who: Pick<Author, 'id' | 'kind'>, members: Member[], project: Project | undefined, messages: Message[], question?: Message, skill = '', parts: Part[] = []): string {
   if (who.kind === 'reviewer' || who.kind === 'tester') return 'doesn’t read messages, so the Lead answers';
   if (who.kind === 'lead' && !members.some(m => m.id === who.id)) return 'is in another project, so the Lead here answers';
   if (who.kind !== 'worker') return 'gets it right away';
@@ -16,6 +16,7 @@ export function reaches(who: Pick<Author, 'id' | 'kind'>, members: Member[], pro
   if (project?.status === 'paused' || project?.status === 'blocked') return 'is paused, so the Lead answers';
   if (messages.some(({ id, card }) => id !== question?.id && card?.type === 'question' && card.blocking && !card.answered && (!card.waitingParts?.length || card.waitingParts.some(part => who.id.endsWith(`:${part}`)))))
     return 'waits for your answer, so the Lead answers';
+  if (parts.some(p => who.id === `worker:${p.id}` && p.waitsFor === `${p.projectId}:${p.milestone}`)) return 'waits for the next milestone, so the Lead answers';
   if (question) return 'gets your answer';
   return state === 'waiting' ? 'gets it when it starts' : 'gets it right away';
 }

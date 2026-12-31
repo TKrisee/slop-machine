@@ -55,7 +55,7 @@ export function PartThread({ channel, part, s, engine, onClose, onChannel, actio
     <div class="typing typing-out" role="status">{channel && s.activity[channel.id] && <><i></i><i></i><i></i><Doing activity={s.activity[channel.id]} /></>}</div>
     {owner && <Composer engine={engine} channelId={owner.id} projectId={part.projectId} projects={s.projects} members={writable(members, s.parts.filter(p => p.projectId === part.projectId), project)}
       placeholder={`Message ${worker?.name ?? 'the Lead'}`} replyTo={replyTo} setReplyTo={setReplyTo} target={target} setTarget={setTarget} owner={worker} focusKey={part.id}
-      reaches={(who, question, skill) => reaches(who, members, project, s.messages[owner.id] ?? [], question, skill)} />}
+      reaches={(who, question, skill) => reaches(who, members, project, s.messages[owner.id] ?? [], question, skill, s.parts)} />}
   </main>;
 }
 

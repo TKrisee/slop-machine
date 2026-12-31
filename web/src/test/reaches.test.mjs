@@ -13,6 +13,9 @@ it('says before a message is sent who gets it', () => {
   assert.equal(reaches(door, members, running, [], undefined, 'why'), 'doesn’t answer /why, so the Lead answers');
   assert.equal(reaches(door, members, running, [], undefined, 'status'), 'gets it right away');
   assert.equal(reaches(sign, members, running, []), 'gets it when it starts');
+  const early = waitsFor => [{ id: 'shop:1:sign', projectId: 'shop', milestone: 1, waitsFor }];
+  assert.equal(reaches(sign, members, running, [], undefined, '', early('shop:1')), 'waits for the next milestone, so the Lead answers');
+  assert.equal(reaches(sign, members, running, [], undefined, '', early('shop:0:3:0')), 'gets it when it starts');
   assert.equal(reaches(who('lead', 'lead:shop'), members, { status: 'paused' }, []), 'gets it right away');
   assert.equal(reaches(who('lead', 'lead:signs'), members, running, []), 'is in another project, so the Lead here answers');
   assert.equal(reaches(old, members, { status: 'paused' }, []), 'has finished, so the Lead answers');

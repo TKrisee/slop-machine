@@ -143,7 +143,7 @@ export interface Part {
   milestone?: number; checkCommand?: string; requirements?: string[]; skills?: string[]; worktree?: string;
   /** The folder the part changes, in a project with several folders. */
   folder?: string;
-  /** The part or open question that a stopped part waits for. */
+  /** The part, open question or milestone that a stopped part waits for. Its own milestone when it is ready. */
   waitsFor?: string;
 }
 /** What is being done in a chat, since when, and how many others are at work there. */
