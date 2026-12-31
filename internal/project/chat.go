@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/TKrisee/slop-machine/internal/bench"
 	"github.com/TKrisee/slop-machine/internal/mcpproxy"
@@ -412,9 +413,9 @@ func (e *Engine) workerChat(ctx context.Context, projectID, member string) (stri
 	}
 	slices.SortFunc(log, func(a, b store.Message) int { return cmp.Compare(a.Seq, b.Seq) })
 	if len(waited) != 0 {
-		asked += "\nThese waited for you: " + strings.Join(waited, ", ") + ". Take them into account, and answer them with " + postTool + ": the customer always, if only with an emoji on a message that needs no words, and another agent if it needs an answer."
+		asked += "\nThese waited for you: " + strings.Join(waited, ", ") + ". Take them into account, and answer them with " + postTool + ": the customer always, if only with an emoji on a message that needs no words, and another agent if it still needs an answer."
 	}
-	return members + "\nYou start now, so any stop or pause before this is over, whoever wrote that it holds.\nWritten to and by you before now:\n" +
+	return members + "\nIt is " + time.Now().Format(clock) + ". You start now, so any stop or pause before this is over, whoever wrote that it holds.\nWritten to and by you before now:\n" +
 		e.chatLines(ctx, projectID, log, nil) + asked, nil
 }
 

@@ -239,12 +239,18 @@ func TestLeadAnswersWhileTheWorkersRun(t *testing.T) {
 	waitFor(t, "the messages to be handled", func() bool { return len(f.waiting()) == 0 })
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if len(f.stopped) != 0 || len(f.lead) != 2 || !strings.Contains(f.lead[1], "Customer: Will it be ready today?\n") || !strings.Contains(f.lead[1], "Customer: And can I try it?\n\nAnswer now.") {
+	if len(f.stopped) != 0 || len(f.lead) != 2 || !strings.Contains(f.lead[1], "Customer: Will it be ready today?\n") || !tellsTime(f.lead[1]) || !strings.Contains(f.lead[1], "Customer: And can I try it?\n\nIt is ") {
 		t.Fatalf("stopped=%v, Lead turns:\n%s", f.stopped, strings.Join(f.lead, "\n---\n"))
 	}
 	if s := loadState(t, f.Engine, f.state.ChannelID); s.Plan.Revision != 1 || len(s.Completed) != 0 {
 		t.Fatalf("answering changed the work: %+v", s.Plan)
 	}
+}
+
+// tellsTime reports whether an agent can see how old the messages are that waited for it.
+func tellsTime(prompt string) bool {
+	now := time.Now()
+	return strings.Contains(prompt, "It is "+now.Format(clock)+".") || strings.Contains(prompt, "It is "+now.Add(-time.Minute).Format(clock)+".")
 }
 
 func TestANewPlanStopsOnlyWhatNoLongerFits(t *testing.T) {
@@ -1650,7 +1656,7 @@ func TestAnUnansweredMessageIsTheLeads(t *testing.T) {
 
 	for _, want := range []bool{true, true, false} {
 		chat, err := f.workerChat(ctx, f.state.ProjectID, worker)
-		if err != nil || strings.Contains(chat, "These waited for you") != want {
+		if err != nil || strings.Contains(chat, "These waited for you") != want || !tellsTime(chat) {
 			t.Errorf("the worker is told of it: %t, %v", !want, err)
 		}
 		if want {

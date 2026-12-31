@@ -217,7 +217,7 @@ func (e *Engine) readChat(ctx context.Context, s *projectState, at *seat) (chang
 		}
 		lines = append(lines, line)
 	}
-	prompt := "New for you in the project chat:\n" + strings.Join(lines, "\n") + "\n\nAnswer now. The project's state is at " + packet + "."
+	prompt := "New for you in the project chat:\n" + strings.Join(lines, "\n") + "\n\nIt is " + time.Now().Format(clock) + ". Answer now. The project's state is at " + packet + "."
 	if !s.Starting {
 		prompt += " Its folders, for what a message is about: " + strings.Join(s.folders(), ", ") + ". Work that isn't delivered yet isn't in them."
 	}
