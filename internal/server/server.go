@@ -94,6 +94,7 @@ type Server struct {
 	Config
 	ActivePort      int
 	projectLaunchMu sync.Mutex
+	uploadMu        sync.Mutex // one uploaded file at a time is in memory
 	assets          http.Handler
 	api             *http.ServeMux
 

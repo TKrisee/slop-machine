@@ -132,6 +132,8 @@ func (s *Server) uploadAttachment(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusRequestEntityTooLarge, "File exceeds the upload limit")
 		return
 	}
+	s.uploadMu.Lock()
+	defer s.uploadMu.Unlock()
 	file, err := uploaded(files[0])
 	if err != nil {
 		s.writeStoreError(w, store.ErrInvalid)

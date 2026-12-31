@@ -121,7 +121,7 @@ Type `/` in the message box. Without the slash, a word such as "stop" is an ordi
 
 ### Messages
 
-You can attach up to 10 files of up to 100 MB each (paste them, use **+**, or drop them anywhere in the window), which the message box shows before you send them and the agents can open, reply to a message with or without a ping, edit or delete your own messages, react, pin, mark as unread and copy a link to a message.
+You can attach up to 10 files of up to 250 MB each (paste them, use **+**, or drop them anywhere in the window), which the message box shows before you send them and the agents can open, reply to a message with or without a ping, edit or delete your own messages, react, pin, mark as unread and copy a link to a message.
 
 You can edit or delete a message also when an agent has it already. A message no agent has read yet is simply gone, or read as you changed it. One that an agent has read is taken back: the agent hears at once that you deleted it, doesn't answer it any more and drops what it was doing only because of it, and the lead takes unfinished work that came only from it out of the plan. After an edit the agent gets the new text and goes by that. When you delete your answer to an agent's question, the question is open again. What is finished stays, and once it is delivered, nobody is told of a deletion. If you want it undone, say so in a new message.
 
