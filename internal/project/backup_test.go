@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -37,7 +38,13 @@ func backUp(t *testing.T, e *Engine, data, dir string) backedUp {
 	}
 	for i, path := range b.contents.Paths() {
 		b.paths[path] = filepath.Join(dir, fmt.Sprint(i))
-		if err := os.CopyFS(b.paths[path], os.DirFS(path)); err != nil {
+		err := fs.ErrNotExist
+		for try := 0; try < 5 && errors.Is(err, fs.ErrNotExist); try++ { // Git may have just taken a temporary file away
+			if err = os.RemoveAll(b.paths[path]); err == nil {
+				err = os.CopyFS(b.paths[path], os.DirFS(path))
+			}
+		}
+		if err != nil {
 			t.Fatal(err)
 		}
 	}
