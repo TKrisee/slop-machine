@@ -246,7 +246,6 @@ func (c *Computers) save(paired []link.Paired) error {
 			if err := c.store.SaveComputer(c.ctx, computer); err != nil {
 				return err
 			}
-			c.StopAdding() // its code is used
 		}
 	}
 	for _, computer := range settings.Computers {
@@ -292,7 +291,7 @@ func (c *Computers) StopAdding() {
 	c.adding = nil
 	c.mu.Unlock()
 	if main != nil && was != nil {
-		go main.StopPairing() // save may call this, which must not call main
+		go main.StopPairing() // which may have to stop listening first
 		c.update()
 	}
 }
@@ -515,6 +514,9 @@ func (c *Computers) now() (store.ComputersView, []bench.Computer) {
 	busy, accounts := c.busy, c.cfg.Accounts(false)
 	here := store.ComputerNow{Computer: store.Computer{ID: store.MainComputer, Name: hostName(), System: runtime.GOOS},
 		State: store.ComputerConnected, Version: c.cfg.Version, Accounts: shown(accounts), Busy: &busy, Work: c.workOn(store.MainComputer)}
+	if c.main == nil || !c.main.Pairing() {
+		c.adding = nil // its code is used or too old
+	}
 	view := store.ComputersView{Adding: c.adding}
 	if c.helper != nil {
 		if goesOn(c.helper.by) { // after that its agents have stopped
@@ -610,12 +612,6 @@ func (c *Computers) look() {
 	if helper != nil {
 		helper.client.Renew()
 		helper.tellAbout()
-	}
-	c.mu.Lock()
-	over := c.adding != nil && time.Now().After(c.adding.Until)
-	c.mu.Unlock()
-	if over {
-		c.StopAdding()
 	}
 }
 

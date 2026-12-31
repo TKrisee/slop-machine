@@ -1328,6 +1328,20 @@ func TestWhatThePagesShow(t *testing.T) {
 	if view := o.helper.View(); view.Main.State != store.ComputerConnected || len(view.Computers) != 1 || len(view.Computers[0].Work) != 1 || view.Computers[0].Work[0].Who != "Mia" || view.Computers[0].Work[0].Doing != "reading files" {
 		t.Errorf("%+v", view)
 	}
+
+	// A computer that is listed already can pair again, which uses the code up.
+	if err := o.main.Add(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	shown := o.main.View().Adding
+	own, err := o.helper.link(t.Context(), nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := link.Join(t.Context(), own, shown.Addresses[0], shown.Code); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the page shows the used code no longer", func() bool { return o.main.View().Adding == nil })
 	mia.Clear()
 	o.main.measure()
 	done := o.main.Trying(o.project, other.ID)

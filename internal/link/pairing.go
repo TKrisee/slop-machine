@@ -62,6 +62,13 @@ func (m *Main) Pair() (Invitation, error) {
 	return Invitation{Addresses: m.addresses(), Code: t[:4] + "-" + t[4:8] + "-" + t[8:12] + "-" + t[12:], Until: mine.until}, nil
 }
 
+// Pairing reports whether the code that is shown can still be used.
+func (m *Main) Pairing() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.code != nil
+}
+
 // StopPairing ends the code that is shown.
 func (m *Main) StopPairing() {
 	m.mu.Lock()
