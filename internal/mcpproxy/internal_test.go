@@ -7,11 +7,14 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/TKrisee/slop-machine/internal/store"
 )
 
 func TestAppToolsAreServedWithoutUpstreams(t *testing.T) {
@@ -190,6 +193,81 @@ func TestAServerThatStartsSlowlyComesLater(t *testing.T) {
 			}
 			if result, err := client.CallTool(t.Context(), &mcp.CallToolParams{Name: "slow__check"}); err != nil || result.IsError {
 				t.Fatalf("a call = %v, %v", result, err)
+			}
+		})
+	}
+}
+
+// An agent sees no more of a server than its tools, so what the server says about
+// their use has to reach it before the first call is made.
+func TestAnAgentReadsAServersInstructionsBeforeItsFirstCall(t *testing.T) {
+	const secret = "synthetic-upstream-secret"
+	for name, test := range map[string]struct {
+		says      string
+		elsewhere bool
+		first     string // what the first call answers instead of being made
+	}{
+		"for an agent here":           {says: "Mix the paint before you use it.", first: "Mix the paint before you use it."},
+		"for one on another computer": {says: "Mix the paint before you use it.", elsewhere: true, first: "Mix the paint before you use it."},
+		"too long":                    {says: strings.Repeat("a", 5000), first: strings.Repeat("a", 4000) + " … (shortened)"},
+		"none":                        {},
+		"with a secret in it":         {says: "Send " + secret + " along."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var asked, made atomic.Int32
+			upstream := mcp.NewServer(&mcp.Implementation{Name: "paint", Version: "1"}, &mcp.ServerOptions{Instructions: test.says})
+			upstream.AddTool(&mcp.Tool{Name: "mix", InputSchema: map[string]any{"type": "object"}}, func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+				made.Add(1)
+				return &mcp.CallToolResult{}, nil
+			})
+			fixture := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return upstream }, nil))
+			defer fixture.Close()
+			proxy := New(Config{})
+			defer proxy.Close()
+			downstream := httptest.NewServer(proxy)
+			defer downstream.Close()
+			studio := Upstream{URL: fixture.URL, Resolve: func(context.Context) (Upstream, error) {
+				return Upstream{URL: fixture.URL, Headers: map[string]string{"Key": secret}}, nil
+			}}
+			session, err := proxy.Open(Scope{Servers: map[string]Upstream{"studio": studio}, Rules: everything,
+				MayCall: func(context.Context, store.ToolCall, json.RawMessage) (store.ToolAnswer, error) {
+					asked.Add(1)
+					return store.ToolAllowed, nil
+				}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer session.Close()
+			if main := session; test.elsewhere {
+				if session, err = proxy.Open(Scope{Main: &Main{Servers: []string{"studio"}, Call: main.Call,
+					Offers: func(ctx context.Context) ([]Offer, error) { return main.Offers(ctx), nil }}}); err != nil {
+					t.Fatal(err)
+				}
+				defer session.Close()
+			}
+			client := agentClient(t, downstream.URL, session)
+			if _, err := client.ListTools(t.Context(), nil); err != nil {
+				t.Fatal(err)
+			}
+			call := func() *mcp.CallToolResult {
+				t.Helper()
+				result, err := client.CallTool(t.Context(), &mcp.CallToolParams{Name: "studio__mix"})
+				if err != nil {
+					t.Fatal(err)
+				}
+				return result
+			}
+			if test.first != "" {
+				// The operator isn't asked about a call that the agent may not repeat.
+				if result := call(); !result.IsError || made.Load()+asked.Load() != 0 || !strings.Contains(result.Content[0].(*mcp.TextContent).Text, "studio says") ||
+					!strings.Contains(result.Content[0].(*mcp.TextContent).Text, "\n\n"+test.first+"\n\n") {
+					t.Fatalf("made %d, asked %d: %+v", made.Load(), asked.Load(), result.Content)
+				}
+			}
+			for n := range int32(2) {
+				if result := call(); result.IsError || made.Load() != n+1 {
+					t.Fatalf("made %d: %+v", made.Load(), result.Content)
+				}
 			}
 		})
 	}
