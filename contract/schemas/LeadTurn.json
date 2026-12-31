@@ -84,7 +84,7 @@
           },
           "options": {
             "type": "array",
-            "description": "When the request could mean different things: the two or three meanings that fit best. With setup: going on without it. Otherwise empty",
+            "description": "When the request could mean different things: the two or three meanings that fit best. When they asked whether something could be made: Build it and Not now. With setup: going on without it. Otherwise empty",
             "items": {
               "type": "object",
               "additionalProperties": false,
