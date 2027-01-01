@@ -51,6 +51,7 @@ func startLineProcess(name string, about any, executable string, args []string, 
 		cmd.Stderr = io.MultiWriter(cmd.Stderr, talk.Errors())
 	}
 	group := platform.NewGroup(cmd)
+	group.Agent = true
 	failed := func(err error) (*lineProcess, error) {
 		stop()
 		talk.Close(err)

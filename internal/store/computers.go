@@ -81,6 +81,7 @@ type Busy struct {
 	Cores     int    `json:"cores"`
 	MemoryGB  int    `json:"memoryGB"`
 	Limits    Limits `json:"limits"`
+	Agents    int    `json:"agents"` // of the processor, what the agents and everything they started use
 }
 
 // Limits is how much of a computer the agents and what they start may use; 0 is all.

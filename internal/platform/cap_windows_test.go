@@ -3,7 +3,6 @@ package platform
 import (
 	"testing"
 	"time"
-	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -17,24 +16,10 @@ func TestTheProgramsOfAllGroupsShareTheProcessorsLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 	start(t, "spinner", t.TempDir())
-	job, err := together()
-	if err != nil {
-		t.Fatal(err)
-	}
-	used := func() time.Duration {
-		var info struct {
-			user, kernel, periodUser, periodKernel int64 // in 100 ns
-			_                                      [4]uint32
-		}
-		if err := windows.QueryInformationJobObject(job, windows.JobObjectBasicAccountingInformation, uintptr(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info)), nil); err != nil {
-			t.Fatal(err)
-		}
-		return time.Duration(info.user+info.kernel) * 100
-	}
 	share := func() float64 {
-		before, began := used(), time.Now()
+		before, began := AgentsUsed(), time.Now()
 		time.Sleep(2 * time.Second)
-		return float64(used()-before) / float64(time.Since(began)) / float64(windows.GetActiveProcessorCount(windows.ALL_PROCESSOR_GROUPS))
+		return float64(AgentsUsed()-before) / float64(time.Since(began)) / float64(windows.GetActiveProcessorCount(windows.ALL_PROCESSOR_GROUPS))
 	}
 	if got := share(); got > 0.2 || got < 0.02 {
 		t.Errorf("they used %.2f of the processor", got)

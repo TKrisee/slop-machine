@@ -30,6 +30,7 @@ describe('what a computer can do for a project', () => {
 it('says how busy a computer is, and whether it is too small for any task', () => {
   assert.equal(busyLine(pc), '');
   assert.equal(busyLine({ ...pc, busy: { processor: 7, memory: 40 } }), 'Processor 7%, memory 40%');
+  assert.equal(busyLine({ ...pc, busy: { processor: 97, memory: 40, agents: 74 } }), 'Processor 97% (agents 74%), memory 40%');
   assert.match(busyLine({ ...pc, busy: { processor: 7, memory: 40, small: true } }), /less memory than the 3 GB/);
 });
 
@@ -86,6 +87,6 @@ it('says how much of a computer agents may use', () => {
   assert.equal(limitLine({ ...has, limits: { cores: 0, memoryGB: 0 } }), 'Agents may use all of it: 10 cores and 64 GB of memory.');
   assert.equal(limitLine({ ...has, limits: { cores: 6, memoryGB: 32 } }), 'Agents may use 6 of 10 cores and 32 of 64 GB of memory.');
   assert.equal(limitLine({ ...has, limits: { cores: 0, memoryGB: 32 } }), 'Agents may use all 10 cores and 32 of 64 GB of memory.');
-  assert.match(limitHelp('windows'), /processor never goes above/);
-  assert.doesNotMatch(limitHelp('darwin'), /never goes above/);
+  assert.match(limitHelp('windows'), /never get more of the processor/);
+  assert.match(limitHelp('darwin'), /slows them down/);
 });

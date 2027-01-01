@@ -133,3 +133,32 @@ func TestProgramsLeftInAFolderEnd(t *testing.T) {
 	}
 	other()
 }
+
+// What the operator started themselves doesn't count, nor does what has ended count twice.
+func TestWhatTheProgramsUseOfTheProcessorAddsUp(t *testing.T) {
+	lately := func() time.Duration {
+		before := AgentsUsed()
+		time.Sleep(600 * time.Millisecond)
+		return AgentsUsed() - before
+	}
+	group, _ := start(t, "spinner", t.TempDir())
+	if got := lately(); got < 50*time.Millisecond {
+		t.Errorf("a busy program used %v", got)
+	}
+	if err := group.End(); err != nil {
+		t.Fatal(err)
+	}
+	_ = group.Cmd.Wait()
+	own := exec.Command(os.Args[0])
+	own.Env = append(os.Environ(), groupEnv+"=spinner")
+	mine := NewGroup(own)
+	mine.Own = true
+	if err := mine.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = mine.End(), own.Wait() })
+	_ = AgentsUsed()
+	if got := lately(); got > 50*time.Millisecond {
+		t.Errorf("the operator's own program counts with %v", got)
+	}
+}

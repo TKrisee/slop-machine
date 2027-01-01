@@ -61,7 +61,7 @@ export const lowHere = (system: string) => (system === 'windows'
   ? 'Agents can only change their own copy of the project. On Windows they can also start your programs and read your files.'
   : 'Agents work in a sandbox with the project.') + ' A task that needs more goes to another computer.';
 
-export const busyLine = (c: ComputerNow) => c.busy ? `Processor ${c.busy.processor}%, memory ${c.busy.memory}%${c.busy.small ? '. It has less memory than the 3 GB that a task takes.' : ''}` : '';
+export const busyLine = (c: ComputerNow) => c.busy ? `Processor ${c.busy.processor}%${c.busy.agents ? ` (agents ${c.busy.agents}%)` : ''}, memory ${c.busy.memory}%${c.busy.small ? '. It has less memory than the 3 GB that a task takes.' : ''}` : '';
 
 /** How much of a computer the agents may use. */
 export function limitLine({ cores, memoryGB, limits }: NonNullable<ComputerNow['busy']>): string {
@@ -71,8 +71,9 @@ export function limitLine({ cores, memoryGB, limits }: NonNullable<ComputerNow['
 }
 
 /** What a limit means there. */
-export const limitHelp = (system: string) => 'This counts for the agents and everything they start. The app keeps to it by starting less at once, and what doesn’t fit yet waits. '
-  + (system === 'windows' ? 'The processor never goes above it. A single program can take more memory for a while.' : 'A single program can go above it for a while.');
+export const limitHelp = (system: string) => 'This counts for the agents and everything they start. '
+  + (system === 'windows' ? 'They never get more of the processor than that.' : system === 'linux' ? 'They run on only that many cores.' : 'When they use more of the processor than that, the app slows them down for moments.')
+  + ' What doesn’t fit yet waits. A single program can take more memory for a while.';
 
 /** Where an agent works, or nothing while there is only this computer. */
 export const worksOn = (view: Computers | undefined, name = 'this computer') => (view?.computers.length ?? 0) > 1 ? `on ${name}` : '';

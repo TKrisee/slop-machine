@@ -244,7 +244,7 @@ export interface ComputerNow extends Computer {
   /** The ones that work with another account there than here, in the state `account`. */
   differ?: Provider[];
   /** How much of it is in use, in percent. `small`: it has less memory in all than a task takes. */
-  busy?: { processor: number; memory: number; small?: boolean; /** How many it has. */ cores: number; memoryGB: number; limits: Limits };
+  busy?: { processor: number; memory: number; small?: boolean; /** How many it has. */ cores: number; memoryGB: number; limits: Limits; /** Percent of the processor that agents and what they started use. */ agents: number };
   work?: { project: string; who: string; doing: string; since?: string }[];
   /** The projects, by id, that it is trying out now. */
   trying?: string[];

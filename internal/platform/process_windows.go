@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"sync"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -14,10 +15,11 @@ import (
 // be ended together. It is a job object, which Windows also ends when the
 // app itself ends.
 type Group struct {
-	Cmd *exec.Cmd
-	Own bool // the operator started it, so the agents' limit doesn't count for it
-	mu  sync.Mutex
-	job windows.Handle
+	Cmd   *exec.Cmd
+	Own   bool // the operator started it, so the agents' limit doesn't count for it
+	Agent bool // it is an agent
+	mu    sync.Mutex
+	job   windows.Handle
 }
 
 // NewGroup puts cmd in a group of its own once Start runs it.
@@ -83,6 +85,18 @@ func CapProcessor(share float64) error {
 	}
 	_, err = windows.SetInformationJobObject(job, windows.JobObjectCpuRateControlInformation, uintptr(unsafe.Pointer(&rate)), uint32(unsafe.Sizeof(rate)))
 	return err
+}
+
+// AgentsUsed is how much time of the processor all these programs have used.
+func AgentsUsed() time.Duration {
+	var info struct { // JOBOBJECT_BASIC_ACCOUNTING_INFORMATION
+		user, kernel, _, _ int64 // in 100 ns
+		_                  [4]uint32
+	}
+	if job, err := together(); err == nil {
+		_ = windows.QueryInformationJobObject(job, windows.JobObjectBasicAccountingInformation, uintptr(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info)), nil)
+	}
+	return time.Duration(info.user+info.kernel) * 100
 }
 
 // End ends every process of the group, also those the command left running.

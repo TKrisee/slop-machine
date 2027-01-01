@@ -31,10 +31,11 @@ Under each computer in **Settings** > **Computers** stands how much of it the ag
 It counts for the agents and everything they start there, in all projects together. The app keeps to it by starting less at once. A worker counts as two cores and 3 GB, and a long command as two cores and 5 GB. What doesn't fit yet waits, and tasks go to another computer first if that one has room. At least one worker and one long command can always run. What runs already when you lower it goes on to its end.
 
 - **The processor on Windows:** all programs of the agents together never get more than the cores you set.
-- **The processor on a Mac and on Linux:** a program that uses more than two cores can go above it for a while.
+- **The processor on Linux:** they run on only as many cores as you set.
+- **The processor on a Mac:** macOS has no such limit, so the app slows the agents' programs down for moments whenever they use more than the cores you set. On average they stay at the limit. With only very few cores they can go a little above it.
 - **The memory:** a program that needs more than expected can go above it on every system, because many programs crash when they get no more memory.
 
-The app itself, the lead and the Reviewer don't wait for a place, but they need little. What you open yourself, such as a finished game, isn't limited. The **Worker limit** is something else: it says how many workers there are at once on all computers together.
+The app itself, the lead and the Reviewer don't wait for a place, but they need little. What you open yourself, such as a finished game, isn't limited. The page shows how busy the whole processor is and the agents' part of that, such as **Processor 97% (agents 74%)**. The rest are other programs, such as your own or a virus scanner that looks at the files the agents write. The **Worker limit** is something else: it says how many workers there are at once on all computers together.
 
 ## The same accounts everywhere
 

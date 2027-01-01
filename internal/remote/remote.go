@@ -81,7 +81,9 @@ type Computers struct {
 	busy     store.Busy
 	speed    float64 // of one core, the best that was measured
 	room     float64
-	share    float64                          // of the processor that agents may use
+	share    float64       // of the processor that agents may use
+	used     time.Duration // of it by the agents, until usedAt
+	usedAt   time.Time
 	disk     bool                             // there is enough space here
 	work     map[string][]store.Work          // by computer
 	trying   map[string]map[string]store.Work // that agents find out about, by computer and project
@@ -643,6 +645,7 @@ func (c *Computers) look() {
 // fast it is takes a while to find out, and without others once is enough.
 func (c *Computers) measure() {
 	used, err := cpu.Percent(0, false) // since the last time
+	byAgents, now := platform.AgentsUsed(), time.Now()
 	memory, memoryErr := mem.VirtualMemory()
 	work, workErr := c.store.AtWork(c.ctx)
 	main, helper := c.ends()
@@ -665,6 +668,11 @@ func (c *Computers) measure() {
 	free := float64(memory.Available) / float64(memory.Total)
 	c.busy = store.Busy{Processor: int(used[0] + 0.5), Memory: int(100*(1-free) + 0.5), Small: bench.Small(memory.Total),
 		Cores: runtime.NumCPU(), MemoryGB: int((memory.Total + 1<<29) >> 30), Limits: settings.Limits}
+	if !c.usedAt.IsZero() {
+		part := (byAgents - c.used).Seconds() / now.Sub(c.usedAt).Seconds() / float64(c.busy.Cores)
+		c.busy.Agents = min(max(int(100*part+0.5), 0), c.busy.Processor) // the two aren't measured at quite the same moment
+	}
+	c.used, c.usedAt = byAgents, now
 	c.speed = speed
 	cores, _ := settings.Limits.Of(c.busy.Cores, memory.Total)
 	if share := float64(cores) / float64(c.busy.Cores); share != c.share {
