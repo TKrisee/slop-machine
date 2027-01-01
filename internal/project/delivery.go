@@ -459,11 +459,9 @@ func (s *projectState) validateLaunch(intent *deliveryIntent, review *review) er
 	}
 	spec, folder := review.Launch, member.Repository.Folder
 	if !strings.HasPrefix(spec.Path, workspace.FinishedFolder+"/") {
-		d := intent.member(member.ID)
-		if d == nil {
-			return errors.New("launch must name a folder this milestone changes")
+		if d := intent.member(member.ID); d != nil { // the milestone changes nothing in the others
+			folder = d.Candidate.Worktree.Path
 		}
-		folder = d.Candidate.Worktree.Path
 	}
 	spec.Folder = member.ID
 	if review.Verdict != "accept" {

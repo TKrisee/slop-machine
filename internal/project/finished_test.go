@@ -91,7 +91,8 @@ func TestALaunchCanOpenAFinishedFile(t *testing.T) {
 	others := map[string]string{"linux": "MZ\x90\x00", "darwin": "MZ\x90\x00", "windows": "\x7fELF"}[runtime.GOOS]
 	gittest.Write(t, s.Repository.Folder, "Finished/2026-01-02 Game/Tower.txt", "MZ is how it begins")
 	gittest.Write(t, s.Repository.Folder, "Finished/2026-01-02 Game/Other", others+" program")
-	for name, ok := range map[string]bool{"Finished/2026-01-02 Game/Tower.txt": true, "Finished/2026-01-02 Game/Other": false, "Finished/2026-01-02 Game/Gone.txt": false, "Finished/2026-01-02 Game": false, "result.txt": false} {
+	gittest.Write(t, s.Repository.Folder, "page.html", "of a folder that the milestone doesn't change")
+	for name, ok := range map[string]bool{"page.html": true, "Finished/2026-01-02 Game/Tower.txt": true, "Finished/2026-01-02 Game/Other": false, "Finished/2026-01-02 Game/Gone.txt": false, "Finished/2026-01-02 Game": false, "result.txt": false} {
 		err := s.validateLaunch(&deliveryIntent{}, &review{Verdict: "accept", Launch: &store.LaunchSpec{Kind: "open", Path: name}})
 		if (err == nil) != ok {
 			t.Errorf("%s can open: %v, want %v", name, err, ok)

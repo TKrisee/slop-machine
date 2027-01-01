@@ -159,7 +159,7 @@
               "type": "string"
             },
             "launch": {
-              "description": "Checked delivery launch, or null when the operator has no single local artifact or server to launch.",
+              "description": "Checked delivery launch of the project itself, never of a recording, picture or report about it, or null when the operator has no single local artifact or server to launch.",
               "anyOf": [
                 {
                   "type": "object",
