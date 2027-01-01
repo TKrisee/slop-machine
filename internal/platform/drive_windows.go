@@ -269,12 +269,14 @@ func powershell(script string) error {
 const cluster = 4096
 
 // ShareContent gives out, which is new and empty, the content of in without
-// writing it again. On most disks that fails, and out is as it was.
+// writing it again. On most disks that fails, and out is as it was. It also does
+// for a small file: to share it makes the disk write no less than its content
+// does, and in some folders more, and more often.
 func ShareContent(in, out *os.File) error {
-	const canShare = 0x08000000 // FILE_SUPPORTS_BLOCK_REFCOUNTING
+	const canShare, small = 0x08000000, 16 << 10 // FILE_SUPPORTS_BLOCK_REFCOUNTING
 	info, err := in.Stat()
-	if err != nil {
-		return err
+	if err != nil || info.Size() < small {
+		return cmp.Or(err, errors.ErrUnsupported)
 	}
 	to := windows.Handle(out.Fd())
 	var can uint32
