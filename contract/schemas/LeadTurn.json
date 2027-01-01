@@ -229,7 +229,7 @@
       ]
     },
     "roadmap": {
-      "description": "Only when the customer changed what the project should become, or a finished project gets new work. It comes with a plan. Null otherwise",
+      "description": "Only when the customer changed what the project should become, parts that wait for another project move to a later milestone, or a finished project gets new work. It comes with a plan. Null otherwise",
       "anyOf": [
         {"type": "null"},
         {

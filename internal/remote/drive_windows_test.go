@@ -45,10 +45,11 @@ func TestARealDrive(t *testing.T) {
 			_ = windows.CloseHandle(volume)
 		}
 		count, countErr := disk.IOCounters("W:")
-		if err != nil || countErr != nil {
-			t.Fatal(err, countErr)
+		now, counted := count["W:"]
+		if err != nil || countErr != nil || !counted {
+			t.Fatal(err, countErr, count)
 		}
-		return count["W:"].WriteBytes
+		return now.WriteBytes
 	}
 	warm := make([]byte, 300<<20)
 	_, _ = rand.Read(warm)
