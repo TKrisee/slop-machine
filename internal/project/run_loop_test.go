@@ -342,7 +342,7 @@ func TestPauseNowStopsEveryoneAndResumeGoesOnFromTheirReports(t *testing.T) {
 		}), nil
 	})}}
 	ctx := runEngine(t, p.engine)
-	atWork := func() int { return len(p.db.Working(update.Held)) }
+	atWork := func() int { names, _ := p.db.Working(update.Held); return len(names) }
 	press := func(action string) {
 		t.Helper()
 		if _, err := p.db.QueueControl(ctx, p.state.ProjectID, action, action); err != nil {

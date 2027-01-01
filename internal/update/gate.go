@@ -22,6 +22,7 @@ type Gate struct {
 
 	mu    sync.Mutex
 	turns int
+	holds int           // of them, what is lost when it is cut off
 	opens chan struct{} // closes when the gate opens again; nil while it is open
 }
 
@@ -61,10 +62,27 @@ func (g *Gate) Enter(ctx context.Context) (leave func(), err error) {
 // leave says. In the context it returns turns don't wait.
 func (g *Gate) Hold(ctx context.Context) (held context.Context, leave func()) {
 	held = g.Admit(ctx)
-	if leave, _ = g.Enter(held); leave == nil { // the app ends, which its next step finds out
-		leave = func() {}
+	end, err := g.Enter(held)
+	if err != nil { // the app ends, which its next step finds out
+		return held, func() {}
 	}
-	return held, leave
+	g.hold(1)
+	return held, func() { g.hold(-1); end() }
+}
+
+func (g *Gate) hold(change int) {
+	if g != nil {
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		g.holds += change
+	}
+}
+
+// Holds reports whether work is under way that is only saved at its end.
+func (g *Gate) Holds() bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.holds != 0
 }
 
 func (g *Gate) count(change int) {

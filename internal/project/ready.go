@@ -127,6 +127,8 @@ func (e *Engine) askThere(ctx context.Context, t trial) (report readyReport, err
 // tryThere keeps the answer, which a part may wait for.
 func (e *Engine) tryThere(ctx context.Context, t trial) error {
 	defer func() { e.activeMu.Lock(); e.wakeBuild(t.channelID); e.activeMu.Unlock() }()
+	ctx, leave := e.cfg.Gate.Hold(ctx) // the answer is only saved at the end
+	defer leave()
 	report, err := e.askThere(ctx, t)
 	found := store.Readiness{Ready: report.Ready, At: time.Now()}
 	switch {

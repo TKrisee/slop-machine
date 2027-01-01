@@ -184,7 +184,7 @@ func runWithOptions(ctx context.Context, dataDirectory string, noBrowser, enable
 		return fmt.Errorf("resolve app executable: %w", err)
 	}
 	updates = &update.Installer{Context: ctx, Program: place, Gate: &update.Gate{Step: bench.Step}, Calm: 3 * time.Second, Grace: update.Grace, Hasten: func() {}, Quit: quit, Main: func() (string, bool) { return "", false },
-		Working: func() []string { return database.Working(update.Held) },
+		Working: func() ([]string, time.Time) { return database.Working(update.Held) },
 		Checker: update.New(server.Version, func(checkCtx context.Context) bool {
 			settings, err := database.Settings(checkCtx)
 			return err == nil && settings.CheckUpdates

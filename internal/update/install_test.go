@@ -14,7 +14,7 @@ import (
 
 func TestAnUpdateWaitsUntilNobodyWorks(t *testing.T) {
 	gate := &Gate{Step: func(context.Context, string) func() { return func() {} }}
-	i := &Installer{Checker: New("v1.0.0", nil), Gate: gate, Calm: 50 * time.Millisecond, Working: func() []string { return nil }}
+	i := &Installer{Checker: New("v1.0.0", nil), Gate: gate, Calm: 50 * time.Millisecond, Working: func() ([]string, time.Time) { return nil, time.Time{} }}
 	leave, err := gate.Enter(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -51,7 +51,7 @@ func TestAnUpdateWaitsUntilNobodyWorks(t *testing.T) {
 
 func TestCancelLetsTheWorkGoOn(t *testing.T) {
 	gate := &Gate{}
-	i := &Installer{Checker: New("v1.0.0", nil), Gate: gate, Calm: time.Minute, Working: func() []string { return []string{"Kiln"} }}
+	i := &Installer{Checker: New("v1.0.0", nil), Gate: gate, Calm: time.Minute, Working: func() ([]string, time.Time) { return []string{"Kiln"}, time.Now() }}
 	ctx, cancel := context.WithCancel(t.Context())
 	i.cancel = cancel
 	quiet := make(chan error, 1)
@@ -70,6 +70,56 @@ func TestCancelLetsTheWorkGoOn(t *testing.T) {
 	}
 }
 
+// Nobody stands still while an update waits for the end of a long test.
+func TestAnUpdateWaitsForAGoodMomentWhileTheWorkGoesOn(t *testing.T) {
+	began, gate := make(chan time.Time, 1), &Gate{}
+	since := time.Now().Add(-time.Hour)
+	i := &Installer{Checker: New("v1.0.0", nil), Gate: gate, Calm: 10 * time.Millisecond, Hasten: func() {}, Working: func() ([]string, time.Time) {
+		select {
+		case since = <-began:
+		default:
+		}
+		return []string{"Kiln"}, since
+	}}
+	moment := make(chan error, 1)
+	go func() { moment <- i.moment(t.Context()) }()
+	select {
+	case <-moment:
+		t.Fatal("the update cuts off a test that has run for an hour")
+	case <-time.After(200 * time.Millisecond):
+	}
+	leave, err := gate.Enter(t.Context()) // somebody else begins
+	if err != nil {
+		t.Fatal(err)
+	}
+	leave()
+	if now := i.Status(t.Context()).Install; now == nil || now.Step != "waiting" || now.Hurried {
+		t.Fatalf("the page has %+v", now)
+	}
+	_, saved := gate.Hold(t.Context())
+	began <- time.Now().Add(-time.Minute)
+	select {
+	case <-moment:
+		t.Fatal("the update cuts off what is only saved at its end")
+	case <-time.After(200 * time.Millisecond):
+	}
+	saved()
+	if err := <-moment; err != nil {
+		t.Fatal(err)
+	}
+	began <- time.Now().Add(-time.Hour)
+	go func() { moment <- i.moment(t.Context()) }()
+	i.Hurry()
+	select {
+	case err = <-moment:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the operator pressed Don't wait, and it waits")
+	}
+}
+
 // asleep is the time of a computer that sleeps a moment after every look.
 type asleep struct{ context.Context }
 
@@ -81,7 +131,7 @@ func (a asleep) Done() <-chan struct{} {
 func TestAHurriedUpdateWaitsNoLongerThanItsGrace(t *testing.T) {
 	hastened := make(chan struct{}, 2)
 	i := &Installer{Checker: New("v1.0.0", nil), Gate: &Gate{}, Calm: 10 * time.Millisecond, Grace: 200 * time.Millisecond,
-		Working: func() []string { return []string{"Kiln"} }, Hasten: func() { hastened <- struct{}{} }}
+		Working: func() ([]string, time.Time) { return []string{"Kiln"}, time.Now() }, Hasten: func() { hastened <- struct{}{} }}
 	quiet := make(chan error, 1)
 	go func() { quiet <- i.quiet(asleep{t.Context()}) }()
 	for i.Status(t.Context()).Install == nil {

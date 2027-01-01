@@ -40,11 +40,13 @@ type Installer struct {
 	Context context.Context // of the app
 	Program string          // the running one
 	Gate    *Gate
-	Working func() []string // the agents at work, without those that wait at the gate
-	Calm    time.Duration   // how long nobody may work before the app ends, so that all they did is saved
-	Grace   time.Duration   // how long the update still waits once they are hurried
-	Hasten  func()          // has the agents at work end soon
-	Quit    func()          // ends the app
+	// Working is the agents at work, without those that wait at the gate, and
+	// since when the one that has been at the same thing for longest is at it.
+	Working func() (names []string, since time.Time)
+	Calm    time.Duration // how long nobody may work before the app ends, so that all they did is saved
+	Grace   time.Duration // how long the update still waits once they are hurried
+	Hasten  func()        // has the agents at work end soon
+	Quit    func()        // ends the app
 	// Main says whether this computer helps another one, and that one's version
 	// if it is there and newer: both need the same.
 	Main func() (version string, helps bool)
@@ -101,8 +103,8 @@ func (i *Installer) Install() {
 			i.Quit()
 		} else {
 			_ = i.clear()
-			i.Gate.Open()
 			i.Failed(err.Error(), ctx.Err() != nil)
+			i.Gate.Open() // last: Don't wait closes it as long as the update waits
 		}
 	}()
 }
@@ -122,6 +124,7 @@ func (i *Installer) Hurry() {
 	defer i.mu.Unlock()
 	if i.now != nil && i.now.Step == "waiting" && i.late.IsZero() {
 		i.now, i.late = &Install{Step: "waiting", WaitsFor: i.now.WaitsFor, Hurried: true}, time.Now().Add(i.Grace)
+		i.Gate.Close() // one who began now wouldn't hear of it
 		i.Hasten()
 	}
 }
@@ -162,7 +165,16 @@ func (i *Installer) install(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	_, helps := i.Main()
+	if !helps {
+		if err := i.moment(ctx); err != nil {
+			return err
+		}
+	}
 	i.Gate.Close()
+	if !helps { // the agents on a computer that helps are the main one's, which has updated first
+		i.Hurry()
+	}
 	if err := i.quiet(ctx); err != nil {
 		return err
 	}
@@ -235,11 +247,41 @@ func said(words string, err error) error {
 	return errors.New(words)
 }
 
+// short is how long someone may have been at the same thing, such as a test,
+// when the update has them stop: that much they may have to do again. The
+// update waits for such a moment for patience, and then goes on without.
+const (
+	short    = 6 * time.Minute
+	patience = 2 * time.Hour
+)
+
+// moment returns once nobody is in the middle of something long, or of what is
+// only saved at its end, or the operator doesn't want to wait for that. The gate
+// is still open: everybody else would stand still for an hour behind one long
+// test.
+func (i *Installer) moment(ctx context.Context) error {
+	for began := time.Now(); ; {
+		names, since := i.Working()
+		i.mu.Lock()
+		hurried := !i.late.IsZero()
+		i.now = &Install{Step: "waiting", WaitsFor: names, Hurried: hurried}
+		i.mu.Unlock()
+		if hurried || (since.IsZero() || time.Since(since) < short) && !i.Gate.Holds() || time.Since(began) > patience {
+			return nil
+		}
+		select {
+		case <-time.After(i.Calm / 10):
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+}
+
 // quiet returns once nobody has worked for a while, or their time is up. It
 // counts how often it saw that: time also passes while the computer sleeps.
 func (i *Installer) quiet(ctx context.Context) error {
 	for calm := 0; calm < 10; {
-		names := i.Working()
+		names, _ := i.Working()
 		i.mu.Lock()
 		hurried := !i.late.IsZero()
 		if hurried && time.Now().After(i.late) {

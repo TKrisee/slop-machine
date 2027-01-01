@@ -21,7 +21,7 @@ func TestAnUpdateLetsWhoIsAtWorkFinishAndNobodyElseBegin(t *testing.T) {
 	began := make(chan struct{})
 	m.atWork = func() {
 		gate.Close()
-		before = m.engine.cfg.Store.Working(update.Held)
+		before, _ = m.engine.cfg.Store.Working(update.Held)
 		close(began)
 	}
 	done := make(chan struct{})
@@ -44,11 +44,12 @@ func nobodyWorks(t *testing.T, e *Engine) {
 	t.Helper()
 	deadline := time.Now().Add(20 * time.Second)
 	for calm := 0; calm < 10; time.Sleep(20 * time.Millisecond) {
-		if calm++; len(e.cfg.Store.Working(update.Held)) != 0 {
+		names, _ := e.cfg.Store.Working(update.Held)
+		if calm++; len(names) != 0 {
 			calm = 0
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("still at work: %q", e.cfg.Store.Working(update.Held))
+			t.Fatalf("still at work: %q", names)
 		}
 	}
 }

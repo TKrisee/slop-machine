@@ -215,19 +215,23 @@ func (s *Store) AtWork(ctx context.Context) (map[string][]Work, error) {
 }
 
 // Working names the agents at work, without those that only do except, such as
-// waiting for something.
-func (s *Store) Working(except string) []string {
+// waiting for something. since is when the one that has been at the same thing
+// for longest began it. Who waits is at nothing that would have to be done again.
+func (s *Store) Working(except string) (who []string, since time.Time) {
 	s.activity.mu.Lock()
 	defer s.activity.mu.Unlock()
 	names := map[string]bool{}
 	for _, c := range s.activity.channels {
 		for _, h := range c.work {
-			if h.who != "" && h.who != "App" && !strings.HasSuffix(h.line().Text, except) {
+			if line := h.line(); h.who != "" && h.who != "App" && !strings.HasSuffix(line.Text, except) {
 				names[h.who] = true
+				if waits := strings.HasPrefix(line.Text, h.who+" waits"); !waits && (since.IsZero() || line.Since.Before(since)) {
+					since = line.Since
+				}
 			}
 		}
 	}
-	return slices.Sorted(maps.Keys(names))
+	return slices.Sorted(maps.Keys(names)), since
 }
 
 func (s *Store) VisibleActivity(ctx context.Context) (map[string]Activity, <-chan struct{}, error) {
