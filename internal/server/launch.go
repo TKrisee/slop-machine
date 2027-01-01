@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"net/http"
 	"path"
+	"path/filepath"
 
 	"github.com/TKrisee/slop-machine/internal/store"
 )
@@ -72,7 +73,12 @@ func (s *Server) launch(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusConflict, path.Base(target.Spec.Path)+" isn't in your project folder any more. It was moved or deleted. Ask for it again in the chat.")
 		} else {
 			s.Logger.Error("project launch operation failed", "error", err)
-			writeError(w, http.StatusConflict, "Could not open or run the delivered project.")
+			problem := "Could not open or run the delivered project."
+			if target.Spec.Kind == "open" { // such as on a computer without a screen
+				file, _ := target.File()
+				problem = "Could not open it on the main computer. It is there in " + filepath.Dir(file)
+			}
+			writeError(w, http.StatusConflict, problem)
 		}
 		return
 	}

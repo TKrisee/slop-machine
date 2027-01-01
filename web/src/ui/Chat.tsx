@@ -15,6 +15,7 @@ import { Doing } from './Doing';
 import { FolderBrowser } from './FolderBrowser';
 import { WithCode } from './ProviderRows';
 import { Icon } from './icons';
+import { systemName } from './computer-words';
 
 /** A message to show. Asking for the same one again is a new object. */
 export interface Focus { id: string }
@@ -149,7 +150,7 @@ export function Chat({ s, engine, channelId, onChannel, onOpenChannel, onOpenPar
               {project?.launch && (project.launch.running
                 ? <><a class="tb" href={project.launch.url} target="_blank" rel="noopener"><Icon name="open" /> {project.launch.url?.replace(/^https?:\/\//, '')}</a>
                     <button type="button" class="tb" title="Stop the running app" onClick={() => void engine.stopLaunch(project.id).catch(fail)}><Icon name="stop" /> Stop app</button></>
-                : <button type="button" class="tb acc" title={(project.launch.command ? `Runs: ${project.launch.command}\nStarts the app and opens it` : 'Open the app') + (project.launch.mergedCheckSkipped ? '. Each part passed its own check. There was no separate check of everything together.' : '')} onClick={launch}><Icon name="play" /> <span>{project.launch.label}{project.launch.mergedCheckSkipped && <span class="skip-note"> (merged check skipped)</span>}{project.launch.command && <span class="runs">Runs: {project.launch.command}</span>}</span></button>)}
+                : <button type="button" class="tb acc" title={(project.launch.command ? `Runs: ${project.launch.command}\nStarts the app and opens it` : project.launch.system ? `It’s made for ${systemName(project.launch.system)}, so it can’t start on the main computer` : 'Open the app') + (project.launch.mergedCheckSkipped ? '. Each part passed its own check. There was no separate check of everything together.' : '')} onClick={launch}><Icon name={project.launch.system ? 'open' : 'play'} /> <span>{project.launch.label}{project.launch.mergedCheckSkipped && <span class="skip-note"> (merged check skipped)</span>}{project.launch.command && <span class="runs">Runs: {project.launch.command}</span>}</span></button>)}
               {project && (project.status === 'running' || project.status === 'waiting' || stillAt) && <>{canHurry
                       ? control('pause-now', 'pause', 'Pause now', 'Don’t wait: everyone writes down where they are and stops, after 3 minutes at the latest. A longer test starts over later.')
                       : control('pause', 'pause', 'Pause', 'Everyone finishes what they are at, which can take a while. Nothing new starts.')}

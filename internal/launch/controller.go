@@ -55,9 +55,12 @@ func (c *Controller) Launch(ctx context.Context, target store.LaunchTarget) (sto
 	}
 	switch spec.Kind {
 	case "open":
-		file := filepath.Join(target.Folder, filepath.FromSlash(spec.Path))
+		file, system := target.File()
 		if _, err := os.Stat(file); err != nil {
 			return store.LaunchResult{}, fmt.Errorf("launch file is missing: %w", err)
+		}
+		if system != "" {
+			return store.LaunchResult{}, c.open(ctx, filepath.Dir(file))
 		}
 		if platform.ProgramFor(file) == "linux" { // the opener there starts no program
 			return store.LaunchResult{}, show(filepath.Dir(file), file)

@@ -35,11 +35,11 @@ func TestMultiFolderLaunchResolvesExactDeliveredMember(t *testing.T) {
 	}
 	// A finished file opens there also after a milestone that left the folder alone.
 	input.Commit, input.Check.TreeID, input.Folders = "next", "next", nil
-	input.Launch.Path = "Finished/2026-01-02 The app/App.app"
+	input.Launch.Path = "Finished/2026-01-02 The app/App.html"
 	if _, err = s.SaveDelivery(ctx, input); err != nil {
 		t.Fatal(err)
 	}
-	if target, err = s.ProjectLaunchTarget(ctx, project.ID); err != nil || target.Folder != extra || target.Preview().Label != "Open App.app" {
+	if target, err = s.ProjectLaunchTarget(ctx, project.ID); err != nil || target.Folder != extra || target.Preview().Label != "Open App.html" {
 		t.Fatalf("wrong target for a finished file: %+v %v", target, err)
 	}
 	if _, err = s.db.ExecContext(ctx, "DELETE FROM project_folders WHERE id=?", app.ID); err != nil {

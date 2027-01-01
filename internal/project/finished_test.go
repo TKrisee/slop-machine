@@ -84,7 +84,8 @@ func TestAMilestoneThatOnlyPacksIsDelivered(t *testing.T) {
 }
 
 // What the button on the delivery opens can be a file the customer got, also
-// from an earlier milestone, when it is there and made for this computer.
+// from an earlier milestone, when it is there. For a program of another system
+// it opens the folder.
 func TestALaunchCanOpenAFinishedFile(t *testing.T) {
 	t.Parallel()
 	_, s, _ := checkedDelivery(t)
@@ -92,7 +93,7 @@ func TestALaunchCanOpenAFinishedFile(t *testing.T) {
 	gittest.Write(t, s.Repository.Folder, "Finished/2026-01-02 Game/Tower.txt", "MZ is how it begins")
 	gittest.Write(t, s.Repository.Folder, "Finished/2026-01-02 Game/Other", others+" program")
 	gittest.Write(t, s.Repository.Folder, "page.html", "of a folder that the milestone doesn't change")
-	for name, ok := range map[string]bool{"page.html": true, "Finished/2026-01-02 Game/Tower.txt": true, "Finished/2026-01-02 Game/Other": false, "Finished/2026-01-02 Game/Gone.txt": false, "Finished/2026-01-02 Game": false, "result.txt": false} {
+	for name, ok := range map[string]bool{"page.html": true, "Finished/2026-01-02 Game/Tower.txt": true, "Finished/2026-01-02 Game/Other": true, "Finished/2026-01-02 Game/Gone.txt": false, "Finished/2026-01-02 Game": false, "result.txt": false} {
 		err := s.validateLaunch(&deliveryIntent{}, &review{Verdict: "accept", Launch: &store.LaunchSpec{Kind: "open", Path: name}})
 		if (err == nil) != ok {
 			t.Errorf("%s can open: %v, want %v", name, err, ok)

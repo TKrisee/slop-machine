@@ -670,7 +670,7 @@ A computer that belongs to another one shows only `ThisComputer`, **App & storag
 
 ### Other packages
 
-- `internal/launch` runs **Open project** and **Run project**. A file opens with the system's own opener. A Linux program starts by itself, since that opener starts none.
+- `internal/launch` runs **Open project** and **Run project**. A file opens with the system's own opener. A Linux program starts by itself, since that opener starts none. For a program of another system its folder opens.
 - `internal/transfer` moves a part's files between the main computer and one that helps it. The main computer keeps repositories of its own for each attempt at a part, apart from the operator's, and serves only those: `out` has the commits the other computer may read, without their history, and `in` takes its work on one ref. Git itself would hand out anything it finds by its hash, so the server reads what a request asks for first. `Attempt.Take` brings the work into the operator's repositories after `workspace.Adopt` has checked it as `Commit` checks a copy here. Large files and those for the customer go by their hash, so a broken transfer goes on with the file it was at. So do the finished files of the parts before: `Attempt.Offer` lists them, and `Client.Receive` gets those that aren't in the part's folder yet, nor in one of the project's others there. A file that the other computer can't have, such as a link on Windows, is left out with a line in the log.
 - `internal/update` reads the public release list, and puts a new version in the app's place when the operator asks for it: see [Updates](#updates).
 - `internal/platform` covers start on login, keep awake, free disk space (`AdmitWork`), file locks and process groups, for each OS.

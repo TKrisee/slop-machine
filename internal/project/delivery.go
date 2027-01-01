@@ -448,7 +448,7 @@ func (e *Engine) reviewDelivery(ctx context.Context, s *projectState) error {
 
 // validateLaunch checks the Lead's launch against the candidate of the folder
 // it names, or against what the customer has in their Finished folder: its
-// shape, and that the file to open is there and opens on this computer.
+// shape, and that the file to open is there.
 func (s *projectState) validateLaunch(intent *deliveryIntent, review *review) error {
 	if review == nil || review.Launch == nil {
 		return nil
@@ -475,12 +475,8 @@ func (s *projectState) validateLaunch(intent *deliveryIntent, review *review) er
 	if err != nil {
 		return errors.New("launch.open must name a file in the checked candidate, or one of the customer's finished files with its whole path from " + workspace.FinishedFolder + "/ on")
 	}
-	system := platform.ProgramFor(file)
-	if info.IsDir() && system == "" {
+	if info.IsDir() && platform.ProgramFor(file) == "" {
 		return errors.New("launch.open names a folder; name the file in it that the customer starts or opens")
-	}
-	if system != "" && system != runtime.GOOS {
-		return fmt.Errorf("launch.open names a program for %s, which can't start on this computer (%s)", system, runtime.GOOS)
 	}
 	return nil
 }

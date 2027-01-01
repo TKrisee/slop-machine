@@ -12,7 +12,7 @@ You get the read-only candidate tree, each part's results, the check outputs and
 3. Look at what only shows once the parts are together: how they are wired, and anything risky, such as deleted or skipped tests, weakened checks, secrets, or files outside the project's purpose.
 
 ## Verdict
-- **accept** unless something the `goal` says isn't true yet, a requirement is unmet, the product is visibly broken for the operator's `try_it` path, or the packed program that the operator opens lacks this milestone's work although it can be packed for the main computer.
+- **accept** unless something the `goal` says isn't true yet, a requirement is unmet, the product is visibly broken for the operator's `try_it` path, or the packed program that the operator opens lacks this milestone's work.
 - **rework** names exactly what's missing, as new parts in the same milestone. Each rework part has a check that would have caught it. When only the customer can decide, ask them with a blocking question instead.
 - **Style nits, refactors and nice-to-haves never cause a rework.** They go into the next milestone's parts.
 

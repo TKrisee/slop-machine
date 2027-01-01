@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"strings"
@@ -60,6 +61,10 @@ func TestExplicitlySkippedCheckPreviewRequiresManualLaunch(t *testing.T) {
 	controller.targets, controller.err = nil, fmt.Errorf("launch file is missing: %w", fs.ErrNotExist)
 	if said := apiCall(t, handler, cookie, "POST", "/api/launch", command, 409).Body.String(); !strings.Contains(said, "Tower.app isn't in your project folder any more") {
 		t.Fatalf("a finished file that is gone: %s", said)
+	}
+	controller.targets, controller.err = nil, errors.New("no screen")
+	if said := apiCall(t, handler, cookie, "POST", "/api/launch", command, 409).Body.String(); !strings.Contains(said, "2026-01-02 Game") {
+		t.Fatalf("where it is, when it can't be opened: %s", said)
 	}
 	input.Commit, input.Milestone, input.MergedCheckSkipped, input.Launch = "newer", 2, false, nil
 	if _, err := st.SaveDelivery(ctx, input); err != nil {

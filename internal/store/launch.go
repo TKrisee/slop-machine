@@ -7,9 +7,13 @@ import (
 	"io/fs"
 	"net/url"
 	"path"
+	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/TKrisee/slop-machine/internal/platform"
 )
 
 // FinishedFolder in a project folder has what the project gives out as files,
@@ -32,6 +36,7 @@ type LaunchPreview struct {
 	Running            bool   `json:"running,omitempty"`
 	MergedCheckSkipped bool   `json:"mergedCheckSkipped,omitempty"`
 	URL                string `json:"url,omitempty"`
+	System             string `json:"system,omitempty"` // of a program that this computer can't start: its folder opens
 }
 type LaunchTarget struct {
 	ProjectID, Folder  string
@@ -82,6 +87,16 @@ func ValidateLaunch(spec LaunchSpec) error {
 	return nil
 }
 
+// File is the file that kind open opens, and the system it is a program for
+// when this computer can't start it.
+func (t LaunchTarget) File() (file, system string) {
+	file = filepath.Join(t.Folder, filepath.FromSlash(t.Spec.Path))
+	if system = platform.ProgramFor(file); system == runtime.GOOS {
+		system = ""
+	}
+	return file, system
+}
+
 // Preview is the header button for the newest delivery's launch.
 func (t LaunchTarget) Preview() *LaunchPreview {
 	if t.Spec.Kind == "open" {
@@ -89,7 +104,11 @@ func (t LaunchTarget) Preview() *LaunchPreview {
 		if strings.HasPrefix(t.Spec.Path, FinishedFolder+"/") {
 			label = "Open " + path.Base(t.Spec.Path)
 		}
-		return &LaunchPreview{Kind: "open", Label: label, MergedCheckSkipped: t.MergedCheckSkipped}
+		_, system := t.File()
+		if system != "" {
+			label = "Open the folder"
+		}
+		return &LaunchPreview{Kind: "open", Label: label, System: system, MergedCheckSkipped: t.MergedCheckSkipped}
 	}
 	kind := "run"
 	if t.Spec.URL == "" {

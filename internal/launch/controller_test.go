@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -49,9 +50,33 @@ func TestOpenLaunchOpensTheNamedFile(t *testing.T) {
 	}
 }
 
+// A program that this computer can't start is shown in its folder, and the
+// button says so.
+func TestOpenLaunchShowsAProgramForAnotherSystem(t *testing.T) {
+	system, start := "windows", "MZ\x90\x00"
+	if runtime.GOOS == system {
+		system, start = "linux", "\x7fELF"
+	}
+	target := launchFolder(t, map[string]string{"Finished/Tower/Tower.exe": start})
+	target.Spec = &store.LaunchSpec{Kind: "open", Path: "Finished/Tower/Tower.exe"}
+	c := New()
+	defer c.Close()
+	opened := ""
+	c.open = func(_ context.Context, file string) error { opened = file; return nil }
+	if _, err := c.Launch(t.Context(), target); err != nil || opened != filepath.Join(target.Folder, "Finished", "Tower") {
+		t.Errorf("its folder isn't open: %v, %q", err, opened)
+	}
+	if got := target.Preview(); got.System != system || got.Label != "Open the folder" {
+		t.Errorf("the button says %+v", got)
+	}
+}
+
 // The opener on Linux starts no program, so the app does it. This one only
 // looks like a program, so it can't start anywhere.
 func TestOpenLaunchStartsALinuxProgramItself(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("another system shows it in its folder")
+	}
 	target := launchFolder(t, map[string]string{"Finished/Tower/tower": "\x7fELF"})
 	target.Spec = &store.LaunchSpec{Kind: "open", Path: "Finished/Tower/tower"}
 	c := New()

@@ -15,6 +15,8 @@ export interface Project {
   launch?: { kind: 'open' | 'run'; label: string; running?: boolean; url?: string;
     /** The exact start command, only for `run`. Shown before the operator presses the button. */
     command?: string;
+    /** The system of a program that the main computer can't start. Its folder opens instead. */
+    system?: string;
     /** The lead chose no merged-code check for this multi-part delivery; every part passed its own check. */
     mergedCheckSkipped?: boolean };
   /** How many finished tasks and changes others made online the project's own folder doesn't have yet. */

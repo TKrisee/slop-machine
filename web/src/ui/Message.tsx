@@ -9,6 +9,7 @@ import { Markdown, isBlock } from './Markdown';
 import { changedFiles, chosen, grantCard, startLines } from './cards';
 import { SetupSteps } from './SetupSteps';
 import { withDay } from './when';
+import { systemName } from './computer-words';
 
 const avClass = (k: M['author']['kind']) => k === 'operator' ? 'op' : k === 'lead' ? 'lead' : k === 'intake' ? 'in' : k === 'worker' ? 'w' : 'sysav';
 const avText = (m: M, me: string) => m.author.kind === 'operator' ? me : m.author.kind === 'intake' ? 'IN' : m.author.kind === 'worker' ? 'W' + m.author.name.replace(/\D/g, '') : m.author.kind === 'app' ? 'A' : m.author.name[0];
@@ -126,7 +127,7 @@ function CardView({ c, engine, onChannel, onAnswer, onChooseFolder, onOpenPart, 
         {c.folders && c.folders.length > 0 && <ul class="delivery-folders">{c.folders.map(f => <li key={f.name}>
           <span class="pill ok">delivered</span> <b>{f.name}</b><code>{f.commit.slice(0, 7)}</code></li>)}</ul>}
         {c.tryIt.length > 0 && <div class="delivery-steps"><div class="lbl">What to try</div><ul>{c.tryIt.map(step => <li key={step}>{fmt(step, onChannel)}</li>)}</ul></div>}
-        {onLaunch && <div class="answer-row"><button type="button" class="btn pri" onClick={onLaunch}><Icon name="play" size={14} /> Open the app</button>{launch?.command && <span class="runs">Runs: <code>{launch.command}</code></span>}</div>}
+        {onLaunch && <div class="answer-row"><button type="button" class="btn pri" onClick={onLaunch}><Icon name={launch?.system ? 'open' : 'play'} size={14} /> {launch?.system ? 'Open the folder' : 'Open the app'}</button>{launch?.system && <span class="runs">Made for {systemName(launch.system)}, so it can’t start on the main computer.</span>}{launch?.command && <span class="runs">Runs: <code>{launch.command}</code></span>}</div>}
         {notOnline && <p><b>Not in the main branch online yet.</b> {fmt(notOnline, onChannel)}</p>}
         {c.mergedCheckSkipped && <p class="muted">Each part passed its own check. There was no separate check of everything together.</p>}
         <details class="card-details"><summary>Details</summary>
