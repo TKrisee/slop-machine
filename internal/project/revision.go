@@ -67,7 +67,7 @@ func (e *Engine) applyLead(ctx context.Context, s *projectState, out leadTurn, s
 	if err != nil || !revise {
 		return err
 	}
-	return errors.Join(e.closeQuestions(ctx, s, closes), e.projectPlan(ctx, s))
+	return errors.Join(e.closeQuestions(ctx, s, closes), e.projectPlan(ctx, s), e.showRest(ctx, s))
 }
 
 // revise makes next the plan. It returns what has no use after that: the

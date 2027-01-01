@@ -188,8 +188,8 @@ func (t *leadTurn) pauses(heard []store.Message) bool {
 	return (t.Pause == "pause" || t.Pause == "pause-now") && operatorMessage(heard).ID != ""
 }
 
-// partWait is a stopped part that goes on with another part or with the answer
-// to an open question. On is that one's ID; the Lead gives a question's number.
+// partWait is a stopped part that goes on with another part, the answer to an open
+// question or another project's word. On is its ID, for what the Lead calls it (Awaited).
 type partWait struct {
 	Part string `json:"part"`
 	On   string `json:"on"`
@@ -202,7 +202,7 @@ type blocker struct {
 	What     string `json:"what,omitempty"`
 	Program  string `json:"program,omitempty"`   // that the app can install
 	Server   string `json:"server,omitempty"`    // a connection of the customer's that the worker doesn't have
-	WaitsFor string `json:"waits_for,omitempty"` // another worker's name
+	WaitsFor string `json:"waits_for,omitempty"` // what the worker calls it (Awaited)
 	TurnHere bool   `json:"turn_here,omitempty"` // it waits for what others use on this computer
 	store.NewServer
 }

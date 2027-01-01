@@ -111,7 +111,7 @@ func (e *Engine) copyOf(ctx context.Context, id string) (*projectState, error) {
 func (e *Engine) restStatus(ctx context.Context, s *projectState) error {
 	switch {
 	case e.hasOpenQuestion(ctx, s):
-		return nil
+		return e.showRest(ctx, s)
 	case s.Control != "":
 		return e.progress(ctx, s, "paused", restsAs[s.Control])
 	case s.Done && s.Starting:
@@ -122,9 +122,9 @@ func (e *Engine) restStatus(ctx context.Context, s *projectState) error {
 	return nil
 }
 
-// showRest shows it when all that is left waits for the customer's answer.
+// showRest shows it when all that is left waits for the customer or other projects.
 func (e *Engine) showRest(ctx context.Context, s *projectState) error {
-	if s.onHold() || !e.hasOpenQuestion(ctx, s) {
+	if s.Control != "" || s.Wait != nil && !s.Wait.asks() || !e.hasOpenQuestion(ctx, s) {
 		return nil
 	}
 	return e.showQuestion(ctx, s)
@@ -243,7 +243,7 @@ func (e *Engine) readChat(ctx context.Context, s *projectState, at *seat) (chang
 		prompt += "\nThe finished milestone is being checked and delivered. If a message changes it, return a corrected plan for this milestone. To hold the delivery for the customer, ask a blocking question."
 	}
 	if len(s.stopped(at.heard)) != 0 {
-		prompt += "\nThe work on a part stopped, and it waits until you say how it goes on; the rest runs on. Look at why, then do one of these: write its worker what it needs to go on, in a reply to it, which starts it again at once; return a revised plan; when what it lacks comes from another part, or with the answer to someone else's open question, put it in waiting and don't write to its worker; or, when only the customer can decide, ask one blocking question that names the part in parts. When all it waits for is the answer to its worker's own open question, do nothing: it goes on with that answer by itself."
+		prompt += "\nThe work on a part stopped, and it waits until you say how it goes on; the rest runs on. Look at why, then do one of these: write its worker what it needs to go on, in a reply to it, which starts it again at once; return a revised plan; when what it lacks comes from another part or a connected project, or with the answer to someone else's open question, put it in waiting and don't write to its worker; or, when only the customer can decide, ask one blocking question that names the part in parts. When all it waits for is the answer to its worker's own open question, do nothing: it goes on with that answer by itself."
 	}
 	switch {
 	case s.Starting:

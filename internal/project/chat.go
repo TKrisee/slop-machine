@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -360,9 +359,8 @@ func (e *Engine) validateReplies(ctx context.Context, s *projectState, out *lead
 		}
 	}
 	for i, wait := range out.Waiting {
-		number, _ := strconv.ParseInt(strings.TrimPrefix(wait.On, "#"), 10, 64)
-		if card, err := e.cfg.Store.Numbered(ctx, s.ProjectID, number); err == nil && card.Card.Answerable() {
-			out.Waiting[i].On = card.ID
+		if on, err := e.cfg.Store.Awaited(ctx, s.ProjectID, s.Plan.Milestone.Number, wait.On); err == nil && on != "" {
+			out.Waiting[i].On = on
 		}
 	}
 	return nil

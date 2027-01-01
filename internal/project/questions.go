@@ -85,8 +85,8 @@ func (e *Engine) heldParts(ctx context.Context, s *projectState) (held map[strin
 		case held[id] != "" || !s.canWait(waits, id, cards):
 		case s.rests(waits, id):
 			held[id] = "waits for the next milestone"
-		case s.Plan.part(on).ID != "" || strings.HasPrefix(on, s.nextFinished()):
-			held[id] = "waits for another task"
+		case s.Plan.part(on).ID != "" || strings.HasPrefix(on, s.nextFinished()) || strings.HasPrefix(on, leadID("")):
+			held[id] = "waits for other work"
 		default:
 			held[id] = "waits for your answer"
 		}
@@ -127,12 +127,12 @@ func (s *projectState) rests(waits map[string]string, id string) bool {
 }
 
 // canWait reports whether what a part waits for can still come: the answer to
-// an open question, the begin of its milestone, nextFinished, or an unfinished
+// an open question, a connected project, its milestone, nextFinished, or an unfinished
 // part that doesn't itself need this one. The milestone waits for no part of the next one,
 // and nobody for one that is ready. A message to its worker ends the wait too.
 func (s *projectState) canWait(waits map[string]string, id string, open []store.Message) bool {
 	on, early := waits[id], s.Plan.part(id).Milestone
-	if slices.ContainsFunc(open, func(card store.Message) bool { return card.ID == on }) || s.rests(waits, id) || early != 0 && strings.HasPrefix(on, s.nextFinished()) {
+	if slices.ContainsFunc(open, func(card store.Message) bool { return card.ID == on }) || strings.HasPrefix(on, leadID("")) || s.rests(waits, id) || early != 0 && strings.HasPrefix(on, s.nextFinished()) {
 		return true
 	}
 	if _, done := s.Completed[on]; done || s.Plan.part(on).ID == "" || early == 0 && s.Plan.part(on).Milestone != 0 || s.rests(waits, on) {
@@ -178,13 +178,17 @@ func (e *Engine) saveQuestions(ctx context.Context, s *projectState, questions [
 	return e.showRest(ctx, s)
 }
 
-// showQuestion shows that the project waits for the customer's answer, or for
-// their Start.
+// showQuestion shows that the project waits for the customer's answer, for their
+// Start, or when they have nothing to answer, for other projects.
 func (e *Engine) showQuestion(ctx context.Context, s *projectState) error {
 	cards, err := e.cfg.Store.OpenQuestions(ctx, s.ChannelID)
 	text := "Waiting for your answer"
 	if slices.ContainsFunc(cards, func(card store.Message) bool { return card.Card.Start != nil }) {
 		text = "Ready to start"
+	}
+	if !s.Wait.asks() && !slices.ContainsFunc(cards, func(card store.Message) bool { return card.Card.Blocking }) {
+		others, othersErr := e.cfg.Store.AwaitProjects(ctx, s.ProjectID, s.ChannelID, s.Plan.Milestone.Number)
+		text, err = cmp.Or(others, text), errors.Join(err, othersErr)
 	}
 	return errors.Join(err, e.progress(ctx, s, "waiting", text))
 }

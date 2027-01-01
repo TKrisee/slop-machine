@@ -68,6 +68,7 @@ type chatFixture struct {
 	seed    string                 // a folder that Git ignores and every worker begins with, also who resolves a conflict
 	stopped map[string]bool        // workers whose turn was cancelled
 	needs   string                 // the access that a worker that waits asks for, or ""
+	awaits  string                 // whom a worker that waits names
 	finish  map[string]chan string // ends a part's worker turn with a message; one with a question mark says that it waits for the answer
 	answer  func(prompt string) leadTurn
 	uses    func(ctx context.Context, id string, opts runner.SessionOptions) // what a part's worker does first, or nil
@@ -146,7 +147,7 @@ func (f *chatFixture) agents() *testRouter {
 					select {
 					case message := <-finish:
 						if strings.HasSuffix(message, "?") {
-							return triedTurn(workerReport{Status: "blocked", Summary: message, Message: &message, Blocker: blocker{Access: f.needs}})
+							return triedTurn(workerReport{Status: "blocked", Summary: message, Message: &message, Blocker: blocker{Access: f.needs, WaitsFor: f.awaits}})
 						}
 						if err := callRunCheck(ctx, opts); err != nil {
 							return nil, err

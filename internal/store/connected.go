@@ -2,9 +2,11 @@ package store
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -32,8 +34,10 @@ func (q *QuestionCard) connects() bool {
 	return q.Permission != nil && q.Permission.Kind == connectProject
 }
 
-// Asks reports a question or a request of another project's Lead.
-func (m Message) Asks() bool { return m.Author.Kind == "lead" && m.CopyOf != "" && m.ReplyTo == nil }
+// Asks reports a question or a request of another project's Lead to the one here.
+func (m Message) Asks() bool {
+	return m.Author.Kind == "lead" && m.CopyOf != "" && m.ReplyTo == nil && strings.HasPrefix(m.TargetMemberID, "lead:")
+}
 
 func (s Settings) connected(a, b string) bool {
 	return slices.Contains(s.ConnectedProjects, [2]string{a, b}) || slices.Contains(s.ConnectedProjects, [2]string{b, a})
@@ -139,7 +143,7 @@ func toOtherLead(ctx context.Context, tx *sql.Tx, message, about Message, to Mem
 	case to.State != "offline":
 		var sent int
 		if err := tx.QueryRowContext(ctx, `
-SELECT count(*) FROM messages m JOIN channels c ON c.id=m.channel_id WHERE c.project_id=? AND m.author_id=? AND m.reply_to IS NULL
+SELECT count(DISTINCT `+sentOfM+`) FROM messages m JOIN channels c ON c.id=m.channel_id WHERE c.project_id=? AND m.author_id=? AND m.reply_to IS NULL
 AND m.created_at>max(?,(SELECT coalesce(max(created_at),'') FROM messages WHERE channel_id=? AND author_kind='operator'))`,
 			to.ProjectID, message.Author.ID, time.Now().UTC().Add(-time.Hour).Format(time.RFC3339Nano), message.ChannelID).Scan(&sent); err != nil {
 			return "", err
@@ -203,7 +207,8 @@ func asked(ctx context.Context, q querier, message Message) (Message, error) {
 }
 
 // copyToOther puts a message in the chat of the project whose Lead it is for, with its
-// files (sentOfM), and about what it answers there.
+// files (sentOfM), and about what it answers there. The workers there whose parts wait for
+// that Lead get it too, which ends the wait.
 func copyToOther(ctx context.Context, tx *sql.Tx, message, about Message) error {
 	from, _, err := lookupProjectChannel(ctx, tx, projectOf(message.Author.ID))
 	_, there, thereErr := lookupProjectChannel(ctx, tx, projectOf(message.TargetMemberID))
@@ -219,9 +224,62 @@ func copyToOther(ctx context.Context, tx *sql.Tx, message, about Message) error 
 		}
 		row.ReplyTo = replyTo(own)
 	}
-	row, err = insertMessage(ctx, tx, row)
-	row.Attachments = message.Attachments
-	return errors.Join(err, writeEvent(ctx, tx, row.Seq, row))
+	waiting, err := readRecords[Part](ctx, tx, `SELECT data FROM project_parts WHERE project_id=? AND json_extract(CAST(data AS TEXT),'$.status')='queued'
+AND json_extract(CAST(data AS TEXT),'$.waitsFor')=? ORDER BY rowid`, projectOf(message.TargetMemberID), message.Author.ID)
+	to := []string{message.TargetMemberID}
+	for _, part := range waiting {
+		to = append(to, "worker:"+part.ID)
+	}
+	for _, row.TargetMemberID = range to {
+		sent, sendErr := insertMessage(ctx, tx, row)
+		sent.Attachments = message.Attachments
+		err = errors.Join(err, sendErr, writeEvent(ctx, tx, sent.Seq, sent))
+	}
+	return err
+}
+
+// goesOn is what the operator can do about a project that stands still, by its status.
+var goesOn = map[string]string{
+	"paused":  "is paused, so open it and press Resume there first.",
+	"blocked": "is paused, so open it and press Resume there first.",
+	"waiting": "waits too, so open it and see what for.",
+	"done":    "is finished, so tell its lead there what is still needed.",
+}
+
+// AwaitProjects says in a project's chat that all that is left waits for other projects, and
+// how each of them stands, once since the operator last wrote there. It returns the status
+// line for that, or "" when no part waits for another project, or one for the operator's answer.
+func (s *Store) AwaitProjects(ctx context.Context, projectID, channelID string, milestone int) (string, error) {
+	waits, err := s.PartWaits(ctx, projectID, milestone)
+	all := slices.Compact(slices.Sorted(maps.Values(waits)))
+	if slices.ContainsFunc(all, func(on string) bool { return strings.HasPrefix(on, "message-") }) {
+		return "", err
+	}
+	var names []string
+	for _, on := range all {
+		if !strings.HasPrefix(on, "lead:") {
+			continue
+		}
+		var name, status string
+		if err := s.db.QueryRowContext(ctx, "SELECT name,status FROM projects WHERE id=?", projectOf(on)).Scan(&name, &status); err != nil {
+			return "", err
+		}
+		names = append(names, "“"+name+"”")
+		note := "awaits:" + on + ":" + status + ":"
+		said, saidErr := s.AppNotesSince(ctx, channelID, note, "")
+		if err = errors.Join(err, saidErr); err != nil || said != 0 {
+			continue
+		}
+		text := "A task here needs something from “" + name + "” first, and goes on by itself when the lead there writes."
+		if how := goesOn[status]; how != "" {
+			text += " “" + name + "” " + how
+		}
+		_, err = s.SendAppMessage(ctx, AppMessageInput{ChannelID: channelID, ClientID: note + rand.Text(), Text: text})
+	}
+	if len(names) == 0 {
+		return "", err
+	}
+	return "Waiting for " + strings.Join(names, " and "), err
 }
 
 // tellAsker tells another project's Lead what the operator said to its request.

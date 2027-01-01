@@ -88,7 +88,7 @@
             },
             "waits_for": {
               "type": ["string", "null"],
-              "description": "The one worker whose word or work you wait for, by name, such as \"Worker 7\". You go on when they write to you or are finished. Otherwise null."
+              "description": "The one worker whose word or work you wait for, by name, such as \"Worker 7\", or the Lead of another project that has promised what you need, such as \"Lead of Sign maker\". You go on when they write to you or are finished, or when that Lead writes here. Otherwise null."
             },
             "turn_here": {
               "type": "boolean",

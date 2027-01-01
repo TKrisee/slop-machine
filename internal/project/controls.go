@@ -146,7 +146,9 @@ func (e *Engine) handleControl(ctx context.Context, s *projectState, message sto
 		e.releaseLead(s.ProjectID)
 		return errors.Join(e.progress(ctx, s, "paused", restsAs[s.Control]), e.post(ctx, s, halted))
 	case e.hasOpenQuestion(ctx, s):
-		return errors.Join(e.showQuestion(ctx, s), e.post(ctx, s, "Project resumed. The open question still waits for your answer."))
+		err := e.showQuestion(ctx, s)
+		why, whyErr := e.cfg.Store.ProjectStatus(ctx, s.ProjectID)
+		return errors.Join(err, whyErr, e.post(ctx, s, "Project resumed. "+why+"."))
 	case s.Done && s.Starting:
 		return errors.Join(e.restStatus(ctx, s), e.post(ctx, s, "The project is ready. Write here when you want something."))
 	case s.Done:

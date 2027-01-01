@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -99,7 +100,7 @@ ON CONFLICT(project_id) DO UPDATE SET milestone=excluded.milestone,revision=excl
 			if old, ok := previous[part.ID]; ok && keep[part.ID] {
 				part.Status, part.Worker, part.Provider, part.Model, part.Effort = old.Status, old.Worker, old.Provider, old.Model, old.Effort
 				part.Note, part.Worktree, part.WaitsFor = old.Note, old.Worktree, old.WaitsFor
-				if plan.Milestone > currentMilestone && old.WaitsFor != "" && !strings.HasPrefix(old.WaitsFor, "message-") { // it begins, and only a question still holds it
+				if plan.Milestone > currentMilestone && old.WaitsFor != "" && !strings.HasPrefix(old.WaitsFor, "message-") && !strings.HasPrefix(old.WaitsFor, "lead:") { // it begins, and only a question or another project still holds it
 					part.Note, part.WaitsFor = "", ""
 				}
 				worker, err := projectMember(ctx, tx, projectID, "worker:"+part.ID)
@@ -267,16 +268,32 @@ func (s *Store) UpdatePart(ctx context.Context, update Part) error {
 }
 
 // PartWaits is what the parts of a milestone and those after it wait for, by the
-// part's ID.
+// part's ID. Nobody waits for a project that isn't connected any more.
 func (s *Store) PartWaits(ctx context.Context, projectID string, milestone int) (map[string]string, error) {
-	return queryMap[string](ctx, s.db, `SELECT id,json_extract(CAST(data AS TEXT),'$.waitsFor') AS waits FROM project_parts
-WHERE project_id=? AND milestone>=? AND waits IS NOT NULL`, projectID, milestone)
+	waits, err := queryMap[string](ctx, s.db, `SELECT id,json_extract(CAST(data AS TEXT),'$.waitsFor') AS waits FROM project_parts
+WHERE project_id=? AND milestone>=? AND waits IS NOT NULL AND json_extract(CAST(data AS TEXT),'$.status')<>'cancelled'`, projectID, milestone)
+	settings, settingsErr := readSettings(ctx, s.db)
+	maps.DeleteFunc(waits, func(_, on string) bool {
+		return strings.HasPrefix(on, "lead:") && !settings.connected(projectID, projectOf(on))
+	})
+	return waits, errors.Join(err, settingsErr)
 }
 
-// PartOfWorker is the ID that a milestone's plan has for the part of a worker,
-// by the worker's name; "" when no part has it. The plan can have parts of the
-// next milestone.
-func (s *Store) PartOfWorker(ctx context.Context, projectID string, milestone int, name string) (string, error) {
+// Awaited is the ID of what a part can wait for, by what an agent calls it: the number
+// of an open question, the Lead of a connected project, or the worker of another part,
+// for the ID that the milestone's plan has for that part. It is "" when there is none.
+// The plan can have parts of the next milestone.
+func (s *Store) Awaited(ctx context.Context, projectID string, milestone int, name string) (string, error) {
+	if number, err := strconv.ParseInt(strings.TrimPrefix(name, "#"), 10, 64); err == nil {
+		if card, err := s.Numbered(ctx, projectID, number); err == nil && card.Card.Answerable() {
+			return card.ID, nil
+		}
+	}
+	if strings.HasPrefix(strings.ToLower(name), strings.ToLower(leadOf)) {
+		if lead, err := otherLead(ctx, s.db, projectID, name); err == nil && lead.State != "offline" {
+			return lead.ID, nil
+		}
+	}
 	parts, err := readRecords[Part](ctx, s.db, `SELECT data FROM project_parts
 WHERE project_id=? AND milestone>=? AND json_extract(CAST(data AS TEXT),'$.status')<>'cancelled'
  AND json_extract(CAST(data AS TEXT),'$.worker')=? COLLATE NOCASE`, projectID, milestone, name)

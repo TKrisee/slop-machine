@@ -50,9 +50,9 @@ func heardNote(heard []store.Message, kind string) bool {
 // of the milestone runs. The third failure in a row, with no part finished in
 // between, pauses the project: a large milestone may have more of them, but not
 // one where nothing works. Several before the Lead has looked count as one.
-// So does the third stop of one part without a word from the customer: the Lead
+// So does the third stop of one part without a word from outside: the Lead
 // and its worker can't solve it alone. One that only waits rests then, as long as
-// another part goes on. For another worker it does so at once, without the Lead.
+// another part goes on. For another worker or project it does so at once, without the Lead.
 // One that waits for its turn on its computer may go on on another one instead.
 // One of the next milestone that is ready waits for that. When it stops, it goes to
 // the Lead like the others, but it pauses nothing: it rests instead, and so it does
@@ -82,7 +82,7 @@ func (e *Engine) partStopped(ctx context.Context, s *projectState, r partResult)
 		}
 	}
 	waits, waitsErr := e.waits(ctx, s)
-	on, onErr := e.cfg.Store.PartOfWorker(ctx, s.ProjectID, s.Plan.Milestone.Number, r.awaits)
+	on, onErr := e.cfg.Store.Awaited(ctx, s.ProjectID, s.Plan.Milestone.Number, r.awaits)
 	if waits[r.part.ID] = on; errors.Is(r.err, errBlocked) && s.canWait(waits, r.part.ID, nil) {
 		return errors.Join(waitsErr, onErr, e.rest(ctx, s, r.part.ID, on))
 	}
@@ -92,7 +92,7 @@ func (e *Engine) partStopped(ctx context.Context, s *projectState, r partResult)
 		return err
 	}
 	note := fmt.Sprintf("%s%s:%d:", stoppedNote, r.part.ID, s.Plan.Milestone.Number) // another milestone may have the same ID
-	if before, err := e.cfg.Store.AppNotesSince(ctx, s.ChannelID, note); err != nil || before >= 2 {
+	if before, err := e.cfg.Store.AppNotesSince(ctx, s.ChannelID, note, workerID(s.partID(r.part))); err != nil || before >= 2 {
 		if early {
 			return errors.Join(err, e.restEarly(ctx, s, r))
 		}
@@ -151,7 +151,7 @@ func (e *Engine) settled(ctx context.Context, s *projectState, out leadTurn, hea
 		worker, memberErr := e.cfg.Store.Member(ctx, s.ProjectID, workerID(s.partID(s.Plan.part(id))))
 		if waits[id] != "" {
 			if !s.canWait(waits, id, open) && e.came(ctx, s, id, waits[id]) == "" {
-				err = errors.Join(err, fmt.Errorf("the part %s can't wait for %q: name an unfinished part of this milestone that doesn't wait for this one or need it, or the number of an open question. When two wait for each other, write to the worker who goes first", id, waits[id]))
+				err = errors.Join(err, fmt.Errorf("the part %s can't wait for %q: name an unfinished part of this milestone that doesn't wait for this one or need it, the number of an open question, or the Lead of a connected project. When two wait for each other, write to the worker who goes first", id, waits[id]))
 			}
 			if writes(worker.Name) {
 				err = errors.Join(err, fmt.Errorf("a reply to %s starts the part %s again: send it, or let the part wait", worker.Name, id))
@@ -185,8 +185,8 @@ func (e *Engine) restEarly(ctx context.Context, s *projectState, r partResult) e
 	return errors.Join(err, e.rest(ctx, s, r.part.ID, fmt.Sprint(s.nextFinished(), unread)))
 }
 
-// rest has a part wait for another one, an answer, nextFinished or its milestone,
-// which its record keeps.
+// rest has a part wait for another one, an answer, another project, nextFinished or its
+// milestone, which its record keeps.
 func (e *Engine) rest(ctx context.Context, s *projectState, part, on string) error {
 	note := "Waits for “" + s.Plan.part(on).Title + "”"
 	switch {
@@ -194,6 +194,9 @@ func (e *Engine) rest(ctx context.Context, s *projectState, part, on string) err
 		note = "It is ready, and comes in when its milestone begins"
 	case strings.HasPrefix(on, s.nextFinished()):
 		note = "It stopped, and tries again when another task is finished or its milestone begins"
+	case strings.HasPrefix(on, leadID("")):
+		names, _ := e.cfg.Store.ProjectNames(ctx)
+		note = "Waits for “" + names[strings.TrimPrefix(on, leadID(""))] + "”"
 	case s.Plan.part(on).ID == "":
 		note = "Waits for your answer"
 	}

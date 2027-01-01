@@ -32,7 +32,7 @@
         "required": ["part", "on"],
         "properties": {
           "part": {"type": "string", "description": "The ID of the part that stopped"},
-          "on": {"type": "string", "description": "The ID of the unfinished part whose work or word it needs, or the number of the open question whose answer it needs, such as 120"}
+          "on": {"type": "string", "description": "The ID of the unfinished part whose work or word it needs, the number of the open question whose answer it needs, such as 120, or the Lead of the connected project that has promised what it needs, such as \"Lead of Sign maker\""}
         }
       }
     },

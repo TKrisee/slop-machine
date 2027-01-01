@@ -291,3 +291,63 @@ func TestALeadCanAskOnlySoOften(t *testing.T) {
 	}
 	leadPosts(t, s, signs, ChatPost{Text: "Now it is done.", On: chatOf(t, s, signsRoom)[0].Seq}) // an answer always arrives
 }
+
+// What a part waits for from another project reaches its worker too, and both projects say
+// that they wait for each other. Without the connection nobody waits.
+func TestAWorkerHearsTheLeadItsPartWaitsFor(t *testing.T) {
+	s, shop, signs, shopRoom, signsRoom := twoProjects(t)
+	connectAll(t, s, [2]string{shop.ID, signs.ID})
+	ctx := t.Context()
+	waits := func(p, on Project) string {
+		part := Part{ID: ProjectPartID(p.ID, 1, "door"), ProjectID: p.ID, Title: "Door", Status: "queued", Milestone: 1}
+		err := s.SaveProjectPlan(ctx, p.ID, ProjectPlan{Revision: 1, Milestone: 1, Parts: []Part{part}})
+		lead, leadErr := s.Awaited(ctx, p.ID, 1, "Lead of "+on.Name)
+		part.WaitsFor = lead
+		if err := errors.Join(err, leadErr, s.UpdatePart(ctx, part)); err != nil || lead != "lead:"+on.ID {
+			t.Fatalf("it waits for %q: %v", lead, err)
+		}
+		return "worker:" + part.ID
+	}
+	says := func(p Project, room Channel, line, text string) {
+		t.Helper()
+		for range 2 { // the second time it has been said
+			if got, err := s.AwaitProjects(ctx, p.ID, room.ID, 1); err != nil || got != line {
+				t.Fatalf("the status is %q, %v", got, err)
+			}
+		}
+		if all := chatOf(t, s, room); !strings.Contains(all[len(all)-1].Text, text) || len(all) > 1 && all[len(all)-2].Text == all[len(all)-1].Text {
+			t.Fatalf("the chat says %+v", all)
+		}
+	}
+	worker := waits(shop, signs)
+	if err := s.SetProjectProgress(ctx, signs.ID, ProjectProgress{Status: "running"}); err != nil {
+		t.Fatal(err)
+	}
+	says(shop, shopRoom, "Waiting for “Sign maker”", "goes on by itself when the lead there writes.")
+	if err := s.SetProjectProgress(ctx, shop.ID, ProjectProgress{Status: "waiting"}); err != nil {
+		t.Fatal(err)
+	}
+	waits(signs, shop)
+	says(signs, signsRoom, "Waiting for “Flower shop”", "“Flower shop” waits too")
+	card := Part{ID: ProjectPartID(signs.ID, 1, "door"), ProjectID: signs.ID, Status: "queued", WaitsFor: "message-card"}
+	if err := s.UpdatePart(ctx, card); err != nil {
+		t.Fatal(err)
+	}
+	says(signs, signsRoom, "", "“Flower shop” waits too") // the operator's answer comes first
+
+	leadPosts(t, s, signs, ChatPost{To: "Lead of Flower shop", Text: "The sign is ready."})
+	here := chatOf(t, s, shopRoom)
+	lead, told := here[len(here)-2], here[len(here)-1]
+	if !lead.Asks() || told.Asks() || !told.Wakes(worker) || told.Text != "The sign is ready." || told.Author.Name != "Lead of Sign maker" {
+		t.Fatalf("it arrived as %+v", here)
+	}
+	if page, err := s.Search(ctx, "ready", shop.ID, 0, 10); err != nil || len(page.Hits) != 1 {
+		t.Fatalf("found: %+v %v", page.Hits, err)
+	}
+	if err := s.DeleteProject(ctx, signs.ID); err != nil {
+		t.Fatal(err)
+	}
+	if left, err := s.PartWaits(ctx, shop.ID, 1); err != nil || len(left) != 0 {
+		t.Fatalf("it waits for a project that is gone: %v %v", left, err)
+	}
+}

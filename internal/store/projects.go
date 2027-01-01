@@ -9,10 +9,12 @@ import (
 )
 
 // AppNotesSince counts the app's messages in a channel whose client ID begins
-// with prefix, since the operator last wrote there.
-func (s *Store) AppNotesSince(ctx context.Context, channelID, prefix string) (n int, err error) {
+// with prefix, since the operator last wrote there, or another project's Lead to this
+// worker, whose part waited for that (copyToOther).
+func (s *Store) AppNotesSince(ctx context.Context, channelID, prefix, worker string) (n int, err error) {
 	err = s.db.QueryRowContext(ctx, `SELECT count(*) FROM messages WHERE channel_id=?1 AND substr(client_id,1,length(?2))=?2
- AND seq>(SELECT coalesce(max(seq),0) FROM messages WHERE channel_id=?1 AND author_kind='operator')`, channelID, prefix).Scan(&n)
+ AND seq>(SELECT coalesce(max(seq),0) FROM messages WHERE channel_id=?1 AND (author_kind='operator'
+ OR author_kind='lead' AND json_extract(CAST(interaction AS TEXT),'$.CopyOf')<>'' AND json_extract(CAST(interaction AS TEXT),'$.TargetMemberID')=?3))`, channelID, prefix, worker).Scan(&n)
 	return n, err
 }
 

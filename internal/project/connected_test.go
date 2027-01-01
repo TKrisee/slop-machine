@@ -122,3 +122,82 @@ func TestTheCustomerReadsWhatWasAskedTooOften(t *testing.T) {
 		t.Fatalf("%+v %v", last, err)
 	}
 }
+
+// A part that waits for another project is no failure, however often it stops: the chat says
+// once what it waits for, and it goes on with the next word of that project's Lead.
+func TestAPartWaitsForAnotherProject(t *testing.T) {
+	t.Parallel()
+	for _, says := range []string{"worker", "lead"} {
+		t.Run(says, func(t *testing.T) {
+			t.Parallel()
+			f := newChatFixture(t)
+			ctx, db := t.Context(), f.cfg.Store
+			signs, _, err := db.CreateProject(ctx, "", store.ProjectInput{Name: "Sign maker", Folder: t.TempDir()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			connect := func(pairs ...[2]string) {
+				if _, err := db.UpdateSettingsWithCatalog(ctx, store.SettingsPatch{ConnectedProjects: &pairs}, nil); err != nil {
+					t.Fatal(err)
+				}
+			}
+			connect([2]string{signs.ID, f.state.ProjectID})
+			if err := errors.Join(db.UpdateMember(ctx, store.Member{ID: leadID(signs.ID), ProjectID: signs.ID, Name: "Lead", Kind: "lead"}),
+				db.SetProjectProgress(ctx, signs.ID, store.ProjectProgress{Status: "paused", StatusText: "Paused"})); err != nil {
+				t.Fatal(err)
+			}
+			turns := 0 // of the Lead about it
+			if says == "worker" {
+				f.awaits = "Lead of Sign maker"
+			} else {
+				turns = 4
+				f.answer = func(string) leadTurn {
+					return leadTurn{Waiting: []partWait{{Part: "p-main", On: "Lead of Sign maker"}}}
+				}
+			}
+			runEngine(t, f.Engine)
+			f.waitFor("both workers", func() bool { return len(f.workers) == 2 })
+			f.finish["p-tests"] <- "Done."
+			waitFor(t, "the other part", func() bool { return f.workersDone("p-tests") })
+			waits := func() bool {
+				status, err := db.ProjectStatus(ctx, f.state.ProjectID)
+				return err == nil && status == "Waiting for “Sign maker”"
+			}
+			for stop := range 4 {
+				f.mu.Lock()
+				delete(f.workers, "p-main")
+				f.mu.Unlock()
+				f.finish["p-main"] <- "I need the sign first?"
+				waitFor(t, "the project to wait", waits)
+				word := "Not yet, number " + strings.Repeat("I", stop+1)
+				if _, _, err := f.say(ctx, store.ChatPost{ProjectID: signs.ID, From: leadID(signs.ID), To: leadID(f.state.ProjectID), Text: word}); err != nil {
+					t.Fatal(err)
+				}
+				f.waitFor("the worker to hear it", func() bool { return strings.Contains(f.workers["p-main"], word) })
+			}
+			messages, err := db.FilterMessages(ctx, f.state.ChannelID, "", false, 0, 50)
+			if err != nil {
+				t.Fatal(err)
+			}
+			said := slices.DeleteFunc(messages, func(m store.Message) bool { return !strings.Contains(m.Text, "needs something from “Sign maker”") })
+			if len(said) != 1 || !strings.Contains(said[0].Text, "press Resume there") {
+				t.Errorf("the chat says %+v", said)
+			}
+			f.mu.Lock()
+			asked := len(slices.DeleteFunc(slices.Clone(f.lead), func(prompt string) bool { return !strings.Contains(prompt, "The work on a part stopped") }))
+			f.mu.Unlock()
+			if asked != turns {
+				t.Errorf("the Lead was asked %d times", asked)
+			}
+			// Nobody waits for a project that isn't connected any more.
+			f.finish["p-main"] <- "I need the sign first?"
+			waitFor(t, "the project to wait", waits)
+			f.mu.Lock()
+			delete(f.workers, "p-main")
+			f.mu.Unlock()
+			connect()
+			f.Wake()
+			f.waitFor("the worker to go on", func() bool { return f.workers["p-main"] != "" })
+		})
+	}
+}
