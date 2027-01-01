@@ -269,21 +269,26 @@ func powershell(script string) error {
 const cluster = 4096
 
 // ShareContent gives out, which is new and empty, the content of in without
-// writing it again. On most disks that fails, and out is as it was. It also does
-// for a small file: Windows takes 2 to 3 ms for each, one after the other, and a
-// warm folder has tens of thousands of them with hardly any of its bytes.
+// writing it again. On most disks that fails, and out is as it was.
 func ShareContent(in, out *os.File) error {
-	const canShare, small = 0x08000000, 128 << 10 // FILE_SUPPORTS_BLOCK_REFCOUNTING
+	const canShare = 0x08000000 // FILE_SUPPORTS_BLOCK_REFCOUNTING
 	info, err := in.Stat()
-	if err != nil || info.Size() < small {
-		return cmp.Or(err, errors.ErrUnsupported)
+	if err != nil {
+		return err
 	}
 	to := windows.Handle(out.Fd())
 	var can uint32
 	if err := windows.GetVolumeInformationByHandle(to, nil, 0, nil, nil, &can, nil, 0); err != nil || can&canShare == 0 {
 		return errors.ErrUnsupported
 	}
-	err = out.Truncate(info.Size())
+	// Unless it is sparse meanwhile, a file gets space of its own for its whole
+	// size first. That is several times slower, and writes most of it after all.
+	if err = sparse(to, true); err == nil {
+		err = out.Truncate(info.Size())
+	}
+	if is, ok := info.Sys().(*syscall.Win32FileAttributeData); ok && is.FileAttributes&windows.FILE_ATTRIBUTE_SPARSE_FILE == 0 {
+		defer func() { _ = sparse(to, false) }() // one with gaps keeps the mark, or they would be filled
+	}
 	const most = 1 << 30 // it takes less than 4 GB at once
 	for at := int64(0); err == nil && at < info.Size(); at += most {
 		piece := struct { // DUPLICATE_EXTENTS_DATA
@@ -298,4 +303,9 @@ func ShareContent(in, out *os.File) error {
 		return errors.Join(err, out.Truncate(0))
 	}
 	return nil
+}
+
+func sparse(file windows.Handle, on bool) error {
+	var n uint32
+	return windows.DeviceIoControl(file, windows.FSCTL_SET_SPARSE, (*byte)(unsafe.Pointer(&on)), 1, nil, 0, &n, nil)
 }

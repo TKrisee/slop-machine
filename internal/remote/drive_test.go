@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -123,7 +124,11 @@ func onADrive(t *testing.T, o *office, warm string, lose func(), copying func(ne
 	if fileIn(t, before.Path, "old.txt") != "began before" {
 		t.Error("the work that began before is somewhere else")
 	}
-	o.work(there, tree, map[string]string{"cache/import.bin": warm})
+	imported := map[string]string{"cache/import.bin": warm}
+	for i := range 400 {
+		imported["cache/"+strconv.Itoa(i)] = warm[:min(len(warm), 120<<10)]
+	}
+	o.work(there, tree, imported)
 	_, next := o.part()
 	copying(next.Path, func() { o.sit(there, next) })
 	if fileIn(t, next.Path, "cache/import.bin") != warm {

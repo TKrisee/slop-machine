@@ -82,6 +82,9 @@ func TestARealDrive(t *testing.T) {
 		shares("a test script in its TMPDIR", func() { // robocopy does the same
 			from, _ := windows.UTF16PtrFromString(next + `\cache\import.bin`)
 			to, _ := windows.UTF16PtrFromString(temp.Path + `\import.bin`)
+			if is, err := windows.GetFileAttributes(from); err != nil || is&windows.FILE_ATTRIBUTE_SPARSE_FILE != 0 {
+				t.Errorf("the worker's copy has attributes %x, %v", is, err)
+			}
 			if done, _, err := windows.NewLazySystemDLL("kernel32.dll").NewProc("CopyFileW").Call(uintptr(unsafe.Pointer(from)), uintptr(unsafe.Pointer(to)), 1); done == 0 {
 				t.Error(err)
 			}
