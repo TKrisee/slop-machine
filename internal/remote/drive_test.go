@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/TKrisee/slop-machine/internal/bench"
 	"github.com/TKrisee/slop-machine/internal/platform"
@@ -72,12 +73,16 @@ func withDrives(t *testing.T, drives Drives) *office {
 func (c *computer) driveIs(state string) *store.Drive {
 	c.t.Helper()
 	var now *store.Drive
-	eventually(c.t, "the drive is "+state, func() bool {
+	began := time.Now() // Windows makes a real one in two minutes at most, also on a busy computer
+	within(c.t, 2*time.Minute, "the drive is "+state, func() bool {
 		if now = c.View().Computers[0].Drive; now == nil {
 			return state == ""
 		}
 		return now.State == state
 	})
+	if took := time.Since(began); took > 5*time.Second {
+		c.t.Logf("it took %.0f s until the drive was %s", took.Seconds(), state)
+	}
 	return now
 }
 
