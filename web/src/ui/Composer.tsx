@@ -210,7 +210,7 @@ export function Composer({ engine, channelId, projectId, projects, members, plac
       <form class={`box tall${replyTo || recipients.length ? ' joined' : ''}`} onSubmit={e => { e.preventDefault(); void send(); }}>
         {files.length > 0 && <div class="upchips">{files.map(f => <div class="upchip" key={f.key}>
           {f.attachment?.kind === 'image' && <img src={f.attachment.url} alt={f.name} />}
-          {f.attachment?.kind === 'video' && <video src={`${f.attachment.url}#t=0.001`} controls playsInline preload="metadata" aria-label={f.name} />}
+          {f.attachment?.kind === 'video' && <video src={`${f.attachment.url}#t=0.1`} controls playsInline preload="metadata" aria-label={f.name} />}
           {f.attachment?.kind === 'audio' && <audio src={f.attachment.url} controls preload="metadata" aria-label={f.name} />}
           <div class="fn">{f.name}</div><div class="t2">{f.error ? f.error : f.attachment ? `Ready, ${bytes(f.size)}` : `Uploading, ${Math.round(f.progress * 100)} %`}</div>
           {!f.attachment && !f.error && <div class="bar" style="margin-top:5px"><i style={`width:${Math.round(f.progress * 100)}%`}></i></div>}

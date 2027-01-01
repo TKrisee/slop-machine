@@ -171,6 +171,7 @@ pre{font:12.5px/1.5 var(--mono);background:var(--bg0);border:1px solid var(--lin
 /* ---------- attachments (Claude, screens 11-12) ---------- */
 .att-img{margin-top:8px;border-radius:8px;overflow:hidden;border:1px solid var(--line);display:inline-block;position:relative;background:#fff}
 .att-played{margin:8px 0 0;width:fit-content;max-width:100%}
+.unseen{position:fixed;left:0;top:0;width:2px;height:2px;opacity:.01;pointer-events:none}
 .att-played video{display:block;max-width:min(560px,100%);max-height:420px;border-radius:8px;border:1px solid var(--line);background:#000;cursor:pointer}
 .att-played figcaption{margin-top:4px;font-size:12px;color:var(--tx3)}
 .att-played a{color:var(--info)}

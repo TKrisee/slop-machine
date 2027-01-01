@@ -212,7 +212,7 @@ function AttachmentList({ m, onOpen }: { m: M; onOpen: (index: number) => void }
       })}
     </div>}
     {played.map(({ a }) => <figure key={a.id} class="att-played">
-      {a.kind === 'video' ? <video src={`${a.url}#t=0.001`} controls playsInline preload="metadata" aria-label={a.name} /> : <audio src={a.url} controls preload="metadata" aria-label={a.name} />}
+      {a.kind === 'video' ? <FirstPicture url={a.url} label={a.name} controls /> : <audio src={a.url} controls preload="metadata" aria-label={a.name} />}
       <figcaption>{a.name}, {bytes(a.size)} <a download={a.name} href={`${a.url}?download=1`}>Download</a></figcaption></figure>)}
     {others.map(({ a, i }) => <div key={a.id} class="att-file">
       <span class={`fi ${cls(a.kind)}`}>{label(a.kind)}</span>

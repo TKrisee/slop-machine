@@ -1,5 +1,5 @@
 import { Fragment } from 'preact';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { ControlAction, Engine, Member, Message as M, Snapshot } from '../contract';
 import { inOrder, newestSeq } from './older';
 import { useLaunch } from './useLaunch';
@@ -127,6 +127,18 @@ export function Chat({ s, engine, channelId, onChannel, onOpenChannel, onOpenPar
   const memberFor = (m: M) => members.find(x => x.name === m.author.name && (x.kind === m.author.kind))?.id;
   const parts = project ? s.parts.filter(p => p.projectId === project.id) : [];
   const openPart = (id: string) => s.channels.some(item => item.kind === 'thread' && item.partId === id) || parts.some(p => p.id === id) ? () => onOpenPart(id) : undefined;
+  // Every second it changes who works at what and how busy the computers are. The rows show neither, and a
+  // thousand of them take long to draw, so they are drawn again only when something they show has changed.
+  const drawn = useMemo(() => shown.map(({ m, rows: all }, i) => <Fragment key={m.id}>
+    {divider !== null && m.seq && m.seq > divider && !(shown[i - 1]?.m.seq && shown[i - 1].m.seq! > divider) && <div class="newdiv">New</div>}
+    {all.slice(1).map(copy => <span id={`msg-${copy.id}`} />)}
+    <MessageView m={m} me={s.me.initials} onChannel={onChannel} onOpenChannel={onOpenChannel}
+      linkedKind={s.channels.find(item => item.id === m.projectChannelId)?.kind}
+      onOpenPart={openPart} onJump={id => void goTo(id)}
+      replying={replyTo?.id === m.id} actions={m.id === latestDelivery ? actions : olderActions}
+      agentMemberId={m.author.kind === 'lead' || m.author.kind === 'worker' ? memberFor(m) : undefined}
+      recipientName={all.map(x => recipient(x, members, s.projects)).filter(Boolean).join(', ') || undefined} stands={stands(all, msgs, members)} />
+  </Fragment>), [s.messages[channelId], older, divider, replyTo, s.channels, s.parts, s.members, s.projects, s.reactions, s.me]);
   return (
     <main class="main">
       {isShop
@@ -162,18 +174,7 @@ export function Chat({ s, engine, channelId, onChannel, onOpenChannel, onOpenPar
         <div class="spacer"></div>
         <div class="rows" ref={rows}>
         {!noMore && msgs.length >= 100 && <button type="button" class="btn load-older" onClick={() => void loadOlder()}>Load older messages</button>}
-        {shown.map(({ m, rows: all }, i) => {
-          return <Fragment key={m.id}>
-            {divider !== null && m.seq && m.seq > divider && !(shown[i - 1]?.m.seq && shown[i - 1].m.seq! > divider) && <div class="newdiv">New</div>}
-            {all.slice(1).map(copy => <span id={`msg-${copy.id}`} />)}
-            <MessageView m={m} me={s.me.initials} onChannel={onChannel} onOpenChannel={onOpenChannel}
-              linkedKind={s.channels.find(item => item.id === m.projectChannelId)?.kind}
-            onOpenPart={openPart} onJump={id => void goTo(id)}
-            replying={replyTo?.id === m.id} actions={m.id === latestDelivery ? actions : olderActions}
-            agentMemberId={m.author.kind === 'lead' || m.author.kind === 'worker' ? memberFor(m) : undefined}
-            recipientName={all.map(x => recipient(x, members, s.projects)).filter(Boolean).join(', ') || undefined} stands={stands(all, msgs, members)} />
-          </Fragment>;
-        })}
+        {drawn}
         </div>
         {left !== null && <button type="button" class={`btn to-latest${arrived ? ' pri' : ''}`} onClick={toEnd}>
           <Icon name="chevron" size={14} /> {arrived ? `${arrived} new message${arrived === 1 ? '' : 's'}` : 'Latest messages'}</button>}

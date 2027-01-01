@@ -614,7 +614,7 @@ Every route checks the host and the session, and every write checks `Origin`. Th
 Store writes append to the `events` table with a sequence number and wake the readers (`EventsChanged`).
 
 - `GET /api/snapshot` returns everything at one sequence.
-- `GET /api/events` streams sequenced events from there over SSE, plus `activity` lines, `usage` and `computers`, which aren't sequenced (`streamEvents`). The page (`App.tsx`) draws once for everything that arrives together, and marks an open chat as read once for each new message, not for each event: being read is an event too.
+- `GET /api/events` streams sequenced events from there over SSE, plus `activity` lines, `usage` and `computers`, which aren't sequenced (`streamEvents`). The page (`App.tsx`) draws once for everything that arrives together, and marks an open chat as read once for each new message, not for each event: being read is an event too. What comes about once a second, such as who works at what, draws no message again (`drawn` in `Chat.tsx`): Safari takes too long for a thousand of them. For the same reason a video in a list is a still picture (`FirstPicture.tsx`) and gets a player only when it is played.
 - A cursor ahead of the log, or with a gap, gets `resync`.
 - A page that connects again looks whether the app now serves another build of it (`renewPage` in `http-engine.ts`). If so it reloads itself, once no text is typed, no file attached and no picture open.
 - When the app hasn't answered for 20 seconds and isn't updating itself, every open page says so until it is back (`away` in `http-engine.ts`).

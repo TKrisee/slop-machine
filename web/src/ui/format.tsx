@@ -6,7 +6,9 @@ export function fmt(text: string, onChannel?: (slug: string) => void): JSX.Eleme
   return inlineLines(text, { chat: true, onChannel }).map(part => typeof part === 'string' ? <>{part}</> : part);
 }
 
-export const time = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+// One for all: Safari takes long to make one, and a chat shows the time of a thousand messages.
+const clock = new Intl.DateTimeFormat([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+export const time = (iso: string) => clock.format(new Date(iso));
 /** The keys that open the search, as this computer writes them. */
 export const searchKeys = /Mac|iP/.test(navigator.platform) ? '⌘K' : 'Ctrl+K';
 /** A file size in B, KB or MB. */
