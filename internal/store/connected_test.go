@@ -311,7 +311,7 @@ func TestAWorkerHearsTheLeadItsPartWaitsFor(t *testing.T) {
 	says := func(p Project, room Channel, line, text string) {
 		t.Helper()
 		for range 2 { // the second time it has been said
-			if got, err := s.AwaitProjects(ctx, p.ID, room.ID, 1); err != nil || got != line {
+			if got, err := s.AwaitProjects(ctx, p.ID, room.ID, 1, true); err != nil || got != line {
 				t.Fatalf("the status is %q, %v", got, err)
 			}
 		}

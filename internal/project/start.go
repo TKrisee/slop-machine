@@ -115,7 +115,7 @@ func (e *Engine) applyStart(ctx context.Context, s *projectState, out leadTurn, 
 				err = errors.Join(err, e.cfg.Store.CloseQuestion(ctx, card.ID, "Nothing to do for now."))
 			}
 		}
-		return errors.Join(err, e.restStatus(ctx, s))
+		return err
 	}
 	if start.Folder != nil {
 		if err := e.moveProject(ctx, s, *start.Folder); err != nil {
@@ -146,14 +146,12 @@ func (e *Engine) applyStart(ctx context.Context, s *projectState, out leadTurn, 
 		return *value
 	}
 	_, programs, installs := e.programs(ctx, s.Plan.Parts...)
-	if _, err := e.cfg.Store.SaveQuestion(ctx, store.QuestionInput{
+	_, err = e.cfg.Store.SaveQuestion(ctx, store.QuestionInput{
 		ChannelID: s.ChannelID, ClientID: source.key, Question: start.Understood, Blocking: true, Replaces: true,
 		Start:   &store.StartCard{Existing: text(start.Existing), Adding: text(start.Adding), Goal: start.Goal, First: start.First, Assuming: start.Assuming, Installs: installs, Programs: strings.Join(programs, " ")},
 		Options: []store.QuestionOption{{ID: startOption, Label: "Start"}},
-	}); err != nil {
-		return err
-	}
-	return e.showQuestion(ctx, s)
+	})
+	return err
 }
 
 // saidStart is the start card that waits, when the Lead's turn says that the

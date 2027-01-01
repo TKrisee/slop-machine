@@ -69,19 +69,11 @@ func (e *Engine) talk(ctx context.Context, at *seat) error {
 		return e.unreadable(ctx, s, at, err)
 	}
 	out := &change.out
-	key, answered := "talk:"+rand.Text(), len(out.Answered) != 0
+	key := "talk:" + rand.Text()
 	if err := e.speak(ctx, s, out, key, at.heard); err != nil {
 		return err
 	}
 	if out.Plan == nil && !out.GoOn && !out.Done && change.begin == "" && len(out.Questions)+len(out.Assumptions)+len(out.Dropped) == 0 {
-		if answered {
-			if err := e.restStatus(ctx, s); err != nil {
-				return err
-			}
-		}
-		if len(s.stopped(at.heard)) != 0 {
-			e.hand(at.channelID, e.showRest) // it may have been the last part that could run
-		}
 		return e.cfg.Store.MarkProjectInput(ctx, messageIDs(at.heard)...)
 	}
 	leave = false
@@ -106,12 +98,16 @@ func (e *Engine) copyOf(ctx context.Context, id string) (*projectState, error) {
 	return nil, err
 }
 
-// restStatus shows how a project rests once its last question is settled. One
-// that goes on shows its next step instead.
+// restStatus shows how a project rests that nobody works on. The run loop does so each
+// time it looks, with the state as it is then: who settles a question or changes the plan
+// needn't. One that goes on shows its next step instead.
 func (e *Engine) restStatus(ctx context.Context, s *projectState) error {
 	switch {
 	case e.hasOpenQuestion(ctx, s):
-		return e.showRest(ctx, s)
+		if s.Control != "" || s.Wait != nil && !s.Wait.asks() {
+			return nil
+		}
+		return e.showQuestion(ctx, s)
 	case s.Control != "":
 		return e.progress(ctx, s, "paused", restsAs[s.Control])
 	case s.Done && s.Starting:
@@ -120,14 +116,6 @@ func (e *Engine) restStatus(ctx context.Context, s *projectState) error {
 		return e.progress(ctx, s, "done", "Delivered")
 	}
 	return nil
-}
-
-// showRest shows it when all that is left waits for the customer or other projects.
-func (e *Engine) showRest(ctx context.Context, s *projectState) error {
-	if s.Control != "" || s.Wait != nil && !s.Wait.asks() || !e.hasOpenQuestion(ctx, s) {
-		return nil
-	}
-	return e.showQuestion(ctx, s)
 }
 
 // unreadable says that the Lead could not answer. It answers by itself when

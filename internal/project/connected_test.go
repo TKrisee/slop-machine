@@ -201,3 +201,117 @@ func TestAPartWaitsForAnotherProject(t *testing.T) {
 		})
 	}
 }
+
+// waitsForSigns has p-main wait for a connected project, "Sign maker", with nothing else
+// left to do. Its plan with p-more in place of p-main comes back too.
+func waitsForSigns(t *testing.T, f *chatFixture) (signs store.Project, next plan) {
+	t.Helper()
+	ctx, db, s := t.Context(), f.cfg.Store, f.state
+	signs, _, err := db.CreateProject(ctx, "", store.ProjectInput{Name: "Sign maker", Folder: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.UpdateSettingsWithCatalog(ctx, store.SettingsPatch{ConnectedProjects: &[][2]string{{signs.ID, s.ProjectID}}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	s.Completed["p-tests"] = partReceipt{ID: "p-tests"}
+	if err := errors.Join(db.UpdateMember(ctx, store.Member{ID: leadID(signs.ID), ProjectID: signs.ID, Name: "Lead", Kind: "lead"}),
+		db.SetProjectProgress(ctx, signs.ID, store.ProjectProgress{Status: "running"}), f.rest(ctx, s, "p-main", leadID(signs.ID)), f.save(ctx, s)); err != nil {
+		t.Fatal(err)
+	}
+	next = s.Plan
+	prior, more := next.Revision, next.Parts[0]
+	more.ID = "p-more"
+	next.Revision, next.BasedOn, next.Parts = prior+1, &prior, []partSpec{more, next.part("p-tests")}
+	next.Changes.Keep, next.Changes.Cancel = []string{"p-tests"}, []string{"p-main"}
+	return signs, next
+}
+
+// saidToWait counts the app's notes that the project waits for the Sign maker.
+func (f *chatFixture) saidToWait() (n int) {
+	f.t.Helper()
+	messages, err := f.cfg.Store.FilterMessages(f.t.Context(), f.state.ChannelID, "", false, 0, 50)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return len(slices.DeleteFunc(messages, func(m store.Message) bool { return !strings.Contains(m.Text, "needs something from “Sign maker”") }))
+}
+
+// A plan that moves what waits for another project isn't followed by the note that it waits.
+func TestNoWordOfAWaitThatTheNewPlanEnds(t *testing.T) {
+	t.Parallel()
+	f := newChatFixture(t, "p-more")
+	_, next := waitsForSigns(t, f)
+	if err := f.applyLead(t.Context(), f.state, leadTurn{Plan: &next}, leadSource{key: "test"}); err != nil {
+		t.Fatal(err)
+	}
+	if said := f.saidToWait(); said != 0 {
+		t.Fatalf("the chat says %d times that it waits", said)
+	}
+}
+
+// When all that is left waits for another project, the Lead is asked once to plan around
+// it, and again when that project stands otherwise, but not for what the customer writes.
+func TestTheLeadPlansAroundAWait(t *testing.T) {
+	t.Parallel()
+	f := newChatFixture(t, "p-more")
+	signs, next := waitsForSigns(t, f)
+	f.answer = func(prompt string) leadTurn {
+		if strings.Contains(prompt, "Make it blue") {
+			return leadTurn{Plan: &next}
+		}
+		return leadTurn{}
+	}
+	ctx := runEngine(t, f.Engine)
+	turns := func(about string) int {
+		return len(slices.DeleteFunc(slices.Clone(f.lead), func(prompt string) bool { return !strings.Contains(prompt, about) }))
+	}
+	const wait = "needs something from “Sign maker”"
+	f.waitFor("the Lead to be asked", func() bool { return turns(wait) == 1 })
+	f.send("How is it going?")
+	f.waitFor("the customer to be heard", func() bool { return turns("How is it going?") == 1 })
+	if err := f.cfg.Store.SetProjectProgress(ctx, signs.ID, store.ProjectProgress{Status: "paused"}); err != nil {
+		t.Fatal(err)
+	}
+	f.Wake()
+	f.waitFor("the Lead to hear of the pause", func() bool { return turns("press Resume there") == 1 })
+	f.send("Make it blue")
+	f.waitFor("the new part", func() bool { return f.workers["p-more"] != "" })
+	f.mu.Lock()
+	asked := turns(wait)
+	f.mu.Unlock()
+	if said := f.saidToWait(); asked != 2 || said != 2 {
+		t.Fatalf("the Lead was asked %d times, and the chat says it %d times", asked, said)
+	}
+}
+
+// The Lead isn't asked while it has the word, the customer does, or the work is paused.
+func TestNobodyPlansAroundAWaitTooEarly(t *testing.T) {
+	t.Parallel()
+	f := newChatFixture(t)
+	waitsForSigns(t, f)
+	ctx, s := t.Context(), f.state
+	quiet := func(when string) {
+		t.Helper()
+		if err := f.restStatus(ctx, s); err != nil || f.saidToWait() != 0 {
+			t.Fatalf("asked %s: %v", when, err)
+		}
+	}
+	at := f.takeLead(s)
+	quiet("while the Lead is at work")
+	if status, err := f.cfg.Store.ProjectStatus(ctx, s.ProjectID); err != nil || status != "Waiting for “Sign maker”" {
+		t.Fatalf("it shows %q, %v", status, err)
+	}
+	f.leave(at)
+	s.Control = "pause"
+	quiet("while the work is paused")
+	s.Control = ""
+	card, err := f.cfg.Store.SaveQuestion(ctx, store.QuestionInput{ChannelID: s.ChannelID, ClientID: "open", Question: "Which colour?", Blocking: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	quiet("while the customer has a question")
+	if err := errors.Join(f.cfg.Store.CloseQuestion(ctx, card.ID, "No longer needed."), f.restStatus(ctx, s)); err != nil || f.saidToWait() != 1 || f.waiting()[0].TargetMemberID != leadID(s.ProjectID) || f.waiting()[0].Detail != "What waits: p-main" {
+		t.Fatalf("not asked after that: %v", err)
+	}
+}

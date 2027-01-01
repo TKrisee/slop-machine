@@ -172,6 +172,7 @@ func TestAProjectWithNothingToDoRestsUntilTheCustomerWrites(t *testing.T) {
 			}
 			asked := len(agents.inputs)
 			handled(t, e.execute(ctx, s))
+			handled(t, e.restStatus(ctx, s))
 			snapshot, err := e.cfg.Store.Snapshot(ctx)
 			project := snapshot.Projects[0]
 			if err != nil || project.Status != "done" || project.StatusText != "Ready" || !s.Starting || e.hasOpenQuestion(ctx, s) || len(agents.inputs) != asked {
@@ -398,6 +399,7 @@ func TestADeliveredProjectShowsThatItWaitsForAnAnswer(t *testing.T) {
 	s.Delivery.Review.Done, s.Delivery.Review.Plan = false, &next
 	handled(t, e.saveQuestions(ctx, s, []question{{Text: "Is $8 a month OK?", Blocking: true, Parts: []string{"p-online"}}}, leadSource{key: "test"}))
 	handled(t, e.deliver(ctx, s))
+	handled(t, e.restStatus(ctx, s))
 	snapshot, err := e.cfg.Store.Snapshot(ctx)
 	if err != nil {
 		t.Fatal(err)

@@ -137,7 +137,7 @@ func (e *Engine) runParts(ctx context.Context, s *projectState, packet string) e
 			if ending {
 				return errInputPending
 			}
-			return errors.Join(e.showRest(ctx, s), e.flushCleanup(ctx, s))
+			return e.flushCleanup(ctx, s)
 		}
 		var over <-chan time.Time
 		var stop <-chan struct{}

@@ -90,7 +90,6 @@ func (e *Engine) offerWork(ctx context.Context, now time.Time) error {
 				Text: "Workers are free. The Lead looks at what can begin now of the next milestone."}); err != nil {
 				return err
 			}
-			e.Wake()
 		}
 	}
 	return nil

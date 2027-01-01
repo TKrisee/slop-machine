@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"slices"
 	"strings"
@@ -344,6 +345,7 @@ func (e *Engine) Run(stop context.Context) (runErr error) {
 			if err := errors.Join(e.offerWork(ctx, now), e.wakeEarly(ctx, resting)); err != nil {
 				return err
 			}
+			e.Wake() // one project may rest otherwise since another one that waits for it was looked at
 		case <-moved:
 			moved = e.computersChanged()
 			e.activeMu.Lock()
@@ -390,6 +392,9 @@ func (e *Engine) Run(stop context.Context) (runErr error) {
 				if !busy[key] {
 					if err := e.reconcileManualAccessQuestions(ctx, state); err != nil {
 						return err
+					}
+					if err := e.restStatus(ctx, state); err != nil && ctx.Err() == nil { // the next look shows it
+						slog.Warn("Could not show how a project rests", "project", state.ProjectID, "error", err)
 					}
 				}
 			}

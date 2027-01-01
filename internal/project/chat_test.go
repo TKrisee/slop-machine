@@ -1208,7 +1208,7 @@ func TestASettledQuestionLeavesNoWaitBehind(t *testing.T) {
 		return leadTurn{Answered: []int64{openCard(t, f.Engine, f.state.ChannelID).Seq}}
 	}
 	f.send("Never mind.", "")
-	if err := answerChat(t, f.Engine, f.state); err != nil {
+	if err := errors.Join(answerChat(t, f.Engine, f.state), f.restStatus(ctx, f.state)); err != nil {
 		t.Fatal(err)
 	}
 	snapshot, err := f.cfg.Store.Snapshot(ctx)
@@ -2516,7 +2516,7 @@ func TestWhatAStoppedPartCanWaitFor(t *testing.T) {
 	}
 	before, err := f.cfg.Store.ProjectStatus(ctx, s.ProjectID)
 	s.Control = "pause"
-	err = errors.Join(err, f.showRest(ctx, s))
+	err = errors.Join(err, f.restStatus(ctx, s))
 	if after, statusErr := f.cfg.Store.ProjectStatus(ctx, s.ProjectID); err != nil || statusErr != nil || after != before {
 		t.Errorf("a paused project shows %q instead of %q: %v, %v", after, before, err, statusErr)
 	}

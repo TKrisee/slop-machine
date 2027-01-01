@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"crypto/rand"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -246,10 +245,11 @@ var goesOn = map[string]string{
 	"done":    "is finished, so tell its lead there what is still needed.",
 }
 
-// AwaitProjects says in a project's chat that all that is left waits for other projects, and
-// how each of them stands, once since the operator last wrote there. It returns the status
-// line for that, or "" when no part waits for another project, or one for the operator's answer.
-func (s *Store) AwaitProjects(ctx context.Context, projectID, channelID string, milestone int) (string, error) {
+// AwaitProjects returns the status line of a project where all that is left waits for other
+// projects, or "" when no part does, or one waits for the operator's answer. With tell it also
+// says so in the chat and how the other project stands, once in a milestone for each way it
+// stands. That goes to the Lead with the parts that wait, so that it can plan around them.
+func (s *Store) AwaitProjects(ctx context.Context, projectID, channelID string, milestone int, tell bool) (string, error) {
 	waits, err := s.PartWaits(ctx, projectID, milestone)
 	all := slices.Compact(slices.Sorted(maps.Values(waits)))
 	if slices.ContainsFunc(all, func(on string) bool { return strings.HasPrefix(on, "message-") }) {
@@ -265,16 +265,23 @@ func (s *Store) AwaitProjects(ctx context.Context, projectID, channelID string, 
 			return "", err
 		}
 		names = append(names, "“"+name+"”")
-		note := "awaits:" + on + ":" + status + ":"
-		said, saidErr := s.AppNotesSince(ctx, channelID, note, "")
-		if err = errors.Join(err, saidErr); err != nil || said != 0 {
+		if !tell {
 			continue
 		}
 		text := "A task here needs something from “" + name + "” first, and goes on by itself when the lead there writes."
 		if how := goesOn[status]; how != "" {
 			text += " “" + name + "” " + how
 		}
-		_, err = s.SendAppMessage(ctx, AppMessageInput{ChannelID: channelID, ClientID: note + rand.Text(), Text: text})
+		var parts []string
+		for id, other := range waits {
+			if other == on {
+				parts = append(parts, id[strings.LastIndex(id, ":")+1:])
+			}
+		}
+		slices.Sort(parts)
+		_, sendErr := s.SendAppMessage(ctx, AppMessageInput{ChannelID: channelID, ClientID: fmt.Sprintf("awaits:%d:%s:%s", milestone, on, status), TargetMemberID: "lead:" + projectID,
+			Text: text + " The Lead looks at what can go on without it.", Detail: "What waits: " + strings.Join(parts, ", ")})
+		err = errors.Join(err, sendErr)
 	}
 	if len(names) == 0 {
 		return "", err

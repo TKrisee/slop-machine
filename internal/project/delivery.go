@@ -645,9 +645,5 @@ func (e *Engine) finishDelivery(ctx context.Context, s *projectState, programs [
 	if s.Done || e.parked(ctx, s) {
 		e.releaseLead(s.ProjectID)
 	}
-	if !s.Done && e.hasOpenQuestion(ctx, s) {
-		// The next milestone waits for the customer, who sees that now.
-		return errors.Join(e.showQuestion(ctx, s), e.flushCleanup(ctx, s))
-	}
 	return e.flushCleanup(ctx, s)
 }

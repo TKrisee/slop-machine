@@ -175,11 +175,12 @@ func (e *Engine) saveQuestions(ctx context.Context, s *projectState, questions [
 			return err
 		}
 	}
-	return e.showRest(ctx, s)
+	return nil
 }
 
 // showQuestion shows that the project waits for the customer's answer, for their
-// Start, or when they have nothing to answer, for other projects.
+// Start, or when they have nothing to answer, for other projects. The Lead is told of
+// those only once nobody is about to change the plan.
 func (e *Engine) showQuestion(ctx context.Context, s *projectState) error {
 	cards, err := e.cfg.Store.OpenQuestions(ctx, s.ChannelID)
 	text := "Waiting for your answer"
@@ -187,7 +188,7 @@ func (e *Engine) showQuestion(ctx context.Context, s *projectState) error {
 		text = "Ready to start"
 	}
 	if !s.Wait.asks() && !slices.ContainsFunc(cards, func(card store.Message) bool { return card.Card.Blocking }) {
-		others, othersErr := e.cfg.Store.AwaitProjects(ctx, s.ProjectID, s.ChannelID, s.Plan.Milestone.Number)
+		others, othersErr := e.cfg.Store.AwaitProjects(ctx, s.ProjectID, s.ChannelID, s.Plan.Milestone.Number, e.inputQueued(ctx, s) == nil)
 		text, err = cmp.Or(others, text), errors.Join(err, othersErr)
 	}
 	return errors.Join(err, e.progress(ctx, s, "waiting", text))

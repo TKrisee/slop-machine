@@ -28,7 +28,7 @@ func (e *Engine) execute(ctx context.Context, s *projectState) error {
 		return err
 	}
 	if s.Done || e.parked(ctx, s) {
-		return errors.Join(e.save(ctx, s), e.showRest(ctx, s), e.flushCleanup(ctx, s))
+		return errors.Join(e.save(ctx, s), e.flushCleanup(ctx, s))
 	}
 	err := e.executeMilestone(ctx, s)
 	if refused := (*workspace.DeliveryRefusedError)(nil); errors.As(err, &refused) && ctx.Err() == nil {

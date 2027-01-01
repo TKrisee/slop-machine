@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/TKrisee/slop-machine/internal/gittest"
@@ -77,7 +78,8 @@ func TestManyFoldersDeepInOneDontHideTheOthers(t *testing.T) {
 		gittest.Write(t, project.Folder, fmt.Sprintf("results/%02d/log", i), "x")
 	}
 	gittest.Write(t, project.Folder, "zcache/built", "x")
-	if got := m.WarmDirectoryCandidates(t.Context(), project); !slices.Contains(got, "zcache") {
-		t.Fatalf("warm candidates = %v, without zcache", got)
+	got := m.WarmDirectoryCandidates(t.Context(), project)
+	if len(got) != 11 || got[0] != "zcache" || !strings.Contains(got[10], "31 more") {
+		t.Fatalf("warm candidates = %v, without zcache or how many more there are", got)
 	}
 }
