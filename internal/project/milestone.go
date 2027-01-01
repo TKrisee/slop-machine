@@ -289,7 +289,7 @@ func (e *Engine) askLead(ctx context.Context, channel runner.Channel, s *project
 	}
 	connectors, _ := json.Marshal(off)
 	prompt += "\nThe customer's connectors that are off in this project, by role and exact name: " + string(connectors) + e.personalSkillPlanningNote() + chat
-	prompt += fmt.Sprintf("\nWhat the project's workers may use: outside_sandbox=%t, home_folder=%t, full_access=%t.", access.Access.Programs(), access.Access >= store.AccessHigh, access.Access == store.AccessFull)
+	prompt += fmt.Sprintf("\nWhat the project's workers may use: outside_sandbox=%t, home_folder=%t, full_access=%t. Ignored folders their copies begin with (`workspace`): %q.", access.Access.Programs(), access.Access >= store.AccessHigh, access.Access == store.AccessFull, access.WarmFolders)
 	ask := func(current runner.Channel) error {
 		if err := e.leadProgress(ctx, s, "running", doing, current); err != nil {
 			return err

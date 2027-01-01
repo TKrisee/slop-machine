@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -59,5 +60,24 @@ func TestWarmInventoryListsIgnoredFolders(t *testing.T) {
 	got := m.WarmDirectoryCandidates(ctx, project)
 	if want := []string{"ignored", "web/credentials", "web/node_modules"}; !slices.Equal(got, want) {
 		t.Fatalf("warm candidates = %v, want %v", got, want)
+	}
+}
+
+func TestManyFoldersDeepInOneDontHideTheOthers(t *testing.T) {
+	t.Parallel()
+	m, root := testManager(t)
+	project, err := m.Create(t.Context(), filepath.Join(root, "project"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	gittest.Write(t, project.Folder, ".gitignore", "results/*/\nzcache/\n")
+	gittest.Write(t, project.Folder, "results/kept.txt", "x")
+	gittest.Git(t, project.Folder, "add", "results/kept.txt")
+	for i := range 40 {
+		gittest.Write(t, project.Folder, fmt.Sprintf("results/%02d/log", i), "x")
+	}
+	gittest.Write(t, project.Folder, "zcache/built", "x")
+	if got := m.WarmDirectoryCandidates(t.Context(), project); !slices.Contains(got, "zcache") {
+		t.Fatalf("warm candidates = %v, without zcache", got)
 	}
 }
