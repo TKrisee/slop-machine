@@ -61,6 +61,9 @@ func TestARealDrive(t *testing.T) {
 		if !atStart(t, file) {
 			t.Error("Windows doesn't attach it at its next start")
 		}
+		if out := hourly(t, `$task | Start-ScheduledTask; for ($i = 0; $i -lt 300 -and ($last = ($task | Get-ScheduledTaskInfo).LastTaskResult); $i++) { Start-Sleep -Milliseconds 200 }; $last`); out != "0" {
+			t.Errorf("the task that gives the file its free room back ended with %q", out)
+		}
 		rights, err := windows.GetNamedSecurityInfo(drive.Copies(), windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
 		if all := rights.String(); err != nil || !strings.HasPrefix(all, "D:P") || strings.Contains(all, ";WD)") || strings.Contains(all, ";BU)") || strings.Contains(all, ";AU)") {
 			t.Errorf("who can open the copies: %v %v", rights, err)
@@ -97,6 +100,18 @@ func TestARealDrive(t *testing.T) {
 	if _, err := os.Stat(`W:\`); err == nil {
 		t.Error("there is still a drive W:")
 	}
+	if out := hourly(t, `$task.TaskName`); out != "" {
+		t.Errorf("the task %q is still there", out)
+	}
+}
+
+// hourly is what a script says with the drive's task in $task.
+func hourly(t *testing.T, script string) string {
+	out, err := exec.Command("powershell", "-NoProfile", "-Command", "$task = Get-ScheduledTask | Where-Object TaskName -eq 'Slop Machine drive W'\n"+script).CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v %s", err, out)
+	}
+	return strings.TrimSpace(string(out))
 }
 
 func atStart(t *testing.T, file string) bool {

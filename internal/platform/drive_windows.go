@@ -119,6 +119,9 @@ func DriveStep(args []string) (asked bool, code int) {
 	return true, 0
 }
 
+// task is the name of Windows' hourly task for the drive.
+func (d Drive) task() string { return "Slop Machine drive " + d.Root[:1] }
+
 // make leaves nothing behind when it fails.
 func (d Drive) make(user string) (err error) {
 	if d.Made() {
@@ -136,7 +139,10 @@ func (d Drive) make(user string) (err error) {
 		block, sector  uint32
 		parent, source *uint16
 	}
-	size.version, size.bytes, size.sector = 1, uint64(d.GB)*GB, 512
+	// In blocks of the usual 32 MB the file never uses room again that was freed on
+	// the drive, so it grew with all that was ever written. In the smallest ones it
+	// does, once Windows was told which room is free: the task below does that.
+	size.version, size.bytes, size.block, size.sector = 1, uint64(d.GB)*GB, 1<<20, 512
 	path, err := windows.UTF16PtrFromString(d.file())
 	if err != nil {
 		return err
@@ -160,7 +166,8 @@ $null = Format-Volume -Partition $part -DevDrive -AllocationUnitSize %[3]d -NewF
 $part | Set-Partition -NewDriveLetter %[4]s
 $null = mkdir %[4]s:\%[6]s
 icacls %[4]s:\%[6]s /inheritance:r /grant:r '*%[5]s:(OI)(CI)F' '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F'
-if ($LASTEXITCODE) { throw 'The rights could not be set.' }`, number, size.bytes, cluster, d.Root[:1], user, driveFolder))
+if ($LASTEXITCODE) { throw 'The rights could not be set.' }
+$null = Register-ScheduledTask -Force -TaskName '%[7]s' -Description 'Lets the file of this drive use room again that was freed on it.' -Action (New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\defrag.exe" -Argument '%[4]s: /L') -Trigger (New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Hours 1)) -Principal (New-ScheduledTaskPrincipal -UserId 'S-1-5-18') -Settings (New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries)`, number, size.bytes, cluster, d.Root[:1], user, driveFolder, d.task()))
 	if err != nil {
 		return err
 	}
@@ -190,6 +197,11 @@ func (d Drive) attach() error {
 }
 
 func (d Drive) remove() error {
+	defer func() {
+		if !d.Made() && d.Root != "" { // or the notes on it can't be read
+			_ = powershell(fmt.Sprintf(`Unregister-ScheduledTask -TaskName '%s' -Confirm:$false`, d.task()))
+		}
+	}()
 	if !d.Made() {
 		return nil
 	}
