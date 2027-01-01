@@ -5,6 +5,8 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/TKrisee/slop-machine/internal/gittest"
@@ -118,4 +120,40 @@ func TestKeepWarmMovesNothingElse(t *testing.T) {
 		t.Errorf("through a link in the project's folder: %v", err)
 	}
 	expectFile(t, mine, "photos/one.txt", "mine\n")
+}
+
+// Each kind of thing in a folder arrives as it was.
+func TestAFolderIsCopiedAsItIs(t *testing.T) {
+	clone := cloneFile
+	cloneFile = func(*os.File, *os.File, string) error { return errors.New("no copy-on-write here") }
+	t.Cleanup(func() { cloneFile = clone })
+	from, to := t.TempDir(), t.TempDir()
+	large := strings.Repeat("0123456789abcdef", 100_000)
+	gittest.Write(t, from, "a/deep/large", large)
+	gittest.Write(t, from, "a/tool", "run")
+	gittest.Write(t, from, "b", "")
+	gittest.Write(t, from, "c/one", "")
+	links := os.Symlink(filepath.Join("..", "a"), filepath.Join(from, "c", "link")) == nil // some accounts on Windows can't
+	if err := errors.Join(os.Mkdir(filepath.Join(from, "empty"), 0o700), os.Chmod(filepath.Join(from, "a", "tool"), 0o755)); err != nil {
+		t.Fatal(err)
+	}
+	if err := copyPath(t.Context(), from, to, filepath.Join("in", "here")); err != nil {
+		t.Fatal(err)
+	}
+	here := filepath.Join(to, "in", "here")
+	expectFile(t, here, "a/deep/large", large)
+	expectFile(t, here, "b", "")
+	if info, err := os.Stat(filepath.Join(here, "empty")); err != nil || !info.IsDir() {
+		t.Errorf("the empty folder: %v", err)
+	}
+	if info, err := os.Stat(filepath.Join(here, "a", "tool")); err != nil || runtime.GOOS != "windows" && info.Mode()&0o100 == 0 {
+		t.Errorf("the program: %v, %v", info, err)
+	}
+	if links {
+		expectFile(t, here, "c/link/deep/large", large)
+	}
+	if err := copyPath(t.Context(), filepath.Join(from, "a", "tool"), to, "in/one"); err != nil {
+		t.Fatal(err)
+	}
+	expectFile(t, to, "in/one", "run")
 }

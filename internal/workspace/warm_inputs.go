@@ -163,46 +163,84 @@ func copyPath(ctx context.Context, from, root, to string) error {
 	if err != nil {
 		return err
 	}
-	dst, err := os.OpenRoot(root)
+	top, err := os.OpenRoot(root)
 	if err != nil {
 		return err
 	}
-	defer dst.Close()
-	if err := dst.MkdirAll(filepath.Dir(to), 0700); err != nil {
+	defer top.Close()
+	if err := top.MkdirAll(filepath.Dir(to), 0700); err != nil {
 		return err
 	}
-	if !info.IsDir() {
-		return copyEntry(from, dst, to, info)
+	dst, err := openFolder(top, top, filepath.Dir(to), filepath.Dir(to))
+	if err != nil {
+		return err
 	}
-	return filepath.WalkDir(from, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		rel, err := filepath.Rel(from, path)
-		if err != nil {
-			return err
-		}
-		info, err := entry.Info()
-		if err != nil {
-			return err
-		}
-		return copyEntry(path, dst, filepath.Join(to, rel), info)
-	})
+	defer dst.close()
+	return dst.copy(ctx, from, filepath.Base(to), info, make([]byte, 1<<20))
 }
 
-func copyEntry(from string, dst *os.Root, out string, info fs.FileInfo) error {
+// openedFolder is a folder that files are copied into. It is opened once and not
+// for each of them, as a warm folder can have a hundred thousand.
+type openedFolder struct {
+	root *os.Root
+	file *os.File // the same for cloneFile
+	top  *os.Root // where the copy began, and this folder's path there
+	path string
+}
+
+func openFolder(top, parent *os.Root, name, path string) (openedFolder, error) {
+	root, err := parent.OpenRoot(name)
+	if err != nil {
+		return openedFolder{}, err
+	}
+	file, err := root.Open(".")
+	if err != nil {
+		return openedFolder{}, errors.Join(err, root.Close())
+	}
+	return openedFolder{root, file, top, path}, nil
+}
+
+func (d openedFolder) close() {
+	_ = d.file.Close()
+	_ = d.root.Close()
+}
+
+// copy copies what is at from to name in the folder.
+func (d openedFolder) copy(ctx context.Context, from, name string, info fs.FileInfo, buffer []byte) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	switch {
 	case info.IsDir():
-		return dst.Mkdir(out, 0700|info.Mode().Perm())
+		entries, err := os.ReadDir(from)
+		if err != nil {
+			return err
+		}
+		if err := d.root.Mkdir(name, 0700|info.Mode().Perm()); err != nil {
+			return err
+		}
+		inside, err := openFolder(d.top, d.root, name, filepath.Join(d.path, name))
+		if err != nil {
+			return err
+		}
+		defer inside.close()
+		for _, entry := range entries {
+			info, err := entry.Info()
+			if err == nil {
+				err = inside.copy(ctx, filepath.Join(from, entry.Name()), entry.Name(), info, buffer)
+			}
+			if err != nil {
+				return err
+			}
+		}
 	case info.Mode()&fs.ModeSymlink != 0:
 		target, err := os.Readlink(from)
 		if err != nil {
 			return err
 		}
-		return dst.Symlink(target, out)
+		// Windows tells links to folders from links to files, and Go sees only from
+		// the top which one this is.
+		return d.top.Symlink(target, filepath.Join(d.path, name))
 	case info.Mode().IsRegular():
 		in, err := os.Open(from)
 		if err != nil {
@@ -210,10 +248,16 @@ func copyEntry(from string, dst *os.Root, out string, info fs.FileInfo) error {
 		}
 		defer in.Close()
 		mode := 0600 | info.Mode().Perm()
-		if cloneInto(in, dst, out) == nil {
-			return dst.Chmod(out, mode)
+		if cloneFile(in, d.file, name) == nil {
+			return d.root.Chmod(name, mode)
 		}
-		return copyBytes(in, dst, out, mode)
+		out, err := d.root.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode)
+		if err != nil {
+			return err
+		}
+		// Without these wrappers Go takes its own small buffer.
+		_, err = io.CopyBuffer(struct{ io.Writer }{out}, struct{ io.Reader }{in}, buffer)
+		return errors.Join(err, out.Close())
 	}
 	return nil
 }
@@ -221,21 +265,3 @@ func copyEntry(from string, dst *os.Root, out string, info fs.FileInfo) error {
 // cloneFile makes name in destDir a copy-on-write clone of from, where the
 // disk supports it. Tests replace it to stand for a disk that can't.
 var cloneFile = cloneFileOnDisk
-
-func cloneInto(in *os.File, dest *os.Root, path string) error {
-	dir, err := dest.Open(filepath.Dir(path))
-	if err != nil {
-		return err
-	}
-	defer dir.Close()
-	return cloneFile(in, dir, filepath.Base(path))
-}
-
-func copyBytes(in *os.File, dest *os.Root, path string, mode fs.FileMode) error {
-	out, err := dest.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode)
-	if err != nil {
-		return err
-	}
-	_, err = io.Copy(out, in)
-	return errors.Join(err, out.Close())
-}
