@@ -36,6 +36,9 @@ import (
 )
 
 func main() {
+	if asked, code := platform.DriveStep(os.Args[1:]); asked {
+		os.Exit(code)
+	}
 	dataDirectory := flag.String("data-dir", "", "data directory (default: user configuration directory/SlopMachine)")
 	noBrowser := flag.Bool("no-browser", false, "print a one-use link to the page instead of opening a browser")
 	enableAgentRuns := flag.Bool("enable-agent-runs", fullApp, "run agents on project requests in this app data directory")

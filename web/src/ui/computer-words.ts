@@ -16,6 +16,7 @@ export const STATES: Record<ComputerNow['state'], { label: string; look: string 
   away: { label: 'Not reachable', look: 'men' },
   outdated: { label: 'Needs the same version', look: 'men' },
   account: { label: 'Needs the same account', look: 'bad' },
+  drive: { label: 'Needs its drive', look: 'bad' },
   removed: { label: 'Removed', look: 'bad' },
 };
 
@@ -34,6 +35,7 @@ export function stateHelp(c: ComputerNow, here = '', main = false, now = new Dat
       : 'Put the newer one on both.';
     return `${c.name} has ${c.version || 'another version'}, this computer has ${here || 'another one'}. ${help} Until then they don’t share any work.`;
   }
+  if (c.state === 'drive') return `Its tasks have their folders on drive ${c.drive?.root.slice(0, 2)}, which isn’t there. Open Slop Machine on ${c.name} and press “Bring it back”. Until then it gets no tasks.`;
   if (c.state === 'removed') return 'Press Disconnect to finish. Then you can connect it again with a new code, or make it your main computer.';
   return '';
 }

@@ -115,7 +115,7 @@ export function SettingsView({ s, engine, update, projectId, openProject, go }: 
   const providerAlert = st.providers.some(p => !p.installed || p.signInState === 'signed_out')
     || s.usage.some(u => u.atReserve);
   const alerts: Partial<Record<SettingsTab, boolean>> = { providers: providerAlert, app: st.storage.atFreeFloor || !helper && Boolean(st.backup.problem), about: update.status?.state === 'available' || Boolean(update.status?.install),
-    computers: s.computers?.computers.some(c => c.state === 'outdated' || c.state === 'account') || s.computers?.main?.state === 'account' };
+    computers: s.computers?.computers.some(c => c.state === 'outdated' || c.state === 'account' || c.state === 'drive') || s.computers?.computers[0].drive?.state === 'missing' || s.computers?.main?.state === 'account' };
   const u = update.status;
   const failed = u?.install?.step === 'failed';
   // A computer that helps needs its main one's version.

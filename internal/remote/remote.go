@@ -54,6 +54,7 @@ type Config struct {
 	// computers with the same ones work together. now has it ask the CLIs first.
 	Accounts func(now bool) map[string]link.Account
 	Disk     func(string) error // refuses new work when the disk of a folder is too full
+	Drives   Drives             // nil where the app has none of its own
 	Grace    time.Duration      // link.Config's, for tests
 }
 
@@ -85,6 +86,7 @@ type Computers struct {
 	used     time.Duration // of it by the agents, until usedAt
 	usedAt   time.Time
 	disk     bool                             // there is enough space here
+	drive    drive                            // for the copies, while this one helps
 	work     map[string][]store.Work          // by computer
 	trying   map[string]map[string]store.Work // that agents find out about, by computer and project
 	broken   map[string]map[string]noServer   // by computer and revision
@@ -107,6 +109,9 @@ type other struct {
 // here reports whether it can take work: from the moment a call is lost it
 // can't.
 func (o *other) here() bool { return goesOn(o.peer) }
+
+// out reports whether it has no work to go on with until its drive is back.
+func (o *other) out() bool { return o.Drive != nil && o.Drive.State == store.DriveMissing }
 
 // goesOn reports whether a conversation, if any, isn't over.
 func goesOn(peer *link.Peer) bool {
@@ -136,6 +141,7 @@ func New(ctx context.Context, cfg Config) (*Computers, error) {
 		return nil, err
 	}
 	c.mine = settings.MainComputer
+	c.loadDrive()
 	for _, computer := range settings.Computers {
 		c.paired = append(c.paired, link.Paired{Fingerprint: computer.ID, Name: computer.Name})
 		c.others[computer.ID] = &other{about: about{System: computer.System}}
@@ -544,6 +550,7 @@ func (c *Computers) now() (store.ComputersView, []bench.Computer) {
 		c.adding = nil // its code is used or too old
 	}
 	view := store.ComputersView{Adding: c.adding}
+	here.Drive = c.drive.now
 	if c.helper != nil {
 		if goesOn(c.helper.by) { // after that its agents have stopped
 			here.Work = c.helper.shown.Work
@@ -570,7 +577,7 @@ func (c *Computers) now() (store.ComputersView, []bench.Computer) {
 		differ := link.Differ(accounts, client.Accounts)
 		broken, names := c.lacks(id)
 		computer := store.ComputerNow{Computer: store.Computer{ID: id, Name: plain(client.Name, 80), System: there.System},
-			State: store.ComputerAway, Since: client.Seen, Version: c.cfg.Version, Accounts: shown(client.Accounts), Work: c.workOn(id), Trying: slices.Sorted(maps.Keys(c.trying[id])), NoServers: names}
+			State: store.ComputerAway, Since: client.Seen, Version: c.cfg.Version, Accounts: shown(client.Accounts), Work: c.workOn(id), Trying: slices.Sorted(maps.Keys(c.trying[id])), NoServers: names, Drive: there.Drive}
 		switch {
 		case client.Version != "":
 			computer.State, computer.Version, computer.Problem = store.ComputerOutdated, plain(client.Version, 40), plain(client.Problem, 300)
@@ -580,6 +587,8 @@ func (c *Computers) now() (store.ComputersView, []bench.Computer) {
 			busy := there.Busy
 			client.Seen = time.Now()
 			computer.State, computer.Since, computer.Busy = store.ComputerConnected, time.Time{}, &busy
+		case client.Connected && there.out():
+			computer.State = store.ComputerNoDrive
 		case client.Connected:
 			computer.State, computer.Since = store.ComputerConnecting, time.Time{}
 		}
@@ -638,6 +647,7 @@ func (c *Computers) look() {
 	if helper != nil {
 		helper.client.Renew()
 		helper.tellAbout()
+		go c.settleDrive()
 	}
 }
 
@@ -660,7 +670,7 @@ func (c *Computers) measure() {
 	if workErr == nil {
 		c.work = work
 	}
-	c.disk = c.cfg.Disk(c.cfg.Data) == nil
+	c.disk = c.cfg.Disk(c.cfg.Data) == nil && (!c.drive.Use || !c.cfg.Drives.Full(c.drive.Drive))
 	settings, settingsErr := c.store.Settings(c.ctx) // under mu, so that a limit saved meanwhile isn't undone
 	if err != nil || memoryErr != nil || settingsErr != nil || len(used) == 0 || memory.Total == 0 {
 		return

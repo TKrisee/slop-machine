@@ -191,6 +191,9 @@ func (c *Computers) note(peer *link.Peer, said about, first bool) {
 	said.Busy.Processor, said.Busy.Memory = min(max(said.Busy.Processor, 0), 100), min(max(said.Busy.Memory, 0), 100)
 	said.Busy.Agents = min(max(said.Busy.Agents, 0), said.Busy.Processor)
 	said.Busy.Cores, said.Busy.MemoryGB = max(said.Busy.Cores, 0), max(said.Busy.MemoryGB, 0)
+	if d := said.Drive; d != nil {
+		said.Drive = &store.Drive{State: plain(d.State, 20), Root: plain(d.Root, 10), GB: d.GB}
+	}
 	id := peer.Fingerprint
 	c.mu.Lock()
 	was := c.others[id]
@@ -210,6 +213,9 @@ func (c *Computers) note(peer *link.Peer, said about, first bool) {
 	if was != nil && was.peer == peer {
 		now.told = was.told
 	}
+	if now.out() {
+		now.peer = nil
+	}
 	c.others[id] = now
 	c.mu.Unlock()
 	// What an agent there found out may be wrong now.
@@ -217,6 +223,9 @@ func (c *Computers) note(peer *link.Peer, said about, first bool) {
 		if err := c.store.AskAllAgain(c.ctx, id); err != nil {
 			slog.Warn("could not ask another computer again", "error", err)
 		}
+	}
+	if d := said.Drive; d != nil && d.State == store.DriveOffer && slices.ContainsFunc(c.paired, func(p link.Paired) bool { return p.Fingerprint == id }) {
+		c.tellOfDrive(id, plain(peer.Name, 80))
 	}
 	if first && said.System != "" {
 		if err := c.store.SaveSystem(c.ctx, id, said.System); err != nil {

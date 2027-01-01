@@ -42,6 +42,7 @@ it('offers Automatic first, then every computer by name', () => {
 it('names both versions when they differ', () => {
   assert.match(stateHelp({ ...pc, state: 'outdated', version: 'v0.4.0' }, 'v0.5.0'), /^Studio PC has v0\.4\.0, this computer has v0\.5\.0\./);
   assert.equal(stateHelp(pc, 'v0.5.0'), '');
+  assert.match(stateHelp({ ...pc, state: 'drive', drive: { state: 'missing', root: 'W:\\', gb: 200 } }), /on drive W:, which isn’t there\. Open Slop Machine on Studio PC /);
 });
 
 it('says how the older computer gets the newer version', () => {

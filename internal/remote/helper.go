@@ -44,21 +44,22 @@ import (
 // this computer's settings, their models and limits from the main one's. Its
 // folders, repositories and records are in one folder of the app's.
 type helper struct {
-	c      *Computers
-	to     store.Computer
-	client *link.Client
-	ready  chan struct{} // closes once client is there
-	files  transfer.Client
-	git    *workspace.Manager
-	bench  *bench.Local
-	jobs   string       // the folder of records
-	making sync.RWMutex // folders, which cleaning up must not take for leftovers
-	noting sync.Mutex   // files for agents, one after the other
-	stamps map[string]string
-	shows  sync.Mutex // one change of shown after the other
-	shown  doing      // as the pages have it, guarded by Computers.mu
-	by     *link.Peer // the conversation that said it; so is this
-	gone   bool       // the main computer has removed this one; and this
+	c          *Computers
+	to         store.Computer
+	client     *link.Client
+	ready      chan struct{} // closes once client is there
+	own        *home
+	drive      atomic.Pointer[home] // nil without one
+	furnishing sync.Mutex
+	out        bool         // the drive is missing, so nobody can work here
+	jobs       string       // the folder of records
+	making     sync.RWMutex // folders, which cleaning up must not take for leftovers
+	noting     sync.Mutex   // files for agents, one after the other
+	stamps     map[string]string
+	shows      sync.Mutex // one change of shown after the other
+	shown      doing      // as the pages have it, guarded by Computers.mu
+	by         *link.Peer // the conversation that said it; so is this
+	gone       bool       // the main computer has removed this one; and this
 
 	mu     sync.Mutex
 	open   map[string]*job
@@ -76,6 +77,7 @@ type record struct {
 // job is an attempt in one conversation. The next one takes it up as a new job.
 type job struct {
 	name string
+	at   *home
 	peer *link.Peer
 	ctx  context.Context
 	stop context.CancelFunc
@@ -112,20 +114,21 @@ type numbered struct {
 // connect makes this computer one that helps main.
 func (c *Computers) connect(ctx context.Context, main store.Computer) error {
 	root := filepath.Join(c.cfg.Data, "helping")
-	h := &helper{c: c, to: main, ready: make(chan struct{}), jobs: filepath.Join(root, "jobs"),
+	c.mu.Lock()
+	out := c.drive.missing
+	c.mu.Unlock()
+	h := &helper{c: c, to: main, out: out, ready: make(chan struct{}), jobs: filepath.Join(root, "jobs"),
 		stamps: map[string]string{}, open: map[string]*job{}}
 	if err := os.MkdirAll(h.jobs, 0o700); err != nil {
 		return err
 	}
 	var err error
-	if h.git, err = workspace.New(filepath.Join(root, "worktrees")); err != nil {
+	if h.own, err = h.newHome(root, nil); err == nil {
+		err = h.furnish()
+	}
+	if err != nil {
 		return err
 	}
-	h.git.Dropped = c.cfg.Bench.Workspaces.Dropped
-	h.files = transfer.Client{Root: filepath.Join(root, "projects"+workspace.Unindexed), Workspaces: h.git}
-	cfg := *c.cfg.Bench
-	cfg.Workspaces, cfg.Helps, cfg.KeepWarm, cfg.Before = h.git, true, true, h.agree
-	h.bench = bench.New(&cfg)
 	own, err := c.link(ctx, map[string]link.Handler{
 		"begin": handler(h.begin), "folder": handler(h.folder), "resume": handler(h.resume), "drop": handler(h.drop),
 		"finish": handler(h.finish), "doing": handler(h.doing), "removed": handler(h.removed),
@@ -186,8 +189,12 @@ func (h *helper) about() about {
 	}
 	h.c.mu.Lock()
 	defer h.c.mu.Unlock()
+	drive := h.c.drive.now
+	if h.out { // also while it comes back: only a new conversation can use it
+		drive = &store.Drive{State: store.DriveMissing, Root: h.c.drive.Root, GB: h.c.drive.GB}
+	}
 	return about{System: runtime.GOOS, Access: settings.WorkAccess, Servers: slices.Sorted(maps.Keys(servers)),
-		Room: h.c.room, Disk: h.c.disk, Busy: h.c.busy}
+		Room: h.c.room, Disk: h.c.disk, Busy: h.c.busy, Drive: drive}
 }
 
 // tellAbout tells the main computer when that has changed, one call at a time
@@ -297,6 +304,9 @@ func (h *helper) save(attempt string, r record) error {
 // more goes.
 func (h *helper) begin(ctx context.Context, _ *link.Peer, live begin) (about, error) {
 	<-h.ready
+	if h.out {
+		return h.about(), nil
+	}
 	h.clean(ctx, live)
 	now := h.about()
 	h.mu.Lock()
@@ -311,6 +321,8 @@ func (h *helper) clean(ctx context.Context, live begin) {
 	var err error
 	records, _ := os.ReadDir(h.jobs)
 	var kept []string
+	next, _ := h.next()
+	used, stuck := map[*home]bool{next: true}, map[string]bool{} // by what can't be removed yet
 	for _, entry := range records {
 		attempt, isRecord := strings.CutSuffix(entry.Name(), ".json")
 		if !isRecord {
@@ -318,24 +330,41 @@ func (h *helper) clean(ctx context.Context, live begin) {
 		}
 		if !slices.Contains(live.Attempts, attempt) {
 			err = errors.Join(err, h.remove(ctx, attempt))
-		} else if r, readErr := h.recordOf(attempt); readErr == nil {
-			kept = append(kept, r.Tree.Path)
+		}
+		if r, readErr := h.recordOf(attempt); readErr == nil {
+			at, _ := h.home(r.Tree)
+			if used[at] = true; slices.Contains(live.Attempts, attempt) {
+				kept = append(kept, r.Tree.Path)
+			} else {
+				stuck[r.Assignment.Project] = true // it needs the repositories for that
+			}
 		}
 	}
-	projects, _ := os.ReadDir(h.files.Root)
-	var ids []string
-	for _, entry := range projects {
-		project := entry.Name()
-		if slices.Contains(live.Projects, project) {
-			ids = append(ids, project)
+	for _, at := range []*home{h.own, h.drive.Load()} {
+		if at == nil {
 			continue
 		}
-		err = errors.Join(err, h.files.Remove(ctx, project), os.RemoveAll(h.c.store.ProjectDir(project)))
-		h.noting.Lock()
-		h.stamps = map[string]string{}
-		h.noting.Unlock()
+		projects, _ := os.ReadDir(at.files.Root)
+		var ids []string
+		for _, entry := range projects {
+			project := entry.Name()
+			live := slices.Contains(live.Projects, project)
+			if live && used[at] || stuck[project] {
+				ids = append(ids, project)
+				continue
+			}
+			err = errors.Join(err, at.files.Remove(ctx, project))
+			if live {
+				continue
+			}
+			err = errors.Join(err, os.RemoveAll(h.c.store.ProjectDir(project)))
+			h.noting.Lock()
+			h.stamps = map[string]string{}
+			h.noting.Unlock()
+		}
+		err = errors.Join(err, at.git.CleanLeftovers(ctx, ids, kept))
 	}
-	if err = errors.Join(err, h.git.CleanLeftovers(ctx, ids, kept)); err != nil {
+	if err != nil {
 		slog.Warn("Slop Machine kept some of what the main computer doesn't need any more", "error", err)
 	}
 }
@@ -348,13 +377,13 @@ func (h *helper) remove(ctx context.Context, attempt string) error {
 	if errors.Is(err, bench.ErrGone) {
 		return nil
 	}
-	if err == nil {
+	if at, away := h.home(r.Tree); err == nil && away == nil { // or it goes when the drive is back
 		if _, gone := os.Stat(r.Tree.Path); gone == nil {
-			err = errors.Join(h.git.Finish(r.Tree), h.bench.Drop(ctx, r.Assignment.Project, r.Tree)) // nobody needs it saved here
+			err = errors.Join(at.git.Finish(r.Tree), at.bench.Drop(ctx, r.Assignment.Project, r.Tree)) // nobody needs it saved here
 		}
-	}
-	if err == nil {
-		err = h.files.Forget(ctx, r.Assignment)
+		if err == nil {
+			err = at.files.Forget(ctx, r.Assignment)
+		}
 	}
 	if err == nil {
 		err = os.Remove(h.recordFile(attempt))
@@ -395,8 +424,10 @@ func (h *helper) drop(ctx context.Context, _ *link.Peer, in attemptID) (none, er
 func (h *helper) finish(ctx context.Context, _ *link.Peer, in attemptID) (none, error) {
 	h.endOf(in.Attempt)
 	r, err := h.recordOf(in.Attempt)
-	if err == nil {
-		err = h.bench.Finish(ctx, r.Tree)
+	if at, away := h.home(r.Tree); err == nil {
+		if err = away; err == nil {
+			err = at.bench.Finish(ctx, r.Tree)
+		}
 	}
 	return none{}, err
 }
@@ -536,11 +567,15 @@ func (h *helper) folder(ctx context.Context, from *link.Peer, in folderAt) (made
 		return made{}, errors.Join(errors.New("the attempt has a folder already"), err)
 	}
 	r := record{Assignment: in.Assignment, Subject: in.Subject}
-	err := h.repeat(ctx, func() (err error) {
+	at, err := h.next()
+	if err != nil {
+		return made{}, err
+	}
+	err = h.repeat(ctx, func() (err error) {
 		if r.Tree.Path != "" {
-			_ = h.bench.Drop(ctx, in.Assignment.Project, r.Tree)
+			_ = at.bench.Drop(ctx, in.Assignment.Project, r.Tree)
 		}
-		r.Tree, err = h.files.Prepare(ctx, h.at(in.Attempt), in.Assignment)
+		r.Tree, err = at.files.Prepare(ctx, h.at(in.Attempt), in.Assignment)
 		return err
 	})
 	if err == nil {
@@ -571,7 +606,12 @@ func (h *helper) resume(ctx context.Context, from *link.Peer, in resume) (none, 
 	if err == nil {
 		r.Assignment.Allow(in.Writable)
 		r.Tree = r.Tree.Allow(in.Writable)
-		err = errors.Join(h.save(in.Attempt, r), h.bench.Resume(ctx, r.Tree))
+		err = h.save(in.Attempt, r)
+	}
+	if at, away := h.home(r.Tree); err == nil {
+		if err = away; err == nil {
+			err = at.bench.Resume(ctx, r.Tree)
+		}
 	}
 	if err == nil {
 		err = h.take(from, in.Attempt, r)
@@ -583,7 +623,7 @@ func (h *helper) resume(ctx context.Context, from *link.Peer, in resume) (none, 
 func (h *helper) saveWork(ctx context.Context, j *job, _ attemptID, _ func(any) error) (none, error) {
 	j.folder.Lock()
 	defer j.folder.Unlock()
-	commit, err := h.git.Commit(ctx, j.tree(), j.record.Subject)
+	commit, err := j.at.git.Commit(ctx, j.tree(), j.record.Subject)
 	if err == nil {
 		err = h.send(ctx, j, commit)
 	}
@@ -591,12 +631,16 @@ func (h *helper) saveWork(ctx context.Context, j *job, _ attemptID, _ func(any) 
 }
 
 func (h *helper) install(ctx context.Context, j *job, in install, _ func(any) error) (none, error) {
-	return none{}, h.bench.Install(ctx, j.tree(), in.Program)
+	return none{}, j.at.bench.Install(ctx, j.tree(), in.Program)
 }
 
 // take begins a job.
 func (h *helper) take(from *link.Peer, attempt string, r record) error {
-	j := &job{name: attempt, peer: from, record: r, sessions: map[int]*session{}, reads: map[int]func(string, int) ([]byte, error){}}
+	at, err := h.home(r.Tree)
+	if err != nil {
+		return err
+	}
+	j := &job{name: attempt, peer: from, record: r, at: at, sessions: map[int]*session{}, reads: map[int]func(string, int) ([]byte, error){}}
 	j.ctx, j.stop = context.WithCancel(h.c.ctx)
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -634,7 +678,11 @@ func of[In interface{ id() string }, Out any](h *helper, run func(ctx context.Co
 		j.mu.Lock()
 		ctx = costprofile.WithChoice(ctx, j.cost)
 		j.mu.Unlock()
-		return answer(run(ctx, j, in, send))
+		out, err := run(ctx, j, in, send)
+		if err != nil { // without its folder, nothing about the work itself went wrong
+			err = errors.Join(err, h.lost(j.at))
+		}
+		return answer(out, err)
 	}
 }
 
@@ -644,7 +692,7 @@ func in[In interface{ id() string }, Out any](h *helper, run func(ctx context.Co
 	return of(h, func(ctx context.Context, j *job, in In, _ func(any) error) (out Out, err error) {
 		j.folder.Lock()
 		defer j.folder.Unlock()
-		if _, err := j.at(); err != nil {
+		if _, err := j.seated(); err != nil {
 			return out, err
 		}
 		return run(ctx, j, in)
@@ -667,7 +715,7 @@ func (j *job) seat(number int) (*session, error) {
 	return nil, errors.New("the session isn't open")
 }
 
-func (j *job) at() (bench.Place, error) {
+func (j *job) seated() (bench.Place, error) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	if j.place == nil {
@@ -692,10 +740,10 @@ func (h *helper) sit(ctx context.Context, j *job, in sit, _ func(any) error) (se
 		}
 	}
 	h.mu.Unlock()
-	if err := h.repeat(ctx, func() error { return h.files.Receive(ctx, h.at(j.name), project, j.tree(), beside) }); err != nil {
+	if err := h.repeat(ctx, func() error { return j.at.files.Receive(ctx, h.at(j.name), project, j.tree(), beside) }); err != nil {
 		return seated{}, err
 	}
-	place, err := h.bench.Sit(ctx, bench.Job{Project: project, Part: in.Part, Subject: j.record.Subject, Check: in.Check, TimeLimit: in.TimeLimit, Seeds: in.Seeds,
+	place, err := j.at.bench.Sit(ctx, bench.Job{Project: project, Part: in.Part, Subject: j.record.Subject, Check: in.Check, TimeLimit: in.TimeLimit, Seeds: in.Seeds,
 		Checked: func(ctx context.Context, commit string) error { return h.send(ctx, j, commit) }}, j.tree())
 	if err != nil {
 		return seated{}, err
@@ -707,7 +755,7 @@ func (h *helper) sit(ctx context.Context, j *job, in sit, _ func(any) error) (se
 }
 
 func (h *helper) openSeat(ctx context.Context, j *job, in open, _ func(any) error) (opened, error) {
-	place, err := j.at()
+	place, err := j.seated()
 	if err != nil {
 		return opened{}, err
 	}
@@ -967,9 +1015,13 @@ func (h *helper) turn(ctx context.Context, j *job, in turnOf, send func(any) err
 		}
 		commit := ""
 		if s.writes {
-			commit, err = h.git.Commit(context.WithoutCancel(ctx), j.tree(), j.record.Subject)
+			commit, err = j.at.git.Commit(context.WithoutCancel(ctx), j.tree(), j.record.Subject)
 		}
 		j.folder.Unlock()
+		if err != nil && j.at.away() != nil {
+			s.turn.Store(nil)
+			return none{}, err // and not that the agent failed
+		}
 		if commit != "" && unstopped.Err() == nil {
 			err = h.send(unstopped, j, commit)
 		}
@@ -1047,7 +1099,7 @@ func (h *helper) send(ctx context.Context, j *job, commit string) error {
 		return nil
 	}
 	err := h.repeat(ctx, func() error {
-		return h.files.Send(ctx, h.at(j.name), j.record.Assignment, j.tree(), commit)
+		return j.at.files.Send(ctx, h.at(j.name), j.record.Assignment, j.tree(), commit)
 	})
 	if err == nil {
 		_, err = ask[none](ctx, j.peer, "work", work{attemptID{j.name}, commit}, nil)
@@ -1073,7 +1125,7 @@ func (h *helper) sendAll(ctx context.Context, j *job, commit string) error {
 	if err := h.send(ctx, j, commit); err != nil {
 		return err
 	}
-	return h.repeat(ctx, func() error { return h.files.SendFinished(ctx, h.at(j.name), j.tree()) })
+	return h.repeat(ctx, func() error { return j.at.files.SendFinished(ctx, h.at(j.name), j.tree()) })
 }
 
 func (h *helper) takeUp(ctx context.Context, j *job, in takeUp) (bool, error) {
@@ -1089,7 +1141,7 @@ func (h *helper) update(ctx context.Context, j *job, in folderAt) (done updated,
 		return done, errors.New("this is about another attempt")
 	}
 	err = h.repeat(ctx, func() error {
-		_, err := h.files.Fetch(ctx, h.at(j.name), in.Assignment)
+		_, err := j.at.files.Fetch(ctx, h.at(j.name), in.Assignment)
 		return err
 	})
 	if err == nil {
@@ -1103,7 +1155,7 @@ func (h *helper) update(ctx context.Context, j *job, in folderAt) (done updated,
 	r := j.record
 	j.mu.Unlock()
 	if err = h.save(j.name, r); err == nil {
-		done.Commit, err = h.git.Commit(ctx, r.Tree, r.Subject)
+		done.Commit, err = j.at.git.Commit(ctx, r.Tree, r.Subject)
 	}
 	if err == nil {
 		err = h.send(ctx, j, done.Commit)

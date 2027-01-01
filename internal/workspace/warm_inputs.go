@@ -255,6 +255,9 @@ func (d openedFolder) copy(ctx context.Context, from, name string, info fs.FileI
 		if err != nil {
 			return err
 		}
+		if platform.ShareContent(in, out) == nil {
+			return out.Close()
+		}
 		// Without these wrappers Go takes its own small buffer.
 		_, err = io.CopyBuffer(struct{ io.Writer }{out}, struct{ io.Reader }{in}, buffer)
 		return errors.Join(err, out.Close())

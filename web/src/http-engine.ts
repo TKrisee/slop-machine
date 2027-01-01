@@ -1,4 +1,4 @@
-import type { Beginning, FolderListing, SkillFile, Attachment, ControlAction, EngineEvent, Limits, LocalSkill, McpServer, McpSignIn, McpSignInStatus, McpTool, Message, ProjectFile, ProjectPatch, SearchHit, SendCommand, SettingsPatch, SkillRow, Snapshot, ToolDecision, UpdateStatus } from './contract';
+import type { Beginning, DriveChange, FolderListing, SkillFile, Attachment, ControlAction, EngineEvent, Limits, LocalSkill, McpServer, McpSignIn, McpSignInStatus, McpTool, Message, ProjectFile, ProjectPatch, SearchHit, SendCommand, SettingsPatch, SkillRow, Snapshot, ToolDecision, UpdateStatus } from './contract';
 
 const eventTypes = [
   'message.created', 'message.updated', 'project.updated', 'channel.updated',
@@ -210,6 +210,8 @@ export function httpEngine() {
     /** Makes this computer belong to the one at the address. */
     joinComputer: (address: string, code: string) => command('/api/computers/join', { address, code }),
     leaveComputer: () => command('/api/computers/leave'),
+    /** Makes this computer's own drive for the agents' copies, or not, brings it back, or takes it away. */
+    changeDrive: (what: DriveChange) => command('/api/computers/drive', { do: what }),
     /** The last release check, without contacting GitHub. */
     async updateStatus() {
       return get<UpdateStatus>('/api/update');

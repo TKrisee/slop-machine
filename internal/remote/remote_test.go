@@ -34,6 +34,7 @@ import (
 	"github.com/TKrisee/slop-machine/internal/gittest"
 	"github.com/TKrisee/slop-machine/internal/link"
 	"github.com/TKrisee/slop-machine/internal/mcpproxy"
+	"github.com/TKrisee/slop-machine/internal/platform"
 	"github.com/TKrisee/slop-machine/internal/runner"
 	"github.com/TKrisee/slop-machine/internal/skills"
 	"github.com/TKrisee/slop-machine/internal/store"
@@ -41,6 +42,9 @@ import (
 )
 
 func TestMain(m *testing.M) {
+	if asked, code := platform.DriveStep(os.Args[1:]); asked {
+		os.Exit(code)
+	}
 	dropAgain = time.Second
 	gittest.Main(m)
 }
@@ -1165,7 +1169,7 @@ func TestTheOwnerRemovesAComputer(t *testing.T) {
 	})
 	eventually(t, "nothing of the project is there", func() bool {
 		_, err := os.Stat(tree.Path)
-		projects, _ := os.ReadDir(o.helper.helper.files.Root)
+		projects, _ := os.ReadDir(o.helper.helper.own.files.Root)
 		return os.IsNotExist(err) && len(projects) == 0
 	})
 	if view := o.helper.View(); view.Main == nil || view.Main.State != store.ComputerRemoved {

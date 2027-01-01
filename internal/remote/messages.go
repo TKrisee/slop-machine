@@ -149,6 +149,7 @@ type (
 		Room    float64
 		Disk    bool
 		Busy    store.Busy
+		Drive   *store.Drive `json:",omitempty"`
 	}
 	// work has arrived with the last push.
 	work struct {
@@ -217,7 +218,7 @@ type fault struct {
 }
 
 var known = map[string]error{
-	"gone": bench.ErrGone, "servers": bench.ErrServersRun, "ended": runner.ErrTurnEnded, "unsent": runner.ErrTurnNotDispatched,
+	"gone": bench.ErrGone, "away": bench.ErrAway, "servers": bench.ErrServersRun, "ended": runner.ErrTurnEnded, "unsent": runner.ErrTurnNotDispatched,
 	"unavailable": runner.ErrProviderUnavailable, "refused": workspace.ErrUnsafe, "cancelled": context.Canceled, "late": context.DeadlineExceeded,
 }
 

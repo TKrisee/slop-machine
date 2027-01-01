@@ -255,6 +255,7 @@ func (s *Server) routes() *http.ServeMux {
 		"POST /api/computers/check":           jsonRoute(s, s.checkComputer),
 		"POST /api/computers/join":            jsonRoute(s, s.joinComputer),
 		"POST /api/computers/leave":           jsonRoute(s, s.leaveComputer),
+		"POST /api/computers/drive":           jsonRoute(s, s.changeDrive),
 		"POST /api/inbox":                     jsonRoute(s, s.inbox),
 		"POST /api/read":                      jsonRoute(s, s.read),
 		"GET /api/skills":                     queryRoute(s, s.skillLibrary),

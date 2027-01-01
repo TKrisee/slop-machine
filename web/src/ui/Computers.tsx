@@ -12,6 +12,7 @@ import { McpSection } from './Mcp';
 import { Select } from './Select';
 import { useChange } from './useChange';
 import { WithCode } from './ProviderRows';
+import { WorkDrive } from './WorkDrive';
 import logo from '../logo.svg';
 
 /** On a new installation: what is this computer? */
@@ -90,9 +91,10 @@ export function ComputersSection({ s, view, engine, openProjects }: { s: Snapsho
       <div class="setting computer"><div><h2>{c.name} <State c={c} /></h2>
         <p>{[systemName(c.system), c.state === 'connected' && busyLine(c)].filter(Boolean).join('. ')}</p>
         {c.state === 'account' ? <OtherAccount c={c} here={here} /> : accountsLine(c, here) && <p>{accountsLine(c, here)}</p>}
-        {help && <p>{help}{c.state === 'away' && ' After ten minutes, another computer takes over its tasks.'}</p>}
+        {help && <p>{help}{(c.state === 'away' || c.state === 'drive') && ' After ten minutes, another computer takes over its tasks.'}</p>}
         {c.state === 'connected' && <><Limit c={c} engine={engine} /><WorkOn c={c} />
           {c.noServers && <p>{listed(c.noServers)} {c.noServers.length === 1 ? 'doesn’t' : 'don’t'} start there. Tasks that need {c.noServers.length === 1 ? 'this MCP server' : 'these MCP servers'} run on another computer, and the app tries it there again after an hour.</p>}
+          {c.drive?.state === 'offer' && <p>Far less could be written to its SSD. Open Slop Machine on {c.name}: its page shows how.</p>}
           <p>Projects that can run there use it by themselves. <button type="button" class="link-btn accent" onClick={openProjects}>The projects’ settings</button> show which ones can.</p></>}
       </div>
         {removing !== c.id && <button type="button" class="btn bad" onClick={() => setRemoving(c.id)}>Remove</button>}</div>
@@ -111,6 +113,7 @@ export function ComputersSection({ s, view, engine, openProjects }: { s: Snapsho
         <p>{[systemName(here.system), busyLine(here)].filter(Boolean).join('. ')}</p>{others.length > 0 && accountsLine(here) && <p>{accountsLine(here)}</p>}<Limit c={here} engine={engine} /><WorkOn c={here} /></div></div>
       {others.map(other)}
     </section>
+    <WorkDrive key={here.drive?.state} c={here} engine={engine} />
     <section class="sectionbox">
       <div class="setting"><div><h2>Add a computer</h2><p>Your computers then share the work on your projects. They need the same version of Slop Machine and the same Codex and Claude accounts, and have to be in the same home or office network.</p></div>
         {!view.adding && <button type="button" class="bt pri" disabled={busy} onClick={() => void run(engine.addComputer)}>Add a computer</button>}</div>
@@ -189,6 +192,7 @@ export function ThisComputer({ s, view, engine, signIns }: { s: Snapshot; view: 
       <div class="setting"><div><h2>Make this your main computer instead</h2><p>Your projects and the chat are then here.</p></div>
         <button type="button" class="bt" disabled={busy} onClick={() => void run(() => engine.updateSettings({ role: 'main' }))}>Change</button></div>
     </section>}
+    {main && main.state !== 'removed' && <WorkDrive key={here.drive?.state} c={here} engine={engine} main={main.name} />}
     <section class="sectionbox"><h2>What the agents may do here</h2>
       <AccessLevel access={s.settings.workAccess} low={lowHere(here.system)} save={async level => {
         try { await engine.updateSettings({ workAccess: level }); setNote('Saved. It counts from the next command, also for agents at work.'); return true; }

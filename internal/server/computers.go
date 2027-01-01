@@ -30,6 +30,10 @@ type Computers interface {
 	// also when the main computer can't be reached.
 	Join(ctx context.Context, address, code string) error
 	Leave(context.Context) error
+
+	// ChangeDrive has this computer "make" a drive of its own for the agents'
+	// copies, or not ("no"), bring it "back", or "undo" it.
+	ChangeDrive(want string) error
 }
 
 func (s *Server) computersView() *store.ComputersView {
@@ -81,6 +85,12 @@ func (s *Server) joinComputer(ctx context.Context, in struct {
 
 func (s *Server) leaveComputer(ctx context.Context, _ struct{}) (any, error) {
 	return s.withComputers(func(c Computers) error { return c.Leave(ctx) })
+}
+
+func (s *Server) changeDrive(_ context.Context, in struct {
+	Do string `json:"do"`
+}) (any, error) {
+	return s.withComputers(func(c Computers) error { return c.ChangeDrive(in.Do) })
 }
 
 // checkComputer has an agent there look again whether it can work on a

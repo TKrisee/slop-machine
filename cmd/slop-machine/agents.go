@@ -106,7 +106,7 @@ func openAgentRuns(ctx context.Context, providers *providerRuntime, platformRunt
 		MCPProxy: binding.proxy, MCPProxyURL: binding.url, Store: database, Runner: providers, Checks: executor, Server: executor.Server, Workspaces: workspaces,
 		Schemas: schemas.Files, Prompts: prompts.Files, Skills: library, CostPolicy: providers.costPolicy, Programs: programs, Places: bench.NewPlaces(),
 	}
-	others.Data, others.Bench, others.Accounts, others.Disk = dataDirectory, &here, providers.accounts, admit
+	others.Data, others.Bench, others.Accounts, others.Disk, others.Drives = dataDirectory, &here, providers.accounts, admit, platform.SystemDrives{}
 	computers, err := remote.New(ctx, others)
 	if err != nil {
 		return nil, err

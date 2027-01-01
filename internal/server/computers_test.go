@@ -90,6 +90,14 @@ func (c *someComputers) Leave(context.Context) error {
 	return nil
 }
 
+func (c *someComputers) ChangeDrive(want string) error {
+	if want != "make" {
+		return store.ErrNotNow
+	}
+	c.change(func(v *store.ComputersView) { v.Computers[0].Drive = &store.Drive{State: store.DriveAsking} })
+	return nil
+}
+
 func withSomeComputers(t *testing.T) (*Server, *someComputers) {
 	t.Helper()
 	computers := &someComputers{changed: make(chan struct{}), view: store.ComputersView{Computers: []store.ComputerNow{
@@ -121,6 +129,10 @@ func TestComputersThroughTheAPI(t *testing.T) {
 	if away := apiCall(t, handler, cookie, http.MethodPost, "/api/computers/limit", `{"id":"pc","cores":6,"memoryGB":0}`, http.StatusBadRequest); !strings.Contains(away.Body.String(), "can't be reached now") {
 		t.Fatalf("a limit for a computer that is away gave %s", away.Body.String())
 	}
+	if view := call("drive", `{"do":"make"}`); view.Computers[0].Drive.State != store.DriveAsking {
+		t.Fatalf("no drive: %+v", view)
+	}
+	apiCall(t, handler, cookie, http.MethodPost, "/api/computers/drive", `{"do":"back"}`, http.StatusBadRequest)
 	if view := call("remove", `{"id":"pc"}`); len(view.Computers) != 1 {
 		t.Fatalf("the computer is still there: %+v", view)
 	}

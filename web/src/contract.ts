@@ -238,7 +238,7 @@ export interface Readiness { ready: boolean; /** What isn't there, in the agent'
 export interface Limits { cores: number; memoryGB: number }
 /** A computer and what it does at this moment. */
 export interface ComputerNow extends Computer {
-  state: 'connected' | 'connecting' | 'away' | 'outdated' | 'account' | 'removed'; /** Of being away. */ since?: string; version: string; /** Why it couldn't get this computer's version. */ problem?: string;
+  state: 'connected' | 'connecting' | 'away' | 'outdated' | 'account' | 'drive' | 'removed'; /** Of being away. */ since?: string; version: string; /** Why it couldn't get this computer's version. */ problem?: string;
   /** The accounts that Codex and Claude work with there: an e-mail address, or words for one without. */
   accounts?: Partial<Record<Provider, string>>;
   /** The ones that work with another account there than here, in the state `account`. */
@@ -250,7 +250,10 @@ export interface ComputerNow extends Computer {
   trying?: string[];
   /** The MCP servers, by name, that don't start there. */
   noServers?: string[];
+  /** A drive of its own for the agents' copies, which it has or could have. */
+  drive?: { state: 'offer' | 'declined' | 'asking' | 'on' | 'missing' | 'leaving' | 'unused'; root: string; gb: number; /** Why the last change didn't work. */ problem?: string };
 }
+export type DriveChange = 'make' | 'no' | 'back' | 'without' | 'undo';
 export interface Computers {
   /** This one first; on a main computer the others follow. */
   computers: ComputerNow[];

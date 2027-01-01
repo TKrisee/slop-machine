@@ -37,6 +37,18 @@ It counts for the agents and everything they start there, in all projects togeth
 
 The app itself, the lead and the Reviewer don't wait for a place, but they need little. What you open yourself, such as a finished game, isn't limited. The page shows how busy the whole processor is and the agents' part of that, such as **Processor 97% (agents 74%)**. The rest are other programs, such as your own or a virus scanner that looks at the files the agents write. The **Worker limit** is something else: it says how many workers there are at once on all computers together.
 
+## Write less to the SSD of a Windows PC
+
+Every task works in its own copy of the project. On a Mac these copies share what is the same. Windows can do that only on a special kind of drive, so on a normal one each copy is written to the SSD in full. For a large project that can be many gigabytes for each task.
+
+On a PC that helps, Slop Machine can set up such a drive for its copies. Its page offers that when the PC has Windows 11 version 24H2 or newer and at least 80 GB more free space than the app [keeps free](settings.md#updates-start-on-login-keep-awake-and-storage) anyway. Press **Set it up** and say yes when Windows asks for your permission. Windows says there that the publisher is unknown, because Slop Machine has no paid signature on Windows. With **Not now** nothing changes, and you find the offer in the same place later.
+
+- **What you see.** A new drive appears in Explorer, such as W:. It is really one file on C:, which grows over time, to at most 200 GB, and doesn't get smaller by itself. When C: gets too full, the PC gets no new tasks, as without the drive. Keep nothing of your own on the drive, and don't eject it in Explorer.
+- **What goes there.** Only the folders that tasks work in, and what the app keeps to begin the next ones faster. Tasks that have begun already finish where they are. The first task of each project takes longer after that, because it gets everything anew.
+- **What is shared.** Files of at least 128 KB in the folders that Git leaves out, such as a program's import cache. They are most of a large project's data. Smaller ones are still written, because sharing each of them would take longer than writing it.
+- **When the drive isn't there**, such as after somebody ejected it, the PC gets no tasks, and both computers' pages say so. Press **Bring it back** on the PC's page. Its tasks then go on in their folders. What they have handed over is on the main computer, and after ten minutes another computer goes on from that. What they did since then is only on the drive. If you press **Go on without it**, that is gone for good.
+- **Undo** in the same place. New tasks have their folders on C: again at once. When the last one on the drive is over, press **Take it away**, and the drive and its file are gone. With something of your own on the drive, the app first asks you to move that somewhere else.
+
 ## The same accounts everywhere
 
 The main computer works only with computers that use the same Codex and Claude accounts as it does. If Codex or Claude is signed in with another one there, such as your private one, the main computer refuses that computer: it gets no tasks at all, and what its agents were doing stops and goes on later, there or elsewhere. A workspace or organization counts as part of the account. When Codex or Claude is signed in on only one of the computers, that is no reason: its agents then work only there.

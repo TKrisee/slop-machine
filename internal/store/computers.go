@@ -61,7 +61,27 @@ type ComputerNow struct {
 	Trying   []string          `json:"trying,omitempty"` // the projects, by ID, that it finds out about now
 	// NoServers are the names of the MCP servers that don't start there.
 	NoServers []string `json:"noServers,omitempty"`
+	Drive     *Drive   `json:"drive,omitempty"` // nil when there is none, and none to offer
 }
+
+// Drive is how a computer that helps stands with a drive of its own for the
+// agents' copies.
+type Drive struct {
+	State   string `json:"state"`
+	Root    string `json:"root"`              // such as W:\
+	GB      int    `json:"gb"`                // how large it can get
+	Problem string `json:"problem,omitempty"` // why the last step didn't work
+}
+
+const (
+	DriveOffer    = "offer"    // it could have one
+	DriveDeclined = "declined" // the operator said not now, or took it away
+	DriveAsking   = "asking"   // the system asks the operator, and does it then
+	DriveOn       = "on"       // new work has its folders there
+	DriveMissing  = "missing"  // work has its folders there, and it isn't there
+	DriveLeaving  = "leaving"  // only work that began before still has
+	DriveUnused   = "unused"   // it is made, and nothing is on it
+)
 
 // The states of a computer.
 const (
@@ -71,6 +91,7 @@ const (
 	ComputerOutdated     = "outdated" // the two don't have the same version of the app
 	ComputerOtherAccount = "account"  // Codex or Claude works with another account there
 	ComputerRemoved      = "removed"  // of the main one: it has removed this computer
+	ComputerNoDrive      = "drive"    // it can't get at its folders, see Drive
 )
 
 // Busy is how much of a computer is in use, in percent, and how much there is.
@@ -131,6 +152,7 @@ const (
 	ErrNotThere     ComputerError = "This computer can't be reached now. Try again once it is connected."
 	ErrInUse        ComputerError = "A computer that has projects or other computers has to stay a main one."
 	ErrBelongs      ComputerError = "This computer belongs to another one. Disconnect it first."
+	ErrNotNow       ComputerError = "This doesn't work at the moment. Look at what the page says now."
 )
 
 // SaveComputer remembers a computer that belongs to this one, or its new name.
