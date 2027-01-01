@@ -46,7 +46,7 @@ For a project you had before, a **Tester** starts its local version in a copy of
 
 ## Projects and several folders
 
-The dot beside a project is teal while it runs, green when it is done, amber when it is paused or waiting, and red when it is blocked.
+The dot beside a project is teal while it runs, green when it is done, amber when it is paused or waiting, and red when it is blocked. After **Pause** it says "Pausing..." until the last worker has finished, and then "Paused".
 
 The project header shows the current milestone, **Open project** or **Run project**, **Pause**, **Stop** or **Resume**, **Pins**, **Settings** and **Search**. From **Pause** on they are icons, with the label on hover. **Pins** lists the pinned messages whole, newest first, with their pictures, videos and cards. Point at one to jump to it in the chat, however far back it is, or to unpin it. The right panel has four tabs:
 

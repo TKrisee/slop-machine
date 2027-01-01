@@ -9,7 +9,7 @@ import { MessageView, PinnedMessage, type MessageActions, hasRow, isWritten, mes
 import { searchKeys } from './format';
 import { answeredSince, receivedAnswers, together, unanswered } from './cards';
 import { Composer, type Unsent } from './Composer';
-import { milestoneOf } from './plan';
+import { finishing, milestoneOf } from './plan';
 import { reaches, recipient, stands, writable } from './reaches';
 import { Doing } from './Doing';
 import { FolderBrowser } from './FolderBrowser';
@@ -86,10 +86,10 @@ export function Chat({ s, engine, channelId, onChannel, onOpenChannel, onOpenPar
 
   const goTo = (id: string) => jump(id, loadOlder);
   const fail = (error: unknown) => setProblem(error instanceof Error ? error.message : 'That action failed');
-  // After a Pause the workers finish what they are at. Until then Stop and Resume both make sense.
-  const finishing = project?.status === 'paused' && members.some(m => m.kind === 'worker' && m.state === 'running');
-  const hurried = (press?.action?.kind ?? (finishing && lastPress)) === 'pause-now';
-  const canHurry = press ? press.action?.kind === 'pause' : finishing && !hurried;
+  // Until they have finished, Stop and Resume both make sense.
+  const stillAt = Boolean(project && finishing(project, members));
+  const hurried = (press?.action?.kind ?? (stillAt && lastPress)) === 'pause-now';
+  const canHurry = press ? press.action?.kind === 'pause' : stillAt && !hurried;
   const control = (action: ControlAction, icon: string, label: string, title: string) => {
     const at = hurried ? 'pause' : canHurry ? undefined : press?.action?.kind;
     return <button type="button" class={action === 'pause-now' ? 'tb late' : 'tb'} aria-label={at === action ? undefined : label} data-tip={`${label}\n${title}`} aria-busy={at === action} disabled={Boolean(at) && (at !== 'pause' || action === 'pause')}
@@ -150,7 +150,7 @@ export function Chat({ s, engine, channelId, onChannel, onOpenChannel, onOpenPar
                 ? <><a class="tb" href={project.launch.url} target="_blank" rel="noopener"><Icon name="open" /> {project.launch.url?.replace(/^https?:\/\//, '')}</a>
                     <button type="button" class="tb" title="Stop the running app" onClick={() => void engine.stopLaunch(project.id).catch(fail)}><Icon name="stop" /> Stop app</button></>
                 : <button type="button" class="tb acc" title={(project.launch.command ? `Runs: ${project.launch.command}\nStarts the app and opens it` : 'Open the app') + (project.launch.mergedCheckSkipped ? '. Each part passed its own check. There was no separate check of everything together.' : '')} onClick={launch}><Icon name="play" /> <span>{project.launch.label}{project.launch.mergedCheckSkipped && <span class="skip-note"> (merged check skipped)</span>}{project.launch.command && <span class="runs">Runs: {project.launch.command}</span>}</span></button>)}
-              {project && (project.status === 'running' || project.status === 'waiting' || finishing) && <>{canHurry
+              {project && (project.status === 'running' || project.status === 'waiting' || stillAt) && <>{canHurry
                       ? control('pause-now', 'pause', 'Pause now', 'Don’t wait: everyone writes down where they are and stops, after 3 minutes at the latest. A longer test starts over later.')
                       : control('pause', 'pause', 'Pause', 'Everyone finishes what they are at, which can take a while. Nothing new starts.')}
                     {control('stop', 'stop', 'Stop', 'Stops everyone at once. Their files stay, but a test that was running starts over later.')}</>}

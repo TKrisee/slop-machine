@@ -9,7 +9,8 @@ import { FirstPicture } from './FirstPicture';
 import { fmt, projectDot } from './format';
 import { plain } from './Markdown';
 import { Mark } from './Message';
-import { isAhead, milestoneOf, partGroups, partsAtWork, partsDone, partsWaiting, placesTaken, workerLimits } from './plan';
+import { isAhead, milestoneOf, partGroups, partsAtWork, partsDone, partsWaiting, placesTaken, statusOf, workerLimits } from './plan';
+import { Status } from './ProjectLook';
 import { byProviderName, modelLine, modelShort, providerName } from './providers';
 
 function Slots({ s }: { s: Snapshot }) {
@@ -65,12 +66,13 @@ export function ShopLive({ s, go }: { s: Snapshot; go: (id: string) => void }) {
       <div class="lbl"><span>Projects</span></div>
       {s.projects.length === 0 && <p class="pm">No projects are running.</p>}
       {s.projects.map(p => {
+        const status = statusOf(p, s.members);
         const ps = s.parts.filter(x => x.projectId === p.id);
         const { done, all, percent } = partsDone(ps);
         const chat = s.channels.find(c => c.projectId === p.id && c.kind === 'project');
         return <div class="part" style="cursor:pointer" onClick={() => chat && go(chat.id)}>
-          <div class="pt"><span class={`dot ${projectDot(p.status)}`}></span>{p.name}<span class={`pill ${p.status === 'done' ? 'ok' : p.status === 'running' ? 'acc' : 'men'}`}>{p.status === 'done' ? p.milestone ? 'done' : 'ready' : p.status === 'running' ? p.milestone ? `M${p.milestone.index}` : 'new' : p.status}</span></div>
-          <div class="pm">{all ? `${p.statusText.replace(/\.$/, '')}, ${done} of ${all} parts done` : p.statusText}</div>
+          <div class="pt"><span class={`dot ${projectDot(p.status)}`}></span>{p.name}<span class={`pill ${p.status === 'done' ? 'ok' : p.status === 'running' ? 'acc' : 'men'}`}>{p.status === 'done' ? p.milestone ? 'done' : 'ready' : p.status === 'running' ? p.milestone ? `M${p.milestone.index}` : 'new' : status === 'Pausing' ? 'pausing' : p.status}</span></div>
+          <div class="pm">{all ? `${status.replace(/\.$/, '')}, ${done} of ${all} parts done` : status}</div>
           {all > 0 && <div class="bar"><i style={`width:${percent}%`}></i></div>}
         </div>;
       })}
@@ -196,7 +198,7 @@ function Now({ s, project: p, engine, go, onOpenPart, onPlan }: {
   const model = (on: Part | Member, computer?: string) => <small>{[modelShort(on, s.settings.providers), worksOn(s.computers, computer)].filter(Boolean).join(', ')}</small>;
   const activity = (partId?: string) => s.activity[s.channels.find(c => c.projectId === p.id && (partId ? c.partId === partId : c.kind === 'project'))?.id ?? ''];
   return <>
-    <p class="pm"><span class={`dot ${projectDot(p.status)}`}></span> {p.statusText}</p>
+    <p class="pm"><Status p={p} members={s.members} /></p>
     {p.detail && <details class="sys-detail"><summary>Details</summary><pre>{p.detail}</pre></details>}
     {milestone && <button type="button" class="now-plan" title={milestone.title} onClick={onPlan}>
       <span class="muted">Milestone {milestone.index} of {milestone.total}</span>

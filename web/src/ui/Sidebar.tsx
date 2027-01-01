@@ -1,10 +1,9 @@
 import type { Snapshot } from '../contract';
 import logo from '../logo.svg';
 import { Icon } from './icons';
-import { plain } from './Markdown';
 import { waitsForYou } from './cards';
-import { projectDot, searchKeys } from './format';
-import { ProjectIcon } from './ProjectLook';
+import { searchKeys } from './format';
+import { ProjectIcon, Status } from './ProjectLook';
 
 export function Sidebar({ s, sel, go, onSearch, updateReady }: { s: Snapshot; sel: string; go: (channelId: string) => void; onSearch: () => void; updateReady?: boolean }) {
   const inboxWaits = waitsForYou(s.inbox);
@@ -26,7 +25,7 @@ export function Sidebar({ s, sel, go, onSearch, updateReady }: { s: Snapshot; se
         {s.projects.map(p => {
           const ch = s.channels.find(c => c.projectId === p.id && c.kind === 'project');
           return ch && item(ch.id, <ProjectIcon project={p} />, p.name,
-            <><span class={`dot ${projectDot(p.status)}`}></span> {plain(p.statusText)}</>, ch?.unread ?? 0, ch?.mentions ?? 0);
+            <Status p={p} members={s.members} />, ch?.unread ?? 0, ch?.mentions ?? 0);
         })}
       </div>
       <div class="me"><div class="av op">{s.me.initials}</div><div><div style="color:var(--tx0);font-weight:600">{s.me.name}</div><div style="font-size:12px;color:var(--tx3)">Operator</div></div><button type="button" class="gear" title={updateReady ? 'Settings, update available' : 'Settings'} aria-label={updateReady ? 'Settings, update available' : 'Settings'} onClick={() => go('settings')}><Icon name="gear" size={18} />{updateReady && <i class="gear-dot" />}</button></div>

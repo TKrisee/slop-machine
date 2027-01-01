@@ -1,5 +1,5 @@
 // How the right panel sorts a project's parts.
-import type { Milestone, Part, Project, Settings, Snapshot } from '../contract';
+import type { Member, Milestone, Part, Project, Settings, Snapshot } from '../contract';
 
 /** The milestone a project is at, and how many there are. */
 export function milestoneOf(s: Pick<Snapshot, 'milestones'>, project?: Project): (Milestone & { total: number }) | undefined {
@@ -16,6 +16,12 @@ export function partsAtWork(s: Pick<Snapshot, 'members' | 'parts'>): Part[] {
   const running = new Set(s.members.filter(m => m.state === 'running').map(m => m.id));
   return s.parts.filter(p => running.has(`worker:${p.id}`));
 }
+
+/** After a Pause the workers finish what they are at. */
+export const finishing = (p: Project, members: Member[]) => p.status === 'paused' && members.some(m => m.projectId === p.id && m.kind === 'worker' && m.state === 'running');
+
+/** A project's status in words. It says Pausing until the last worker has finished. Any other reason to stand still stays as it is. */
+export const statusOf = (p: Project, members: Member[]) => p.statusText === 'Paused' && finishing(p, members) ? 'Pausing' : p.statusText;
 
 /** The parts that nobody can go on with now, for a reason the engine gives: "Waits for …". */
 export const partsWaiting = (parts: Part[]) => parts.filter(p => p.status === 'queued' && p.note);

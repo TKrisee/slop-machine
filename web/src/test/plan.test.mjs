@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
-import { isAhead, milestoneOf, partGroups, partsAtWork, partsDone, partsWaiting, placesTaken, workerLimits } from '../ui/plan.ts';
+import { isAhead, milestoneOf, partGroups, partsAtWork, partsDone, partsWaiting, placesTaken, statusOf, workerLimits } from '../ui/plan.ts';
 
 const parts = ['merged', 'cancelled', 'running', 'merged', 'blocked', 'queued'].map((status, i) => ({ id: `p${i}`, status }));
 
@@ -14,6 +14,14 @@ it('shows nobody at work on a part whose worker stands still', () => {
   const running = [{ id: 'a', status: 'running' }, { id: 'b', status: 'running' }];
   const members = [{ id: 'worker:a', state: 'waiting' }, { id: 'worker:b', state: 'running' }, { id: 'lead:x', state: 'running' }];
   assert.deepEqual(partsAtWork({ parts: running, members }).map(p => p.id), ['b']);
+});
+
+it('says Pausing until the last worker of that project has finished', () => {
+  const paused = { id: 'a', status: 'paused', statusText: 'Paused' };
+  const worker = (projectId, state, kind = 'worker') => ({ projectId, kind, state });
+  assert.equal(statusOf(paused, [worker('a', 'waiting'), worker('a', 'running')]), 'Pausing');
+  assert.equal(statusOf(paused, [worker('a', 'waiting'), worker('b', 'running'), worker('a', 'running', 'lead')]), 'Paused');
+  assert.equal(statusOf({ ...paused, statusText: 'Waiting for free disk space' }, [worker('a', 'running')]), 'Waiting for free disk space');
 });
 
 it('shows which parts wait, and for what', () => {

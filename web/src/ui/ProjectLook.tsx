@@ -1,11 +1,20 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import type { Engine, Project } from '../contract';
+import type { Engine, Member, Project } from '../contract';
 import { EmojiPicker } from './EmojiPicker';
+import { projectDot } from './format';
+import { plain } from './Markdown';
+import { statusOf } from './plan';
 
 export function ProjectIcon({ project }: { project: Project }) {
   const icon = project.icon;
   if (icon.startsWith('/api/')) return <div class="ic"><img src={icon} alt="" /></div>;
   return <div class={`ic ${/[\p{L}\p{N}]/u.test(icon) ? `c${project.color}` : 'sy'}`}>{icon}</div>;
+}
+
+/** How a project stands, with its dot. */
+export function Status({ p, members }: { p: Project; members: Member[] }) {
+  const text = statusOf(p, members);
+  return <><span class={`dot ${projectDot(p.status)}`}></span> {plain(text)}{text === 'Pausing' && <span class="dots"><i>.</i><i>.</i><i>.</i></span>}</>;
 }
 
 /** The middle of a picture as a small square, so that any photo is quick to load as an icon. */
