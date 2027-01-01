@@ -32,6 +32,7 @@ func TestAMilestoneThatOnlyPacksIsDelivered(t *testing.T) {
 			}
 			p.run(t)
 			p.next(t)
+			gittest.Write(t, p.folder, "Finished/2026-01-02 15.04.05 Before/Game.zip", "the old game")
 			p.state.Plan.Parts[0].Check.Command = "echo ran >> Finished/.runs; printf 'the game' > Finished/Game.zip"
 			workers, review, started := 0, "", false
 			p.engine.cfg.Runner = &testRouter{Providers: map[string]runner.Runner{"codex": scriptedRunner(func(ctx context.Context, opts runner.SessionOptions) (runner.Channel, error) {
@@ -79,6 +80,9 @@ func TestAMilestoneThatOnlyPacksIsDelivered(t *testing.T) {
 			if data, err := os.ReadFile(filepath.Join(given, "Game.zip")); err != nil || string(data) != "the game" || filepath.Dir(given) != filepath.Join(p.folder, "Finished") {
 				t.Fatalf("the chat leads to %q with %q: %v", given, data, err)
 			}
+			if left, err := os.ReadDir(filepath.Dir(given)); err != nil || len(left) != 1 {
+				t.Fatalf("the customer still has the old game: %v, %v", left, err)
+			}
 		})
 	}
 }
@@ -98,6 +102,45 @@ func TestALaunchCanOpenAFinishedFile(t *testing.T) {
 		if (err == nil) != ok {
 			t.Errorf("%s can open: %v, want %v", name, err, ok)
 		}
+	}
+}
+
+// An older file stays while the customer's button opens it or an unfinished part
+// builds on it, and as long as the delivered milestone packed nothing.
+func TestAnOlderFinishedFileStaysWhileItIsUsed(t *testing.T) {
+	t.Parallel()
+	_, s, _ := checkedDelivery(t)
+	at := func(day, file string) string {
+		return filepath.Join(s.Repository.Folder, "Finished", "2026-01-"+day+" 15.04.05 Game", file)
+	}
+	for _, day := range []string{"02", "03", "04", "05", "06"} {
+		gittest.Write(t, filepath.Dir(at(day, "")), filepath.Base(at(day, ""))+"/Game.zip", day)
+	}
+	s.Plan.Parts = []partSpec{{ID: "now"}, {ID: "next", Milestone: 2, Received: []string{at("03", "Game.zip")}}}
+	left := func() (days string) {
+		for _, day := range []string{"02", "03", "04", "05", "06"} {
+			if _, err := os.Stat(at(day, "Game.zip")); err == nil {
+				days += day + " "
+			}
+		}
+		return days
+	}
+	launch := &store.LaunchSpec{Folder: s.Members[0].ID, Kind: "open", Path: "Finished/2026-01-04 15.04.05 Game/Game.zip"}
+	program := &store.LaunchSpec{Kind: "run", Command: []string{"java", "-jar", "Finished/2026-01-03 15.04.05 Game/Game.zip"}}
+	s.Completed = map[string]partReceipt{}
+	s.clearFinished(launch)
+	if days := left(); days != "02 03 04 05 06 " {
+		t.Fatalf("a milestone without files left those of %s", days)
+	}
+	s.Completed["now"] = partReceipt{Files: []string{at("06", "Game.zip")}}
+	s.clearFinished(launch)
+	if days := left(); days != "03 04 06 " {
+		t.Fatalf("those of %s are left", days)
+	}
+	s.Plan.Parts = s.Plan.Parts[:1]
+	s.clearFinished(program)
+	if days := left(); days != "03 06 " {
+		t.Fatalf("those of %s are left beside what the button runs", days)
 	}
 }
 

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"maps"
 	"os"
 	"path"
@@ -113,6 +114,9 @@ func (m *Manager) Finished(tree Worktree) ([]string, error) {
 	})
 }
 
+// handedAt is how the names of the folders begin that HandOver makes.
+const handedAt = "2006-01-02 15.04.05 "
+
 // HandOver copies what a worker left in its copy's FinishedFolder into the one
 // in the project folder, as a folder of its own named by the time and title.
 // The files keep their names, since a program may need the ones beside it, and
@@ -133,7 +137,7 @@ func (m *Manager) HandOver(ctx context.Context, tree Worktree, title string) (Ha
 	if err := checkscratch.RemoveAll(half); err != nil { // the app was stopped in the middle of it
 		return Handed{}, err
 	}
-	handed := Handed{Names: names, Folder: filepath.Join(all, time.Now().Format("2006-01-02 15.04.05 ")+folderName(title))}
+	handed := Handed{Names: names, Folder: filepath.Join(all, time.Now().Format(handedAt)+folderName(title))}
 	err = copyPath(ctx, filepath.Join(tree.Path, FinishedFolder), all, filepath.Base(half))
 	if err = errors.Join(err, ctx.Err()); err == nil { // after a Stop it is given once the work goes on
 		err = os.Rename(half, handed.Folder)
@@ -142,6 +146,34 @@ func (m *Manager) HandOver(ctx context.Context, tree Worktree, title string) (Ha
 		return Handed{}, errors.Join(err, checkscratch.RemoveAll(half))
 	}
 	return handed, nil
+}
+
+// ClearFinished deletes the folders that HandOver made in the project folder,
+// once it got these packed files, but for theirs and those with a used file. One
+// that can't go, because a program in it is running, goes the next time.
+func ClearFinished(folder string, packed, used []string) {
+	all := filepath.Join(folder, FinishedFolder)
+	if !slices.ContainsFunc(packed, func(file string) bool { return filepath.Dir(filepath.Dir(file)) == all }) {
+		return
+	}
+	half := filepath.Join(all, ".slop-machine-old")
+	failure := checkscratch.RemoveAll(half) // the app was stopped in the middle of it
+	entries, err := os.ReadDir(all)
+	for _, entry := range entries {
+		name := entry.Name()
+		_, other := time.Parse(handedAt, name[:min(len(name), len(handedAt))])
+		if other != nil || !entry.IsDir() || slices.ContainsFunc(slices.Concat(packed, used), func(file string) bool { return strings.Contains(file, name) }) {
+			continue
+		}
+		gone := os.Rename(filepath.Join(all, name), half) // all of it, or nothing
+		if gone == nil {
+			gone = checkscratch.RemoveAll(half)
+		}
+		failure = errors.Join(failure, gone)
+	}
+	if err = errors.Join(err, failure); err != nil {
+		slog.Warn("Could not delete all that earlier milestones packed; the next one tries again", "folder", all, "error", err)
+	}
 }
 
 // Given is what HandOver brought into the project folder the last five times and

@@ -51,7 +51,7 @@ Disk space: each worker gets its own copy, a `git worktree` of your repository w
 
 What you get as a file and not as source, such as a packed game, an installer or a film, comes whole into the folder `Finished` in your project folder, as soon as its task is finished. Each task gets a folder of its own there, named by the time and the task. The message in the chat has a button that opens it. A program is ready to start there, and once the milestone is delivered, a button starts it: see [Opening the app](#opening-the-app). To pass it on, ask for an archive.
 
-Git ignores `Finished`, so nothing in it is committed or uploaded. Slop Machine never changes what is in it: delete what you don't need any more. It goes only with the whole folder, when you remove a project that Slop Machine created.
+Git ignores `Finished`, so nothing in it is committed or uploaded. It has only the newest: once a milestone that made such files is delivered, Slop Machine deletes the folders of earlier ones there by itself. To keep a version, copy its folder out of `Finished`. An earlier folder stays for as long as **Open project** opens something in it or a task still works with it, and a milestone that made no such files deletes nothing. Files and folders of your own there are left alone.
 
 ## Branches, pushing and pull requests
 

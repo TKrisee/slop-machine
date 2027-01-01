@@ -191,6 +191,22 @@ func (s *projectState) gaveFiles(member memberState) bool {
 	return false
 }
 
+// clearFinished deletes what earlier milestones packed for the customer, where
+// this one packed something. What their button opens stays, and so does what a
+// part that was planned early builds on.
+func (s *projectState) clearFinished(launch *store.LaunchSpec) {
+	packed, used := []string{}, append(slices.Clone(launch.Command), launch.Path)
+	for _, part := range s.Plan.Parts {
+		packed = append(packed, s.Completed[part.ID].Files...)
+		if part.Milestone != 0 {
+			used = append(used, s.received(part)...)
+		}
+	}
+	for _, member := range s.Members {
+		workspace.ClearFinished(member.Repository.Folder, packed, used)
+	}
+}
+
 // catchUp is what happens when the operator's branches moved while the
 // agents worked. Right before the delivery, Git puts the work on the newest
 // state of every folder that moved, and the check of every sink part runs
@@ -615,6 +631,7 @@ func (e *Engine) finishDelivery(ctx context.Context, s *projectState, programs [
 	}); err != nil {
 		return err
 	}
+	s.clearFinished(cmp.Or(review.Launch, &store.LaunchSpec{}))
 	if err := e.learnFrom(ctx, s); err != nil {
 		return err
 	}

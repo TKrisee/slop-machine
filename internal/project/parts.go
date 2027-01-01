@@ -492,7 +492,7 @@ func (e *Engine) giveFiles(ctx context.Context, s *projectState, r partResult) (
 		return nil, err
 	}
 	_, err = e.cfg.Store.SendAppMessage(ctx, store.AppMessageInput{ChannelID: s.ChannelID, Folder: handed.Folder,
-		Text: fmt.Sprintf("Finished and in your project folder, under **%s**: %s", workspace.FinishedFolder, strings.Join(handed.Names, ", ")), Detail: handed.Folder})
+		Text: fmt.Sprintf("Finished and in your project folder, under **%s**: %s\n\nThe next milestone’s files take their place. To keep these, copy them to another folder.", workspace.FinishedFolder, strings.Join(handed.Names, ", ")), Detail: handed.Folder})
 	return handed.Paths(), err
 }
 

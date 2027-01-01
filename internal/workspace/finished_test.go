@@ -73,6 +73,26 @@ func TestPackedFilesGoToTheCustomerWhole(t *testing.T) {
 	expectFile(t, folder, ".git/info/exclude", "/notes\n/Finished/\n/.received/\n")
 }
 
+// What was packed before goes by itself, also what a stop left of it. Nothing
+// else there does.
+func TestTheNewestPackedFilesTakeThePlaceOfTheOlder(t *testing.T) {
+	t.Parallel()
+	folder := t.TempDir()
+	for _, name := range []string{"2026-01-02 15.04.05 Old/Game.app/run", ".slop-machine-old/run", "2026-01-03 15.04.05 Kept/Game.app/Contents/run", "2026-01-04 15.04.05 New/Game.zip", "2026-01-02 Mine/letter.txt", "2026-01-02 15.04.05 mine.txt"} {
+		gittest.Write(t, folder, "Finished/"+name, "x")
+	}
+	finished := filepath.Join(folder, "Finished")
+	ClearFinished(folder, []string{filepath.Join(finished, "2026-01-04 15.04.05 New", "Game.zip")}, []string{"Finished/2026-01-03 15.04.05 Kept/Game.app/Contents/run"})
+	var left []string
+	entries, err := os.ReadDir(finished)
+	for _, entry := range entries {
+		left = append(left, entry.Name())
+	}
+	if want := []string{"2026-01-02 15.04.05 mine.txt", "2026-01-02 Mine", "2026-01-03 15.04.05 Kept", "2026-01-04 15.04.05 New"}; err != nil || !slices.Equal(left, want) {
+		t.Fatalf("left %q: %v", left, err)
+	}
+}
+
 // A worker's link to a folder elsewhere isn't something it packed.
 func TestALinkedFinishedFolderIsNotGiven(t *testing.T) {
 	t.Parallel()
