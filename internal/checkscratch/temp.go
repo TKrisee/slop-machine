@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sync"
 	"sync/atomic"
 	"time"
 )
@@ -25,10 +26,12 @@ type Temp struct {
 // folder still there belongs to a run that ended before it was removed. Eight
 // hex characters keep another data folder's live runs, such as a preview's,
 // apart (two collide 1 in 4 billion) and the paths short enough for sockets.
-func Owner(dataDir string) (string, error) {
+func Owner(dataDir string) (string, error) { return tidy(dataDir, systemTemp()) }
+
+func tidy(dataDir, temp string) (owner string, err error) {
 	sum := sha256.Sum256([]byte(dataDir))
-	owner := hex.EncodeToString(sum[:4]) + "-"
-	leftovers, err := filepath.Glob(filepath.Join(systemTemp(), "ac-"+owner+"*"))
+	owner = hex.EncodeToString(sum[:4]) + "-"
+	leftovers, err := filepath.Glob(filepath.Join(temp, "ac-"+owner+"*"))
 	if err != nil {
 		return "", err
 	}
@@ -36,11 +39,36 @@ func Owner(dataDir string) (string, error) {
 	return owner, nil
 }
 
-// NewTemp makes a new run folder for owner in /tmp (the system temporary
-// folder on Windows), because a project's own TMPDIR path can be too long
-// for a socket.
-func NewTemp(owner string) (*Temp, error) {
-	dir, err := os.MkdirTemp(systemTemp(), "ac-"+owner)
+// besides has the folders whose work has its run folders beside it, and where.
+var besides sync.Map
+
+// Beside gives the work in root its run folders there and not with the system's.
+// Copies that it makes can then share their content, which takes one disk. The
+// first time, what earlier runs left there goes.
+func Beside(dataDir, root string) error {
+	temp := filepath.Join(root, "t") // short, like all of its path
+	if err := os.MkdirAll(temp, 0o700); err != nil {
+		return err
+	}
+	if _, known := besides.LoadOrStore(root, temp); known {
+		return nil
+	}
+	_, err := tidy(dataDir, temp)
+	return err
+}
+
+// NewTemp makes a new run folder for owner's work in a folder. It is in /tmp (the
+// system temporary folder on Windows), because a project's own TMPDIR path can
+// be too long for a socket, unless Beside says otherwise.
+func NewTemp(owner, work string) (*Temp, error) {
+	temp := systemTemp()
+	besides.Range(func(root, beside any) bool {
+		if rel, err := filepath.Rel(root.(string), work); err == nil && filepath.IsLocal(rel) {
+			temp = beside.(string)
+		}
+		return true
+	})
+	dir, err := os.MkdirTemp(temp, "ac-"+owner)
 	if err != nil {
 		return nil, err
 	}

@@ -75,7 +75,7 @@ The data folder is `<user config dir>/SlopMachine`, or the folder `--data-dir` n
 - `backup-coming/` or `backup-arrived/`: a backup that this installation begins from, until the next start;
 - `debug/`: the debug logs, once they have been on.
 
-Each run and each agent turn gets its own temporary folder, `/tmp/ac-<hash of data folder>-…` (`internal/checkscratch`).
+Each run and each agent turn gets its own temporary folder, `/tmp/ac-<hash of data folder>-…` (`internal/checkscratch`), or one beside its work on the [drive for the copies](#several-computers).
 
 ## The life of a request
 
@@ -494,7 +494,7 @@ Git in a copy still follows the operator's settings, such as filters and signing
 
 ### Per-run TMPDIR
 
-Every check run and every writable agent turn gets its own folder under `/tmp/ac-<owner>…` (`checkscratch.NewTemp`). The path is kept short so Unix socket paths fit. For an agent turn it holds `home/` and `tmp/` (`runner/scratch.go`).
+Every check run and every writable agent turn gets its own folder under `/tmp/ac-<owner>…` (`checkscratch.NewTemp`). The path is kept short so Unix socket paths fit. For work on the [drive for the copies](#several-computers) it is in `t` there (`checkscratch.Beside`): a test that copies the whole project into its TMPDIR can share the content only on the same disk. For an agent turn it holds `home/` and `tmp/` (`runner/scratch.go`).
 
 Tools can leave many gigabytes there, which take the disk up to a minute to delete. So the files move aside in one step and are deleted beside the work: a turn's end, the next turn, and the app's start and end wait 200 ms for that at most. What is left when the app ends goes at its next start. On Windows, a folder with an open file can't move and is deleted where it is. Until the files are gone, `Deleting` says so, and work that lacks space waits for that before its project pauses.
 

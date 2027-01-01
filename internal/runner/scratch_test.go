@@ -38,11 +38,17 @@ func TestWritableCodexWorkerLaunchPathKeepsAbsoluteEntries(t *testing.T) {
 			defer ch.Close(t.Context())
 		})
 	}
-	scratch, err := newTurnScratch("", "", "")
+	if err := checkscratch.Beside(work, work); err != nil {
+		t.Fatal(err)
+	}
+	scratch, err := newTurnScratch("", work, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(scratch.close)
+	if at, _ := filepath.EvalSymlinks(work); !strings.HasPrefix(scratch.env()["TMPDIR"], filepath.Join(at, "t")) {
+		t.Errorf("the turn's TMPDIR is %s", scratch.env()["TMPDIR"])
+	}
 	want := slices.DeleteFunc([]string{bin, "/usr/bin", "/bin", "/usr/sbin", "/sbin"}, func(dir string) bool { return !filepath.IsAbs(dir) }) // on Windows just bin
 	env := scratch.env()
 	if len(env) != 5+len(checkscratch.Env("", "")) || env["SLOP_MACHINE_FIXTURE_PRIVATE_ENV"] != "" || env["SystemRoot"] != os.Getenv("SystemRoot") ||
@@ -91,7 +97,7 @@ func TestOutsideCommandsNeedAProjectWorkerAndTheAppsTool(t *testing.T) {
 
 // What a turn's last command still had open goes before the next turn.
 func TestATurnFindsNothingOfTheLastOne(t *testing.T) {
-	scratch, err := newTurnScratch("", "", "")
+	scratch, err := newTurnScratch("", "", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}

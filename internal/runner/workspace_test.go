@@ -27,7 +27,7 @@ func TestWorkerWorkspaceHome(t *testing.T) {
 		t.Fatal("expected the canonical opt-in home")
 	}
 	cache := filepath.Join(home, "cache")
-	scratch, err := newTurnScratch("", actual, cache)
+	scratch, err := newTurnScratch("", "", actual, cache)
 	if err != nil {
 		t.Fatal(err)
 	}

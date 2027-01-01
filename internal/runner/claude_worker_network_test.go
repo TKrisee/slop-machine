@@ -68,7 +68,7 @@ func TestClaudeWorkerNetworkRequiresFailClosedSandbox(t *testing.T) {
 // An agent looks at the pictures its commands make, and those go to $TMPDIR.
 func TestClaudeOpensFilesInItsOwnTemporaryFolder(t *testing.T) {
 	work := t.TempDir()
-	scratch, err := newTurnScratch("", "", "")
+	scratch, err := newTurnScratch("", "", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}

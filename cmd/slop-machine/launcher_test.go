@@ -17,7 +17,7 @@ import (
 
 func TestLauncherUsesExistingLockedInstance(t *testing.T) {
 	// Darwin's Unix socket path limit is shorter than some test directory paths.
-	temp, err := checkscratch.NewTemp("launcher-")
+	temp, err := checkscratch.NewTemp("launcher-", "")
 	if err != nil {
 		t.Fatal(err)
 	}

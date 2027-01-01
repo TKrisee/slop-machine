@@ -292,7 +292,7 @@ func (c *Codex) Open(ctx context.Context, opt SessionOptions) (Channel, error) {
 		}
 	}()
 	if opt.WritableRoot != "" {
-		scratch, err = newTurnScratch(c.temp, home, opt.Cache)
+		scratch, err = newTurnScratch(c.temp, opt.WritableRoot, home, opt.Cache)
 		if err != nil {
 			return nil, err
 		}

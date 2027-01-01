@@ -6,11 +6,13 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
+	"unsafe"
 
 	"github.com/shirou/gopsutil/v4/disk"
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 
+	"github.com/TKrisee/slop-machine/internal/checkscratch"
 	"github.com/TKrisee/slop-machine/internal/platform"
 )
 
@@ -54,7 +56,7 @@ func TestARealDrive(t *testing.T) {
 		if out, err := exec.Command("powershell", "-NoProfile", "-Command", "Dismount-DiskImage -ImagePath '"+file+"'").CombinedOutput(); err != nil {
 			t.Fatalf("%v %s", err, out)
 		}
-	}, func(run func()) {
+	}, func(next string, run func()) {
 		if !atStart(t, file) {
 			t.Error("Windows doesn't attach it at its next start")
 		}
@@ -62,13 +64,28 @@ func TestARealDrive(t *testing.T) {
 		if all := rights.String(); err != nil || !strings.HasPrefix(all, "D:P") || strings.Contains(all, ";WD)") || strings.Contains(all, ";BU)") || strings.Contains(all, ";AU)") {
 			t.Errorf("who can open the copies: %v %v", rights, err)
 		}
-		before := written()
-		run()
-		if more := written() - before; more > 30<<20 {
-			t.Errorf("a copy of %d MB wrote %d MB", len(warm)>>20, more>>20)
-		} else {
-			t.Logf("a copy of %d MB wrote %d MB", len(warm)>>20, more>>20)
+		shares := func(what string, run func()) {
+			before := written()
+			run()
+			if more := written() - before; more > 30<<20 {
+				t.Errorf("%s: a copy of %d MB wrote %d MB", what, len(warm)>>20, more>>20)
+			} else {
+				t.Logf("%s: a copy of %d MB wrote %d MB", what, len(warm)>>20, more>>20)
+			}
 		}
+		shares("a worker's folder", run)
+		temp, err := checkscratch.NewTemp("", next)
+		if err != nil || !platform.Inside(drive.Copies(), temp.Path) {
+			t.Fatalf("its TMPDIR is %+v, %v", temp, err)
+		}
+		defer temp.Close()
+		shares("a test script in its TMPDIR", func() { // robocopy does the same
+			from, _ := windows.UTF16PtrFromString(next + `\cache\import.bin`)
+			to, _ := windows.UTF16PtrFromString(temp.Path + `\import.bin`)
+			if done, _, err := windows.NewLazySystemDLL("kernel32.dll").NewProc("CopyFileW").Call(uintptr(unsafe.Pointer(from)), uintptr(unsafe.Pointer(to)), 1); done == 0 {
+				t.Error(err)
+			}
+		})
 	})
 	if atStart(t, file) {
 		t.Error("Windows still looks for it at its start")

@@ -351,7 +351,7 @@ func claudeRulePath(path string) string {
 
 func (s *claudeChannel) startLocked(schema []byte) error {
 	if s.opts.workerNetworkEnabled() && s.shellScratch == nil {
-		scratch, err := newTurnScratch(s.parent.temp, s.home, s.opts.Cache)
+		scratch, err := newTurnScratch(s.parent.temp, s.opts.WritableRoot, s.home, s.opts.Cache)
 		if err != nil {
 			return err
 		}

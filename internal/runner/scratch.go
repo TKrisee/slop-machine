@@ -23,8 +23,8 @@ type turnScratch struct {
 	left                error // why something of the last turn is still there
 }
 
-func newTurnScratch(owner, operatorHome, cache string) (*turnScratch, error) {
-	temp, err := checkscratch.NewTemp(owner)
+func newTurnScratch(owner, work, operatorHome, cache string) (*turnScratch, error) {
+	temp, err := checkscratch.NewTemp(owner, work)
 	if err != nil {
 		return nil, err
 	}

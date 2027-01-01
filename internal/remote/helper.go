@@ -1,6 +1,7 @@
 package remote
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/json"
@@ -680,7 +681,7 @@ func of[In interface{ id() string }, Out any](h *helper, run func(ctx context.Co
 		j.mu.Unlock()
 		out, err := run(ctx, j, in, send)
 		if err != nil { // without its folder, nothing about the work itself went wrong
-			err = errors.Join(err, h.lost(j.at))
+			err = cmp.Or(h.lost(j.at), err)
 		}
 		return answer(out, err)
 	}
@@ -1018,12 +1019,12 @@ func (h *helper) turn(ctx context.Context, j *job, in turnOf, send func(any) err
 			commit, err = j.at.git.Commit(context.WithoutCancel(ctx), j.tree(), j.record.Subject)
 		}
 		j.folder.Unlock()
-		if err != nil && j.at.away() != nil {
-			s.turn.Store(nil)
-			return none{}, err // and not that the agent failed
-		}
 		if commit != "" && unstopped.Err() == nil {
 			err = h.send(unstopped, j, commit)
+		}
+		if away := j.at.away(); away != nil { // then it isn't the agent that failed
+			s.turn.Store(nil)
+			return none{}, away
 		}
 		if err != nil && unstopped.Err() == nil && event.Outcome == runner.OutcomeCompleted {
 			// Nobody may go on without its work.

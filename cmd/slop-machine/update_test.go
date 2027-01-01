@@ -169,7 +169,7 @@ func (o *opened) until(what string, as func(update.Status) bool) update.Status {
 
 func open(t *testing.T, program string) *opened {
 	t.Helper()
-	data, err := checkscratch.NewTemp("update-") // short enough for the launcher's socket
+	data, err := checkscratch.NewTemp("update-", "") // short enough for the launcher's socket
 	if err != nil {
 		t.Fatal(err)
 	}

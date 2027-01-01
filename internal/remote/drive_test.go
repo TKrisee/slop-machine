@@ -106,7 +106,7 @@ func (o *office) work(there bench.Bench, tree workspace.Worktree, files map[stri
 
 // onADrive is the whole life of one. lose takes it from the computer, and
 // copying is told when an attempt gets its copies of the warm folders.
-func onADrive(t *testing.T, o *office, warm string, lose func(), copying func(func())) {
+func onADrive(t *testing.T, o *office, warm string, lose func(), copying func(next string, run func())) {
 	offer := o.helper.driveIs(store.DriveOffer)
 	there, before := o.part()
 	o.helper.press("make")
@@ -125,7 +125,7 @@ func onADrive(t *testing.T, o *office, warm string, lose func(), copying func(fu
 	}
 	o.work(there, tree, map[string]string{"cache/import.bin": warm})
 	_, next := o.part()
-	copying(func() { o.sit(there, next) })
+	copying(next.Path, func() { o.sit(there, next) })
 	if fileIn(t, next.Path, "cache/import.bin") != warm {
 		t.Error("the copy isn't whole")
 	}
@@ -195,7 +195,7 @@ func onADrive(t *testing.T, o *office, warm string, lose func(), copying func(fu
 func TestWorkOnADriveOfItsOwn(t *testing.T) {
 	t.Parallel()
 	drives := &madeUpDrives{root: filepath.Join(newRoot(t), "drive")}
-	onADrive(t, withDrives(t, drives), "imported", func() { drives.lose(t) }, func(run func()) { run() })
+	onADrive(t, withDrives(t, drives), "imported", func() { drives.lose(t) }, func(_ string, run func()) { run() })
 }
 
 func newRoot(t *testing.T) string {

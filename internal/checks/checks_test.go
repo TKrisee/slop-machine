@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/TKrisee/slop-machine/internal/checkscratch"
+	"github.com/TKrisee/slop-machine/internal/platform"
 	"github.com/TKrisee/slop-machine/internal/shell"
 	"github.com/TKrisee/slop-machine/internal/shell/shelltest"
 )
@@ -129,6 +131,14 @@ func TestOutsideCheckGetsOnlyItsOwnFolders(t *testing.T) {
 	}
 	if leftovers, _ := os.ReadDir(executor.dataDir); len(leftovers) != 0 {
 		t.Fatalf("the check's scratch outlived the run: %v", leftovers)
+	}
+	if err := checkscratch.Beside(root, root); err != nil {
+		t.Fatal(err)
+	}
+	result, err = executor.Run(t.Context(), req)
+	temp, readErr := os.ReadFile(marker)
+	if at, _ := filepath.EvalSymlinks(root); err != nil || readErr != nil || !result.Passed || !platform.Inside(filepath.Join(at, "t"), string(temp)) {
+		t.Fatalf("a check of work on its own drive has its TMPDIR in %q: %+v %v %v", temp, result, err, readErr)
 	}
 }
 

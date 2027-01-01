@@ -320,7 +320,7 @@ func (e *Executor) furnish(run launch, fenced bool) (own furnished, err error) {
 	}
 	temp := run.temp
 	if temp == "" {
-		made, err := checkscratch.NewTemp(e.temp)
+		made, err := checkscratch.NewTemp(e.temp, run.dir)
 		if err != nil {
 			return own, err
 		}

@@ -12,7 +12,7 @@ import (
 )
 
 func TestTempClearEmptiesAndCloseRemoves(t *testing.T) {
-	temp, err := NewTemp("")
+	temp, err := NewTemp("", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +56,7 @@ func TestOwnerRemovesTheRunFoldersACrashLeft(t *testing.T) {
 	if !regexp.MustCompile(`^[0-9a-f]{8,}-$`).MatchString(owner) {
 		t.Fatalf("owner %q has fewer than 8 hex characters, so another data folder's runs could share it", owner)
 	}
-	crashed, err := NewTemp(owner)
+	crashed, err := NewTemp(owner, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +78,7 @@ func TestOwnerRemovesTheRunFoldersACrashLeft(t *testing.T) {
 	}
 	var running []*Temp
 	for _, name := range []string{other, ""} {
-		temp, err := NewTemp(name)
+		temp, err := NewTemp(name, "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -95,6 +95,34 @@ func TestOwnerRemovesTheRunFoldersACrashLeft(t *testing.T) {
 		if _, err := os.Stat(temp.Path); err != nil {
 			t.Fatalf("another owner's run folder was removed: %v", err)
 		}
+	}
+}
+
+// Work on a drive of its own has its run folders there, and what a crash left of
+// them goes like the others.
+func TestWorkHasItsRunFolderBesideIt(t *testing.T) {
+	data, root := t.TempDir(), t.TempDir()
+	owner, err := Owner(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	crashed := filepath.Join(root, "t", "ac-"+owner+"1")
+	if err := errors.Join(os.MkdirAll(crashed, 0o700), Beside(data, root)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(crashed); !os.IsNotExist(err) {
+		t.Errorf("the crashed run's folder is still there: %v", err)
+	}
+	for work, inside := range map[string]bool{filepath.Join(root, "worktrees", "one"): true, filepath.Dir(root): false, "": false} {
+		temp, err := NewTemp(owner, work)
+		if err != nil {
+			t.Fatal(err)
+		}
+		at, err := filepath.EvalSymlinks(filepath.Join(root, "t"))
+		if err != nil || (filepath.Dir(temp.Path) == at) != inside {
+			t.Errorf("work in %q has %s, %v", work, temp.Path, err)
+		}
+		temp.Close()
 	}
 }
 
@@ -127,7 +155,7 @@ func TestWhatTakesLongToDeleteHoldsNothingUp(t *testing.T) {
 	}
 	goOn := make(chan struct{})
 	removeAll = func(path string) error { <-goOn; return RemoveAll(path) }
-	temp, err := NewTemp(owner)
+	temp, err := NewTemp(owner, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,7 +194,7 @@ func TestWhatTakesLongToDeleteHoldsNothingUp(t *testing.T) {
 
 // On Windows a program that is just ending still has its files open.
 func TestWhatIsStillOpenGoesALittleLater(t *testing.T) {
-	temp, err := NewTemp("")
+	temp, err := NewTemp("", "")
 	if err != nil {
 		t.Fatal(err)
 	}

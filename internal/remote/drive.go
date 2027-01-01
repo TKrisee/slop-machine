@@ -12,6 +12,7 @@ import (
 	"slices"
 
 	"github.com/TKrisee/slop-machine/internal/bench"
+	"github.com/TKrisee/slop-machine/internal/checkscratch"
 	"github.com/TKrisee/slop-machine/internal/platform"
 	"github.com/TKrisee/slop-machine/internal/store"
 	"github.com/TKrisee/slop-machine/internal/transfer"
@@ -309,6 +310,9 @@ func (h *helper) furnish() (err error) {
 	switch needed := !h.out && h.c.needed(d); {
 	case needed && there == nil && d.There():
 		if there, err = h.newHome(d.Copies(), &d.Drive); err == nil {
+			err = checkscratch.Beside(h.c.cfg.Data, d.Copies())
+		}
+		if err == nil {
 			h.drive.Store(there)
 		}
 	case !needed && there != nil:

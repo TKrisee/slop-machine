@@ -16,7 +16,7 @@ func TestClaudeCommandLeavesNothingRunning(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Claude has no shell of its own on Windows")
 	}
-	scratch, err := newTurnScratch("", "", "")
+	scratch, err := newTurnScratch("", "", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
