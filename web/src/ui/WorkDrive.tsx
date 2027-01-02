@@ -20,12 +20,12 @@ export function WorkDrive({ c, engine, main = 'your main computer' }: { c: Compu
     <p><b>{question}</b> {text}</p><div class="answer-row">{press(label, () => go(what), 'btn bad')}{press('Cancel', () => setOpen(false))}</div></div>;
   switch (state) {
     case 'asking': return box('Windows is asking for your permission', 'If you don’t see its question, click the blinking shield in the taskbar. After your Yes it takes up to a minute. The agents go on meanwhile.');
-    case 'leaving': return box(`Drive ${root} isn’t needed much longer`, 'Some tasks that began on it still have their folders there. Once they are over, you can take it away here. New tasks have their folders on C: already.');
+    case 'leaving': return box(`Drive ${root} isn’t needed much longer`, 'Some tasks still have their folders there, mostly because an agent is at work on them. Once it has finished, you can take the drive away. New tasks have their folders on C: already.', press('Take it away', () => go('undo')));
     case 'unused': return box('The drive for the agents’ copies isn’t used any more', 'Its file still takes space on C:. Windows asks for your permission to take it away.', press('Take it away', () => go('undo')));
     case 'on': return <section class="sectionbox">
       <div class="setting"><div><h2>The agents’ copies are on drive {root}</h2><p>There they share much of what is the same, and far less gets written to the SSD. The drive is one file on C:, which grows over time, up to {gb} GB. Keep nothing of your own on it, and don’t eject it in Explorer: the agents here couldn’t go on.</p></div>
         {!open && press('Undo', () => setOpen(true))}</div>
-      {open && sure('undo', `Take drive ${root} away?`, 'New tasks then have their folders on C: again. Those that began on the drive finish there first. Windows asks for your permission.', 'Undo')}
+      {open && sure('undo', `Take drive ${root} away?`, 'New tasks then have their folders on C: again. Tasks that only wait go on there too, from their saved work, and are checked again. Those at work on the drive finish there first. Windows asks for your permission.', 'Undo')}
       {said && <p class="send-error" role="alert">That didn’t work: {said}.</p>}
     </section>;
     case 'missing': return <section class="sectionbox"><h2>Drive {root} isn’t there</h2>

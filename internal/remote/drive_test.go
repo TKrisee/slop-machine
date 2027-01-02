@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/TKrisee/slop-machine/internal/bench"
+	"github.com/TKrisee/slop-machine/internal/gittest"
 	"github.com/TKrisee/slop-machine/internal/platform"
 	"github.com/TKrisee/slop-machine/internal/runner"
 	"github.com/TKrisee/slop-machine/internal/store"
@@ -170,11 +171,36 @@ func onADrive(t *testing.T, o *office, warm string, lose func(), copying func(ne
 		t.Errorf("the app's own folder still has %v", left)
 	}
 
+	working, finish, over := make(chan bool), make(chan bool), make(chan error, 1)
+	o.helper.agent = func(*agent) (any, string) {
+		close(working)
+		<-finish
+		return "done", runner.OutcomeCompleted
+	}
+	at := o.sit(there, next)
+	go func() {
+		_, err := o.ask(t.Context(), at, bench.Seat{}, "Begin", nil)
+		over <- err
+	}()
+	select {
+	case <-working:
+	case err := <-over:
+		t.Fatalf("nobody works there: %v", err)
+	}
 	o.helper.press("undo")
 	o.helper.driveIs(store.DriveLeaving)
 	_, last := o.part()
 	if !platform.Inside(o.helper.cfg.Data, last.Path) {
 		t.Errorf("new work still begins in %s", last.Path)
+	}
+	o.helper.press("undo")
+	eventually(t, "it says that an agent is at work there", func() bool {
+		now := o.helper.View().Computers[0].Drive
+		return now.State == store.DriveLeaving && strings.Contains(now.Problem, "at work")
+	})
+	close(finish)
+	if err := <-over; err != nil {
+		t.Fatalf("the agent at work there: %v", err)
 	}
 	if err := there.Drop(t.Context(), o.project, next); err != nil {
 		t.Fatal(err)
@@ -300,6 +326,60 @@ func TestWorkGoesOnWithoutTheDrive(t *testing.T) {
 	if err := there.Resume(t.Context(), onC); err != nil {
 		t.Errorf("what wasn't doesn't: %v", err)
 	}
+}
+
+// A task can wait for days, such as for an answer.
+func TestWorkThatWaitsLeavesTheDrive(t *testing.T) {
+	t.Parallel()
+	drives := &madeUpDrives{root: filepath.Join(newRoot(t), "drive")}
+	o := withDrives(t, drives)
+	o.helper.press("make")
+	o.helper.driveIs(store.DriveOn)
+	there, untouched := o.part()
+	_, sent := o.part()
+	_, unsent := o.part()
+	for _, tree := range []workspace.Worktree{sent, unsent} {
+		o.helper.agent = func(a *agent) (any, string) {
+			a.write("new.txt", "first")
+			return "done", runner.OutcomeCompleted
+		}
+		if _, err := o.ask(t.Context(), o.sit(there, tree), bench.Seat{}, "Begin", nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gittest.Write(t, unsent.Path, "new.txt", "second") // as a turn that is cut off leaves it
+	o.main.cfg.Listen = o.cable.to                     // both apps have been started again since
+	o.main.Close()
+	o.helper.Close()
+	o.main.start()
+	o.helper.start()
+	o.helper.driveIs(store.DriveOn)
+	there = o.reachable()[1].Bench
+	o.helper.press("undo")
+	o.helper.driveIs(store.DriveLeaving)
+	gone := func(tree workspace.Worktree, want string) {
+		t.Helper()
+		commit := o.kept(tree)
+		if want == "" && commit != "" || want != "" && (commit == "" || gittest.Git(t, o.folders[0].Project.Folder, "show", commit+":new.txt") != want) {
+			t.Errorf("the main computer has %q, not %q", commit, want)
+		}
+		if err := there.Resume(t.Context(), tree); !errors.Is(err, bench.ErrGone) {
+			t.Errorf("it goes on in the old folder: %v", err)
+		}
+	}
+	gone(untouched, "")
+	gone(sent, "first")
+	o.helper.press("undo")
+	eventually(t, "it says what keeps the drive", func() bool {
+		now := o.helper.View().Computers[0].Drive
+		return now.State == store.DriveLeaving && strings.Contains(now.Problem, "all of a task's work")
+	})
+	if _, err := there.Save(t.Context(), o.job(), unsent); err != nil { // the main computer takes it up again
+		t.Fatalf("work that the main computer doesn't have is gone: %v", err)
+	}
+	o.helper.press("undo")
+	o.helper.driveIs(store.DriveDeclined)
+	gone(unsent, "second")
 }
 
 func TestTheDriveIsToldOfOnce(t *testing.T) {

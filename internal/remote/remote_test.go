@@ -45,7 +45,7 @@ func TestMain(m *testing.M) {
 	if asked, code := platform.DriveStep(os.Args[1:]); asked {
 		os.Exit(code)
 	}
-	dropAgain = time.Second
+	dropAgain, settled = time.Second, 0
 	gittest.Main(m)
 }
 

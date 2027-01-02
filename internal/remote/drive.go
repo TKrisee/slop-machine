@@ -1,6 +1,7 @@
 package remote
 
 import (
+	"cmp"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
@@ -10,6 +11,8 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
+	"time"
 
 	"github.com/TKrisee/slop-machine/internal/bench"
 	"github.com/TKrisee/slop-machine/internal/checkscratch"
@@ -23,6 +26,7 @@ import (
 // the folders of its work. Nothing ever moves there or back: an attempt stays
 // where it began, and new ones begin where the drive's notes say. The records
 // are always in the app's own folder, so they tell when something is missing.
+// Once the drive is to go, work on it that only waits begins again (letGo).
 
 // Drives is what the system does for such a drive (platform.SystemDrives).
 type Drives interface {
@@ -144,7 +148,7 @@ func (c *Computers) ChangeDrive(want string) error {
 	c.lookAtDrive()
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	from := map[string][]string{"make": {store.DriveOffer, store.DriveDeclined}, "no": {store.DriveOffer}, "back": {store.DriveMissing}, "without": {store.DriveMissing}, "undo": {store.DriveOn, store.DriveUnused}}
+	from := map[string][]string{"make": {store.DriveOffer, store.DriveDeclined}, "no": {store.DriveOffer}, "back": {store.DriveMissing}, "without": {store.DriveMissing}, "undo": {store.DriveOn, store.DriveLeaving, store.DriveUnused}}
 	if c.drive.now == nil || c.drive.busy != "" || !slices.Contains(from[want], c.drive.now.State) {
 		return store.ErrNotNow
 	}
@@ -199,8 +203,12 @@ func (c *Computers) changeDrive(want string, now store.Drive) error {
 		if others := d.Others(); len(others) != 0 {
 			return fmt.Errorf("there is something of yours on it, %s. Move that somewhere else first", others[0])
 		}
-		if left, err := c.stopUsing(); err != nil || left {
-			return err // it goes once that is over
+		stays, err := c.stopUsing()
+		if now.State == store.DriveLeaving {
+			err = cmp.Or(err, stays)
+		}
+		if err != nil || stays != nil {
+			return err // it can go once that is over
 		}
 	}
 	if err := do("remove"); err != nil {
@@ -216,16 +224,85 @@ func (c *Computers) changeDrive(want string, now store.Drive) error {
 	return errors.Join(err, c.keepDrive(func(kept *drive) { kept.Drive, kept.Use, kept.Declined = platform.Drive{Folder: d.Folder}, false, true }))
 }
 
-// stopUsing has new work begin in the app's own folder, and reports whether some
-// is left on the drive.
-func (c *Computers) stopUsing() (left bool, err error) {
-	if _, h := c.ends(); h != nil {
-		h.making.Lock() // so nobody is just setting up a folder there
+// stopUsing has new work begin in the app's own folder, lets go of what can go,
+// and returns why some stays on the drive.
+func (c *Computers) stopUsing() (stays, err error) {
+	_, h := c.ends()
+	if h != nil {
+		h.making.Lock() // so nobody is just setting up a folder there, or takes one up again
 		defer h.making.Unlock()
 	}
 	var now drive
-	err = c.keepDrive(func(kept *drive) { kept.Use = false; now = *kept })
-	return c.needed(now), err
+	if err = c.keepDrive(func(kept *drive) { kept.Use = false; now = *kept }); err != nil {
+		return nil, err
+	}
+	for _, file := range c.recordsOn(now.Drive) {
+		attempt, why := strings.TrimSuffix(filepath.Base(file), ".json"), errors.New("a task has its folder there")
+		if h != nil {
+			why = h.letGo(attempt)
+		}
+		if why != nil {
+			slog.Info("a task keeps its folder on the drive", "attempt", attempt, "reason", why)
+			stays = cmp.Or(stays, why)
+		}
+	}
+	return stays, nil
+}
+
+// settled is how long the main computer calls nothing for work that only waits.
+// Work that begins has shorter breaks between its calls.
+var settled = 10 * time.Second
+
+// letGo removes an attempt that only waits. The main computer has its commits,
+// finds the folder gone when it is to go on, and begins it again from them. What
+// Git doesn't keep is made again then, such as files packed for the customer, so
+// its check has to pass again too. The caller holds making.
+func (h *helper) letGo(attempt string) error {
+	waits := func(end bool) bool {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		j := h.open[attempt]
+		if j == nil {
+			return true
+		}
+		j.mu.Lock()
+		defer j.mu.Unlock()
+		if j.working+len(j.sessions) != 0 || time.Since(j.quiet) < settled {
+			return false
+		}
+		if end {
+			j.stop() // no call begins from now on
+		}
+		return true
+	}
+	atWork := errors.New("an agent is still at work there")
+	if !waits(false) {
+		return atWork
+	}
+	r, err := h.recordOf(attempt)
+	if errors.Is(err, bench.ErrGone) {
+		return nil // it was over just now
+	}
+	at, away := h.home(r.Tree)
+	if err = cmp.Or(err, away); err != nil {
+		return err
+	}
+	err = at.bench.Resume(h.c.ctx, r.Tree) // what a check that was cut short changed isn't the work
+	if err == nil {
+		var commit string
+		if commit, err = at.git.Commit(h.c.ctx, r.Tree, r.Subject); err == nil && commit != r.Sent { // a turn was cut off
+			err = errors.New("the main computer doesn't have all of a task's work yet")
+		}
+	} else if errors.Is(err, bench.ErrGone) {
+		err = at.away() // else only the rest of its folder is left to remove
+	}
+	if err == nil && !waits(true) {
+		err = atWork
+	}
+	if err == nil {
+		err = h.remove(h.c.ctx, attempt)
+	}
+	return err
 }
 
 // tellOfDrive is for a computer that belonged to this one before. Where one is

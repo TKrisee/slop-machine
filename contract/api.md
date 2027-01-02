@@ -139,7 +139,7 @@ The launch link carries a one-time token in the `#t=` fragment. The app opens it
 | `POST /api/computers/limit` | `id`, `cores`, `memoryGB`: how much of it agents may use, 0 for all. That computer saves it, so it has to be connected | `{ok}` |
 | `POST /api/computers/check` | `projectId`, `computerId`. An agent there looks again whether it can work on the project | `{ok}` |
 | `POST /api/computers/join` | `address`, `code`. This computer then belongs to the one at the address | `{ok}`, or `503` when this computer's key can't be read or saved, like `add` |
-| `POST /api/computers/drive` | `do`: `make` a drive of its own for the agents' copies on this computer, `no`, bring it `back`, go on `without` one that is missing, or `undo` it. Windows asks the operator, and `drive` in `ComputerNow` says how it goes on | `{ok}`, or `400` when that doesn't fit the drive's state |
+| `POST /api/computers/drive` | `do`: `make` a drive of its own for the agents' copies on this computer, `no`, bring it `back`, go on `without` one that is missing, or `undo` it, also again when work was still going on there (`leaving`). Windows asks the operator, and `drive` in `ComputerNow` says how it goes on | `{ok}`, or `400` when that doesn't fit the drive's state |
 | `POST /api/computers/leave` | `{}`. The main computer takes this one off its list, when it can be reached | `{ok}` |
 
 - What a change did arrives as a `computers` event, and what is saved of it also as `settings.updated`.

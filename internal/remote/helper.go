@@ -73,6 +73,7 @@ type record struct {
 	Assignment transfer.Assignment
 	Tree       workspace.Worktree
 	Subject    string
+	Sent       string `json:",omitempty"` // the last commit that is on the main computer
 }
 
 // job is an attempt in one conversation. The next one takes it up as a new job.
@@ -84,6 +85,8 @@ type job struct {
 	stop context.CancelFunc
 
 	calls   sync.WaitGroup // of the main computer
+	working int            // how many of them go on, guarded by helper.mu
+	quiet   time.Time      // when the last one ended; so is this
 	once    sync.Once      // for its end
 	folder  sync.Mutex     // held while the app itself commits or moves the work
 	sending sync.Mutex
@@ -567,7 +570,8 @@ func (h *helper) folder(ctx context.Context, from *link.Peer, in folderAt) (made
 	if _, err := h.recordOf(in.Attempt); !errors.Is(err, bench.ErrGone) {
 		return made{}, errors.Join(errors.New("the attempt has a folder already"), err)
 	}
-	r := record{Assignment: in.Assignment, Subject: in.Subject}
+	first := in.Assignment.Folders[0]
+	r := record{Assignment: in.Assignment, Subject: in.Subject, Sent: cmp.Or(first.Begun, first.Commit)}
 	at, err := h.next()
 	if err != nil {
 		return made{}, err
@@ -641,7 +645,7 @@ func (h *helper) take(from *link.Peer, attempt string, r record) error {
 	if err != nil {
 		return err
 	}
-	j := &job{name: attempt, peer: from, record: r, at: at, sessions: map[int]*session{}, reads: map[int]func(string, int) ([]byte, error){}}
+	j := &job{name: attempt, peer: from, record: r, at: at, sessions: map[int]*session{}, reads: map[int]func(string, int) ([]byte, error){}, quiet: time.Now()}
 	j.ctx, j.stop = context.WithCancel(h.c.ctx)
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -671,8 +675,14 @@ func of[In interface{ id() string }, Out any](h *helper, run func(ctx context.Co
 			return answer(nil, bench.ErrGone)
 		}
 		j.calls.Add(1)
+		j.working++
 		h.mu.Unlock()
-		defer j.calls.Done()
+		defer func() {
+			h.mu.Lock()
+			j.working, j.quiet = j.working-1, time.Now()
+			h.mu.Unlock()
+			j.calls.Done()
+		}()
 		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		defer context.AfterFunc(j.ctx, cancel)()
@@ -1109,6 +1119,12 @@ func (h *helper) send(ctx context.Context, j *job, commit string) error {
 		return fmt.Errorf("could not send the work to the main computer: %w", err)
 	}
 	j.sent = commit
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	j.record.Sent = commit
+	if err := h.save(j.name, j.record); err != nil { // it only keeps the folder where it is for longer (letGo)
+		slog.Warn("could not note what the main computer has", "attempt", j.name, "error", err)
+	}
 	return nil
 }
 
