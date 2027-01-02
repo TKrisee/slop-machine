@@ -49,7 +49,7 @@ This limits writing only:
 - On Windows, the limits don't cover the Codex agents that still have Codex's own sandboxed shell: those that only read, such as the lead, and the one that makes a picture in a folder of its own. In our test that sandbox let a command delete a file outside the copy. The agents that work in a copy of your project don't have that shell there.
 - On Windows, a command can also write in `AppData\LocalLow`, in the `AppDataLow` part of the registry and on FAT and exFAT drives. The agents' commands use the Unix tools that come with Git for Windows, such as `grep` and `sed`. Below Full they get a copy of their own (about 90 MB, in the app's data folder), because the originals don't start for them while a Git Bash window is open.
 
-**Run project** has no such limit: it runs in your own folder, as if you typed the command. The button shows the command first.
+A start command behind **Open milestone result** has no such limit: it runs in your own folder, as if you typed it. The delivery card shows the command, and the button does when you point at it.
 
 For Unity, set the access level to High on macOS and Linux. The editor then finds the licence that Unity Hub keeps in your home folder. Hub doesn't have to be open while agents work. Open it now and then, because it renews the licence. On Windows, Unity needs Full, and Hub open.
 

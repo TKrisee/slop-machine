@@ -9,6 +9,7 @@ const P: Record<string, JSX.Element> = {
   pin: <><path d="M9 3h6l-1 6 3 3v2H7v-2l3-3z" /><path d="M12 14v7" /></>,
   play: <path d="M7 4.5v15l12-7.5z" />,
   pause: <><path d="M8 5v14" /><path d="M16 5v14" /></>,
+  'pause-now': <><path d="M5 5v14" /><path d="M11 5v14" /><path d="m19.5 5-3.5 7.5h5L17.5 19" /></>,
   stop: <rect x="6" y="6" width="12" height="12" rx="1.5" />,
   sliders: <><path d="M4 7h10M18 7h2M4 17h4M12 17h8" /><circle cx="16" cy="7" r="2" /><circle cx="10" cy="17" r="2" /></>,
   reply: <><path d="M9 7 4 12l5 5" /><path d="M4 12h10a6 6 0 0 1 6 6" /></>,

@@ -150,7 +150,7 @@ func (e *Engine) leadAnswer(ctx context.Context, s *projectState, message store.
 		return "", err
 	}
 	if message.Asks() && strings.TrimSpace(reply.Request) != "" { // the press is the customer's word, and makes work of it
-		if _, _, err := e.say(ctx, store.ChatPost{ProjectID: s.ProjectID, From: leadID(s.ProjectID), ClientID: "request:" + message.ID, Text: reply.Request, On: message.Seq, Ask: []string{"Add it", "No"}}); err != nil {
+		if _, _, err := e.say(ctx, store.ChatPost{ProjectID: s.ProjectID, From: leadID(s.ProjectID), ClientID: "request:" + message.ID, Text: reply.Request, On: message.Seq, Ask: []string{"Yes", "No"}}); err != nil {
 			return "", err
 		}
 	}

@@ -95,7 +95,7 @@ export function Chat({ s, engine, channelId, onChannel, onOpenChannel, onOpenPar
     const at = hurried ? 'pause' : canHurry ? undefined : press?.action?.kind;
     return <button type="button" class={action === 'pause-now' ? 'tb late' : 'tb'} aria-label={at === action ? undefined : label} data-tip={`${label}\n${title}`} aria-busy={at === action} disabled={Boolean(at) && (at !== 'pause' || action === 'pause')}
       onClick={() => void engine.control(project!.id, action).catch(fail)}>
-      {at === action ? <><i class="spin"></i> {presses[action]}</> : <><Icon name={icon} />{action === 'pause-now' && ' Pause now'}</>}</button>;
+      {at === action ? <><i class="spin"></i> {presses[action]}</> : <Icon name={icon} />}</button>;
   };
   const launch = useLaunch(engine, project, fail);
   const received = receivedAnswers(msgs);
@@ -150,9 +150,12 @@ export function Chat({ s, engine, channelId, onChannel, onOpenChannel, onOpenPar
               {project?.launch && (project.launch.running
                 ? <><a class="tb" href={project.launch.url} target="_blank" rel="noopener"><Icon name="open" /> {project.launch.url?.replace(/^https?:\/\//, '')}</a>
                     <button type="button" class="tb" title="Stop the running app" onClick={() => void engine.stopLaunch(project.id).catch(fail)}><Icon name="stop" /> Stop app</button></>
-                : <button type="button" class="tb acc" title={(project.launch.command ? `Runs: ${project.launch.command}\nStarts the app and opens it` : project.launch.system ? `It’s made for ${systemName(project.launch.system)}, so it can’t start on the main computer` : 'Open the app') + (project.launch.mergedCheckSkipped ? '. Each part passed its own check. There was no separate check of everything together.' : '')} onClick={launch}><Icon name={project.launch.system ? 'open' : 'play'} /> <span>{project.launch.label}{project.launch.mergedCheckSkipped && <span class="skip-note"> (merged check skipped)</span>}{project.launch.command && <span class="runs">Runs: {project.launch.command}</span>}</span></button>)}
+                : <button type="button" class="tb acc" data-tip={[project.launch.label, project.launch.command && `Runs: ${project.launch.command}`,
+                      project.launch.system && `It’s made for ${systemName(project.launch.system)}, so it can’t start on the main computer.`,
+                      project.launch.mergedCheckSkipped && 'Each part passed its own check. There was no separate check of everything together.'].filter(Boolean).join('\n')}
+                    onClick={launch}><Icon name={project.launch.system ? 'open' : 'play'} /> Open milestone result</button>)}
               {project && (project.status === 'running' || project.status === 'waiting' || stillAt) && <>{canHurry
-                      ? control('pause-now', 'pause', 'Pause now', 'Don’t wait: everyone writes down where they are and stops, after 3 minutes at the latest. A longer test starts over later.')
+                      ? control('pause-now', 'pause-now', 'Pause now', 'Don’t wait: everyone writes down where they are and stops, after 3 minutes at the latest. A longer test starts over later.')
                       : control('pause', 'pause', 'Pause', 'Everyone finishes what they are at, which can take a while. Nothing new starts.')}
                     {control('stop', 'stop', 'Stop', 'Stops everyone at once. Their files stay, but a test that was running starts over later.')}</>}
               {project && (project.status === 'paused' || project.status === 'blocked') && control('resume', 'play', 'Resume', 'Goes on with the work')}

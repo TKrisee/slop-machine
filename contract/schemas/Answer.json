@@ -4,6 +4,6 @@
   "required": ["answer", "request"],
   "properties": {
     "answer": { "type": "string", "description": "The reply, posted in the project chat" },
-    "request": { "type": "string", "description": "Only when another project's Lead wants something changed in this one: the question to the customer about it, which they answer with Add it or No. Empty otherwise" }
+    "request": { "type": "string", "description": "Only when another project's Lead wants something changed in this one: the question to the customer about it, worded so that Yes or No answers it. Empty otherwise" }
   }
 }

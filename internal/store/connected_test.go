@@ -241,16 +241,16 @@ func TestAQuestionToAnotherProjectWaitsForTheOperator(t *testing.T) {
 
 // The Lead that wanted a change hears what the operator pressed on the card for it.
 func TestTheAskerHearsWhatTheOperatorSaid(t *testing.T) {
-	for _, said := range []string{"Add it", "No"} {
+	for _, said := range []string{"Yes", "No"} {
 		s, shop, signs, shopRoom, signsRoom := twoProjects(t)
 		connectAll(t, s, [2]string{shop.ID, signs.ID})
 		leadPosts(t, s, shop, ChatPost{To: "Lead of Sign maker", Text: "We need our opening hours on the sign."})
 		request := chatOf(t, s, signsRoom)[0]
-		card, _ := leadPosts(t, s, signs, ChatPost{Text: "Flower shop needs its opening hours on the sign. Add them?", On: request.Seq, Ask: []string{"Add it", "No"}})
+		card, _ := leadPosts(t, s, signs, ChatPost{Text: "Flower shop needs its opening hours on the sign. Add them?", On: request.Seq, Ask: []string{"Yes", "No"}})
 		if len(chatOf(t, s, shopRoom)) != 1 {
 			t.Fatal("the question to the operator went to the other project")
 		}
-		pressed := map[string]string{"Add it": "1", "No": "2"}[said]
+		pressed := map[string]string{"Yes": "1", "No": "2"}[said]
 		press, err := s.QueueAnswer(t.Context(), card.ID, "press", "", pressed)
 		if err != nil {
 			t.Fatal(err)
