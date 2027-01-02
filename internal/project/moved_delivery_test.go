@@ -46,7 +46,7 @@ func partFolders(t *testing.T, e *Engine, s *projectState) {
 	for _, part := range s.Plan.sinks() {
 		receipt := s.Completed[part.ID]
 		var err error
-		if receipt.Attempt, err = e.preparePartAttempt(t.Context(), s, part, e.computers()[0], earlier{}); err != nil {
+		if receipt.Attempt, err = e.preparePartAttempt(t.Context(), s, part, e.computers()[0], workspace.Worktree{}, ""); err != nil {
 			t.Fatal(err)
 		}
 		receipt.ID, receipt.Check.Passed, receipt.CheckedOn = part.ID, true, tips(t, e, s)

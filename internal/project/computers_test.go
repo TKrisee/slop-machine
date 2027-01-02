@@ -654,6 +654,95 @@ func TestUnfinishedWorkMovesAlong(t *testing.T) {
 	moves(nil, "first.txt", "second.txt", "third.txt")
 }
 
+// A part that one plan cancels and a later one lists again goes on with its
+// work, also what wasn't committed yet, until that is combined.
+func TestACancelledPartGoesOnWhenALaterPlanListsIt(t *testing.T) {
+	t.Parallel()
+	p := pausableParts(t, 1, nil, "p-one", "p-two")
+	ctx, e, s := t.Context(), p.engine, p.state
+	one, two := s.Plan.Parts[0], s.Plan.Parts[1]
+	one.CommitTitle = "feat: say who began it"
+	begins := func(part partSpec) beginning {
+		t.Helper()
+		b, err := e.prepareWavePart(ctx, s, part)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	working := false
+	plans := func(parts ...partSpec) { // and the folders that it has no use for go, after a restart or while others work
+		t.Helper()
+		next := s.Plan
+		next.Parts, next.Changes = parts, planChanges{}
+		_, err := e.lineUp(ctx, s, next, nil)
+		applyRevision(s, next)
+		for _, old := range s.left {
+			if working {
+				s.known(old.ID, func(f *partFacts) { f.gone = old.Attempt.Path })
+				e.dropCopy(ctx, s, old.Attempt)
+			}
+		}
+		if s.left = nil; !working {
+			err = errors.Join(err, e.flushCleanup(ctx, s))
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	combines := func(part partSpec, tree workspace.Worktree) {
+		t.Helper()
+		commit, err := e.cfg.Workspaces.Commit(ctx, tree, part.subject())
+		if err == nil {
+			err = e.combine(ctx, s, partResult{part: part, tree: tree, commit: commit}, "")
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.waitForDrops()
+	}
+	other := begins(two)
+	gittest.Write(t, other.tree.Path, "two.txt", "two\n")
+	combines(two, other.tree)
+	first := begins(one)
+	goesOn := func(want string) {
+		t.Helper()
+		plans()
+		plans(one)
+		b := begins(one)
+		if text, err := os.ReadFile(filepath.Join(b.tree.Path, "begun.txt")); err != nil || string(text) != want || !b.resumed || !s.known(one.ID).moved || sameFolder(b.tree, first.tree) {
+			t.Fatalf("it doesn't go on with its work: %q, %v", text, err)
+		}
+		if b.tree.Base != first.tree.Base {
+			t.Fatal("the other part's work, which the plan dropped, counts as its own")
+		}
+	}
+	gittest.Write(t, first.tree.Path, "begun.txt", "begun\n")
+	goesOn("begun\n")
+	goesOn("begun\n") // nothing was done in the folder that it went on in
+	plans(two)
+	if begins(two).resumed {
+		t.Fatal("it has the work of another part, or what was combined")
+	}
+	goesOn("begun\n")
+	working = true
+	gittest.Write(t, s.Attempts[one.ID].Path, "begun.txt", "more\n")
+	goesOn("more\n")
+	combines(one, s.Attempts[one.ID])
+	plans(two)
+	plans(one)
+	again := begins(one)
+	if again.resumed {
+		t.Fatal("what was combined counts as work to go on with")
+	}
+	gittest.Write(t, again.tree.Path, ".env", "KEY=1\n")
+	plans(two)
+	plans(one)
+	if _, err := e.prepareWavePart(ctx, s, one); !errors.Is(err, errBlocked) || !strings.Contains(err.Error(), ".env") {
+		t.Fatalf("a file with a key goes along: %v", err)
+	}
+}
+
 // turns is a milestone whose parts are begun on the main computer, before there
 // is another one.
 type turns struct {

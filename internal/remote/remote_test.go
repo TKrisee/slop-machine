@@ -321,7 +321,7 @@ func (o *office) pair(helper *computer) {
 // kept is the last of the work in a folder there that is here, or "".
 func (o *office) kept(tree workspace.Worktree) string {
 	o.t.Helper()
-	_, commit, err := o.main.bench.Workspaces.LastWork(o.t.Context(), o.project, tree)
+	commit, err := o.main.bench.Workspaces.LastWork(o.t.Context(), o.project, "", &tree)
 	if err != nil {
 		o.t.Error(err)
 	}

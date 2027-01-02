@@ -602,6 +602,52 @@ func TestAPartListedAgainLosesWhatThePlanDropped(t *testing.T) {
 	}
 }
 
+// The Lead takes a part out of the plan that is being worked on, and puts it
+// back as soon as its worker has stopped.
+func TestAPartThatIsPutBackGoesOnWithItsWork(t *testing.T) {
+	t.Parallel()
+	f := newChatFixture(t)
+	f.uses = func(_ context.Context, id string, opts runner.SessionOptions) {
+		if _, err := os.Stat(filepath.Join(opts.CWD, id+".txt")); err != nil {
+			gittest.Write(t, opts.CWD, id+".txt", id+"\n")
+		}
+	}
+	plan := f.state.Plan
+	revised := func(after int, parts []partSpec, changes planChanges) leadTurn {
+		next, prior := plan, plan.Revision+after
+		next.Revision, next.BasedOn, next.Parts, next.Changes = prior+1, &prior, parts, changes
+		return leadTurn{Plan: &next}
+	}
+	f.answer = func(prompt string) leadTurn {
+		switch {
+		case strings.Contains(prompt, "Now the main part."):
+			return revised(1, []partSpec{plan.part("p-main")}, planChanges{Keep: []string{"p-tests"}})
+		case strings.Contains(prompt, "Not the main part for now."):
+			return revised(0, nil, planChanges{Keep: []string{"p-tests"}, Cancel: []string{"p-main"}})
+		}
+		return leadTurn{}
+	}
+	runEngine(t, f.Engine)
+	worker := func(name string) (input, folder string) {
+		t.Helper()
+		f.waitFor(name, func() bool { return f.workers["p-main"] != "" })
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		input, folder = f.workers["p-main"], f.folders["p-main"]
+		delete(f.workers, "p-main")
+		return input, folder
+	}
+	_, first := worker("the part's first worker")
+	waitFor(t, "its work", func() bool { _, err := os.Stat(filepath.Join(first, "p-main.txt")); return err == nil })
+	f.send("Not the main part for now.", "")
+	f.waitFor("its worker to stop", func() bool { return f.stopped["p-main"] })
+	f.send("Now the main part.", "")
+	input, folder := worker("the part's next worker")
+	if text, err := os.ReadFile(filepath.Join(folder, "p-main.txt")); err != nil || string(text) != "p-main\n" || !strings.Contains(input, "This part was worked on before") {
+		t.Fatalf("it begins from nothing in %s, not with what was done in %s: %v\n%s", folder, first, err, input)
+	}
+}
+
 // The customer can change what the project should become while it is built:
 // what is being built goes on, and the milestones after it change.
 func TestTheCustomerChangesTheGoalDuringTheWork(t *testing.T) {

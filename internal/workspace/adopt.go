@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"strings"
 )
 
 // Adopt takes over what another computer committed on a project's commit base.
@@ -96,18 +97,42 @@ func (m *Manager) KeepWork(ctx context.Context, projectID string, tree Worktree,
 }
 
 // LastWork is the last commit kept there, for one on another computer the last
-// that has come from it, and the project's commit that it builds on, which is
-// older than the folder's when others' work was brought in since. Both are ""
-// when there is nothing to go on with.
-func (m *Manager) LastWork(ctx context.Context, projectID string, tree Worktree) (base, commit string, err error) {
-	if commit, err = m.line(ctx, tree.Project.Folder, "for-each-ref", "--format=%(objectname)", m.workRef(projectID, tree)); err != nil || commit == "" {
-		return "", "", err
+// that has come from it, or "" when there is nothing to go on with. The folder's
+// base becomes the project's commit that it builds on, which is older when
+// others' work was brought in since. Without a folder it is what the part has
+// left from an earlier plan (NameWork), if Commit would take it.
+func (m *Manager) LastWork(ctx context.Context, projectID, part string, tree *Worktree) (commit string, err error) {
+	ref, base := m.workRef(projectID, *tree), tree.Base
+	if tree.Path == "" {
+		ref, base = partRef(part)+"/work", partRef(part)+"/base"
 	}
-	if base, err = m.line(ctx, tree.Project.Folder, "merge-base", tree.Base, commit); err != nil || base == commit {
-		return "", "", err
+	if commit, err = m.line(ctx, tree.Project.Folder, "for-each-ref", "--format=%(objectname)", ref); err != nil || commit == "" {
+		return "", err
 	}
-	return base, commit, nil
+	if base, err = m.line(ctx, tree.Project.Folder, "merge-base", base, commit); err != nil || base == commit {
+		return "", err
+	}
+	tree.Base = base
+	return commit, m.refuseChanges(ctx, tree.Project, base, commit)
 }
+
+// NameWork keeps under the part's ID where its folder's work goes and what that
+// builds on, for a later plan that lists the part again.
+func (m *Manager) NameWork(ctx context.Context, projectID, part string, tree Worktree) error {
+	_, err := m.line(ctx, tree.Project.Folder, "update-ref", partRef(part)+"/base", tree.Base)
+	if err == nil {
+		_, err = m.line(ctx, tree.Project.Folder, "symbolic-ref", partRef(part)+"/work", m.workRef(projectID, tree))
+	}
+	return err
+}
+
+// ForgetWork is for a part whose work is combined.
+func (m *Manager) ForgetWork(ctx context.Context, part string, p Project) error {
+	_, err := m.git(ctx, p.Folder, []byte("delete "+partRef(part)+"/work\ndelete "+partRef(part)+"/base\n"), "update-ref", "--no-deref", "--stdin")
+	return err
+}
+
+func partRef(part string) string { return "refs/agentchat/parts/" + strings.ReplaceAll(part, ":", "/") }
 
 // workRef is named after the folder's set, and for one on another computer after
 // what comes from there (package transfer).

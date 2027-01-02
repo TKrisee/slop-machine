@@ -55,7 +55,7 @@ func TestWorkerRunCheckEngineRequiresWorkerCall(t *testing.T) {
 			if err := e.projectPlan(ctx, state); err != nil {
 				t.Fatal(err)
 			}
-			attempt, err := e.preparePartAttempt(ctx, state, part, e.computers()[0], earlier{})
+			attempt, err := e.preparePartAttempt(ctx, state, part, e.computers()[0], workspace.Worktree{}, "")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -193,7 +193,7 @@ func TestAWorkerBuildsOnWhatTheOthersFinished(t *testing.T) {
 	if err := e.projectPlan(ctx, state); err != nil {
 		t.Fatal(err)
 	}
-	attempt, err := e.preparePartAttempt(ctx, state, part, e.computers()[0], earlier{})
+	attempt, err := e.preparePartAttempt(ctx, state, part, e.computers()[0], workspace.Worktree{}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -244,7 +244,7 @@ func TestAReminderLeavesThePartAsItIs(t *testing.T) {
 	if err := e.projectPlan(ctx, state); err != nil {
 		t.Fatal(err)
 	}
-	attempt, err := e.preparePartAttempt(ctx, state, part, e.computers()[0], earlier{})
+	attempt, err := e.preparePartAttempt(ctx, state, part, e.computers()[0], workspace.Worktree{}, "")
 	if err != nil {
 		t.Fatal(err)
 	}

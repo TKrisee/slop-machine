@@ -46,7 +46,7 @@ func TestOnlyACheckOnWhatIsDeliveredProvesIt(t *testing.T) {
 	}
 	finish := func(meanwhile gittest.Files) {
 		t.Helper()
-		tree, err := e.preparePartAttempt(ctx, s, part, e.computers()[0], earlier{})
+		tree, err := e.preparePartAttempt(ctx, s, part, e.computers()[0], workspace.Worktree{}, "")
 		if err != nil {
 			t.Fatal(err)
 		}

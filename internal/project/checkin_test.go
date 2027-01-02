@@ -12,6 +12,7 @@ import (
 	"github.com/TKrisee/slop-machine/internal/checks"
 	"github.com/TKrisee/slop-machine/internal/runner"
 	"github.com/TKrisee/slop-machine/internal/store"
+	"github.com/TKrisee/slop-machine/internal/workspace"
 )
 
 const howFar = "has read nothing new"
@@ -224,7 +225,7 @@ func TestTheLineShowsWhatACommandDoes(t *testing.T) {
 		t.Fatal(err)
 	}
 	part := f.state.Plan.Parts[0]
-	tree, err := f.preparePartAttempt(ctx, f.state, part, f.computers()[0], earlier{})
+	tree, err := f.preparePartAttempt(ctx, f.state, part, f.computers()[0], workspace.Worktree{}, "")
 	if err != nil {
 		t.Fatal(err)
 	}

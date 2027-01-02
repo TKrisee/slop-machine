@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -340,6 +341,11 @@ func (l *Local) Drop(ctx context.Context, projectID string, tree workspace.Workt
 	over()
 	if _, err := os.Stat(tree.Path); err != nil {
 		return nil // it is gone already
+	}
+	if len(tree.Writable()) != 0 { // else its last commit, which is kept, doesn't lead to what was done in submodules
+		if _, err := l.cfg.Workspaces.Commit(ctx, tree, "Slop Machine saved this copy's unsaved work"); err != nil {
+			slog.Warn("Work in submodules can't go on in another folder", "folder", tree.Path, "error", err)
+		}
 	}
 	return l.cfg.Workspaces.Drop(ctx, projectID, append([]workspace.Worktree{tree}, tree.Siblings...)...)
 }

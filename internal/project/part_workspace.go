@@ -18,34 +18,28 @@ import (
 	"github.com/TKrisee/slop-machine/internal/workspace"
 )
 
-// earlier is the work on a part that can't go on in its folder, here or on
-// another computer: that folder, the last commit, and the project's commit it
-// builds on.
-type earlier struct {
-	tree         workspace.Worktree
-	base, commit string
-}
-
-// preparePartAttempt gives a part its own folder on a computer and saves it.
-func (e *Engine) preparePartAttempt(ctx context.Context, s *projectState, part partSpec, on bench.Computer, begun earlier) (workspace.Worktree, error) {
-	tree, err := e.partFolder(ctx, s, part, on, begun)
+// preparePartAttempt gives a part its own folder on a computer and saves it. It
+// begins with the work at commit, if there is one, from the folder old, which
+// has no path when an earlier plan cancelled the part (LastWork).
+func (e *Engine) preparePartAttempt(ctx context.Context, s *projectState, part partSpec, on bench.Computer, old workspace.Worktree, commit string) (workspace.Worktree, error) {
+	tree, err := e.partFolder(ctx, s, part, on, old, commit)
 	if err == nil && ctx.Err() != nil { // the plan may have dropped the part meanwhile
 		e.dropCopy(ctx, s, tree)
 		err = ctx.Err()
 	}
-	if err == nil && begun.commit != "" { // for the next one, if nothing comes from this folder either
-		err = e.cfg.Workspaces.KeepWork(ctx, s.ProjectID, tree, begun.commit)
+	if err == nil {
+		err = e.cfg.Workspaces.NameWork(ctx, s.ProjectID, s.partID(part), tree)
 	}
-	if old := begun.tree; err == nil && old.Path != "" {
+	if err == nil && (commit != "" || old.Path != "") {
 		s.known(part.ID, func(f *partFacts) { f.moved = true })
 		// With a word after it, a check that passed there doesn't count as
 		// finished, also after a restart: files that Git doesn't keep are not here.
-		from := "the last state that was saved."
-		if begun.commit == "" {
-			from = "the start."
+		from := "the start."
+		if commit != "" { // for the next one, if nothing comes from this folder either
+			from, err = "the last state that was saved.", e.cfg.Workspaces.KeepWork(ctx, s.ProjectID, tree, commit)
 		}
-		err = e.cfg.Store.SendPartMessage(ctx, store.PartMessageInput{ProjectID: s.ProjectID, PartID: s.partID(part), ClientID: "moved:" + old.On + ":" + old.Path,
-			Text: "This part goes on in a new folder on " + on.Name + ", from " + from, Author: store.Author{Kind: "app", ID: "app", Name: "App"}})
+		err = errors.Join(err, e.cfg.Store.SendPartMessage(ctx, store.PartMessageInput{ProjectID: s.ProjectID, PartID: s.partID(part), ClientID: "moved:" + tree.On + ":" + tree.Path,
+			Text: "This part goes on in a new folder on " + on.Name + ", from " + from, Author: store.Author{Kind: "app", ID: "app", Name: "App"}}))
 	}
 	if err != nil {
 		return tree, err
@@ -57,7 +51,7 @@ func (e *Engine) preparePartAttempt(ctx context.Context, s *projectState, part p
 // submodules. In a multi-folder project the other folders come along beside
 // it, read-only, at their combined tips. Work that was begun before keeps the
 // commits it builds on, so that combining takes all of it.
-func (e *Engine) partFolder(ctx context.Context, s *projectState, part partSpec, on bench.Computer, begun earlier) (workspace.Worktree, error) {
+func (e *Engine) partFolder(ctx context.Context, s *projectState, part partSpec, on bench.Computer, old workspace.Worktree, commit string) (workspace.Worktree, error) {
 	member, err := s.member(part.Folder)
 	if err != nil {
 		return workspace.Worktree{}, err
@@ -79,14 +73,11 @@ func (e *Engine) partFolder(ctx context.Context, s *projectState, part partSpec,
 		if err != nil {
 			return workspace.Worktree{}, err
 		}
-		if begun.commit != "" {
-			for _, sibling := range begun.tree.Siblings {
-				if sibling.Project.Equal(other.Repository) {
-					base = sibling.Base
+		if commit != "" {
+			for _, folder := range append([]workspace.Worktree{old}, old.Siblings...) {
+				if folder.Project.Equal(other.Repository) {
+					base = folder.Base
 				}
-			}
-			if other.ID == member.ID {
-				base = begun.base
 			}
 		}
 		folder := workspace.Checkout{Project: other.Repository, Commit: base}
@@ -98,7 +89,7 @@ func (e *Engine) partFolder(ctx context.Context, s *projectState, part partSpec,
 		}
 	}
 	job := s.job(part, member.Repository)
-	job.Folders, job.Commit = folders, begun.commit
+	job.Folders, job.Commit = folders, commit
 	return on.Bench.Folder(ctx, job)
 }
 
@@ -141,7 +132,7 @@ func (e *Engine) updateTool(s *projectState, part partSpec, place bench.Place) m
 			if len(files) > 40 {
 				files, text = files[:40], text+", among them"
 			}
-			return text + ": " + strings.Join(files, ", "), e.saveLocked(ctx, s)
+			return text + ": " + strings.Join(files, ", "), errors.Join(e.cfg.Workspaces.NameWork(ctx, s.ProjectID, s.storedID(part), tree), e.saveLocked(ctx, s))
 		},
 	}
 }
@@ -199,7 +190,7 @@ func (e *Engine) checkAgain(ctx context.Context, s *projectState, part partSpec,
 		result, err = e.local.Again(ctx, job, receipt.Attempt, commits)
 	}
 	if errors.Is(err, bench.ErrGone) {
-		if receipt.Attempt, err = e.partFolder(ctx, s, part, e.computers()[0], earlier{}); err != nil {
+		if receipt.Attempt, err = e.partFolder(ctx, s, part, e.computers()[0], workspace.Worktree{}, ""); err != nil {
 			return result, err
 		}
 		if _, err = e.local.Sit(ctx, job, receipt.Attempt); err == nil { // with the project's prepared folders

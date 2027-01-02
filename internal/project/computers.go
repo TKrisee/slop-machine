@@ -69,7 +69,7 @@ type partFacts struct {
 	gone     string             // the path of its folder that isn't there any more
 	to       string             // the ID of the computer it is on its way to, until its folder is there
 	waited   []string           // the computers it left because its turn didn't come
-	moved    bool               // its folder is new on another computer, so only what Git keeps is there
+	moved    bool               // its folder is new, so only what Git keeps of its work is there
 	waitsFor string             // what it is shown to wait for
 }
 

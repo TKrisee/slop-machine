@@ -51,13 +51,13 @@ func TestSiblingFoldersCarryDependentWork(t *testing.T) {
 		t.Fatal(err)
 	}
 	// One whose part the plan drops while it is prepared isn't the part's.
-	if tree, err := e.preparePartAttempt(droppedLate{ctx}, state, producer, e.computers()[0], earlier{}); err == nil || len(state.Attempts) != 0 {
+	if tree, err := e.preparePartAttempt(droppedLate{ctx}, state, producer, e.computers()[0], workspace.Worktree{}, ""); err == nil || len(state.Attempts) != 0 {
 		t.Fatalf("the part works in %s: %v", tree.Path, err)
 	}
 	// A part that moves to another folder of the project leaves its old copy.
 	moved := producer
 	moved.Folder = "project"
-	old, err := e.preparePartAttempt(ctx, state, moved, e.computers()[0], earlier{})
+	old, err := e.preparePartAttempt(ctx, state, moved, e.computers()[0], workspace.Worktree{}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +73,7 @@ func TestSiblingFoldersCarryDependentWork(t *testing.T) {
 		if len(ready) != 1 || ready[0].ID != part.ID {
 			t.Fatalf("dependency ordering was not preserved: %+v", ready)
 		}
-		tree, err := e.preparePartAttempt(ctx, state, part, e.computers()[0], earlier{})
+		tree, err := e.preparePartAttempt(ctx, state, part, e.computers()[0], workspace.Worktree{}, "")
 		if err != nil {
 			t.Fatal(err)
 		}

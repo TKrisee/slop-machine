@@ -115,8 +115,8 @@ type beginning struct {
 
 // prepareWavePart gives a part its folder: the one an earlier worker of the
 // part left, or a new one on the computer that is chosen for it. Where an
-// earlier one can't go on, or has other submodules than the plan wants now, the
-// new one has the last commit that came from there.
+// earlier one can't go on, has other submodules than the plan wants now, or went
+// when a plan cancelled the part, the new one has the last commit from there.
 func (e *Engine) prepareWavePart(ctx context.Context, s *projectState, part partSpec) (b beginning, err error) {
 	member, err := s.member(part.Folder)
 	if err != nil {
@@ -141,15 +141,15 @@ func (e *Engine) prepareWavePart(ctx context.Context, s *projectState, part part
 	// A part that moved to another folder starts again.
 	same := old.Path != "" && old.Project.Equal(member.Repository) && len(old.Siblings) == len(s.Members)-1
 	stays = same && stays && to.ID == ""
-	var begun earlier
+	begun := workspace.Worktree{Project: member.Repository}
 	if same {
-		begun.tree, b = old, beginning{tree: old, on: old.On, resumed: true}
+		begun, b = old, beginning{tree: old, on: old.On, resumed: true}
 		resume := stays && old.Has(selectedSubmodules(part))
 		at, err := e.benchOf(old)
 		if err == nil && resume {
 			err = at.Resume(ctx, old)
 		} else if err == nil { // all of its work, for a new folder
-			begun.tree, err = at.Save(ctx, s.job(part, old.Project), old)
+			begun, err = at.Save(ctx, s.job(part, old.Project), old)
 		}
 		waits := listed && bench.GivenUp(there, e.since).After(time.Now())
 		switch {
@@ -160,7 +160,7 @@ func (e *Engine) prepareWavePart(ctx context.Context, s *projectState, part part
 			if sameFolder(s.Attempts[part.ID], old) { // the plan may have dropped it meanwhile
 				s.Attempts[part.ID] = old
 			}
-			return b, e.saveLocked(ctx, s)
+			return b, errors.Join(e.cfg.Workspaces.NameWork(ctx, s.ProjectID, s.storedID(part), old), e.saveLocked(ctx, s))
 		case errors.Is(err, workspace.ErrUnsafe):
 			return b, fmt.Errorf("%w: it needs a new folder, and its work can't go along: %w", errBlocked, err)
 		case err != nil && old.On != "" && !stays: // what has come from there has to do
@@ -169,9 +169,15 @@ func (e *Engine) prepareWavePart(ctx context.Context, s *projectState, part part
 		case errors.Is(err, bench.ErrGone):
 			s.known(part.ID, func(f *partFacts) { f.gone = old.Path })
 		}
-		if begun.base, begun.commit, err = e.cfg.Workspaces.LastWork(ctx, s.ProjectID, begun.tree); err != nil {
-			return b, err
-		}
+	}
+	if old.Path == "" && s.known(part.ID).gone != "" {
+		s.waitForDrops() // the plan has just cancelled it, and its work may still be on its way
+	}
+	commit, err := e.cfg.Workspaces.LastWork(ctx, s.ProjectID, s.partID(part), &begun)
+	if errors.Is(err, workspace.ErrUnsafe) {
+		return b, fmt.Errorf("%w: what was done before can't go along: %w", errBlocked, err)
+	} else if err != nil {
+		return b, err
 	}
 	c := bench.Chosen{Computer: to}
 	if to.ID == "" {
@@ -187,11 +193,11 @@ func (e *Engine) prepareWavePart(ctx context.Context, s *projectState, part part
 	case c.ID == "":
 		return beginning{}, fmt.Errorf("%w: none of the customer's computers can do this part now. %s", errBlocked, strings.Join(c.Why, "; "))
 	}
-	b = beginning{resumed: begun.commit != ""}
+	b = beginning{resumed: commit != ""}
 	if c.ID != store.MainComputer {
 		b.on = c.ID
 	}
-	if b.tree, err = e.preparePartAttempt(ctx, s, part, c.Computer, begun); err != nil {
+	if b.tree, err = e.preparePartAttempt(ctx, s, part, c.Computer, begun, commit); err != nil {
 		return b, err
 	}
 	e.dropCopy(ctx, s, old)
@@ -527,11 +533,12 @@ func (e *Engine) resolveConflicts(ctx context.Context, s *projectState, channel 
 // settled from the saved parts by syncIntegration.
 func (e *Engine) finishPart(ctx context.Context, s *projectState, item partReceipt) error {
 	part := s.Plan.part(item.ID)
+	err := e.cfg.Workspaces.ForgetWork(ctx, s.partID(partSpec{ID: item.ID}), item.Attempt.Project)
 	s.mu.Lock()
 	s.Completed[item.ID] = item
 	s.Failures = 0
 	delete(s.Attempts, item.ID)
-	err := e.saveLocked(ctx, s)
+	err = errors.Join(err, e.saveLocked(ctx, s))
 	s.mu.Unlock()
 	if err != nil {
 		return err

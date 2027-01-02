@@ -168,6 +168,27 @@ func TestAPartListedAgainKeepsItsWork(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(other.Path, "unused/asset.txt")); err != nil {
 		t.Error(err)
 	}
+	// It is cancelled, and a later plan lists it again.
+	for _, file := range []string{"scene.txt", "art/asset.txt"} {
+		gittest.Write(t, other.Path, file, "begun\n\n")
+	}
+	part := s.Plan.Parts[0]
+	next := s.Plan
+	next.Parts = nil
+	applyRevision(s, next)
+	e.dropCopy(t.Context(), s, other)
+	s.waitForDrops()
+	next.Parts = []partSpec{part}
+	applyRevision(s, next)
+	b, err := e.prepareWavePart(t.Context(), s, part)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range []string{"scene.txt", "art/asset.txt"} {
+		if text, err := os.ReadFile(filepath.Join(b.tree.Path, file)); err != nil || string(text) != "begun\n\n" {
+			t.Errorf("the last of its work in %s isn't there: %q, %v", file, text, err)
+		}
+	}
 }
 
 // The operator commits to their branch before the first candidate exists:

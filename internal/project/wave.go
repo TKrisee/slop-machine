@@ -77,6 +77,7 @@ func (e *Engine) runParts(ctx context.Context, s *projectState, packet string) e
 			if running[old.ID] != nil {
 				return false // it is still stopping
 			}
+			s.known(old.ID, func(f *partFacts) { f.gone = old.Attempt.Path })
 			e.dropCopy(ctx, s, old.Attempt)
 			return true
 		})
