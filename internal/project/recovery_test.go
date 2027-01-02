@@ -1,6 +1,7 @@
 package project
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -221,15 +222,17 @@ func workGoesOnOnceClaudeIsBack(t *testing.T, limited *modelOutcomeError, cause 
 }
 
 // runEngine runs the engine's loop until the test ends and returns the
-// loop's context.
+// loop's context. That ends by itself only when a test hangs, and later than
+// patience, as a test can wait for one thing after the other.
 func runEngine(t *testing.T, e *Engine) context.Context {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), patience)
+	ctx, cancel := context.WithTimeout(t.Context(), 6*patience)
 	stopped := make(chan error, 1)
 	go func() { stopped <- e.Run(ctx) }()
 	t.Cleanup(func() {
 		cancel()
-		if err := <-stopped; err != nil && !errors.Is(err, context.Canceled) {
+		// Run itself may not say that its time was over before the test's.
+		if err := cmp.Or(<-stopped, ctx.Err()); !errors.Is(err, context.Canceled) {
 			t.Errorf("engine shutdown: %v", err)
 		}
 	})
