@@ -238,13 +238,13 @@ func applyRevision(s *projectState, next plan) {
 	}
 	for id, tree := range s.Attempts {
 		if !sameFolder(attempts[id], tree) {
-			s.left = append(s.left, partReceipt{ID: id, Attempt: tree})
+			s.left = append(s.left, leftCopy{id, s.storedID(s.Plan.part(id)), tree})
 		}
 	}
 	again := s.checkedAgain(next)
 	for id, receipt := range s.Completed {
 		if _, ok := kept[id]; !ok || !slices.ContainsFunc(again, func(part partSpec) bool { return part.ID == id }) {
-			s.left = append(s.left, receipt)
+			s.left = append(s.left, leftCopy{id: id, tree: receipt.Attempt})
 		}
 	}
 	for _, part := range s.Plan.Parts {

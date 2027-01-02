@@ -64,6 +64,7 @@ func (e *Engine) remove(ctx context.Context, s *projectState) (stays string, err
 	text := "Removed " + names[s.ProjectID] + "."
 	// Slop Machine's own copies go first, their unsaved work saved on archive
 	// refs; then the folders go back.
+	e.drops.Leave(s.ProjectID)
 	for _, tree := range s.Attempts {
 		if tree.On != "" {
 			e.dropCopy(ctx, s, tree)

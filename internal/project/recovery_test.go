@@ -790,7 +790,7 @@ func TestKeptPartConflictingInRevisionDoesNotBlockCleanup(t *testing.T) {
 	if _, done := state.Completed[kept.ID]; done {
 		t.Fatal("a kept part Git couldn't re-apply still counts as done")
 	}
-	if len(state.left) != 1 || state.left[0].ID != kept.ID {
+	if len(state.left) != 1 || state.left[0].id != kept.ID {
 		t.Fatalf("its old folder stays until nothing runs: %v", state.left)
 	}
 	applyRevision(state, next)

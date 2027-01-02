@@ -55,8 +55,8 @@ func (e *Engine) flushCleanup(ctx context.Context, s *projectState) error {
 // saving the plan went well.
 func (e *Engine) dropElsewhere(ctx context.Context, s *projectState, saved error) error {
 	for _, old := range s.left {
-		if saved == nil && old.Attempt.On != "" {
-			e.dropCopy(ctx, s, old.Attempt)
+		if saved == nil && old.tree.On != "" {
+			e.dropLeft(ctx, s, old)
 		}
 	}
 	return saved

@@ -898,6 +898,65 @@ func TestASubmoduleIsOpenedToTheWork(t *testing.T) {
 	}
 }
 
+// A plan can cancel a part in the middle of a turn there. What its worker did
+// until then comes here before its folder goes, for a later plan that lists it
+// again, also when the computer is away at that moment.
+func TestWorkOfACancelledTurnComesBeforeItsFolderGoes(t *testing.T) {
+	t.Parallel()
+	o := newOffice(t)
+	working := make(chan bool, 1)
+	o.helper.agent = func(a *agent) (any, string) {
+		a.write("new.txt", a.input)
+		working <- true
+		<-a.stopped.Done()
+		return nil, runner.OutcomeInterrupted
+	}
+	var drops bench.Drops
+	dropped := func(part, did string, stop func(cancel func()), want error) workspace.Worktree {
+		t.Helper()
+		there, tree := o.part()
+		turn, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		if _, err := o.ask(turn, o.sit(there, tree), bench.Seat{}, did, func(*runner.Turn) { <-working; stop(cancel) }); !errors.Is(err, want) {
+			t.Fatal(err)
+		}
+		drops.Drop(t.Context(), o.main, there, o.project, part, tree)
+		if err := drops.Of(t.Context(), o.main, part); err != nil {
+			t.Fatal(err)
+		}
+		return tree
+	}
+	gone := func(tree workspace.Worktree) {
+		t.Helper()
+		eventually(t, "the folder there is gone", func() bool { _, err := os.Stat(tree.Path); return os.IsNotExist(err) })
+	}
+	comes := func(tree workspace.Worktree, did string) {
+		t.Helper()
+		if commit := o.kept(tree); commit == "" || gittest.Git(t, tree.Project.Folder, "show", commit+":new.txt") != did {
+			t.Fatalf("what the worker did is lost: %q", commit)
+		}
+	}
+	stopped := dropped("p-one", "half", func(cancel func()) { cancel() }, context.Canceled)
+	comes(stopped, "half")
+	gone(stopped)
+
+	away := dropped("p-two", "more", func(func()) { o.cable.set(true) }, bench.ErrAway) // nobody waits for it
+	drops.Leave("p-two")
+	o.cable.set(false)
+	gone(away)
+	if o.kept(away) != "" {
+		t.Fatal("it was sent though the part has gone on without it")
+	}
+	there, tree := o.part()
+	if _, err := o.ask(t.Context(), o.sit(there, tree), bench.Seat{}, "later", func(*runner.Turn) { <-working; o.cable.set(true) }); !errors.Is(err, bench.ErrAway) {
+		t.Fatal(err)
+	}
+	drops.Drop(t.Context(), o.main, there, o.project, "p-three", tree)
+	o.cable.set(false)
+	gone(tree)
+	comes(tree, "later")
+}
+
 // saved is a tree as the project's state has it after a restart.
 func saved(t *testing.T, tree workspace.Worktree) (after workspace.Worktree) {
 	t.Helper()

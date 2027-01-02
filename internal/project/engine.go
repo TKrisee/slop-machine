@@ -66,6 +66,7 @@ type Engine struct {
 	offline   map[string]bool                 // folders whose last look online failed in a way that may pass, by project and member
 	onTheWay  map[string]onTheWay             // finished work that isn't online or in the customer's folder yet, by project
 	tasks     map[string][]time.Time          // when each computer was given work lately
+	drops     bench.Drops                     // copies that are being removed
 }
 
 type projectState struct {
@@ -97,8 +98,7 @@ type projectState struct {
 	facts                map[string]partFacts // what turned out about each part, see known
 	held                 map[string]string    // the parts that waited when this was loaded, and for what: see heldParts
 	allHeld              bool                 // all of them did
-	left                 []partReceipt        // whose folders the plan has no use for any more
-	dropping             sync.RWMutex         // read-locked while a folder is being removed
+	left                 []leftCopy           // the folders that the plan has no use for any more
 }
 
 // operatorWait is the one thing a project waits for besides Stop and Pause:
@@ -221,6 +221,13 @@ type partReceipt struct {
 	Files           []string `json:",omitempty"` // what the customer got of it, with whole paths
 	// CheckedOn has, by repository, the commits whose files its check ran on.
 	CheckedOn map[string]string `json:",omitempty"`
+}
+
+// leftCopy is the folder of a part that a new plan has no use for. name is the
+// part's whole ID when its work there isn't combined.
+type leftCopy struct {
+	id, name string
+	tree     workspace.Worktree
 }
 
 func New(cfg Config) *Engine {

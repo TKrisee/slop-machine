@@ -43,9 +43,11 @@ type elsewhere struct {
 	mine  map[string]workspace.Worktree // its folders, by path
 	drops int
 	asked []string // the questions of the trials
-	// beforeFiles runs once before the files for the customer are sent, and
-	// try finds out whether the project can be worked on in a folder there.
+	// beforeFiles runs once before the files for the customer are sent, saving
+	// before the work in a folder is, and try finds out whether the project can be
+	// worked on in a folder there.
 	beforeFiles func()
+	saving      func()
 	try         func(folder string) readyReport
 }
 
@@ -241,6 +243,9 @@ func (pc *elsewhere) Install(ctx context.Context, tree workspace.Worktree, progr
 func (pc *elsewhere) Save(ctx context.Context, _ bench.Job, tree workspace.Worktree) (workspace.Worktree, error) {
 	mine, err := pc.own(tree)
 	if err == nil {
+		if pc.saving != nil {
+			pc.saving()
+		}
 		err = pc.send(ctx, mine, "")
 	}
 	return tree, err
@@ -679,8 +684,7 @@ func TestACancelledPartGoesOnWhenALaterPlanListsIt(t *testing.T) {
 		applyRevision(s, next)
 		for _, old := range s.left {
 			if working {
-				s.known(old.ID, func(f *partFacts) { f.gone = old.Attempt.Path })
-				e.dropCopy(ctx, s, old.Attempt)
+				e.dropLeft(ctx, s, old)
 			}
 		}
 		if s.left = nil; !working {
@@ -699,7 +703,7 @@ func TestACancelledPartGoesOnWhenALaterPlanListsIt(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		s.waitForDrops()
+		e.drops.Here(s.ProjectID)
 	}
 	other := begins(two)
 	gittest.Write(t, other.tree.Path, "two.txt", "two\n")
@@ -741,6 +745,79 @@ func TestACancelledPartGoesOnWhenALaterPlanListsIt(t *testing.T) {
 	if _, err := e.prepareWavePart(ctx, s, one); !errors.Is(err, errBlocked) || !strings.Contains(err.Error(), ".env") {
 		t.Fatalf("a file with a key goes along: %v", err)
 	}
+}
+
+// What a cancelled part's worker did on another computer may still have to come
+// from there. Only that part waits, and neither a pause nor a computer that is
+// out of reach holds anything up.
+func TestAPartListedAgainWaitsForItsWorkFromElsewhere(t *testing.T) {
+	t.Parallel()
+	p := pausableParts(t, 1, nil, "p-one", "p-two")
+	ctx, e, s := t.Context(), p.engine, p.state
+	one, all := s.Plan.Parts[0], s.Plan.Parts
+	pc := withPC(t, e, s)
+	reach, sends := make(chan bool, 4), make(chan bool)
+	pc.saving = func() { reach <- true; <-sends }
+	// again has the part begin after a plan that dropped it, in a folder with text.
+	again := func(ctx context.Context) (string, error) {
+		t.Helper()
+		b, err := e.prepareWavePart(ctx, s, one)
+		if err != nil {
+			return "", err
+		}
+		text, _ := os.ReadFile(filepath.Join(b.tree.Path, "begun.txt"))
+		return string(text), nil
+	}
+	dropped := func(text string) {
+		t.Helper()
+		if s.Attempts[one.ID].On != pc.id {
+			t.Fatalf("this doesn't try another computer: %+v", s.Attempts)
+		}
+		gittest.Write(t, s.Attempts[one.ID].Path, "begun.txt", text)
+		for _, parts := range [][]partSpec{all[1:], all} {
+			next := s.Plan
+			next.Parts, next.Changes = parts, planChanges{}
+			applyRevision(s, next)
+			if err := e.dropElsewhere(ctx, s, nil); err != nil {
+				t.Fatal(err)
+			}
+			s.left = nil
+		}
+		<-reach
+	}
+	if _, err := again(ctx); err != nil {
+		t.Fatal(err)
+	}
+	dropped("first")
+	e.drops.Here(s.ProjectID) // what a milestone waits for before it ends
+	paused, pause := withPause(ctx)
+	pause.turn(true)
+	if _, err := again(paused); !errors.Is(err, errInputPending) {
+		t.Fatalf("it holds up a pause, or begins without its work: %v", err)
+	}
+	time.AfterFunc(50*time.Millisecond, func() { sends <- true })
+	if text, err := again(ctx); err != nil || text != "first" {
+		t.Fatalf("it doesn't go on with its work: %q, %v", text, err)
+	}
+	dropped("second")
+	pc.change(func(c *bench.Computer) { c.System, c.Reachable, c.Seen = "plan9", false, time.Now() })
+	one.System = "plan9" // which only that one has
+	if text, err := again(ctx); !errors.Is(err, bench.ErrAway) {
+		t.Fatalf("it doesn't wait for its computer: %q, %v", text, err)
+	}
+	pc.change(func(c *bench.Computer) { c.Reachable = true })
+	time.AfterFunc(50*time.Millisecond, func() { sends <- true })
+	if text, err := again(ctx); err != nil || text != "second" {
+		t.Fatalf("its computer is back, but not its work: %q, %v", text, err)
+	}
+	dropped("third")
+	one.System = ""
+	pc.change(func(c *bench.Computer) { c.Reachable, c.Seen = false, time.Now().Add(-bench.AwayLimit-time.Minute) })
+	if text, err := again(ctx); err != nil || text != "second" || s.Attempts[one.ID].On != "" {
+		t.Fatalf("it waits for a computer that is away for long: %q, %v", text, err)
+	}
+	close(sends)
+	waitFor(t, "the folder there is gone", func() bool { _, dropped := pc.folders(); return dropped == 3 })
 }
 
 // turns is a milestone whose parts are begun on the main computer, before there
@@ -843,7 +920,7 @@ func TestAPartThatWaitsForItsTurnGoesToAFreerComputer(t *testing.T) {
 	}
 	w.starts(2, "")
 	waitFor(t, "the folder it left there to go", func() bool { kept, _ := pc.folders(); return kept == 1 })
-	w.state.waitForDrops()
+	w.engine.drops.Here(w.state.ProjectID)
 }
 
 // It leaves its folder only once there is one on the other computer. Until

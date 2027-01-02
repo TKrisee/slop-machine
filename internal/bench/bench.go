@@ -58,7 +58,8 @@ type Bench interface {
 	// nothing in it needs saving, and another computer than the main one keeps
 	// its warm folders (Job.Seeds) for the next work, until Drop at the latest.
 	Finish(ctx context.Context, tree workspace.Worktree) error
-	// Drop removes the folder, and saves work that isn't combined.
+	// Drop removes the folder. On this computer that saves work that isn't
+	// combined. From another one Save has to bring it first (Drops).
 	Drop(ctx context.Context, projectID string, tree workspace.Worktree) error
 }
 

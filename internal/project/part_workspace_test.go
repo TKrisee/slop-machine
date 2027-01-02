@@ -64,7 +64,7 @@ func TestSiblingFoldersCarryDependentWork(t *testing.T) {
 	if begins, err := e.prepareWavePart(ctx, state, producer); err != nil || begins.resumed || !begins.tree.Project.Equal(sibling) {
 		t.Fatalf("the moved part works in %s: %v", begins.tree.Path, err)
 	}
-	state.waitForDrops()
+	e.drops.Here(state.ProjectID)
 	if _, err := os.Stat(old.Path); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("the moved part's old copy is still there: %v", err)
 	}
@@ -102,7 +102,7 @@ func TestSiblingFoldersCarryDependentWork(t *testing.T) {
 		if err := e.combine(ctx, state, partResult{part: part, tree: tree, commit: head, check: checked}, ""); err != nil {
 			t.Fatal(err)
 		}
-		state.waitForDrops()
+		e.drops.Here(state.ProjectID)
 		receipt := state.Completed[part.ID]
 		if !receipt.Integration.Worktree.Project.Equal(tree.Project) {
 			t.Fatalf("receipt names the wrong folder: %+v", receipt)

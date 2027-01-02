@@ -73,12 +73,11 @@ func (e *Engine) runParts(ctx context.Context, s *projectState, packet string) e
 			_, err := e.contextPacket(ctx, s) // workers read the plan there
 			failures = errors.Join(failures, err)
 		}
-		s.left = slices.DeleteFunc(s.left, func(old partReceipt) bool {
-			if running[old.ID] != nil {
+		s.left = slices.DeleteFunc(s.left, func(old leftCopy) bool {
+			if running[old.id] != nil {
 				return false // it is still stopping
 			}
-			s.known(old.ID, func(f *partFacts) { f.gone = old.Attempt.Path })
-			e.dropCopy(ctx, s, old.Attempt)
+			e.dropLeft(ctx, s, old)
 			return true
 		})
 		if !ending && s.milestoneDone() && !s.onHold() && slices.ContainsFunc(slices.Collect(maps.Values(running)), func(part *runningPart) bool { return !part.dropped }) {
@@ -131,7 +130,7 @@ func (e *Engine) runParts(ctx context.Context, s *projectState, packet string) e
 			}
 		}
 		if len(running) == 0 && !publishing && (awaited.IsZero() || failures != nil) {
-			s.waitForDrops()
+			e.drops.Here(s.ProjectID)
 			if err := errors.Join(ctx.Err(), failures); err != nil {
 				return err
 			}

@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"maps"
 	"path/filepath"
 	"slices"
@@ -75,7 +74,7 @@ func (s *projectState) reopen(p plan, id string) {
 		return
 	}
 	delete(s.Completed, id)
-	s.left = append(s.left, receipt)
+	s.left = append(s.left, leftCopy{id: id, tree: receipt.Attempt})
 	for _, part := range p.Parts {
 		if slices.Contains(part.Dependencies, id) {
 			s.reopen(p, part.ID)
@@ -170,8 +169,10 @@ func (e *Engine) prepareWavePart(ctx context.Context, s *projectState, part part
 			s.known(part.ID, func(f *partFacts) { f.gone = old.Path })
 		}
 	}
-	if old.Path == "" && s.known(part.ID).gone != "" {
-		s.waitForDrops() // the plan has just cancelled it, and its work may still be on its way
+	if old.Path == "" { // the plan may have just cancelled it, with its work still on its way
+		if err := e.drops.Of(bench.WithPause(ctx, pausing(ctx)), e.cfg.Computers, s.partID(part)); err != nil {
+			return b, err
+		}
 	}
 	commit, err := e.cfg.Workspaces.LastWork(ctx, s.ProjectID, s.partID(part), &begun)
 	if errors.Is(err, workspace.ErrUnsafe) {
@@ -200,6 +201,7 @@ func (e *Engine) prepareWavePart(ctx context.Context, s *projectState, part part
 	if b.tree, err = e.preparePartAttempt(ctx, s, part, c.Computer, begun, commit); err != nil {
 		return b, err
 	}
+	e.drops.Leave(s.partID(part))
 	e.dropCopy(ctx, s, old)
 	return b, nil
 }
@@ -576,29 +578,15 @@ func (e *Engine) finishPart(ctx context.Context, s *projectState, item partRecei
 // work doesn't wait for it; runParts does before it returns, but not for
 // another computer.
 func (e *Engine) dropCopy(ctx context.Context, s *projectState, tree workspace.Worktree) {
-	if tree.Path == "" {
-		return
-	}
-	over := func() {}
-	if tree.On == "" {
-		s.dropping.RLock()
-		over = s.dropping.RUnlock
-	}
-	go func() {
-		defer over()
-		at, err := e.benchOf(tree)
-		if err == nil {
-			err = at.Drop(context.WithoutCancel(ctx), s.ProjectID, tree)
-		}
-		if err != nil && !errors.Is(err, bench.ErrAway) { // a computer that is away removes it by itself
-			slog.Warn("Slop Machine kept a copy it doesn't need for now", "folder", tree.Path, "error", err)
-		}
-	}()
+	e.dropLeft(ctx, s, leftCopy{tree: tree})
 }
 
-func (s *projectState) waitForDrops() {
-	s.dropping.Lock()
-	defer s.dropping.Unlock()
+// dropLeft does so with what a plan has no use for now. A part that a later one
+// lists again goes on with the work in it (prepareWavePart).
+func (e *Engine) dropLeft(ctx context.Context, s *projectState, old leftCopy) {
+	if at, err := e.benchOf(old.tree); err == nil && old.tree.Path != "" { // a computer that isn't listed any more removes it by itself
+		e.drops.Drop(ctx, e.cfg.Computers, at, s.ProjectID, old.name, old.tree)
+	}
 }
 
 // syncIntegration lines each folder's private integration ref up with the

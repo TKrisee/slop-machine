@@ -192,7 +192,7 @@ func TestProjectImagePartReachesCheckedDelivery(t *testing.T) {
 	if err := e.combine(ctx, state, result, ""); err != nil {
 		t.Fatal(err)
 	}
-	state.waitForDrops()
+	e.drops.Here(state.ProjectID)
 	tip := state.Completed[part.ID].Integration.Commit
 	combined := folderAt(t, e.cfg.Workspaces, state.Repository, tip)
 	got, err := os.ReadFile(filepath.Join(combined.Path, "docs/art/tile.png"))

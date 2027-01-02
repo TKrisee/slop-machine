@@ -98,7 +98,7 @@ func submoduleMilestone(t *testing.T, fake *submodulePart) (*Engine, *projectSta
 func TestAPartListedAgainKeepsItsWork(t *testing.T) {
 	t.Parallel()
 	e, s, _ := submoduleMilestone(t, &submodulePart{})
-	t.Cleanup(s.waitForDrops) // of the folder that its work moves out of
+	t.Cleanup(func() { e.drops.Here(s.ProjectID) }) // of the folder that its work moves out of
 	try := func(writable, readable []string) (workspace.Worktree, error) {
 		t.Helper()
 		next := s.Plan
@@ -177,7 +177,7 @@ func TestAPartListedAgainKeepsItsWork(t *testing.T) {
 	next.Parts = nil
 	applyRevision(s, next)
 	e.dropCopy(t.Context(), s, other)
-	s.waitForDrops()
+	e.drops.Here(s.ProjectID)
 	next.Parts = []partSpec{part}
 	applyRevision(s, next)
 	b, err := e.prepareWavePart(t.Context(), s, part)
