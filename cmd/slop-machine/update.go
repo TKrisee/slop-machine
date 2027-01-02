@@ -64,8 +64,11 @@ func startNew(installer *update.Installer, directory string, port int, agentProb
 }
 
 func start(program string, with restart) (*exec.Cmd, <-chan struct{}, error) {
-	// The last of two equal flags counts.
-	cmd := exec.Command(program, append(slices.Clone(os.Args[1:]), "--updated-port", strconv.Itoa(with.port), "--update-problem", with.problem)...)
+	args := os.Args[1:]
+	if last := slices.Index(args, "--updated-port"); last >= 0 {
+		args = args[:last] // what an update before this one added
+	}
+	cmd := exec.Command(program, append(slices.Clone(args), "--updated-port", strconv.Itoa(with.port), "--update-problem", with.problem)...)
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	platform.NewGroup(cmd) // without its Start, after which Windows would end it together with this one
 	if err := cmd.Start(); err != nil {
