@@ -56,7 +56,7 @@
           },
           "on": {
             "type": ["integer", "null"],
-            "description": "To the customer: the number of their message this answers, null when it answers none; the chat shows both together. With one emoji as text, any message's number: the emoji shows on that message"
+            "description": "The number of the message this answers, of the customer's or of another project's Lead, null when it answers none; the chat shows both together. With one emoji as text, any message's number: the emoji shows on that message"
           }
         }
       }

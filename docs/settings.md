@@ -7,7 +7,7 @@
 - **Name and icon**: how the project appears in the sidebar. The icon is an emoji, a picture of yours or the first letters of the name. The folder keeps its name.
 - **Cost profile**: follow Settings, or choose one for this project.
 - **Worker limit**: share what the other projects leave, or give this one its own.
-- **Connected projects**: the projects whose leads can [ask this one's lead](projects.md#the-project-chat) something, and the other way round. Connect one here, or press **✕** to end it. Projects that aren't connected can't ask each other anything.
+- **Connected projects**: the projects whose leads can [ask this one's lead](projects.md#the-project-chat) something or for a change, and the other way round. Connect one here, or press **✕** to end it. Projects that aren't connected can't ask each other anything.
 - **Runs on**: which of your computers do its tasks, once you have [more than one](computers.md#several-computers).
 - **Folders**: add or remove the project's repositories.
 - **MCP servers**: for each server, what the lead and the workers may do with it: **Off**, **Ask first** or **Everything**. Press a server's name to [decide about single tools](mcp-servers.md#which-tools-agents-may-use).

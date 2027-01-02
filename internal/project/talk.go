@@ -141,6 +141,13 @@ func (e *Engine) unreadable(ctx context.Context, s *projectState, at *seat, caus
 			return e.pauseOnFailure(ctx, s, cause)
 		})
 	}
+	for _, message := range at.heard {
+		if message.Asks() { // or a task there could wait for it for ever
+			if _, _, err := e.say(ctx, store.ChatPost{ProjectID: s.ProjectID, From: leadID(s.ProjectID), ClientID: "unread:" + message.ID, On: message.Seq, Text: "I can't take this up right now. Please ask me again later."}); err != nil {
+				return err
+			}
+		}
+	}
 	if asked.ID == "" {
 		slog.Warn("The Lead could not answer another agent", "project", s.ProjectID, "error", cause)
 	} else if _, err := e.cfg.Store.SendAppMessage(ctx, notice); err != nil {
@@ -316,7 +323,7 @@ func (e *Engine) applyChange(ctx context.Context, s *projectState, change leadCh
 		}
 	}
 	out := change.out
-	if out.Plan != nil && (s.Plan.Revision != change.revision || s.Done != change.done) {
+	if out.Plan != nil && (s.Plan.Revision != change.revision || s.Done != change.done || slices.ContainsFunc(source.messages, s.takesLater)) {
 		return nil
 	}
 	if out.GoOn {

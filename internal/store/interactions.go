@@ -48,11 +48,10 @@ func Unchanged(messages, queue []Message) []Message {
 	})
 }
 
-// Beside reports a command that changes nothing in the project, and what another
-// project's Lead asks: only the operator can make work of that. The Lead answers it
+// Beside reports a command that changes nothing in the project. The Lead answers it
 // beside the work.
 func (m Message) Beside() bool {
-	return m.Asks() || slices.Contains([]string{"status", "how", "why", "teach", "learn", "approved"}, m.Skill)
+	return slices.Contains([]string{"status", "how", "why", "teach", "learn", "approved"}, m.Skill)
 }
 
 // For reports whether the message is this member's to have. One that it was told of

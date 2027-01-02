@@ -1864,7 +1864,7 @@ func TestTheLeadAnswersForWhoCannot(t *testing.T) {
 			handled(t, err)
 			s := loadState(t, f.Engine, f.state.ChannelID)
 			f.look(ctx, s)
-			if message, err = f.cfg.Store.Message(ctx, message.ID); err != nil || !f.aside(message) {
+			if message, err = f.cfg.Store.Message(ctx, message.ID); err != nil || !f.aside(s, message) {
 				t.Fatalf("/%s isn't answered at once, %v", skill, err)
 			}
 			handled(t, f.answerOnce(ctx, s, message))

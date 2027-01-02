@@ -139,6 +139,12 @@ func (s *projectState) instead(message store.Message) string {
 	return s.held[s.Plan.Parts[at].ID]
 }
 
+// takesLater reports what another project's Lead writes while the work is stopped or
+// paused. It gets an answer (answerOnce), and the Lead takes it up once the work goes on.
+func (s *projectState) takesLater(message store.Message) bool {
+	return message.Asks() && s.onHold()
+}
+
 // whoAnswers is instead with what the engine knows of the turns: what the chat says
 // stays while someone has the message, and a worker without a turn answers no /status.
 func (e *Engine) whoAnswers(s *projectState, message store.Message) string {
@@ -209,7 +215,7 @@ func (e *Engine) give(ctx context.Context, s *projectState, live *liveTurn, mess
 	_, answered := e.unheard[message.HeardAs()]
 	e.activeMu.Unlock()
 	patient := ctx
-	if live.member == leadID(s.ProjectID) && message.Author.Kind == "operator" && !message.Deleted && !answered {
+	if live.member == leadID(s.ProjectID) && (message.Author.Kind == "operator" || message.Asks()) && !message.Deleted && !answered {
 		var stop context.CancelFunc
 		patient, stop = context.WithTimeout(ctx, e.patience)
 		defer stop()
@@ -312,7 +318,7 @@ func (e *Engine) forLead(ctx context.Context, s *projectState, at *seat) error {
 	defer e.activeMu.Unlock()
 	at.heard = store.Unchanged(at.heard, pending)
 	for _, message := range pending {
-		if message.ChannelID != s.ChannelID || !message.ForAgent() || message.Beside() || e.given[message.HeardAs()] || message.With != "" ||
+		if message.ChannelID != s.ChannelID || !message.ForAgent() || message.Beside() || s.takesLater(message) || e.given[message.HeardAs()] || message.With != "" ||
 			!message.Says(s.instead(message)) || s.addressee(message) != at.member || len(at.heard) != 0 && (message.Skill != "" || at.heard[0].Skill != "") {
 			continue
 		}
@@ -332,7 +338,7 @@ func (e *Engine) inputQueued(ctx context.Context, s *projectState) error {
 	e.activeMu.Lock()
 	defer e.activeMu.Unlock()
 	if e.seats[s.ChannelID] || len(e.handed[s.ChannelID]) != 0 || slices.ContainsFunc(inputs, func(message store.Message) bool {
-		return message.ChannelID == s.ChannelID && !message.Beside() && (!e.given[message.HeardAs()] || e.unheard[message.HeardAs()]) &&
+		return message.ChannelID == s.ChannelID && !message.Beside() && !s.takesLater(message) && (!e.given[message.HeardAs()] || e.unheard[message.HeardAs()]) &&
 			(!message.ForAgent() || s.addressee(message) == leadID(s.ProjectID))
 	}) {
 		return errInputPending

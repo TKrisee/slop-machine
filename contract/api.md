@@ -233,4 +233,4 @@ The full types are in `web/src/contract.ts`. The parts other code relies on:
 - **OperatorChanges**: the lead's judgment of the operator's uncommitted files: `commit`, `commit_message`, `ask`, `question`.
 - **Tester**: `summary` (for the customer: what it tried, and what it could not try and why) and `needs` (a program the sandbox refused, or null).
 - **Reviewer**: `tried` (for the Lead), `message` (for the worker, in the chat; null when there is nothing to fix), `detail` and `files` (paths in the part's folder, attached to the message).
-- **Answer**: `answer`, the reply for `/status`, `/how`, `/why`, `/teach`, `/learn` and `/approved`, or to another project's lead; after `/learn` and `/approved` it can be empty. `request`, the question to the operator about a change that this lead asks for, otherwise empty.
+- **Answer**: `answer`, the reply for `/status`, `/how`, `/why`, `/teach`, `/learn` and `/approved`, or to a message that the lead can't take up yet; after `/learn` and `/approved` it can be empty.

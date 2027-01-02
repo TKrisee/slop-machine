@@ -1,100 +1,169 @@
 package project
 
 import (
-	"context"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/TKrisee/slop-machine/internal/runner"
 	"github.com/TKrisee/slop-machine/internal/store"
 )
 
-// The Lead answers another project's in a turn that can't change its own project, also
-// when that is finished or stopped. What the other one wants changed becomes a card.
-func TestAnotherProjectsLeadGetsAnAnswerAndNoWork(t *testing.T) {
+// flowerShop is another project, connected with this one. asks has its Lead write to the
+// Lead here, and hears is what came back last, or "".
+func (f *chatFixture) flowerShop() (asks func(text string) store.Message, hears func() string) {
+	f.t.Helper()
+	shop, room, err := f.cfg.Store.CreateProject(f.t.Context(), "", store.ProjectInput{Name: "Flower shop", Folder: f.t.TempDir()})
+	handled(f.t, err)
+	_, err = f.cfg.Store.UpdateSettingsWithCatalog(f.t.Context(), store.SettingsPatch{ConnectedProjects: &[][2]string{{shop.ID, f.state.ProjectID}}}, nil)
+	handled(f.t, err)
+	asks = func(text string) store.Message {
+		f.t.Helper()
+		_, _, err := f.say(f.t.Context(), store.ChatPost{ProjectID: shop.ID, From: leadID(shop.ID), To: leadID(f.state.ProjectID), Text: text})
+		handled(f.t, err)
+		waiting := f.waitingHere()
+		return waiting[len(waiting)-1]
+	}
+	return asks, func() string {
+		messages, err := f.cfg.Store.FilterMessages(f.t.Context(), room.ID, "", false, 0, 50)
+		handled(f.t, err)
+		if last := messages[len(messages)-1]; last.TargetMemberID == leadID(shop.ID) && last.ReplyTo != nil {
+			return last.Text
+		}
+		return ""
+	}
+}
+
+// waitingHere is what waits in this project's chat. Nobody works in the other one.
+func (f *chatFixture) waitingHere() []store.Message {
+	return slices.DeleteFunc(f.waiting(), func(m store.Message) bool { return m.ChannelID != f.state.ChannelID })
+}
+
+// What another project's Lead wants changed becomes work when the Lead here agrees, also
+// in a finished project, and nobody asks the customer.
+func TestTheLeadDecidesWhatAnotherProjectGets(t *testing.T) {
 	t.Parallel()
-	for name, change := range map[string]func(*projectState){
-		"at work": func(*projectState) {}, "finished": func(s *projectState) { s.Done, s.Delivery = true, nil }, "stopped": func(s *projectState) { s.Control = "stop" },
+	for _, finished := range []bool{false, true} {
+		f := newChatFixture(t)
+		asks, hears := f.flowerShop()
+		next := f.state.Plan
+		prior := next.Revision
+		next.Revision, next.BasedOn, next.Changes = prior+1, &prior, planChanges{Keep: []string{"p-main", "p-tests"}}
+		next.Parts = slices.Clone(next.Parts[:1])
+		next.Parts[0].ID, next.Parts[0].Goal = "p-hours", "Write the opening hours on the sign"
+		out := leadTurn{Plan: &next}
+		if finished {
+			f.state.Done = true
+			next.Milestone = milestone{Number: len(f.state.Roadmap) + 1, Title: "Hours", TryIt: "read the sign", Requirements: []string{"r-hours"}}
+			next.Changes.Keep, next.Parts[0].Requirements = nil, next.Milestone.Requirements
+			out.Roadmap = &roadmapChange{Requirements: []requirement{{ID: "r-hours", Text: "The sign has the opening hours."}}, Milestones: []milestone{next.Milestone}}
+		}
+		asked := asks("We need our opening hours on the sign.")
+		out.Replies = []reply{{Text: "They come with the next version.", On: asked.Seq}}
+		f.answer = func(string) leadTurn { return out }
+		if err := answerChat(t, f.Engine, f.state); err != nil {
+			t.Fatal(err)
+		}
+		if f.state.Plan.part("p-hours").ID == "" || f.state.Done || hears() != "They come with the next version." || len(f.waitingHere()) != 0 {
+			t.Fatalf("finished before %t: the other Lead hears %q, and the plan is %+v", finished, hears(), f.state.Plan)
+		}
+		if prompt := f.lead[0]; !strings.Contains(prompt, "Lead of Flower shop → Lead: We need our opening hours on the sign.") {
+			t.Fatalf("the Lead reads %s", prompt)
+		}
+		if cards, err := f.cfg.Store.OpenQuestions(t.Context(), f.state.ChannelID); err != nil || len(cards) != 0 {
+			t.Fatalf("the customer is asked: %+v %v", cards, err)
+		}
+	}
+}
+
+// Only the customer has stopped or paused work go on. Another project gets an answer
+// meanwhile, and the Lead takes up what it wants once the work goes on.
+func TestAnotherProjectDoesNotHaveStoppedWorkGoOn(t *testing.T) {
+	t.Parallel()
+	for name, rest := range map[string]func(*projectState){
+		"stopped": func(s *projectState) { s.Control = "stop" }, "failed": func(s *projectState) { s.pause(time.Time{}, "No room on the disk.") },
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			e, s, _ := checkedDelivery(t)
-			change(s)
-			if err := e.save(t.Context(), s); err != nil {
+			f := newChatFixture(t)
+			asks, hears := f.flowerShop()
+			rest(f.state)
+			if err := f.save(t.Context(), f.state); err != nil {
 				t.Fatal(err)
 			}
-			db := e.cfg.Store
-			shop, shopChat, err := db.CreateProject(t.Context(), "", store.ProjectInput{Name: "Flower shop", Folder: t.TempDir()})
-			if err != nil {
-				t.Fatal(err)
+			runEngine(t, f.Engine)
+			asked := asks("We need our opening hours on the sign.")
+			waitFor(t, "the answer", func() bool { return hears() == "It is made from your own pictures." })
+			f.send("How far are you?", "") // a talk about something else leaves it
+			f.waitFor("the Lead's answer", func() bool { return len(f.lead) == 2 && strings.Contains(f.read(), "It goes well.") })
+			if s := loadState(t, f.Engine, f.state.ChannelID); !s.onHold() || strings.Contains(f.lead[1], "New for you in the project chat:\n#"+strconv.FormatInt(asked.Seq, 10)) || f.inputQueued(t.Context(), s) != nil {
+				t.Fatalf("the work goes on, or the Lead has it already:\n%s", f.lead[1])
 			}
-			if _, err := db.UpdateSettingsWithCatalog(t.Context(), store.SettingsPatch{ConnectedProjects: &[][2]string{{shop.ID, s.ProjectID}}}, nil); err != nil {
-				t.Fatal(err)
+			if left := f.waitingHere(); len(left) != 1 || left[0].ID != asked.ID {
+				t.Fatalf("waiting: %+v", left)
 			}
-			said := []string{`{"answer":"80 cm.","request":""}`, `{"answer":"I have asked the customer.","request":"Flower shop needs its opening hours on the sign. Add them?"}`, "", `{"answer":"","request":""}`}
-			opened := make(chan runner.SessionOptions, 10)
-			e.cfg.Runner = scriptedRunner(func(_ context.Context, opts runner.SessionOptions) (runner.Channel, error) {
-				return scriptedChannel(func(_ context.Context, turn runner.TurnOptions) (*runner.Turn, error) {
-					if !strings.Contains(turn.Input, "Lead of Flower shop") || strings.Contains(string(turn.Schema), "roadmap") {
-						return nil, errors.New("another turn of the project's own work")
-					}
-					opened <- opts
-					answer := said[0]
-					if said = said[1:]; answer == "" {
-						return nil, errors.New("no provider")
-					}
-					return finalTurn([]byte(answer)), nil
-				}), nil
-			})
-			ctx := runEngine(t, e)
-			for _, answer := range []string{"80 cm.", "I have asked the customer.", "I can't answer right now. Please ask me again later."} {
-				if _, _, err := e.say(ctx, store.ChatPost{ProjectID: shop.ID, From: leadID(shop.ID), To: leadID(s.ProjectID), Text: "How wide is the sign?"}); err != nil {
-					t.Fatal(err)
-				}
-				for {
-					messages, err := db.FilterMessages(ctx, shopChat.ID, "", false, 0, 50)
-					if err != nil {
-						t.Fatalf("no answer: %v", err)
-					}
-					if last := messages[len(messages)-1]; last.TargetMemberID == leadID(shop.ID) {
-						if last.Text != answer || last.ReplyTo == nil {
-							t.Fatalf("the answer is %+v", last)
-						}
-						break
-					}
-					time.Sleep(20 * time.Millisecond)
-				}
-				if opts := <-opened; !opts.ReplyOnly || opts.WritableRoot != "" {
-					t.Fatalf("the turn can change something: %+v", opts)
-				}
+			press(t, f.Engine, f.state.ProjectID, "resume")
+			f.waitFor("the Lead's turn", func() bool { return len(f.lead) == 3 })
+			if prompt := f.lead[2]; !strings.Contains(prompt, "We need our opening hours on the sign.") || !strings.Contains(prompt, "You have already answered this: “It is made from your own pictures.”") {
+				t.Fatalf("the Lead reads %s", prompt)
 			}
-			// What needs no answer gets none.
-			told, _, err := e.say(ctx, store.ChatPost{ProjectID: shop.ID, From: leadID(shop.ID), To: leadID(s.ProjectID), Text: "The page shows it now."})
-			if err != nil {
-				t.Fatal(err)
-			}
-			for <-opened; ; time.Sleep(20 * time.Millisecond) {
-				if waiting, err := db.PendingProjectInputs(ctx); err != nil {
-					t.Fatalf("it still waits: %v", err)
-				} else if !slices.ContainsFunc(waiting, store.Message.Asks) {
-					break
-				}
-			}
-			if messages, err := db.FilterMessages(ctx, shopChat.ID, "", false, 0, 50); err != nil || messages[len(messages)-1].ID != told.ID {
-				t.Fatalf("an answer to it: %+v %v", messages[len(messages)-1], err)
-			}
-			here, err := db.FilterMessages(ctx, s.ChannelID, "", false, 0, 50)
-			if err != nil {
-				t.Fatal(err)
-			}
-			cards := slices.DeleteFunc(here, func(m store.Message) bool { return !m.Card.AgentQuestion() })
-			if len(cards) != 1 || !strings.HasSuffix(cards[0].Text, "Add them?") || len(cards[0].Card.Options) != 2 || cards[0].ReplyTo.AuthorName != "Lead of Flower shop" {
-				t.Fatalf("cards for the customer: %+v", cards)
-			}
+			waitFor(t, "it to be handled", func() bool { return len(f.waitingHere()) == 0 })
 		})
+	}
+}
+
+// The work can stop while the Lead reads what another project wants, also when a part waits
+// for an access card. Its plan doesn't have it go on then: the Lead takes that up again later.
+func TestAPlanForAnotherProjectDoesNotEndAPause(t *testing.T) {
+	t.Parallel()
+	for name, card := range map[string]*operatorWait{"no card": nil, "a card": {Kind: waitAccess, Payload: waitPayload{Parts: []string{"p-main"}}}} {
+		f := newChatFixture(t)
+		asks, _ := f.flowerShop()
+		asked := asks("We need our opening hours on the sign.")
+		next := f.state.Plan
+		prior := next.Revision
+		next.Revision, next.BasedOn, next.Changes = prior+1, &prior, planChanges{Keep: []string{"p-main", "p-tests"}}
+		f.state.Wait = card
+		f.state.pause(time.Time{}, "No room on the disk.")
+		if f.given[asked.HeardAs()] = true; f.aside(f.state, asked) {
+			t.Fatalf("%s: it is answered again while the Lead has it", name)
+		}
+		change := leadChange{out: leadTurn{Plan: &next}, revision: prior}
+		if err := f.applyChange(t.Context(), f.state, change, leadSource{key: "talk", messages: []store.Message{asked}}); err != nil {
+			t.Fatal(err)
+		}
+		if !f.state.onHold() || f.state.Plan.Revision != prior || len(f.waitingHere()) != 1 {
+			t.Fatalf("%s: on hold: %t, plan %d, %d messages wait", name, f.state.onHold(), f.state.Plan.Revision, len(f.waitingHere()))
+		}
+	}
+}
+
+// A Lead that is busy for long answers another project like the customer, and one that
+// can't answer at all says so: a task there can wait for it.
+func TestAnotherProjectHearsFromALeadThatCannotAnswer(t *testing.T) {
+	t.Parallel()
+	f := newChatFixture(t)
+	asks, hears := f.flowerShop()
+	f.patience = 20 * time.Millisecond
+	at, turn := f.takeLead(f.state), &deafSteer{awake: make(chan struct{}), heard: make(chan string, 9)}
+	leave := f.listen(at, turn)
+	runEngine(t, f.Engine)
+	asks("How wide is the sign?")
+	waitFor(t, "the answer", func() bool { return hears() == "It is made from your own pictures." })
+	close(turn.awake)
+	if heard := <-turn.heard; !strings.Contains(heard, "Lead of Flower shop → Lead: How wide is the sign?") || !strings.Contains(heard, "You have already answered this") {
+		t.Fatalf("heard %q", heard)
+	}
+	leave()
+
+	asked := asks("And how high?")
+	if err := f.unreadable(t.Context(), f.state, &seat{channelID: f.state.ChannelID, heard: []store.Message{asked}}, errors.New("no provider")); err != nil {
+		t.Fatal(err)
+	}
+	if answer := hears(); answer != "I can't take this up right now. Please ask me again later." {
+		t.Fatalf("it hears %q", answer)
 	}
 }
 

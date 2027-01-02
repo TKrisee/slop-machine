@@ -493,7 +493,7 @@ func (e *Engine) Run(stop context.Context) (runErr error) {
 					continue
 				}
 				state := states[message.ChannelID]
-				if e.aside(message) {
+				if e.aside(state, message) {
 					key := "reply:" + message.Skill + ":" + message.ChannelID
 					if !busy[key] && !failed[message.ID] {
 						start(key, message.ID, false, func(jobCtx context.Context) error {
@@ -513,7 +513,7 @@ func (e *Engine) Run(stop context.Context) (runErr error) {
 					start(message.ChannelID, message.ID, true, func(jobCtx context.Context) error {
 						return e.intake(jobCtx, message, states)
 					})
-				case state == nil:
+				case state == nil, state.takesLater(message):
 				case message.IsAnswer():
 					answer := func(ctx context.Context, s *projectState) error { return e.answerCard(ctx, s, message) }
 					if !e.toBuild(state, message, answer) && !busy[message.ChannelID] {

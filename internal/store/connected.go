@@ -15,8 +15,8 @@ import (
 // The Leads of two projects can write to each other once the operator has connected
 // the projects. Such a message is a row in both chats. The one in the other chat waits
 // for the Lead there, like any message to it. The first one about a question of theirs
-// answers it. Any other is a question or a request (Asks): the Lead there answers it in a
-// turn that can't change its project, and only the operator's word makes work of it.
+// answers it. Any other is a question or a request (Asks): the Lead there answers it, and
+// decides itself whether it makes work of it.
 
 // connectProject is the kind of the card that asks whether two projects may be connected.
 const connectProject = "connectProject"
@@ -164,7 +164,7 @@ AND m.created_at>max(?,(SELECT coalesce(max(created_at),'') FROM messages WHERE 
 	}
 	_, err = saveQuestion(ctx, tx, QuestionInput{
 		ChannelID: message.ChannelID, ClientID: "connect-" + message.ID, ReplyTo: message.ID, Question: question,
-		Continuing: "Their leads can then ask each other questions. You see all of it in both chats, and a change that one asks the other for starts only if you say yes. You can end this in the project's settings.",
+		Continuing: "Their leads then settle between them what one project needs from the other, and plan the work for it. You see all of it in both chats, and they ask you only when it changes what you asked for or decided, costs money or can't be undone. You can end this in the project's settings.",
 		Permission: &PermissionRequest{Kind: connectProject, ProjectID: projectOf(message.Author.ID)},
 		Options:    []QuestionOption{{ID: allowPermission, Label: "Allow"}, {ID: "decline_permission", Label: "Deny"}},
 	})
@@ -192,7 +192,7 @@ func connectPair(ctx context.Context, tx *sql.Tx, one, other string) error {
 }
 
 // asked is what another project's Lead asked and this message to it answers, or none. A
-// second answer isn't one: what it says could be a wish of its own.
+// second answer isn't one: what it says could be a wish of its own, so it counts for mostAsked.
 func asked(ctx context.Context, q querier, message Message) (Message, error) {
 	if message.ReplyTo == nil {
 		return Message{}, nil
@@ -289,7 +289,7 @@ func (s *Store) AwaitProjects(ctx context.Context, projectID, channelID string, 
 	return "Waiting for " + strings.Join(names, " and "), err
 }
 
-// tellAsker tells another project's Lead what the operator said to its request.
+// tellAsker tells another project's Lead what the operator said on the card about its request.
 func tellAsker(ctx context.Context, tx *sql.Tx, question Message) error {
 	if question.ReplyTo == nil || question.Author.Kind != "lead" {
 		return nil

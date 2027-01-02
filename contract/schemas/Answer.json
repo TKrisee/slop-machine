@@ -1,9 +1,8 @@
 {
   "type": "object",
   "additionalProperties": false,
-  "required": ["answer", "request"],
+  "required": ["answer"],
   "properties": {
-    "answer": { "type": "string", "description": "The reply, posted in the project chat" },
-    "request": { "type": "string", "description": "Only when another project's Lead wants something changed in this one: the question to the customer about it, worded so that Yes or No answers it. Empty otherwise" }
+    "answer": { "type": "string", "description": "The reply, posted in the project chat" }
   }
 }

@@ -101,7 +101,7 @@ func TestALeadAsksAConnectedProject(t *testing.T) {
 	}
 
 	// What is written about an answer is a new question or request. Otherwise a wish could
-	// come as an answer, and the Lead there could make work of it.
+	// come as an answer, also while the work there is stopped, and never count for mostAsked.
 	leadPosts(t, s, shop, ChatPost{To: "Lead of Sign maker", Text: "Please make it 90.", On: here[1].Seq})
 	if there = chatOf(t, s, signsRoom); len(there) != 3 || !there[2].Asks() {
 		t.Fatalf("a wish arrived as an answer: %+v", there[len(there)-1])

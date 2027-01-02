@@ -30,7 +30,7 @@ function ConnectedProjects({ s, project, save }: { s: Snapshot; project: Project
   const connected = (p: Project) => pairs.some(pair => pair.includes(p.id) && pair.includes(project.id));
   const name = (id: string) => others.find(p => p.id === id)?.name;
   return <div class="setting"><div><h2>Connected projects</h2>
-    <p>Their leads and this project’s lead can ask each other questions, and you see it in both chats. A change that one asks the other for starts only if you say yes.</p>
+    <p>Their leads and this project’s lead settle between them what one project needs from the other, and you see it in both chats. They ask you only when it changes what you asked for or decided, costs money or can’t be undone.</p>
     {others.some(connected) && <p class="connected">{others.filter(connected).map(p => <span class="pill" key={p.id}>{p.name} <button type="button" class="x" aria-label={`Disconnect ${p.name}`} title="Disconnect"
       onClick={() => save(pairs.filter(pair => !(pair.includes(p.id) && pair.includes(project.id))), `${p.name} isn’t connected any more.`)}>✕</button></span>)}</p>}</div>
     {!others.every(connected) && <Select class="wide-select" label="Connect a project" value="" options={[{ value: '', label: 'Connect a project' }, ...others.filter(p => !connected(p)).map(p => ({ value: p.id, label: p.name }))]}

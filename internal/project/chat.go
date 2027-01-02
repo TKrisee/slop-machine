@@ -70,7 +70,7 @@ func (e *Engine) chatTools(projectID, member string) []mcpproxy.Internal {
 				"files":  filesArgument,
 				"ask": map[string]any{"type": "array", "maxItems": 4, "items": map[string]any{"type": "string"},
 					"description": "Only when you need the customer's word on this, such as their OK on a picture: the short answers they can press, such as \"Looks good\". Each says all you need to go on; \"Change something\" doesn't, and they can answer in words anyway. The question stays in their Inbox until they do, and you get the answer."},
-				"on": map[string]any{"type": "integer", "description": "The number of the customer's message you answer; the chat then shows your answer with it. With one emoji as text, any message's number: the emoji shows on that message."},
+				"on": map[string]any{"type": "integer", "description": "The number of the message you answer, of the customer's or of another project's Lead; the chat then shows your answer with it. With one emoji as text, any message's number: the emoji shows on that message."},
 			},
 		},
 		Handle: func(ctx context.Context, args json.RawMessage) (string, error) {
